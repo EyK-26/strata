@@ -18,7 +18,7 @@ const event = (object: Record<string, unknown>, type = 'customer.subscription.up
 	JSON.stringify({ id: 'evt_1', type, created: 100, data: { object } });
 
 describe('Stripe events', () => {
-	test('an event without a subscription is recorded and changes no subscription', async () => {
+	test('an event without a subscription touches no table', async () => {
 		const handlers: ((request: Request, ports: never) => Promise<Response>)[] = [];
 
 		const kernel = {
@@ -40,16 +40,20 @@ describe('Stripe events', () => {
 			transaction: (work: (selected: unknown) => unknown) => work(database),
 		};
 
-		billingRoutes(kernel as never, { rls: false, secret: 'secret' });
+		billingRoutes(kernel as never, {
+			rls: false,
+			secret: 'secret',
+			billing: {} as never,
+			warn: () => {},
+		});
 
 		const response = await handlers[0]?.(
 			new Request('http://localhost', { method: 'POST', body: event({}, 'invoice.paid') }),
 			{ database, established: {} } as never,
 		);
 
-		expect(await response?.json()).toMatchObject({ received: true, duplicate: false });
-		expect(statements).toHaveLength(1);
-		expect(statements[0]).toContain('stripe_webhook_event');
+		expect(await response?.json()).toEqual({ received: true, ignored: true });
+		expect(statements).toEqual([]);
 	});
 
 	test('a body that is not a Stripe event is refused', () => {
@@ -64,6 +68,15 @@ describe('Stripe events', () => {
 		);
 	});
 
+	test.each([undefined, 'none', { data: 'none' }, { data: [null, {}, { price: { id: 7 } }] }])(
+		'subscription items without a price are left out: %p',
+		(items) => {
+			const object = { id: 'sub_1', customer: 'cus_1', status: 'active', items };
+
+			expect(readStripeSubscription(readStripeEvent(event(object)))?.items).toEqual([]);
+		},
+	);
+
 	test('without a signing secret the route answers 503', async () => {
 		let verifiedTenant: ((request: Request, ports: never) => Promise<unknown>) | undefined;
 
@@ -75,7 +88,12 @@ describe('Stripe events', () => {
 			},
 		};
 
-		billingRoutes(kernel as never, { rls: false, secret: '' });
+		billingRoutes(kernel as never, {
+			rls: false,
+			secret: '',
+			billing: {} as never,
+			warn: () => {},
+		});
 
 		const response = await verifiedTenant?.(new Request('http://localhost'), undefined as never);
 
@@ -129,13 +147,11 @@ describe('integration migrations roll back what they created', () => {
 	test('billing, webhooks and SCIM', async () => {
 		const billing = await rolledBack(createBillingSchemaMigration('billing', { rls: true }));
 
-		for (const table of ['stripe_webhook_event', 'subscription', 'stripe_customer_workspace']) {
+		for (const table of ['stripe_webhook_event', 'subscription', 'stripe_customer']) {
 			expect(billing).toContain(table);
 		}
 
-		expect(await rolledBack(createBillingSchemaMigration('billing'))).not.toContain(
-			'stripe_customer_workspace',
-		);
+		expect(await rolledBack(createBillingSchemaMigration('billing'))).toContain('stripe_customer');
 		const webhooks = await rolledBack(createWebhooksSchemaMigration('webhooks'));
 
 		expect(webhooks.indexOf('webhook_deliveries')).toBeGreaterThanOrEqual(0);

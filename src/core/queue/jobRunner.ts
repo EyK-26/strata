@@ -4,6 +4,7 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import type { ExecutionContext } from '../contracts/application';
 import { appLogger } from '../logging/logger';
 import { describeThrownValue, failureDiagnostics } from '../logging/transportErrorCodes';
+import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import { validTraceparent } from '../tracing/traceContext';
 
 import { type FailureStage, jobFailureReasons } from './failedJobService';
@@ -267,6 +268,13 @@ function admitQueueMessage(
 	}
 }
 
+const jobExecution = createAsyncContextStore<true>('@getstrata/jobExecution');
+
+/** A job that runs inline inside a request still is a job, not the request. */
+export function insideQueueJob(): boolean {
+	return jobExecution.getStore() === true;
+}
+
 /**
  * Run one attempt. A job with `tenantScope = 'database'` runs inside its verified tenant's
  * database scope and sees only `tenantDatabase`, never the unscoped `database`.
@@ -366,7 +374,11 @@ async function runQueueJob(
 				}
 
 				try {
-					await handleAttempt(job, envelope, { ...scoped, services: registry.services }, execution);
+					const handled = job;
+
+					await jobExecution.run(true, () =>
+						handleAttempt(handled, envelope, { ...scoped, services: registry.services }, execution),
+					);
 				} catch (error) {
 					handlerFailed = true;
 					handlerError = error;

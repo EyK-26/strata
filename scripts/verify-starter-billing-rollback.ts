@@ -88,7 +88,7 @@ import {PersistenceError} from '#core/database/errors';
 import {getRouteInventory} from '#bootstrap/routePlan';
 import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
+const subscriptions=defineTable<{id:number;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','status']});
 const events=defineTable<{id:string;event_type:string},'id'>({name:'stripe_webhook_event',primaryKey:'id',columns:['id','event_type']});
 const tenants=defineTable<{id:number;slug:string;unrelated_marker:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug','unrelated_marker']});
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.billing-schema-inventory'}};

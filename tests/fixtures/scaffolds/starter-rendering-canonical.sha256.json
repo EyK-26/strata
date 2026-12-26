@@ -95,7 +95,7 @@
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
 			"AGENTS.md": "2b92ff42d9d148d31733fe8f7b0b757daba3837e55a91f405cd3c81db9b2c002",
 			"Dockerfile": "96b17950f97dd6e52d372e109d62c782aba3d40ee9feff982363db89876a0ab5",
-			"README.md": "24280f4fc71f4f3613738586967e64efd511c78c109ebb218001056daab1e7f9",
+			"README.md": "313a7b5caaee5369f8badeaf038ae3cf4f02a41adeef4f7bde4fff8a2d35d369",
 			"db/ensure-postgres-app-role.sql": "37e782d5f9abdbf3bd8550d6c6a4f41a354df41d70b80d14e0b37a1bb23ebb23",
 			"docker-compose.yml": "ccfb14c7fc0ac9c207a7a18db2900f70bdbfcb575f29d4dc9202b1789a393ce7",
 			"package.json": "4c164ecce6691f0f989506f159502d92d8469eeb747bd0a5822fa96bc6f32ce1",

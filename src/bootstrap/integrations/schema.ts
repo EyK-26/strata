@@ -4,11 +4,7 @@
  */
 import type { Migration } from '#core/database/migrations/types';
 import { Schema } from '#core/database/schema/index';
-import {
-	enableTenantRlsSql,
-	type PostgresRuntimeGrants,
-	tenantIsolationPolicy,
-} from '#core/tenant/enableTenantRls';
+import { enableTenantRlsSql, type PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
 
 export interface IntegrationMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspace columns and forced row-level security. */
@@ -17,7 +13,8 @@ export interface IntegrationMigrationOptions {
 
 /** Runtime-role privileges of these tables under RLS, applied while the integration is on. */
 export const BILLING_RUNTIME_GRANTS: PostgresRuntimeGrants = Object.freeze({
-	stripe_customer_workspace: { privileges: ['SELECT'], forced: true },
+	// A link is written once: only the operations login moves it.
+	stripe_customer: { privileges: ['SELECT', 'INSERT'], forced: true },
 	// Stripe event ids are globally unique, with a forced workspace write policy.
 	stripe_webhook_event: { privileges: ['INSERT'], forced: true },
 	subscription: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
@@ -28,43 +25,57 @@ export const WEBHOOK_RUNTIME_GRANTS: PostgresRuntimeGrants = Object.freeze({
 	webhooks: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
 });
 
+/** A deleted owner takes its link and its subscriptions with it. */
 export function createBillingSchemaMigration(
 	name: string,
 	{ rls = false }: IntegrationMigrationOptions = {},
 ): Migration {
-	const tenantColumn = rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : '';
+	const tenantColumn = rls
+		? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,'
+		: '';
+
+	const owner = rls
+		? 'tenant_id INTEGER NOT NULL UNIQUE REFERENCES tenant(id) ON DELETE CASCADE,\n    UNIQUE (stripe_customer_id, tenant_id)'
+		: 'user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE';
+
+	// Under RLS the key carries the workspace, so a subscription cannot name another's customer.
+	const customer = rls ? 'stripe_customer_id, tenant_id' : 'stripe_customer_id';
 
 	const up = [
+		`CREATE TABLE stripe_customer (
+    stripe_customer_id TEXT PRIMARY KEY CHECK (stripe_customer_id ~ '^cus_[A-Za-z0-9]+$'),
+    ${owner}
+  )`,
 		`CREATE TABLE subscription (
     id SERIAL PRIMARY KEY,${tenantColumn}
+    stripe_customer_id TEXT NOT NULL,
     stripe_subscription_id TEXT UNIQUE NOT NULL,
-    plan TEXT NOT NULL DEFAULT 'free',
+    stripe_price_ids JSONB NOT NULL DEFAULT '[]',
     status TEXT NOT NULL,
     stripe_event_time TIMESTAMPTZ NOT NULL,
     current_period_end TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (${customer}) REFERENCES stripe_customer (${customer}) ON UPDATE CASCADE ON DELETE CASCADE
   )`,
+		`CREATE INDEX subscription_customer_lookup ON subscription (stripe_customer_id)`,
 		`CREATE TABLE stripe_webhook_event (
     id TEXT PRIMARY KEY,${tenantColumn}
+    stripe_customer_id TEXT NOT NULL,
     event_type TEXT NOT NULL,
-    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (${customer}) REFERENCES stripe_customer (${customer}) ON UPDATE CASCADE ON DELETE CASCADE
   )`,
+		`CREATE INDEX stripe_webhook_event_customer_lookup ON stripe_webhook_event (stripe_customer_id)`,
 	];
 
 	if (rls) {
 		up.push(
-			'CREATE INDEX subscription_workspace_lookup ON subscription (tenant_id, stripe_event_time DESC, id DESC)',
+			enableTenantRlsSql('stripe_customer'),
+			// The webhook finds the one customer it names before it has a workspace.
+			'CREATE POLICY stripe_customer_lookup ON stripe_customer FOR SELECT USING (stripe_customer_id = app_bypass_identifier())',
 			enableTenantRlsSql('subscription'),
 			enableTenantRlsSql('stripe_webhook_event'),
-			`CREATE TABLE stripe_customer_workspace (
-    tenant_id INTEGER PRIMARY KEY REFERENCES tenant(id),
-    stripe_customer_id TEXT NOT NULL UNIQUE CHECK (stripe_customer_id ~ '^cus_[A-Za-z0-9]+$')
-  )`,
-			tenantIsolationPolicy(
-				'stripe_customer_workspace',
-				'tenant_id = app_current_tenant_id() OR stripe_customer_id = app_bypass_identifier()',
-			),
 		);
 	}
 
@@ -79,10 +90,7 @@ export function createBillingSchemaMigration(
 			await Schema.run(db, (schema) => {
 				schema.dropIfEmpty('stripe_webhook_event', context);
 				schema.dropIfEmpty('subscription', context);
-
-				if (rls) {
-					schema.dropIfEmpty('stripe_customer_workspace', context);
-				}
+				schema.dropIfEmpty('stripe_customer', context);
 			});
 		},
 	};

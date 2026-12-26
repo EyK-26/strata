@@ -304,6 +304,18 @@ async function main(): Promise<void> {
 				data: { object: { id: subscription, customer: 'cus_smoke', status: 'active' } },
 			});
 
+		// The webhook applies events of linked customers alone.
+		const owners = new SQL({ url: database.url, max: 1 });
+
+		try {
+			await owners`INSERT INTO users (name, email, email_lookup, password)
+				VALUES ('Smoke', 'smoke@example.test', 'smoke@example.test', 'unused')`;
+			await owners`INSERT INTO stripe_customer (stripe_customer_id, user_id)
+				SELECT 'cus_smoke', id FROM users WHERE email_lookup = 'smoke@example.test'`;
+		} finally {
+			await owners.close();
+		}
+
 		const rawBody = subscriptionEvent('evt_smoke', 'sub_smoke');
 
 		const stripe = await fetch(`${origin}/billing/webhooks/stripe`, {

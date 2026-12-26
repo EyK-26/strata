@@ -77,7 +77,7 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	strata_encryption_rotation: ' | ',
 	strata_outbox_delivery: 'SELECT,INSERT | ',
 	strata_outbox_event: 'SELECT,INSERT | ',
-	stripe_customer_workspace: 'SELECT | ',
+	stripe_customer: 'SELECT,INSERT | ',
 	stripe_webhook_event: 'INSERT | ',
 	subscription: 'SELECT,INSERT,UPDATE | subscription_id_seq:USAGE,SELECT',
 	tenant: ' | tenant_id_seq:',

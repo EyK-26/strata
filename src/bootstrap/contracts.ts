@@ -29,6 +29,8 @@ interface ModuleServices {
 	readonly outbox: Readonly<Pick<import('#core/events/outbox/index').SqlOutbox, 'publish'>>;
 	/** The URL of a named route of this application. */
 	readonly url: import('./router/types').UrlFor;
+	/** Stripe customers and subscriptions, with `billing` in `defineApplication`. */
+	readonly billing: import('./integrations/billingService').BillingService;
 	/** A framework service, or one the application declares in `providers`. */
 	resolve<T>(token: import('#core/contracts/token').ServiceToken<T>): T;
 }

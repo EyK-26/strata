@@ -8,7 +8,7 @@ import {
 } from '#core/contracts/serviceTokens';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 
-import { OUTBOX_TOKEN, URL_TOKEN } from './applicationTokens';
+import { BILLING_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from './applicationTokens';
 import type { AppDependencies, ModuleServices } from './contracts';
 import { routeUrls } from './router/registry';
 import type { UrlFor } from './router/types';
@@ -60,6 +60,9 @@ export function servicesOver(
 		},
 		get url() {
 			return local.url();
+		},
+		get billing() {
+			return resolve(BILLING_TOKEN);
 		},
 	});
 }

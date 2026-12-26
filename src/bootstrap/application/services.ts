@@ -63,6 +63,7 @@ import {
 	QUEUE_TOKEN,
 } from '../config';
 import { createEventBindings } from '../events';
+import { type BillingService, createBillingService } from '../integrations/billingService';
 import { withApplicationModelScope } from '../modelInvocation';
 import { registerDefaultJobs, registerJobs, SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
@@ -245,6 +246,7 @@ export function createApplicationServices(
 		storage?: StorageDriver;
 		/** Which integrations `defineApplication` switched on. */
 		billing?: boolean;
+		plans?: Readonly<Record<string, string>>;
 		webhooks?: boolean;
 	}> = {},
 ): readonly ServiceDeclaration[] {
@@ -310,6 +312,12 @@ export function createApplicationServices(
 		valueService(
 			BILLING_TOKEN,
 			Object.freeze({
+				...createBillingService({
+					enabled: options.billing === true,
+					rls: env.TENANCY_DRIVER === 'rls',
+					plans: options.plans,
+					invoke,
+				}),
 				enabled: options.billing === true,
 				stripeSecret: env.STRIPE_WEBHOOK_SECRET?.trim() ?? '',
 			}),
@@ -381,7 +389,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	queue: ApplicationQueue['capabilities'];
 	queueServices: QueueServices;
 	events: import('#core/events/index').EventDispatcher;
-	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
+	billing: Readonly<BillingService & { enabled: boolean; stripeSecret: string }>;
 	webhooks: OutboundWebhooks;
 	storage: Storage;
 	registry: JobRegistry;

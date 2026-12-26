@@ -42,15 +42,16 @@ GRANT SELECT (id, slug, status) ON public.tenant TO shop_operations;
 
 Add what you use:
 
-| For                                  | Grant to `shop_operations`                                                                                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed jobs                          | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                       |
-| Durable events                       | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                         |
-| `outbox:prune`                       | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                             |
-| [Audit export](audit.md)             | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                          |
-| `workspace:create`                   | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`                                                                                                        |
-| First administrator                  | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships` |
-| [Encryption rotation](encryption.md) | `SELECT, INSERT, UPDATE ON strata_encryption_rotation`; `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, mfa_secret) ON users`                         |
+| For                                   | Grant to `shop_operations`                                                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed jobs                           | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                       |
+| Durable events                        | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                         |
+| `outbox:prune`                        | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                             |
+| [Billing](billing.md), to move a link | `SELECT, UPDATE ON stripe_customer`                                                                                                                                 |
+| [Audit export](audit.md)              | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                          |
+| `workspace:create`                    | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`                                                                                                        |
+| First administrator                   | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships` |
+| [Encryption rotation](encryption.md)  | `SELECT, INSERT, UPDATE ON strata_encryption_rotation`; `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, mfa_secret) ON users`                         |
 
 Grant again after you recreate a table. `bun strata doctor` warns when a failed-job grant is missing; a refused command names the table and login.
 

@@ -12,7 +12,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	application: {
 		values: 'bootApplication defineApplication serveApplication',
 		types:
-			'ApplicationDefinition AppModule BootstrappedApp ModuleServices NamedCommand SeedContext',
+			'ApplicationDefinition AppModule BillingSubscription BootstrappedApp ModuleServices NamedCommand SeedContext',
 	},
 	auth: {
 		values:

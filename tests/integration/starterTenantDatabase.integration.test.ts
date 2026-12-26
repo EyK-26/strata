@@ -106,9 +106,9 @@ postgresAdminTest(
 			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
 			INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active');
             INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
-			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
-			INSERT INTO subscription(id,tenant_id,stripe_subscription_id,status,stripe_event_time) VALUES(1,1,'sub_first','active',NOW()),(2,2,'sub_second','active',NOW());
-			INSERT INTO stripe_customer_workspace(tenant_id,stripe_customer_id) VALUES(1,'cus_first'),(2,'cus_second');
+			INSERT INTO stripe_customer(tenant_id,stripe_customer_id) VALUES(1,'cus_first'),(2,'cus_second');
+			INSERT INTO stripe_webhook_event(id,event_type,tenant_id,stripe_customer_id) VALUES('other','subscription',2,'cus_second');
+			INSERT INTO subscription(id,tenant_id,stripe_customer_id,stripe_subscription_id,status,stripe_event_time) VALUES(1,1,'cus_first','sub_first','active',NOW()),(2,2,'cus_second','sub_second','active',NOW());
 			INSERT INTO webhooks(tenant_id,url,events,secret) VALUES(1,'https://hooks.example.test/','*','fixture'),(2,'https://other.example.test/','*','other');
 			INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'created','request');
 			INSERT INTO sessions(id,user_id) VALUES('tenant-two',2);
@@ -161,7 +161,7 @@ postgresAdminTest(
 					['auth_passkey_challenges', 'user_id', 2],
 					['audit_log', 'tenant_id', 2],
 					['subscription', 'tenant_id', 2],
-					['stripe_customer_workspace', 'tenant_id', 2],
+					['stripe_customer', 'tenant_id', 2],
 					['webhooks', 'tenant_id', 2],
 					['strata_outbox_event', 'id', 'other'],
 					['strata_outbox_delivery', 'event_id', 'other'],
@@ -183,7 +183,9 @@ postgresAdminTest(
 				expect(await sql.unsafe('SELECT status FROM strata_outbox_delivery')).toEqual([
 					{ status: 'pending' },
 				]);
-				expect(await sql.unsafe('SELECT plan FROM subscription')).toEqual([{ plan: 'free' }]);
+				expect(await sql.unsafe('SELECT stripe_subscription_id FROM subscription')).toEqual([
+					{ stripe_subscription_id: 'sub_first' },
+				]);
 				expect(await sql.unsafe('SELECT name FROM framework_migrations')).toEqual([
 					{ name: '0002_account_schema' },
 				]);
@@ -202,7 +204,7 @@ postgresAdminTest(
 				] as const) {
 					expect(
 						await sql.unsafe(
-							"INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES($1,'invoice.paid',1) ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
+							"INSERT INTO stripe_webhook_event(id,event_type,tenant_id,stripe_customer_id) VALUES($1,'invoice.paid',1,'cus_first') ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
 							[id],
 						),
 					).toEqual([...expected]);
@@ -256,11 +258,11 @@ postgresAdminTest(
 
 			expect(
 				await inTenant((sql) =>
-					sql.unsafe("UPDATE subscription SET plan='private' WHERE tenant_id=2 RETURNING id"),
+					sql.unsafe("UPDATE subscription SET status='private' WHERE tenant_id=2 RETURNING id"),
 				),
 			).toEqual([]);
-			expect(await operations.unsafe('SELECT plan FROM subscription WHERE tenant_id=2')).toEqual([
-				{ plan: 'free' },
+			expect(await operations.unsafe('SELECT status FROM subscription WHERE tenant_id=2')).toEqual([
+				{ status: 'active' },
 			]);
 			await expect(f.runtime.unsafe("SELECT nextval('failed_job_id_seq')")).rejects.toMatchObject({
 				errno: '42501',

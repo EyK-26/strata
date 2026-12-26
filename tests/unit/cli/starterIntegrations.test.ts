@@ -219,9 +219,7 @@ describe('create-strata integration extras', () => {
 
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-			expect(readme.includes('verifies the Stripe signature before it resolves')).toBe(
-				billing === true,
-			);
+			expect(readme.includes('services.billing.linkCustomer')).toBe(billing === true);
 		},
 	);
 });

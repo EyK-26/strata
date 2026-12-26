@@ -298,8 +298,11 @@ test.each(['none', 'rls'] as const)(
 					expect((await call(`${list}/0`, { token, ...remove })).status).toBe(400);
 					expect((await call(one, { token, ...remove })).status).toBe(204);
 
-					// Without workspaces the event needs no customer link.
 					if (!rls) {
+						await fixture.admin.unsafe(
+							`INSERT INTO stripe_customer (stripe_customer_id, user_id) SELECT 'cus_1', min(id) FROM users`,
+						);
+
 						const send = async (type: string) => {
 							const body = JSON.stringify({
 								id: `evt_${type.replaceAll(/[^a-z]/gu, '')}`,
@@ -332,7 +335,7 @@ test.each(['none', 'rls'] as const)(
 						});
 						expect(JSON.parse((await call(subscription, { token })).text)).toMatchObject({
 							status: 'active',
-							stripe_subscription_id: 'sub_1',
+							stripeSubscriptionId: 'sub_1',
 						});
 					}
 				} finally {

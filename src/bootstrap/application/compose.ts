@@ -1411,6 +1411,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								logging,
 								storage: drivers.storage,
 								billing: integrations.billing,
+								plans: integrations.plans,
 								webhooks: integrations.webhooks,
 							}),
 							...createHealthProbeBindings({

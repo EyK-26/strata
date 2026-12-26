@@ -45,7 +45,7 @@ const EXTRA_CHOICES = [
 	{ value: 'oauthGithub', label: 'oauth-github: GitHub cookie login at /auth/github' },
 	{ value: 'oidc', label: 'oidc: OIDC cookie login at /auth/oidc (PKCE cookie)' },
 	{ value: 'saml', label: 'saml: SAML cookie login at /auth/saml (HTTPS outside loopback)' },
-	{ value: 'billing', label: 'billing: Stripe webhook stub + GET /api/v1/billing/subscription' },
+	{ value: 'billing', label: 'billing: Stripe subscriptions + GET /api/v1/billing/subscription' },
 	{ value: 'webhooks', label: 'webhooks: outbound event delivery (webhook.dispatch)' },
 ] as const;
 

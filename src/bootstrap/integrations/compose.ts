@@ -1,5 +1,5 @@
 import type { AppRouteDeclarations } from '#core/contracts/di';
-import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
+import { LOGGER_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 /**
  * What `billing` and `webhooks` in `defineApplication` add to an application: routes, the durable
  * listener, the delivery job and the runtime grants of their tables.
@@ -19,10 +19,28 @@ import { BILLING_RUNTIME_GRANTS, WEBHOOK_RUNTIME_GRANTS } from './schema';
 import { webhookListener, webhookRoutes } from './webhookRoutes';
 
 export interface IntegrationSelection {
-	/** Stripe subscription sync. An object switches it on and takes the app's event handler. */
+	/** Stripe subscription sync. An object switches it on: its plans and event handler. */
 	readonly billing?: boolean | BillingOptions;
 	/** Outbound webhooks: subscription management and durable delivery. */
 	readonly webhooks?: boolean;
+}
+
+function isPlainObject(value: unknown): value is object {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		[Object.prototype, null].includes(Object.getPrototypeOf(value))
+	);
+}
+
+/** Stripe price ids to plan names. */
+function isPlans(value: unknown): boolean {
+	return (
+		isPlainObject(value) &&
+		Object.entries(value).every(
+			([price, plan]) => /^\S{1,255}$/u.test(price) && typeof plan === 'string' && plan.trim(),
+		)
+	);
 }
 
 export function composeIntegrations(
@@ -33,10 +51,11 @@ export function composeIntegrations(
 		typeof billing !== 'boolean' &&
 		(typeof billing !== 'object' ||
 			billing === null ||
-			Object.keys(billing).some((key) => key !== 'onEvent') ||
+			Object.keys(billing).some((key) => key !== 'onEvent' && key !== 'plans') ||
+			(billing.plans !== undefined && !isPlans(billing.plans)) ||
 			(billing.onEvent !== undefined && typeof billing.onEvent !== 'function'))
 	) {
-		throw bootRefusal('defineApplication: "billing" must be true, false or { onEvent }.');
+		throw bootRefusal('defineApplication: "billing" must be true, false or { plans, onEvent }.');
 	}
 
 	if (typeof webhooks !== 'boolean') {
@@ -47,12 +66,15 @@ export function composeIntegrations(
 
 	const onEvent = typeof billing === 'object' ? billing.onEvent : undefined;
 
+	const plans = typeof billing === 'object' ? Object.freeze({ ...billing.plans }) : undefined;
+
 	const listeners: readonly DurableListener[] = webhooks ? [webhookListener] : [];
 
 	const jobs: readonly JobManifestEntry[] = webhooks ? [DispatchOutboundWebhookJob] : [];
 
 	return Object.freeze({
 		billing: billing !== false,
+		plans,
 		webhooks,
 		listeners,
 		jobs,
@@ -68,6 +90,8 @@ export function composeIntegrations(
 
 			const kernel = createHttpKernel(dependencies);
 
+			const logger = () => dependencies.container.resolve(LOGGER_TOKEN);
+
 			return composeRouteMaps(
 				...(billing === false
 					? []
@@ -76,8 +100,11 @@ export function composeIntegrations(
 								name: 'billing routes',
 								routes: billingRoutes(kernel, {
 									rls,
+									plans,
 									onEvent,
+									billing: dependencies.container.resolve(BILLING_TOKEN),
 									secret: dependencies.container.resolve(BILLING_TOKEN).stripeSecret,
+									warn: (message) => logger().warn(message),
 								}),
 							},
 						]),

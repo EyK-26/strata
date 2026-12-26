@@ -25,7 +25,7 @@ const FEATURES: ReadonlyArray<readonly [feature: string, factory: Factory, table
 	[
 		'billing',
 		migrations.createBillingSchemaMigration,
-		'stripe_customer_workspace stripe_webhook_event subscription',
+		'stripe_customer stripe_webhook_event subscription',
 	],
 	['webhooks', migrations.createWebhooksSchemaMigration, 'webhook_deliveries webhooks'],
 	[

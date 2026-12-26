@@ -15,6 +15,13 @@ import type {
 } from '../persistenceContracts';
 import type { HttpRouteContract } from '../routeContract';
 
+import {
+	type BillingService,
+	ENTITLED_STATUSES,
+	STRIPE_CUSTOMER_ID,
+	type SubscriptionStatus,
+} from './billingService';
+
 export interface StripeWebhookEvent {
 	readonly id: string;
 	readonly type: string;
@@ -23,9 +30,11 @@ export interface StripeWebhookEvent {
 }
 
 export interface BillingOptions {
+	/** Your Stripe price ids and the plan each one gives. */
+	readonly plans?: Readonly<Record<string, string>>;
 	/**
 	 * Runs for each new subscription event after the framework has stored the subscription, in
-	 * the same transaction and workspace: map Stripe prices to your plans here.
+	 * the same transaction and workspace: do the application's own work here.
 	 */
 	readonly onEvent?: (event: StripeWebhookEvent, ports: BusinessRequestPorts) => Promise<void>;
 }
@@ -36,7 +45,7 @@ const SUBSCRIPTION_EVENTS = [
 	'customer.subscription.deleted',
 ];
 
-const SUBSCRIPTION_STATUSES = [
+const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = [
 	'incomplete',
 	'incomplete_expired',
 	'trialing',
@@ -99,18 +108,32 @@ export function readStripeEvent(body: string): StripeWebhookEvent {
 	};
 }
 
+function knownStatus(value: unknown): value is SubscriptionStatus {
+	return SUBSCRIPTION_STATUSES.some((status) => status === value);
+}
+
+/** The price and period of each item; Stripe API versions put the period on either level. */
+function subscriptionItems(value: unknown) {
+	const data: unknown = record(value) ? value.data : undefined;
+
+	return (Array.isArray(data) ? data : []).flatMap((item: unknown) =>
+		record(item) && record(item.price) && typeof item.price.id === 'string'
+			? [{ price: item.price.id, periodEnd: item.current_period_end }]
+			: [],
+	);
+}
+
 export function readStripeSubscription(event: StripeWebhookEvent) {
 	if (!SUBSCRIPTION_EVENTS.includes(event.type)) {
 		return null;
 	}
 
-	const { id, customer, status, current_period_end: periodEnd } = event.data.object;
+	const { id, customer, status, current_period_end: periodEnd, items } = event.data.object;
 
 	if (
 		!stripeId(id, /^sub_[A-Za-z0-9]+$/u) ||
-		!stripeId(customer, /^cus_[A-Za-z0-9]+$/u) ||
-		typeof status !== 'string' ||
-		!SUBSCRIPTION_STATUSES.includes(status)
+		!stripeId(customer, STRIPE_CUSTOMER_ID) ||
+		!knownStatus(status)
 	) {
 		throw new BadRequestError('Invalid Stripe subscription.');
 	}
@@ -120,37 +143,68 @@ export function readStripeSubscription(event: StripeWebhookEvent) {
 		customer,
 		status: event.type === 'customer.subscription.deleted' ? 'canceled' : status,
 		eventTime: new Date(event.created * 1000),
-		periodEnd: unixSeconds(periodEnd) ? new Date(periodEnd * 1000) : null,
+		periodEnd,
+		items: subscriptionItems(items),
 	};
 }
 
-/** Out-of-order deliveries never overwrite newer state, and a canceled subscription stays so. */
+/**
+ * Out-of-order deliveries never overwrite newer state, and a canceled subscription stays so.
+ * Returns the prices of a subscription that gives no plan because `plans` names none of them.
+ */
 async function storeSubscription(
 	event: StripeWebhookEvent,
+	subscription: NonNullable<ReturnType<typeof readStripeSubscription>>,
 	{ database, established }: BusinessRequestPorts,
 	rls: boolean,
-): Promise<void> {
-	const subscription = readStripeSubscription(event);
+	plans: ReadonlyMap<string, string>,
+): Promise<string | undefined> {
+	const { id, customer, status, eventTime, items } = subscription;
 
-	if (!subscription) {
-		return;
-	}
+	// An add-on beside the plan's price leaves the plan alone.
+	const item = items.find(({ price }) => plans.has(price)) ?? items[0];
 
-	const { id, status, eventTime, periodEnd } = subscription;
+	const entitled = ENTITLED_STATUSES.includes(status);
 
-	const values = [id, status, eventTime, periodEnd];
+	const periodEnd = [subscription.periodEnd, item?.periodEnd].find(unixSeconds);
 
-	await database.execute({
-		text: `INSERT INTO subscription (stripe_subscription_id, status, stripe_event_time, current_period_end${rls ? ', tenant_id' : ''})
-			VALUES ($1, $2, $3, $4${rls ? ', $5' : ''}) ON CONFLICT (stripe_subscription_id) DO UPDATE
-			SET status = EXCLUDED.status, stripe_event_time = EXCLUDED.stripe_event_time,
-				current_period_end = EXCLUDED.current_period_end, updated_at = NOW()
-			WHERE subscription.status <> 'canceled' AND (
-				subscription.stripe_event_time < EXCLUDED.stripe_event_time OR
-				(subscription.stripe_event_time = EXCLUDED.stripe_event_time AND EXCLUDED.status = 'canceled')
-			)`,
+	const values = [
+		id,
+		customer,
+		JSON.stringify(items.map(({ price }) => price)),
+		status,
+		eventTime,
+		periodEnd === undefined ? null : new Date(periodEnd * 1000),
+	];
+
+	// Stripe's clock has seconds: in a tie, the states a subscription starts in never win.
+	const first = event.type === 'customer.subscription.created';
+
+	const inserted = await database.execute({
+		text: `INSERT INTO subscription (stripe_subscription_id, stripe_customer_id, stripe_price_ids, status, stripe_event_time, current_period_end${rls ? ', tenant_id' : ''})
+			VALUES ($1, $2, $3::text::jsonb, $4, $5, $6${rls ? ', $7' : ''})
+			ON CONFLICT (stripe_subscription_id) DO NOTHING RETURNING 1 AS written`,
 		params: rls ? [...values, established.tenant.id] : values,
 	});
+
+	// A separate update, because an upsert fails on a row that row-level security hides.
+	const written =
+		inserted.length > 0
+			? inserted
+			: await database.execute({
+					text: `UPDATE subscription
+						SET stripe_price_ids = $3::text::jsonb, status = $4, stripe_event_time = $5,
+							current_period_end = $6, updated_at = NOW()
+						WHERE stripe_subscription_id = $1 AND stripe_customer_id = $2 AND status <> 'canceled'
+							AND (stripe_event_time < $5 OR
+								(stripe_event_time = $5 AND ${first ? 'FALSE' : "$4 <> 'incomplete'"}))
+						RETURNING 1 AS written`,
+					params: values,
+				});
+
+	if (written.length > 0 && entitled && !(item && plans.has(item.price))) {
+		return items.map(({ price }) => price).join(', ') || '(none)';
+	}
 }
 
 const webhookDocument: HttpRouteContract = {
@@ -201,14 +255,53 @@ const webhookDocument: HttpRouteContract = {
 		},
 		400: { description: 'Invalid Stripe event' },
 		401: { description: 'Missing or invalid Stripe signature' },
+		409: { description: 'Stripe customer is not linked' },
 		503: { description: 'Stripe webhook unavailable' },
+	},
+};
+
+const subscriptionDocument: HttpRouteContract = {
+	summary: 'Read your billing subscription',
+	responses: {
+		200: {
+			description: 'The subscription, or the free plan',
+			content: {
+				'application/json': {
+					schema: {
+						type: 'object',
+						required: ['plan', 'status', 'periodEnd', 'stripeSubscriptionId'],
+						properties: {
+							plan: { type: 'string' },
+							status: { type: 'string', enum: ['none', ...SUBSCRIPTION_STATUSES] },
+							periodEnd: { type: ['string', 'null'], format: 'date-time' },
+							stripeSubscriptionId: { type: ['string', 'null'] },
+						},
+					},
+				},
+			},
+		},
 	},
 };
 
 export function billingRoutes(
 	kernel: HttpKernel,
-	{ rls, secret, onEvent }: BillingOptions & { readonly rls: boolean; readonly secret: string },
+	{
+		rls,
+		secret,
+		plans = {},
+		onEvent,
+		billing,
+		warn,
+	}: BillingOptions & {
+		readonly rls: boolean;
+		readonly secret: string;
+		readonly billing: BillingService;
+		readonly warn: (message: string) => void;
+	},
 ): AppRouteMap {
+	// A map of the own keys, so a price such as `constructor` names no plan.
+	const planByPrice: ReadonlyMap<string, string> = new Map(Object.entries(plans));
+
 	/** The workspace is the one linked to the customer of a correctly signed event. */
 	const verifiedTenant: VerifiedTenantResolver = async (request, ports) => {
 		if (!secret) {
@@ -225,57 +318,69 @@ export function billingRoutes(
 			return jsonResponse({ received: true, ignored: true });
 		}
 
-		if (!rls) {
-			return 1;
-		}
+		const lookup = {
+			text: `SELECT ${rls ? 'tenant_id' : '1 AS tenant_id'} FROM stripe_customer WHERE stripe_customer_id = $1`,
+			params: [subscription.customer],
+		};
 
-		const [workspace] = await ports.policy.run(
-			ports.database,
-			{ kind: 'identifier', identifier: subscription.customer },
-			(database) =>
-				database.execute<{ tenant_id: number }>({
-					text: 'SELECT tenant_id FROM stripe_customer_workspace WHERE stripe_customer_id = $1',
-					params: [subscription.customer],
-				}),
-		);
+		const [linked] = rls
+			? await ports.policy.run(
+					ports.database,
+					{ kind: 'identifier', identifier: subscription.customer },
+					(database) => database.execute<{ tenant_id: number }>(lookup),
+				)
+			: await ports.database.execute<{ tenant_id: number }>(lookup);
 
-		return (
-			workspace?.tenant_id ?? refusalResponse(409, 'Stripe customer is not linked to a workspace.')
-		);
+		return linked?.tenant_id ?? refusalResponse(409, 'Stripe customer is not linked.');
 	};
 
 	const controller: Record<'stripeWebhook' | 'subscription', BusinessRouteHandler> = {
 		stripeWebhook: async (request, ports) => {
 			const event = readStripeEvent(await request.text());
 
-			const applied = await ports.database.transaction(async (database) => {
+			const subscription = readStripeSubscription(event);
+
+			// The tenant resolver answered every other event already.
+			if (!subscription) {
+				return jsonResponse({ received: true, ignored: true });
+			}
+
+			const { applied, unmapped } = await ports.database.transaction(async (database) => {
 				const recorded = await database.execute<{ recorded: number }>({
-					text: `INSERT INTO stripe_webhook_event (id, event_type${rls ? ', tenant_id' : ''}) VALUES ($1, $2${rls ? ', $3' : ''}) ON CONFLICT DO NOTHING RETURNING 1 AS recorded`,
-					params: rls
-						? [event.id, event.type, ports.established.tenant.id]
-						: [event.id, event.type],
+					text: `INSERT INTO stripe_webhook_event (id, event_type, stripe_customer_id${rls ? ', tenant_id' : ''}) VALUES ($1, $2, $3${rls ? ', $4' : ''}) ON CONFLICT DO NOTHING RETURNING 1 AS recorded`,
+					params: [
+						event.id,
+						event.type,
+						subscription.customer,
+						...(rls ? [ports.established.tenant.id] : []),
+					],
 				});
 
 				if (recorded.length === 0) {
-					return false;
+					return { applied: false, unmapped: undefined };
 				}
 
-				await storeSubscription(event, { ...ports, database }, rls);
+				const unmapped = await storeSubscription(
+					event,
+					subscription,
+					{ ...ports, database },
+					rls,
+					planByPrice,
+				);
+
 				await onEvent?.(event, { ...ports, database });
 
-				return true;
+				return { applied: true, unmapped };
 			});
+
+			// Said once the event is stored: a rolled back delivery comes again.
+			if (unmapped !== undefined) {
+				warn(`No price in billing.plans among ${unmapped}: the subscription gives plan "free".`);
+			}
 
 			return jsonResponse({ received: true, duplicate: !applied, id: event.id, type: event.type });
 		},
-		subscription: async (_request, ports) => {
-			const [row] = await ports.database.execute<Record<string, unknown>>({
-				text: `SELECT plan, status, stripe_subscription_id, current_period_end FROM subscription${rls ? ' WHERE tenant_id = $1' : ''} ORDER BY (status = 'canceled'), stripe_event_time DESC, id DESC LIMIT 1`,
-				params: rls ? [ports.established.tenant.id] : [],
-			});
-
-			return jsonResponse(row ?? { plan: 'free', status: 'none' });
-		},
+		subscription: async () => jsonResponse(await billing.subscription()),
 	};
 
 	return {
@@ -290,15 +395,7 @@ export function billingRoutes(
 			GET: kernel.route(controller.subscription, {
 				auth: 'required',
 				tokenAbility: 'billing:read',
-				openApi: {
-					summary: 'Read the billing subscription',
-					responses: {
-						200: {
-							description: 'Current subscription or free plan',
-							content: { 'application/json': { schema: { type: 'object' } } },
-						},
-					},
-				},
+				openApi: subscriptionDocument,
 			}),
 		},
 	};

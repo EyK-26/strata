@@ -148,8 +148,8 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (layers.extras.billing) {
 		rows.push(
-			"| `POST` | `/billing/webhooks/stripe` | Declares `csrf: 'exempt'` and verifies the Stripe signature before it resolves the linked workspace and applies subscription events once. Map Stripe prices to plans with `billing: { onEvent }` in `src/app.ts`. |",
-			'| `GET` | `/api/v1/billing/subscription` | Current tenant (or first) subscription row. |',
+			"| `POST` | `/billing/webhooks/stripe` | Declares `csrf: 'exempt'` and verifies the Stripe signature and applies each subscription event of a linked customer once. Name the plan of each Stripe price with `billing: { plans }` in `src/app.ts`. |",
+			"| `GET` | `/api/v1/billing/subscription` | The caller's plan and status. |",
 		);
 	}
 
@@ -263,7 +263,7 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 			? '- SCIM provisioning at `/scim/v2`: set `SCIM_TENANT_TOKENS` or `SCIM_BEARER_TOKEN`.'
 			: null,
 		extras.billing
-			? '- Stripe billing: set `STRIPE_WEBHOOK_SECRET` and send subscription events to `POST /billing/webhooks/stripe`. The framework verifies the Stripe signature before it resolves the linked workspace. Map prices to plans with `billing: { onEvent }` in `src/app.ts`.'
+			? '- Stripe billing: set `STRIPE_WEBHOOK_SECRET` and send subscription events to `POST /billing/webhooks/stripe`. Link each customer with `services.billing.linkCustomer`, name the plan of each price with `billing: { plans }` in `src/app.ts`, and gate features with `services.billing.subscription()`.'
 			: null,
 		extras.webhooks
 			? '- Outbound webhooks at `/api/v1/webhooks`: publish `webhook.publish` with `{ event, data }` in your business transaction and run `bun run outbox:work`.'
