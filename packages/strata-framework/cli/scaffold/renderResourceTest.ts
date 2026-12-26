@@ -403,8 +403,11 @@ ${setUp(['values', param])}  const elsewhere = await app.workspace();
   // ${allow === 'admins' ? 'An administrator' : 'A user'}, but of another workspace.
   const outsider = app.actingAs(await app.user({ ${allow === 'admins' ? 'role: "admin", ' : ''}workspace: elsewhere }));
 
-  (await outsider.get(${route('index')})).assertForbidden();
-  (await outsider.post(${route('store')}, values)).assertForbidden();
+  // To this workspace: with subdomains, the outsider's client would send to their own.
+  const here = { headers: { host: "test.local" } };
+
+  (await outsider.get(${route('index')}, here)).assertForbidden();
+  (await outsider.post(${route('store')}, values, here)).assertForbidden();
 });
 
 test("a record of another workspace is not found", async () => {

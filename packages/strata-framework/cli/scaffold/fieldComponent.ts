@@ -34,8 +34,8 @@ export function Field<Fields extends object>({
   return (
     <div className="auth-field">
       {type !== "checkbox" && text}
-      {shown && <span id={shown} className="muted">{hint}</span>}
-      {error && <span id={form.errorId(name)} className="error" role="alert">{error}</span>}
+      {shown && <div id={shown} className="muted">{hint}</div>}
+      {error && <div id={form.errorId(name)} className="error" role="alert">{error}</div>}
       {type === "textarea" ? (
         <textarea {...control} />
       ) : type === "select" ? (

@@ -1,6 +1,7 @@
 import { currentAuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
-import { ForbiddenError } from '../errors/http';
+import { PolicyDeniedError } from '../auth/policy';
+import { policyRefusal } from '../errors/http';
 
 import type { Middleware } from './middleware';
 import { negotiatedErrorResponse } from './response';
@@ -20,7 +21,7 @@ function createAuthorizeMiddleware(
 		const user = currentAuthUser() ?? (await auth.resolve(request));
 
 		if (!(await gate.allows(resource, action, user))) {
-			const error = new ForbiddenError();
+			const error = policyRefusal(new PolicyDeniedError(user));
 
 			return negotiatedErrorResponse(error, request);
 		}

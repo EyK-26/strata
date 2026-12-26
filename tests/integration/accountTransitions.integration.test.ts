@@ -330,46 +330,38 @@ async function withAccounts(work: (fixture: Fixture) => Promise<void>, encryptEm
 	}, 'account_transitions');
 }
 
-test('email verification continues only the matching browser session', async () => {
+/** The ports of a request signed in as `id`; by default the account a link names. */
+function signedIn<P extends Pick<AccountRequestPorts, 'established'>>(
+	ports: P,
+	link: Request,
+	id = Number(new URL(link.url).searchParams.get('id')),
+): P {
+	const auth = { credentialSource: 'session' as const, user: { id, isActive: true } };
+
+	return { ...ports, established: { ...ports.established, auth } };
+}
+
+test('a verification link verifies for the signed-in account it names alone', async () => {
 	await withAccounts(async ({ run, register, browser, mailLink, account }) => {
 		const other = await register('other@example.test');
 
 		const flows = browser.workflows;
 
-		for (const [label, credentialSource, matches] of [
-			['same', 'session', true],
-			['other-account', 'session', false],
-			['token', 'bearer', false],
-		] as const) {
-			const target = await register(`${label}@example.test`);
+		const target = await register('target@example.test');
 
-			const user = label === 'other-account' ? other : target;
+		await run((ports) => flows.sendVerification(ports, request, target, { link: '/verify-email' }));
+		const link = new Request(mailLink().href);
 
-			await run((ports) =>
-				flows.sendVerification(ports, request, target, { link: '/verify-email' }),
-			);
-			const link = mailLink();
+		const verify = (id: number) =>
+			run((ports) => flows.verifyEmail(signedIn(ports, link, id), link));
 
-			const result = await run((ports) =>
-				flows.verifyEmail(
-					{
-						...ports,
-						established: {
-							...ports.established,
-							auth: { credentialSource, user: { ...user, isActive: true } },
-						},
-					},
-					new Request(link.href),
-				),
-			);
-
-			expect(result).toEqual({ status: 'verified', matchesBrowserSession: matches });
-			expect((await account(target.id)).email_verified_at).not.toBeNull();
-			expect((await account(other.id)).email_verified_at).toBeNull();
-			expect(await run((ports) => flows.verifyEmail(ports, new Request(link.href)))).toEqual({
-				status: 'invalid',
-			});
-		}
+		expect(await verify(other.id)).toEqual({ status: 'other-account' });
+		expect((await account(target.id)).email_verified_at).toBeNull();
+		expect(await verify(target.id)).toEqual({ status: 'verified' });
+		expect((await account(target.id)).email_verified_at).not.toBeNull();
+		expect((await account(other.id)).email_verified_at).toBeNull();
+		// The second click finds the address proven.
+		expect(await verify(target.id)).toEqual({ status: 'verified' });
 	});
 });
 
@@ -452,13 +444,13 @@ test('detailed registration atomically issues an identity credential and a verif
 			await admin.unsafe('SELECT tenant_id, user_id, role, status FROM workspace_memberships'),
 		).toEqual([{ tenant_id: 1, user_id: user.id, role: 'member', status: 'invited' }]);
 		await expect(
-			run((ports) => single.workflows.acceptWorkspaceInvitation(ports, user)),
+			run((ports) => single.workflows.acceptWorkspaceInvitation(ports, request, user)),
 		).rejects.toThrow('workspace application');
 		await expect(
-			run((ports) => flows.acceptWorkspaceInvitation(ports, { ...user, authVersion: 1 })),
+			run((ports) => flows.acceptWorkspaceInvitation(ports, request, { ...user, authVersion: 1 })),
 		).rejects.toBeInstanceOf(ConflictError);
 		await expect(
-			run((ports) => flows.acceptWorkspaceInvitation(ports, user)),
+			run((ports) => flows.acceptWorkspaceInvitation(ports, request, user)),
 		).rejects.toBeInstanceOf(ForbiddenError);
 
 		expect(mails.map((message) => message.to)).toEqual([email]);
@@ -469,13 +461,18 @@ test('detailed registration atomically issues an identity credential and a verif
 		// The signature is what the route checks: it holds in the mail's workspace alone.
 		expect(hasValidSignature(link, secret, { workspace: 1 })).toBe(true);
 		expect(hasValidSignature(link, secret, { workspace: 2 })).toBe(false);
-		expect(await run((ports) => flows.verifyEmail(ports, new Request(link.href)))).toEqual({
+		expect(
+			await run((ports) =>
+				flows.verifyEmail(signedIn(ports, new Request(link.href)), new Request(link.href)),
+			),
+		).toEqual({
 			status: 'verified',
-			matchesBrowserSession: false,
 		});
-		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, user), 2)).toBe(false);
-		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, user))).toBe(true);
-		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, user))).toBe(false);
+		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, request, user), 2)).toBe(
+			false,
+		);
+		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, request, user))).toBe(true);
+		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, request, user))).toBe(false);
 		expect(
 			await admin.unsafe('SELECT tenant_id, user_id, role, status FROM workspace_memberships'),
 		).toEqual([{ tenant_id: 1, user_id: user.id, role: 'member', status: 'active' }]);
@@ -549,9 +546,12 @@ test('email and password changes require current proof and retire only the affec
 		await run((ports) => flows.sendVerification(ports, request, user, { link: '/verify-email' }));
 		const firstVerification = new Request(mailLink().href);
 
-		expect(await run((ports) => flows.verifyEmail(ports, firstVerification))).toEqual({
+		expect(
+			await run((ports) =>
+				flows.verifyEmail(signedIn(ports, firstVerification), firstVerification),
+			),
+		).toEqual({
 			status: 'verified',
-			matchesBrowserSession: false,
 		});
 		const oldReset = await resetLink(fixture, email);
 
@@ -588,15 +588,9 @@ test('email and password changes require current proof and retire only the affec
 		).toEqual({ status: 'unconfirmed' });
 		expect(
 			await run((ports) =>
-				flows.changeEmail(ports, request, user, { ...input, newEmail: ' ACCOUNT@EXAMPLE.TEST ' }),
-			),
-		).toEqual({ status: 'unchanged' });
-		expect(
-			await run((ports) =>
 				flows.changeEmail(ports, request, user, { ...input, newEmail: otherEmail }),
 			),
 		).toEqual({ status: 'duplicate' });
-		expect(admission.refunds).toBe(before + 1);
 		expect(mails).toHaveLength(2);
 		expect(await account(user.id)).toMatchObject({
 			auth_version: 0,
@@ -610,6 +604,21 @@ test('email and password changes require current proof and retire only the affec
 		});
 
 		expect(await run((ports) => flows.changeEmail(ports, request, user, input))).toEqual({
+			status: 'pending',
+		});
+		expect(await account(user.id)).toMatchObject({
+			auth_version: 0,
+			email_verified_at: expect.any(Date),
+		});
+		expect(await run((ports) => browser.metadata(ports).authenticate(first.session))).toMatchObject(
+			{ user: { id: user.id } },
+		);
+		expect(mails.map((message) => message.to)).toEqual([email, email, changedEmail]);
+		// A mail counts as an attempt.
+		expect(admission.refunds).toBe(before);
+		const change = new Request(mailLink().href);
+
+		expect(await run((ports) => flows.verifyEmail(signedIn(ports, change), change))).toEqual({
 			status: 'changed',
 		});
 		const stored = await account(user.id);
@@ -619,7 +628,7 @@ test('email and password changes require current proof and retire only the affec
 		expect(stored).toMatchObject({
 			email_lookup: newColumns.email_lookup,
 			auth_version: 1,
-			email_verified_at: null,
+			email_verified_at: expect.any(Date),
 			session_valid_after: expect.any(Date),
 		});
 		expect(stored.email).not.toContain(changedEmail);
@@ -632,21 +641,18 @@ test('email and password changes require current proof and retire only the affec
 		});
 		expect(await admin.unsafe('SELECT user_id FROM api_tokens')).toEqual([{ user_id: other.id }]);
 		expect(await admin.unsafe('SELECT user_id FROM sessions')).toEqual([{ user_id: other.id }]);
-		expect(await admin.unsafe('SELECT purpose, consumed_at FROM auth_one_time_tokens')).toEqual([
-			{ purpose: 'email_verify', consumed_at: null },
-		]);
+		expect(await admin.unsafe('SELECT purpose FROM auth_one_time_tokens')).toEqual([]);
 		expect(
 			await run((ports) =>
 				flows.resetPassword(ports, new Request(oldReset.href), { email, password: 'Denied1!' }),
 			),
 		).toEqual({ status: 'invalid' });
-		expect(await run((ports) => flows.verifyEmail(ports, firstVerification))).toEqual({
+		expect(
+			await run((ports) =>
+				flows.verifyEmail(signedIn(ports, firstVerification), firstVerification),
+			),
+		).toEqual({
 			status: 'invalid',
-		});
-		expect(mails.map((message) => message.to)).toEqual([email, email, changedEmail]);
-		expect(await run((ports) => flows.verifyEmail(ports, new Request(mailLink().href)))).toEqual({
-			status: 'verified',
-			matchesBrowserSession: false,
 		});
 
 		const current = { ...user, authVersion: 1 };
@@ -688,9 +694,7 @@ test('email and password changes require current proof and retire only the affec
 		expect(await run((ports) => tokens.metadata(ports).authenticate(renewed.token))).toMatchObject({
 			user: null,
 		});
-		expect(await admin.unsafe('SELECT purpose FROM auth_one_time_tokens')).toEqual([
-			{ purpose: 'email_verify' },
-		]);
+		expect(await admin.unsafe('SELECT purpose FROM auth_one_time_tokens')).toEqual([]);
 		expect(
 			await run((ports) =>
 				flows.resetPassword(ports, new Request(pending.href), {
@@ -706,7 +710,7 @@ test('email and password changes require current proof and retire only the affec
 			await run((ports) => tokens.metadata(ports).authenticate(independent.token)),
 		).toMatchObject({ user: { id: other.id, authVersion: 0 } });
 		expect(events.filter((event) => String(event.event).startsWith('auth.account-'))).toEqual([
-			{ event: 'auth.account-email-change', outcome: 'success', mechanism: 'password' },
+			{ event: 'auth.account-email-change', outcome: 'success', mechanism: 'signed-link' },
 			{ event: 'auth.account-password-change', outcome: 'success', mechanism: 'password' },
 		]);
 	});
@@ -1126,9 +1130,36 @@ test('enterprise provisioning propagates database failures without creating a pa
 	});
 }, 30_000);
 
+test('a verification link whose stored address cannot be read is invalid', async () => {
+	await withAccounts(async ({ admin, run, register, browser, mailLink, account }) => {
+		const target = await register();
+
+		const flows = browser.workflows;
+
+		await run((ports) => flows.sendVerification(ports, request, target, { link: '/verify-email' }));
+		const link = new Request(mailLink().href);
+
+		for (const stored of ["left(email, -4) || 'AAAA'", 'NULL']) {
+			await admin.unsafe(`UPDATE auth_one_time_tokens SET email = ${stored}`);
+			expect(await run((ports) => flows.verifyEmail(signedIn(ports, link), link))).toEqual({
+				status: 'invalid',
+			});
+		}
+
+		expect((await account(target.id)).email_verified_at).toBeNull();
+		expect(await admin.unsafe('SELECT consumed_at FROM auth_one_time_tokens')).toEqual([
+			{ consumed_at: null },
+		]);
+	});
+}, 30_000);
+
 test('an email change keeps the lookup of a plain address in step', async () => {
-	await withAccounts(async ({ run, register, tokens, account }) => {
+	await withAccounts(async ({ admin, run, register, tokens, account }) => {
 		const user = await register();
+
+		await run((ports) =>
+			tokens.workflows.sendVerification(ports, request, user, { link: '/verify-email' }),
+		);
 
 		expect(
 			await run((ports) =>
@@ -1142,5 +1173,7 @@ test('an email change keeps the lookup of a plain address in step', async () => 
 			email: 'moved@example.test',
 			email_lookup: 'moved@example.test',
 		});
+		// A link mailed to the earlier address ends with it.
+		expect(await admin.unsafe('SELECT id FROM auth_one_time_tokens')).toEqual([]);
 	}, false);
 });

@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 
 import { AccountApiController } from '#bootstrap/auth/accountApiController';
+import type { createAccountInvitations } from '#bootstrap/auth/accountInvitations';
 import { type AccountViews, AccountWebController } from '#bootstrap/auth/accountWebController';
 import * as parsers from '#bootstrap/auth/accountWorkflows';
 import type { AccountFlows } from '#bootstrap/auth/accounts';
@@ -11,6 +12,7 @@ import type { AuthUser, CredentialSource } from '#core/auth/authContext';
 import { runWithEstablishedAuth } from '#core/auth/authReader';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { ConflictError, UnauthorizedError } from '#core/errors/http';
+import { pullFlash } from '#core/http/flashSession';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddleware';
 import { errorResponse } from '#core/http/response';
@@ -92,6 +94,8 @@ const view: AccountViews = {
 	},
 };
 
+type AccountInvitations = ReturnType<typeof createAccountInvitations>;
+
 function fixture(
 	workflows: Partial<AccountFlows> = {},
 	features: {
@@ -157,6 +161,7 @@ function fixture(
 				}),
 			}),
 		},
+		intendedUrl: { cookieName: 'intended', ttlSeconds: 600, production: false },
 		flash: { secret: verificationSecret, cookieName: 'flash', production: false },
 		workflows: {
 			signOut: async () => revokedCookie,
@@ -171,6 +176,9 @@ function fixture(
 			}),
 			rotateBrowserCsrf,
 			discardMfaProposal: () => 'proposal=; Max-Age=0',
+			// Open sign-up and no invitation link, unless a test says otherwise.
+			linkedInvitation: async () => undefined,
+			registration: async () => (features.required || features.registration === false ? null : {}),
 			...workflows,
 		} as AccountFlows,
 	};
@@ -178,9 +186,7 @@ function fixture(
 	return {
 		api: new AccountApiController(
 			accountServices,
-			features.cookie
-				? { browserLinks: true, workspaceProfile: true, emailVerification: true }
-				: {},
+			features.cookie ? { browserLinks: true, rls: true, emailVerification: true } : {},
 		),
 		web: new AccountWebController(
 			accountServices,
@@ -362,7 +368,7 @@ test('API verification, reset, and credential change result codes remain distinc
 	for (const [result, status] of [
 		[refused, 429],
 		[{ status: 'invalid' }, 403],
-		[{ status: 'invalid-password' }, 422],
+		[{ status: 'invalid-password', message: 'Use a shorter password.' }, 422],
 		[{ status: 'reset' }, 200],
 	] as const) {
 		const { api } = fixture({
@@ -381,7 +387,8 @@ test('API verification, reset, and credential change result codes remain distinc
 
 	for (const [result, status] of [
 		[{ status: 'invalid' }, 403],
-		[{ status: 'verified', matchesBrowserSession: false }, 200],
+		[{ status: 'other-account' }, 403],
+		[{ status: 'verified' }, 200],
 	] as const) {
 		expect(
 			(
@@ -397,6 +404,7 @@ test('API verification, reset, and credential change result codes remain distinc
 		[refused, 429],
 		[{ status: 'unconfirmed' }, 403],
 		[{ status: 'duplicate' }, 409],
+		[{ status: 'pending' }, 200],
 		[{ status: 'changed' }, 200],
 	] as const) {
 		const { api } = fixture({ changeEmail: outcome<'changeEmail'>(result) });
@@ -705,8 +713,15 @@ test('workspace account actions map successful and missing changes', async () =>
 
 		const { api } = fixture({
 			acceptWorkspaceInvitation: async () => changed,
-			changeWorkspaceMembership: async (_ports: unknown, _actor: unknown, command: unknown) => {
+			changeWorkspaceMembership: async (
+				_ports: unknown,
+				_actor: unknown,
+				command: unknown,
+				options: unknown,
+			) => {
 				commands.push(command);
+				// This application has no browser pages to link to.
+				expect(options).toStrictEqual({ linkToPage: undefined });
 
 				return changed;
 			},
@@ -730,6 +745,135 @@ test('workspace account actions map successful and missing changes', async () =>
 			{ action: 'invite', email: 'new@example.test', role: 'member' },
 		]);
 	}
+});
+
+test('with browser pages an invitation is told where its page is', async () => {
+	const told: unknown[] = [];
+
+	const { api } = fixture(
+		{
+			changeWorkspaceMembership: async (...args: unknown[]) => {
+				told.push(args[3]);
+
+				return true;
+			},
+		},
+		{ cookie: true },
+	);
+
+	await invoke(api.changeWorkspaceMember, json({ action: 'invite', email: 'new@example.test' }));
+	expect(told).toEqual([{ linkToPage: true }]);
+});
+
+test('the invitation page offers a signed-out holder of a link sign-up', async () => {
+	const link = '/invitation?invitation=1&signature=x';
+
+	const stranger = async (features: { required?: boolean } = {}, registered = false) => {
+		const { web } = fixture(
+			{
+				linkedInvitation: async () => ({ email: 'new@example.test', registered }),
+			},
+			{ cookie: true, ...features },
+		);
+
+		const answer = await invoke(web.showInvitation, page(link), 'session', null);
+
+		// Signing in comes back to the link.
+		expect(answer.headers.get('set-cookie')).toContain('%2Finvitation%3F');
+
+		return ((await answer.json()) as { data: unknown }).data;
+	};
+
+	const offered = { state: 'signed-out', workspace: 'test', email: 'new@example.test' };
+
+	expect(await stranger()).toEqual({
+		...offered,
+		registered: false,
+		create: '/register?invitation=1&signature=x',
+	});
+	expect(await stranger({ required: true })).toEqual({ ...offered, registered: false });
+
+	for (const invitation of [undefined, 'closed'] as const) {
+		const { web } = fixture({ linkedInvitation: async () => invitation }, { cookie: true });
+
+		const answer = await invoke(web.showInvitation, page(link), 'session', null);
+
+		expect(await answer.json()).toMatchObject({
+			data: { state: 'signed-out', workspace: 'test' },
+		});
+	}
+
+	const account = await invoke(
+		fixture({ workspaceInvitationState: async () => 'invited' }, { cookie: true }).web
+			.showInvitation,
+		page('/invitation'),
+	);
+
+	expect(await account.json()).toMatchObject({
+		data: { state: 'invited', workspace: 'test', emailVerification: true },
+	});
+	expect(account.headers.get('set-cookie')).toBeNull();
+});
+
+test('accepting on the page goes to the app, or back when nothing is left to accept', async () => {
+	for (const [accepted, location] of [
+		[true, '/'],
+		[false, '/invitation'],
+	] as const) {
+		const { web } = fixture({ acceptWorkspaceInvitation: async () => accepted }, { cookie: true });
+
+		const response = await invoke(web.acceptInvitation, form({}, '/invitation'));
+
+		expect([response.status, response.headers.get('location')]).toEqual([302, location]);
+	}
+});
+
+test('sign-up through an invitation takes the address of the invitation', async () => {
+	const invitation = { email: 'invited@example.test', registered: false };
+
+	const path = '/register?invitation=1&signature=x';
+
+	const typed = { ...credentials, email: 'other@example.test' };
+
+	for (const outcomeOf of [{ status: 'joined', id: 8 }, { status: 'duplicate' }] as const) {
+		const { api, web } = fixture(
+			{
+				registration: async () => ({ invitation }),
+				registerInvited: async (_ports, given, input) => {
+					expect(given).toBe(invitation);
+					expect(input).toMatchObject({ name: credentials.name, password: credentials.password });
+
+					return outcomeOf;
+				},
+				signInRegistered: async () =>
+					new Response(null, { status: 302, headers: { location: '/invitation' } }),
+			},
+			{ cookie: true },
+		);
+
+		const joined = outcomeOf.status === 'joined';
+
+		expect((await invoke(api.register, json(typed, path))).status).toBe(joined ? 201 : 409);
+		expect((await invoke(web.register, form(typed, path))).headers.get('location')).toBe(
+			joined ? '/' : '/invitation?invitation=1&signature=x',
+		);
+
+		const refusedForm = await invoke(web.register, form({ ...typed, password: 'too' }, path));
+
+		expect(await refusedForm.json()).toMatchObject({
+			data: { email: invitation.email },
+			old: { name: credentials.name, email: invitation.email },
+		});
+	}
+
+	const { web } = fixture(
+		{ registration: async () => ({ invitation: { ...invitation, registered: true } }) },
+		{ cookie: true },
+	);
+
+	expect((await invoke(web.showRegistration, page(path))).headers.get('location')).toBe(
+		'/invitation?invitation=1&signature=x',
+	);
 });
 
 test('the pending invitations are answered privately', async () => {
@@ -904,13 +1048,25 @@ test('browser enrollment registration and password reset use neutral flash messa
 
 	expect(await (await invoke(web.showRegistration, page('/register'))).json()).toMatchObject({
 		name: 'register',
-		data: { passwordHelp: expect.stringContaining('256 UTF-8 bytes') },
+		data: {},
 	});
-	expect((await invoke(web.register, form({ ...credentials, password: 'too' }))).status).toBe(422);
+	const retry = await invoke(web.register, form({ ...credentials, password: 'too' }));
+
+	expect(retry.status).toBe(422);
+	expect(await retry.json()).toMatchObject({
+		old: { name: credentials.name, email: credentials.email },
+	});
 	const registered = await invoke(web.register, form());
 
 	expect(registered.headers.get('location')).toBe('/login');
-	expect(registered.headers.get('set-cookie')).toContain('flash=');
+	expect(
+		pullFlash(
+			new Request('http://app.test', {
+				headers: { cookie: registered.headers.get('set-cookie')?.split(';')[0] ?? '' },
+			}),
+			{ secret: verificationSecret, cookieName: 'flash', production: false },
+		)?.message,
+	).toBe('If that email is available, we sent it a link to verify it.');
 	expect((await invoke(web.registrationThrottled, page('/register'))).status).toBe(429);
 	expect(
 		await (await invoke(web.showForgotPassword, page('/forgot-password'))).json(),
@@ -931,12 +1087,11 @@ test('browser enrollment registration and password reset use neutral flash messa
 
 	expect(await (await invoke(web.showResetPassword, page(action))).json()).toMatchObject({
 		name: 'reset-password',
-		data: { passwordHelp: expect.stringContaining('256 UTF-8 bytes') },
 	});
 	for (const [result, status] of [
 		[refused, 429],
 		[{ status: 'invalid' }, 403],
-		[{ status: 'invalid-password' }, 422],
+		[{ status: 'invalid-password', message: 'Use a shorter password.' }, 422],
 		[{ status: 'reset' }, 302],
 	] as const) {
 		const { web } = fixture({ resetPassword: outcome<'resetPassword'>(result) });
@@ -969,18 +1124,57 @@ test('browser email verification validates signed links and signs out only brows
 		verificationSecret,
 	);
 
-	for (const [result, location] of [
-		[{ status: 'invalid' }, '/login'],
-		[{ status: 'verified', matchesBrowserSession: false }, '/login'],
-		[{ status: 'verified', matchesBrowserSession: true }, '/'],
+	const intended = (path: string) => ({
+		headers: { cookie: `intended=${encodeURIComponent(path)}` },
+	});
+
+	const changed = await invoke(
+		fixture({ verifyEmail: outcome<'verifyEmail'>({ status: 'changed' }) }).web.verifyEmail,
+		page(signed),
+	);
+
+	expect(changed.headers.get('location')).toBe('/login');
+	expect(
+		pullFlash(
+			new Request('http://app.test', {
+				headers: {
+					cookie: changed.headers.getSetCookie().find((value) => value.startsWith('flash=')) ?? '',
+				},
+			}),
+			{ secret: verificationSecret, cookieName: 'flash', production: false },
+		)?.message,
+	).toBe('Your email is changed. Sign in with it.');
+
+	for (const [result, headers, location] of [
+		[{ status: 'invalid' }, {}, '/email/verify'],
+		[{ status: 'verified' }, {}, '/'],
+		[{ status: 'verified' }, intended('/projects'), '/projects'],
 	] as const) {
 		const { web } = fixture({ verifyEmail: outcome<'verifyEmail'>(result) });
 
-		const answer = await invoke(web.verifyEmail, page(signed));
+		const answer = await invoke(web.verifyEmail, new Request(page(signed), headers));
 
 		expect(answer.headers.get('location')).toBe(location);
 		expect(answer.headers.get('set-cookie')).toContain('flash=');
 	}
+
+	const refusedLink = await invoke(
+		fixture({ verifyEmail: outcome<'verifyEmail'>({ status: 'other-account' }) }).web.verifyEmail,
+		page(signed),
+	);
+
+	expect(refusedLink.status).toBe(403);
+	expect(await refusedLink.json()).toMatchObject({ data: { otherAccount: true } });
+	// Signing in next comes back to the link.
+	expect(refusedLink.headers.get('set-cookie')).toContain('%2Femail%2Fverify%3F');
+
+	const signedOut = await invoke(
+		fixture().web.logout,
+		new Request(page('/logout'), intended('/projects')),
+	);
+
+	// The page that waits is shown again, or asks to sign in first.
+	expect(signedOut.headers.get('location')).toBe('/projects');
 
 	const { web } = fixture({
 		sendVerification: outcome<'sendVerification'>({ status: 'accepted' }),
@@ -1385,4 +1579,21 @@ test('account and ability refusals answer with their status and code', async () 
 
 		expect([refusal.status, await refusal.json()]).toMatchObject([status, { code }]);
 	}
+});
+
+test('a throttled sign-up keeps what its invitation says, and is served where sign-up is', async () => {
+	const throttled = (served: Awaited<ReturnType<AccountInvitations['registration']>>) =>
+		invoke(
+			fixture({ registration: async () => served }, { cookie: true }).web.registrationThrottled,
+			page('/register?invitation=1'),
+			'guest',
+			null,
+		);
+
+	const invited = await throttled({ invitation: { email: 'new@example.test', registered: false } });
+
+	expect(invited.status).toBe(429);
+	expect(await invited.json()).toMatchObject({ data: { email: 'new@example.test' } });
+	expect((await throttled('closed')).headers.get('location')).toBe('/invitation?invitation=1');
+	await expect(throttled(null)).rejects.toThrow('Not Found');
 });

@@ -303,44 +303,33 @@ async function requireWorkspaceManager(db: TransactionSession, actor: AuthUser) 
 	return role;
 }
 
-/** Expired invitations are removed by the operations that meet them; nothing is scheduled. */
-async function purgeExpiredInvitations(db: TransactionSession, tenantId: number | null = null) {
-	await db.execute({
-		text: `DELETE FROM workspace_invitations
-			WHERE tenant_id = COALESCE($1::integer, app_current_tenant_id())
-				AND expires_at <= clock_timestamp()`,
-		params: [tenantId],
-	});
-}
-
 /**
- * Removes the mail claims whose window has passed. Only a workspace's own scope reads them, so
- * inviting and listing do this and accepting an invitation cannot.
+ * An invitation that is over stays until its mail window has passed, so that inviting again
+ * cannot send more mail. Removed by the operations that meet them; nothing is scheduled.
  */
-async function purgeLapsedMailClaims(db: TransactionSession) {
-	await db.execute({
-		text: `DELETE FROM workspace_invitation_mail
-			WHERE tenant_id = app_current_tenant_id()
-				AND sent_at <= clock_timestamp() - make_interval(secs => $1)`,
-		params: [WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
-	});
-}
-
-/**
- * Claims the invitation mail of an address: false when it was mailed within the window. The
- * claim outlives a revoked invitation, so inviting again cannot send more mail.
- */
-async function claimInvitationMail(db: TransactionSession, emailLookup: string) {
-	// Serializes the invitations of one workspace, so concurrent requests cannot pass the limit.
+async function purgeInvitations(db: TransactionSession) {
+	// Before the delete, or two invitations deadlock. It also keeps concurrent requests within the
+	// mail limit.
 	await db.execute({
 		text: `SELECT pg_advisory_xact_lock(hashtext('workspace_invitations'), app_current_tenant_id())`,
 		params: [],
 	});
 
+	await db.execute({
+		text: `DELETE FROM workspace_invitations
+			WHERE tenant_id = app_current_tenant_id() AND expires_at <= clock_timestamp()
+				AND (mailed_at IS NULL OR mailed_at <= clock_timestamp() - make_interval(secs => $1))`,
+		params: [WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
+	});
+}
+
+/** Whether an address is due an invitation mail: not when it was mailed within the window. */
+async function invitationMailDue(db: TransactionSession, emailLookup: string) {
 	const sent = await db.execute<{ email_lookup: string }>({
-		text: `SELECT email_lookup FROM workspace_invitation_mail
-			WHERE tenant_id = app_current_tenant_id()`,
-		params: [],
+		text: `SELECT email_lookup FROM workspace_invitations
+			WHERE tenant_id = app_current_tenant_id()
+				AND mailed_at > clock_timestamp() - make_interval(secs => $1)`,
+		params: [WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
 	});
 
 	if (sent.some((row) => row.email_lookup === emailLookup)) {
@@ -351,24 +340,18 @@ async function claimInvitationMail(db: TransactionSession, emailLookup: string) 
 		throw new HttpError(429, 'Too many workspace invitations. Try again later.');
 	}
 
-	await db.execute({
-		text: `INSERT INTO workspace_invitation_mail (tenant_id, email_lookup, sent_at)
-			VALUES (app_current_tenant_id(), $1, clock_timestamp())`,
-		params: [emailLookup],
-	});
-
 	return true;
 }
 
 /**
- * Shortens the mail claim of an address whose invitation email was not handed over, so it
+ * Shortens the mail window of an address whose invitation email was not handed over, so it
  * lapses after the retry delay. Until then it counts toward the workspace's limit, which
  * keeps a refused address from being retried without bound.
  */
 export async function delayInvitationMail(db: TransactionSession, emailLookup: string) {
 	await db.execute({
-		text: `UPDATE workspace_invitation_mail
-			SET sent_at = clock_timestamp() - make_interval(secs => $2)
+		text: `UPDATE workspace_invitations
+			SET mailed_at = clock_timestamp() - make_interval(secs => $2)
 			WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1`,
 		params: [
 			emailLookup,
@@ -389,8 +372,7 @@ export async function listWorkspaceInvitations(
 	}
 
 	await requireWorkspaceManager(db, actor);
-	await purgeExpiredInvitations(db);
-	await purgeLapsedMailClaims(db);
+	await purgeInvitations(db);
 
 	const rows = await db.execute<{
 		id: string;
@@ -400,7 +382,7 @@ export async function listWorkspaceInvitations(
 		expires_at: Date;
 	}>({
 		text: `SELECT id, email, role, created_at, expires_at FROM workspace_invitations
-			WHERE tenant_id = app_current_tenant_id()
+			WHERE tenant_id = app_current_tenant_id() AND expires_at > clock_timestamp()
 			ORDER BY created_at, email_lookup`,
 		params: [],
 	});
@@ -423,14 +405,14 @@ export async function listWorkspaceInvitations(
  * invitation to another address of the same person stands until it is revoked.
  *
  * Resolves to false when a change applied to nothing. For an invitation, which is always
- * recorded, it resolves to whether the address is due an invitation email. */
+ * recorded, it resolves to its id when the address is due an invitation email. */
 export async function changeWorkspaceMember(
 	db: SelectedSession,
 	actor: AuthUser,
 	change: WorkspaceChange,
 ) {
 	if (!('afterCommit' in db)) {
-		return db.transaction((transaction): Promise<boolean> =>
+		return db.transaction((transaction): Promise<boolean | string> =>
 			changeWorkspaceMember(transaction, actor, change),
 		);
 	}
@@ -442,35 +424,41 @@ export async function changeWorkspaceMember(
 			throw new ForbiddenError('Workspace change is not permitted.');
 		}
 
-		await purgeExpiredInvitations(db);
-		await purgeLapsedMailClaims(db);
+		await purgeInvitations(db);
 
-		const mailDue = await claimInvitationMail(db, change.emailLookup);
+		const mailDue = await invitationMailDue(db, change.emailLookup);
 
-		const recorded = await db.execute({
+		// One row per address, so its id, and with it a mailed link, serves whatever is open.
+		const recorded = await db.execute<{ id: string }>({
 			text: `INSERT INTO workspace_invitations
-					(tenant_id, email_lookup, email, role, created_at, expires_at)
+					(tenant_id, email_lookup, email, role, created_at, expires_at, mailed_at)
 				VALUES (app_current_tenant_id(), $1, $2, $3, clock_timestamp(),
-					clock_timestamp() + make_interval(days => $4))
+					clock_timestamp() + make_interval(days => $4),
+					CASE WHEN $6::boolean THEN clock_timestamp() END)
 				ON CONFLICT (tenant_id, email_lookup)
 				DO UPDATE SET email = EXCLUDED.email, role = EXCLUDED.role,
-					created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
+					created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at,
+					mailed_at = COALESCE(EXCLUDED.mailed_at, workspace_invitations.mailed_at)
 					WHERE workspace_invitations.role = 'member' OR $5 = 'owner'
-				RETURNING email_lookup`,
+						OR workspace_invitations.expires_at <= clock_timestamp()
+				RETURNING id`,
 			params: [
 				change.emailLookup,
 				change.storedEmail,
 				change.role,
 				WORKSPACE_INVITATION_DAYS,
 				role,
+				mailDue,
 			],
 		});
 
-		if (recorded.length !== 1) {
+		const [invitation] = recorded;
+
+		if (!invitation) {
 			throw new ForbiddenError('Workspace change is not permitted.');
 		}
 
-		return mailDue;
+		return mailDue && invitation.id;
 	}
 
 	if (change.action === 'revoke') {
@@ -483,9 +471,9 @@ export async function changeWorkspaceMember(
 			'invitationId' in change ? ['id', change.invitationId] : ['email_lookup', change.emailLookup];
 
 		const revoked = await db.execute({
-			text: `DELETE FROM workspace_invitations
+			text: `UPDATE workspace_invitations SET expires_at = clock_timestamp()
 				WHERE tenant_id = app_current_tenant_id() AND ${column} = $1
-					AND (role = 'member' OR $2 = 'owner')
+					AND (role = 'member' OR $2 = 'owner') AND expires_at > clock_timestamp()
 				RETURNING email_lookup`,
 			params: [value, role],
 		});
@@ -519,6 +507,13 @@ export async function changeWorkspaceMember(
 				WHERE ${target} AND status = 'suspended'`;
 			break;
 		case 'remove':
+			// First: its reference locks the account, as accepting does before the membership.
+			await db.execute({
+				text: `INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
+					SELECT tenant_id, user_id, clock_timestamp() FROM workspace_memberships WHERE ${target}
+					ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at`,
+				params,
+			});
 			text = `DELETE FROM workspace_memberships WHERE ${target}`;
 			break;
 		default:
@@ -527,16 +522,57 @@ export async function changeWorkspaceMember(
 
 	const rows = await db.execute({ text: `${text} RETURNING user_id`, params });
 
-	if (change.action === 'remove' && rows.length === 1) {
-		await db.execute({
-			text: `INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
-				VALUES (app_current_tenant_id(), $1, clock_timestamp())
-				ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at`,
-			params: [change.userId],
-		});
+	return rows.length === 1;
+}
+
+/** Where a signed-in account stands with the workspace's invitations. */
+export type WorkspaceInvitationStanding = 'invited' | 'member' | 'none';
+
+/** The stored address of the open invitation of the workspace with this id or email lookup. */
+export async function findOpenInvitation(
+	db: SelectedSession,
+	tenantId: number,
+	idOrLookup: string,
+): Promise<string | undefined> {
+	const [row] = await db.execute<{ email: string }>({
+		text: `SELECT email FROM workspace_invitations
+			WHERE tenant_id = $1 AND (id::text = $2 OR email_lookup = $2)
+				AND expires_at > clock_timestamp()`,
+		params: [tenantId, idOrLookup],
+	});
+
+	return row?.email;
+}
+
+/** An invitation `i` still stands for account `u`: unexpired and newer than any removal. */
+const STANDING_INVITATION = `i.expires_at > clock_timestamp()
+	AND NOT EXISTS (
+		SELECT 1 FROM workspace_removals r
+		WHERE r.tenant_id = i.tenant_id AND r.user_id = u.id AND r.removed_at >= i.created_at
+	)`;
+
+/** What accepting would find for this account, without changing anything. */
+export async function workspaceInvitationStanding(
+	db: SelectedSession,
+	userId: number,
+	tenantId: number,
+): Promise<WorkspaceInvitationStanding> {
+	const [row] = await db.execute<{ status: string | null; invited: boolean }>({
+		text: `SELECT (SELECT status FROM workspace_memberships
+					WHERE tenant_id = $2 AND user_id = $1) AS status,
+				EXISTS (
+					SELECT 1 FROM workspace_invitations i JOIN users u ON u.email_lookup = i.email_lookup
+					WHERE u.id = $1 AND i.tenant_id = $2 AND ${STANDING_INVITATION}
+				) AS invited`,
+		params: [userId, tenantId],
+	});
+
+	if (row?.status === 'active') {
+		return 'member';
 	}
 
-	return rows.length === 1;
+	// A suspended membership is not restored by an invitation.
+	return row?.status === 'invited' || (!row?.status && row?.invited) ? 'invited' : 'none';
 }
 
 /** The accepting principal must already be signed in to the shared account. */
@@ -561,22 +597,16 @@ export async function acceptWorkspaceInvite(
 
 	const params = [resolveUserId(user), tenantId ?? null];
 
-	await purgeExpiredInvitations(db, tenantId ?? null);
-
 	// An invitation recorded for this account's own email, newer than any removal. One statement
-	// consumes it and creates the membership, so a revocation either precedes both or finds
+	// ends it and creates the membership, so a revocation either precedes both or finds
 	// nothing. An active or suspended membership is left alone: PostgreSQL refuses, not skips, a
 	// conflicting row the identity policy may not update.
 	const invited = await db.execute({
 		text: `WITH consumed AS (
-				DELETE FROM workspace_invitations i USING users u
+				UPDATE workspace_invitations i SET expires_at = clock_timestamp() FROM users u
 				WHERE u.id = $1 AND u.email_lookup = i.email_lookup
 					AND i.tenant_id = COALESCE($2, app_current_tenant_id())
-					AND i.expires_at > clock_timestamp()
-					AND NOT EXISTS (
-						SELECT 1 FROM workspace_removals r
-						WHERE r.tenant_id = i.tenant_id AND r.user_id = u.id AND r.removed_at >= i.created_at
-					)
+					AND ${STANDING_INVITATION}
 					AND NOT EXISTS (
 						SELECT 1 FROM workspace_memberships m
 						WHERE m.tenant_id = i.tenant_id AND m.user_id = u.id AND m.status <> 'invited'
@@ -602,18 +632,7 @@ export async function acceptWorkspaceInvite(
 				params,
 			});
 
-	if (rows.length !== 1) {
-		return false;
-	}
-
-	await db.execute({
-		text: `DELETE FROM workspace_invitations
-			WHERE tenant_id = COALESCE($2, app_current_tenant_id())
-				AND email_lookup = (SELECT email_lookup FROM users WHERE id = $1)`,
-		params,
-	});
-
-	return true;
+	return rows.length === 1;
 }
 
 const MANAGE_WORKSPACE = 'workspace:manage';

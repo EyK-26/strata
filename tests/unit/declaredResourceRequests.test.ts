@@ -152,7 +152,6 @@ test('declared resources share authorization, query and controller scope across 
 						etagEnabled: true,
 						emailVerificationRequired: false,
 						viewsEnabled: false,
-						publicReadsEnabled: false,
 					},
 					metadata: () => {
 						let claimed = { id: 0, abilities: [] as string[] };

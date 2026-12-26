@@ -209,6 +209,21 @@ test('model:check names the file, model and field of every difference and exits 
 	await expect(app.run('model:check', ['Ghost'])).rejects.toThrow('Registered: Product, Shop.');
 });
 
+test('model:check leaves the tenant column of a workspace table to the database', async () => {
+	await using app = await application();
+
+	const columns = [...(SHOP_TABLE.columns ?? []), column('tenant_id', 'integer')];
+
+	app.state.tables = [PRODUCT_TABLE, { ...SHOP_TABLE, columns, rls: true, forced_rls: true }];
+	await app.run('model:check', ['Shop']);
+	expect(app.text()).toBe('1 model(s) match their tables.');
+
+	// Without row-level security it is a column like any other.
+	app.state.tables = [PRODUCT_TABLE, { ...SHOP_TABLE, columns }];
+	await app.run('model:check', ['Shop']);
+	expect(app.text()).toContain('column tenant_id is not in the model');
+});
+
 test('model:check reports a table the runtime role cannot read, or that is absent', async () => {
 	await using app = await application();
 

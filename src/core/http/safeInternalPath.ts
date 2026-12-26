@@ -1,3 +1,5 @@
+import { sourcePage } from './formState';
+
 const NESTED_REDIRECT_KEYS = new Set(['redirect', 'next', 'return', 'returnTo', 'return_to']);
 
 function looksLikeExternalTarget(value: string): boolean {
@@ -91,7 +93,13 @@ function safeInternalRedirectPath(request: Request, fallback = '/'): string {
 }
 
 function loginRedirectLocation(request: Request): string {
-	return `/login?redirect=${encodeURIComponent(safeInternalRedirectPath(request))}`;
+	// A post cannot be replayed after signing in: return to the page whose form sent it.
+	const target =
+		request.method === 'GET' || request.method === 'HEAD'
+			? safeInternalRedirectPath(request)
+			: sanitizeInternalPath(sourcePage(request) ?? '/');
+
+	return `/login?redirect=${encodeURIComponent(target)}`;
 }
 
 export { loginRedirectLocation, safeInternalRedirectPath, sanitizeInternalPath };

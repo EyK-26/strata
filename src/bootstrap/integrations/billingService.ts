@@ -6,7 +6,13 @@ import { currentAuthUser } from '#core/auth/authContext';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { DB } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { BadRequestError, ConflictError, UnauthorizedError } from '#core/errors/http';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NOT_A_MEMBER,
+	UnauthorizedError,
+} from '#core/errors/http';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { insideQueueJob } from '#core/queue/jobRunner';
 import { selectedModelSession } from '#core/runtime/modelScope';
@@ -221,9 +227,16 @@ export function createBillingService({
 		async linkCustomer(customerId, userId) {
 			const selected = owner(userId);
 
-			// A workspace owns billing whoever asks, so a visitor must not be able to link it.
+			// A workspace owns billing whoever asks, so only its members may link it.
 			if (rls && anonymousRequest()) {
 				throw signInFirst();
+			}
+
+			const user = currentAuthUser();
+
+			// A member always has a role; `auth: 'account'` also admits accounts that have none.
+			if (rls && user && user.role === undefined && !insideQueueJob()) {
+				throw new ForbiddenError(NOT_A_MEMBER);
 			}
 
 			if (

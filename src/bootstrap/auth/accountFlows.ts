@@ -15,6 +15,7 @@ import type { WorkspaceOrigin } from '../workspaceOrigin';
 import { createAccountAccess } from './accountAccess';
 import { createAccountCredentials } from './accountCredentials';
 import type { AccountDirectoryDefinition, AccountStore } from './accountDirectory';
+import { createAccountInvitations } from './accountInvitations';
 import { createAccountMail } from './accountMail';
 import { createAccountProfile } from './accountProfile';
 import type { PasswordResetDispatcher, TenantRunner } from './accountWorkflows';
@@ -166,12 +167,25 @@ export function createAccountFlows(context: AccountFlowContext) {
 		tokens,
 	);
 
-	const profile = createAccountProfile(
+	const invitations = createAccountInvitations(
 		{
 			mail: context.mail,
 			runInTenant: context.runInTenant,
 			workspace: context.workspace,
 			workspaceOrigin: context.workspaceOrigin,
+			accounts,
+			config,
+		},
+		context.definition.models,
+		context.definition.schema,
+		identity,
+		sessions,
+	);
+
+	const profile = createAccountProfile(
+		{
+			mail: context.mail,
+			workspace: context.workspace,
 			accounts,
 			config,
 		},
@@ -203,6 +217,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 		...sso,
 		...mfa,
 		...profile,
+		...invitations,
 		/** Attach a fresh CSRF cookie to the response completing a cookie session transition. */
 		rotateBrowserCsrf,
 

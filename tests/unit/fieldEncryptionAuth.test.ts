@@ -156,7 +156,6 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		APP_ENV: 'production',
 		APP_URL: 'https://example.test',
 		AUTH_DEV_HEADERS: 'false',
-		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
 		TOKEN_HASH_PEPPER: 'p'.repeat(32),
 		DATABASE_URL: 'postgres://app@db.internal/app',

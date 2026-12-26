@@ -446,7 +446,6 @@ test('two actual composed applications retain their own gate, selected tenant an
 		const features = {
 			emailVerificationRequired: false,
 			viewsEnabled: false,
-			publicReadsEnabled: false,
 			etagEnabled,
 		};
 

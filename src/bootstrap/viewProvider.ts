@@ -44,6 +44,28 @@ interface ViewProviderOptions {
 	error?: WebErrorViewOptions;
 }
 
+/**
+ * The account a layout shows, on pages and error pages alike: the one the request established
+ * for display. One that is no member of the workspace has no role.
+ */
+function displayedUser(request: Request | undefined) {
+	const meta = currentRequestMeta();
+
+	const user = request && request === meta.request ? meta.presentation?.user : undefined;
+
+	if (!user) {
+		return null;
+	}
+
+	return {
+		id: Number(user.id),
+		name: user.name ?? '',
+		email: user.email ?? '',
+		role: user.role,
+		abilities: user.abilities ?? [],
+	};
+}
+
 /** Captures the page renderer and shared data once, before registration or request execution. */
 function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 	const env = { ...options.env };
@@ -95,14 +117,13 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 
 			container.set(PAGE_ASSETS_TOKEN, renderer.asset);
 
-			const shared = createWebLayoutDataResolver(container, data);
+			const shared = createWebLayoutDataResolver(data);
 
 			const engine: ViewEngine = {
 				async render(page, props = {}, options) {
 					const request = options?.request ?? currentRequestMeta().request;
 
-					// Outside a request, such as in a mail body, there is no visitor to show.
-					const layoutData = await shared(request, request ? undefined : null);
+					const layoutData = await shared(request, displayedUser(request));
 
 					return renderer.render(page, props, {
 						csrfToken: String(layoutData.csrfToken),
@@ -130,24 +151,7 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 								return renderKernelErrorChrome(input);
 							}
 
-							const meta = currentRequestMeta();
-
-							const presentation = input.request === meta.request ? meta.presentation : undefined;
-
-							const user = presentation?.user;
-
-							const layoutData = await shared(
-								input.request,
-								user
-									? {
-											id: Number(user.id),
-											name: user.name ?? '',
-											email: user.email ?? '',
-											role: user.role ?? 'member',
-											abilities: user.abilities ?? [],
-										}
-									: null,
-							);
+							const layoutData = await shared(input.request, displayedUser(input.request));
 
 							return renderer.render(
 								name,
@@ -156,7 +160,6 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 									title: input.title,
 									message: input.message,
 									errors: input.errors ?? {},
-									membershipRequired: presentation?.membershipRequired === true,
 								},
 								{
 									csrfToken: String(layoutData.csrfToken),

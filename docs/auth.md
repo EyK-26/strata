@@ -20,7 +20,7 @@ export default defineAuth({
 | ---------------------------------- | ------------- | ---------------------------------------------------- |
 | `model`                            | required      | Your users model.                                    |
 | `guards`                           | `['session']` | `session` for browsers, `api` for tokens.            |
-| `registration`                     | `false`       | The register routes answer; otherwise they are 404.  |
+| `registration`                     | `false`       | Anyone may register; otherwise those routes are 404. |
 | `emailVerification`                | `true`        | Verification routes and `auth: 'verified'`.          |
 | `mfa`                              | `true`        | Authenticator codes. Needs `KMS_ENCRYPTION_KEYRING`. |
 | `passkeys`                         | `false`       | [Passkeys](passkeys.md).                             |
@@ -32,7 +32,8 @@ export default defineAuth({
 
 `registration`, `github`, `oidc`, `saml` and `scim` also accept a function of the environment.
 `bun strata install <name>` switches a capability on and adds what it needs. So registration is
-off until you set `registration: true`, or create the application with `--registration`.
+off until you set `registration: true`, or create the application with `--registration`. With
+workspaces, an [invitation link](workspace-members.md#invite-members) registers without it.
 
 ## Browser accounts
 
@@ -45,7 +46,8 @@ A page that needs sign-in brings the visitor back afterwards. A link does too:
 
 Passwords have at least 8 characters and at most 256 bytes. A session lasts
 `SESSION_TTL_SECONDS` at most (14 days by default) and ends after 2 idle hours. A password or email change, a password reset, or a suspension signs the
-account out everywhere and revokes its tokens.
+account out everywhere and ends its tokens and mailed links. With email verification, an email change takes effect
+when the signed-in account opens the link mailed to the new address.
 
 ## JSON clients
 
@@ -86,8 +88,11 @@ such as `/api/v1/auth/me`. Ask for abilities when you issue it, such as
 With `MAIL_DRIVER=log` and `APP_ENV=local` or `development`, account mail is printed with its link:
 open the link from the `channel: "mail"` log line. Only the newest link works.
 
-A registration and a password-reset request answer the same whether the account exists. A failed
-send is logged. Send a new verification link with `POST /api/v1/auth/verification-notification`.
+A verification link needs its account signed in. A password reset also verifies the address and
+keeps the authenticator, which an operator removes with `bun strata auth:reset-mfa`. Registration
+and password-reset requests answer the same whether the account exists. A failed send is logged;
+resend the link for the present address with `POST /api/v1/auth/verification-notification`, and ask
+for a new address again.
 
 ## Multi-factor authentication
 

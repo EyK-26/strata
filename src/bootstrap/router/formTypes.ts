@@ -101,6 +101,7 @@ type AccountEntries =
 	| AccountForm<'auth.forgotPassword', '/forgot-password', 'email'>
 	| AccountForm<'auth.resetPassword', '/reset-password', 'password'>
 	| AccountForm<'auth.logout', '/logout', never>
+	| AccountForm<'auth.acceptInvitation', '/invitation', never>
 	| AccountForm<'auth.verification', '/email/verification-notification', never>
 	| AccountForm<'auth.mfaChallenge', '/login/mfa', 'code'>
 	| AccountForm<'auth.confirmPassword', '/confirm-password', 'password'>

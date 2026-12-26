@@ -473,19 +473,6 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 			serving,
 			data: {
 				userKey: 'currentUser',
-				loadUser: async (_container, request) => {
-					const user = await establishedAuthReader.user(request);
-
-					return user
-						? {
-								id: Number(user.id),
-								name: user.name ?? '',
-								email: user.email ?? '',
-								role: user.role ?? 'member',
-								abilities: user.abilities ?? [],
-							}
-						: null;
-				},
 				extra: {
 					appName: env.APP_NAME?.trim() || 'Strata',
 					...accountPageData(selectedCapabilities(env, definition.auth.capabilities)),

@@ -22,6 +22,13 @@ import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistence
 import type { RouteRequestPolicy } from './requestPolicy';
 import type { HttpRouteContract } from './routeContract';
 
+/**
+ * What a signed-in user with no membership of the workspace is on a route: refused (`member`),
+ * an account without a role (`account`) or a guest (`visitor`). The framework's account routes
+ * are `identity`: they reach account data alone, with any credential.
+ */
+type RouteAudience = 'identity' | 'account' | 'member' | 'visitor';
+
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
 /** `api`, `login`, `register` or an application's registered throttle name. */
@@ -30,8 +37,12 @@ type RouteThrottleName = 'api' | 'login' | 'register' | (string & {});
 interface HttpRouteOptions<T extends Request = Request> {
 	/** Choose HTML behavior for a browser route or JSON behavior for an API route. */
 	readonly surface?: 'web' | 'api';
-	/** Set the route's sign-in or verification requirement. Public reads follow the app setting. */
-	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
+	/**
+	 * Who may call the route. Without it anyone may, and a signed-in user with no membership of
+	 * the workspace is served as a guest. `account` takes any signed-in account, `required` a
+	 * member of the workspace, `verified` a member with a verified address.
+	 */
+	readonly auth?: 'guest' | 'account' | 'required' | 'verified';
 	readonly home?: WebGuestHome;
 	/**
 	 * An account route: it needs no membership of the selected workspace and reaches only account
@@ -71,7 +82,6 @@ interface RouteServices {
 	readonly http?: HttpPersistenceOptions;
 	readonly viewsEnabled: boolean;
 	readonly emailVerificationRequired: boolean;
-	readonly publicReadsEnabled: boolean;
 	readonly csrf: Middleware;
 	readonly exempt: Middleware;
 	/** Resolves a throttle name when the route is declared; an unknown name throws. */
@@ -140,8 +150,7 @@ function compileHttpRoute<T extends Request>(
 	options: HttpRouteOptions<T>,
 	owned: boolean,
 ) {
-	const { dependencies, http, viewsEnabled, emailVerificationRequired, publicReadsEnabled } =
-		services;
+	const { dependencies, http, viewsEnabled, emailVerificationRequired } = services;
 
 	const surface = options.surface ?? 'api';
 
@@ -155,7 +164,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (
 		options.auth !== undefined &&
-		!['guest', 'required', 'verified', 'public-read'].includes(options.auth)
+		!['guest', 'account', 'required', 'verified'].includes(options.auth)
 	) {
 		throw new TypeError('Invalid route authentication policy.');
 	}
@@ -193,18 +202,24 @@ function compileHttpRoute<T extends Request>(
 		throw new Error('Signed routes need a signed URL key: set SIGNED_URL_SECRET.');
 	}
 
-	const publicRead = options.auth === 'public-read' && publicReadsEnabled;
+	// `auth: 'account'` on a handler holds until a wrapper names a sign-in requirement of its own.
+	const account =
+		options.auth === 'account' || (options.auth === undefined && inherited?.includes('account'));
+
+	// Only a member holds abilities from a role.
+	if (account && options.ability !== undefined) {
+		throw new TypeError('A route with auth "account" cannot require an ability of a member.');
+	}
 
 	const required =
 		options.ability !== undefined ||
 		options.tokenAbility !== undefined ||
 		options.admin ||
+		options.auth === 'account' ||
 		options.auth === 'required' ||
-		options.auth === 'verified' ||
-		(options.auth === 'public-read' && !publicRead);
+		options.auth === 'verified';
 
-	const verified =
-		options.auth === 'verified' || (web && options.auth === 'public-read' && !publicRead);
+	const verified = options.auth === 'verified';
 
 	if (((web && required) || verified) && !intendedUrl) {
 		throw new TypeError(
@@ -358,8 +373,18 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (inherited) {
-		labels.push(...inherited.slice(3).filter((label) => label !== 'token:denied'));
+		labels.push(
+			...inherited.slice(3).filter((label) => label !== 'token:denied' && label !== 'account'),
+		);
 	}
+
+	if (account) {
+		labels.push('account');
+	}
+
+	const signedIn = labels.includes('authenticated') || labels.includes('password-confirm');
+
+	const audience: RouteAudience = account ? 'account' : signedIn ? 'member' : 'visitor';
 
 	if (options.middleware) {
 		chain.push(...options.middleware);
@@ -370,6 +395,7 @@ function compileHttpRoute<T extends Request>(
 		handler: chain.length ? withMiddleware(...chain)(handler) : handler,
 		labels,
 		guest,
+		audience,
 	};
 }
 
@@ -387,5 +413,12 @@ function assertRouteAbilities(
 	}
 }
 
-export type { GuestRedirect, HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };
+export type {
+	GuestRedirect,
+	HttpRouteOptions,
+	RouteAudience,
+	RouteServices,
+	RouteThrottleName,
+	WebGuestHome,
+};
 export { compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };

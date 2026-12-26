@@ -224,7 +224,7 @@ const api = defineRoutes({
 		{ tokenAbility: 'tasks:view' },
 	),
 	echo: get('/echo/:slug', ({ params }) => params, { tokenAbility: 'tasks:view' }),
-	open: get('/open', ({ visitor }) => ({ signedIn: visitor !== null }), { auth: 'public-read' }),
+	open: get('/open', ({ visitor }) => ({ signedIn: visitor !== null })),
 	cached: get('/cached', ({ user }) => ({ loads: ++loads, role: user.role ?? '' }), {
 		cache: {},
 		tokenAbility: 'tasks:view',
@@ -295,7 +295,6 @@ test(
 				REDIS_URL: process.env.REDIS_URL ?? '',
 				QUEUE_DRIVER: 'sync',
 				MAIL_DRIVER: 'log',
-				FEATURE_PUBLIC_READS: 'true',
 				OTEL_SDK_DISABLED: 'true',
 				SESSION_SECRET: 'declared-routes-session-secret-of-sufficient-length',
 				SIGNED_URL_SECRET: 'declared-routes-signing-secret-of-sufficient-length',

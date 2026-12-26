@@ -44,12 +44,7 @@ function fixtureTenantMiddleware(overrides: Partial<HostTenantOptions> = {}) {
 }
 
 describe('trusted public tenancy', () => {
-	const names = [
-		'APP_ENV',
-		'TENANCY_DRIVER',
-		'TENANT_DEV_HEADERS',
-		'FEATURE_PUBLIC_READS',
-	] as const;
+	const names = ['APP_ENV', 'TENANCY_DRIVER', 'TENANT_DEV_HEADERS'] as const;
 
 	let previous: Array<string | undefined>;
 
@@ -58,7 +53,6 @@ describe('trusted public tenancy', () => {
 		process.env.APP_ENV = 'production';
 		process.env.TENANCY_DRIVER = 'rls';
 		process.env.TENANT_DEV_HEADERS = 'false';
-		process.env.FEATURE_PUBLIC_READS = 'true';
 	});
 	afterEach(() =>
 		names.forEach((name, index) => {
@@ -149,7 +143,6 @@ describe('trusted public tenancy', () => {
 		}
 	});
 	test('native JSON/HTML public reads use socket trust and explicit admission; private reads stay protected', async () => {
-		process.env.FEATURE_PUBLIC_READS = 'false';
 		for (const trusted of [false, true]) {
 			await withIsolatedPostgres(async (database) => {
 				const persistence = await createNativePersistenceApplication({
@@ -176,7 +169,6 @@ describe('trusted public tenancy', () => {
 								production: true,
 								allowTenantDevHeaders: false,
 								features: {
-									publicReadsEnabled: true,
 									sessionEnabled: false,
 									etagEnabled: false,
 									emailVerificationRequired: false,
@@ -206,15 +198,12 @@ describe('trusted public tenancy', () => {
 						native: { hostname: '127.0.0.1' },
 						routes: {
 							'/catalog': {
-								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(handler, { auth: 'public-read' }),
-								),
+								GET: withMiddleware(...kernel.globalMiddleware())(kernel.route(handler)),
 							},
 							'/web': {
 								GET: withMiddleware(...kernel.globalMiddleware('web'))(
 									kernel.route(handler, {
 										surface: 'web',
-										auth: 'public-read',
 									}),
 								),
 							},
@@ -225,9 +214,8 @@ describe('trusted public tenancy', () => {
 							},
 							'/client': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(
-										async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
-										{ auth: 'public-read' },
+									kernel.route(async () =>
+										Response.json({ ipAddress: currentRequestMeta().ipAddress }),
 									),
 								),
 							},
@@ -302,7 +290,7 @@ describe('trusted public tenancy', () => {
 			'directory unavailable',
 		);
 	});
-	test('public-read flags never enable development header selection', async () => {
+	test('only TENANT_DEV_HEADERS=true enables development header selection', async () => {
 		process.env.APP_ENV = 'local';
 		let local = fixtureTenantMiddleware({ resolveTenant: async (id) => ({ id, slug: 'local' }) });
 

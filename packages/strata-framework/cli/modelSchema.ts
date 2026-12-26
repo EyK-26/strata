@@ -144,7 +144,7 @@ const nullability = (nullable: boolean) => (nullable ? 'nullable' : 'NOT NULL');
 function compareColumns(
 	shape: ModelShape,
 	columns: readonly ColumnDescription[],
-	view = false,
+	{ view = false, rls = false }: { readonly view?: boolean; readonly rls?: boolean } = {},
 ): Drift[] {
 	const { name: model, table } = shape;
 
@@ -192,9 +192,12 @@ function compareColumns(
 		}
 	}
 
+	// The tenant column of a table with row-level security is filled by its default, so a model
+	// need not declare it.
 	const declared = new Set([
 		...shape.fields.map((field) => field.name),
 		...(shape.databaseColumns ?? []),
+		...(rls ? ['tenant_id'] : []),
 	]);
 
 	for (const column of columns) {
@@ -259,7 +262,7 @@ async function compareModels(
 			];
 		}
 
-		return compareColumns(shape, table.columns ?? [], table.view);
+		return compareColumns(shape, table.columns ?? [], table);
 	});
 
 	return { models, drift };

@@ -13,7 +13,7 @@ import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceCon
 
 import type { AccountPersistence } from './accountDirectory';
 import type { AccountFlows, PasswordLoginDenial } from './accountFlows';
-import { newPasswordHelp, newPasswordRule, passwordProofRule } from './accountPassword';
+import { newPasswordRule, passwordProofRule } from './accountPassword';
 import {
 	accountRequestContracts,
 	parseCredentialManagement,
@@ -137,8 +137,8 @@ function loginDenied(error: PasswordLoginDenial['error']): Response {
 interface AccountApiControllerOptions {
 	/** Issue signed links to the browser account pages when those pages are mounted. */
 	readonly browserLinks?: boolean;
-	/** Include the selected workspace in the current account resource. */
-	readonly workspaceProfile?: boolean;
+	/** With workspaces, the current account resource names the selected one. */
+	readonly rls?: boolean;
 	/** Send verification links on registration and changes of email. */
 	readonly emailVerification?: boolean;
 }
@@ -175,7 +175,7 @@ export class AccountApiController {
 		protected readonly authServices: AccountApiServices,
 		private readonly options: AccountApiControllerOptions = {},
 	) {
-		this.accountProfile = accountProfileResource(Boolean(options.workspaceProfile));
+		this.accountProfile = accountProfileResource(Boolean(options.rls));
 		this.verificationLink = options.browserLinks ? '/email/verify' : '/api/v1/auth/verify-email';
 		const cookie = Boolean(authServices.csrf);
 
@@ -222,21 +222,40 @@ export class AccountApiController {
 	readonly register: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
-		if (
-			!authServices.config.registrationEnabled ||
-			authServices.config.enterpriseSsoRequired(ports.established.tenant.id)
-		) {
+		const sign = await authServices.workflows.registration(ports, request);
+
+		if (!sign || sign === 'closed') {
 			return refusalResponse(404, 'Not found');
 		}
 
-		const { name, email, password } = await parseJsonBody(request, parseRegisterCredentials);
+		const { invitation } = sign;
 
-		// The response is the same whether or not the email was taken.
-		await authServices.workflows.register(
-			ports,
-			{ name, email, password },
-			this.verificationOptions(),
+		// An invitation decides the address: whatever the body says of it is ignored.
+		const { name, email, password } = await parseJsonBody(request, (body) =>
+			parseRegisterCredentials(invitation ? { ...Object(body), email: invitation.email } : body),
 		);
+
+		if (invitation) {
+			const { status } = await authServices.workflows.registerInvited(ports, invitation, {
+				name,
+				password,
+			});
+
+			if (status === 'duplicate') {
+				return refusalResponse(
+					409,
+					'An account with this address exists: sign in, or reset its password.',
+					'account_exists',
+				);
+			}
+		} else {
+			// The response is the same whether or not the email was taken.
+			await authServices.workflows.register(
+				ports,
+				{ name, email, password },
+				this.verificationOptions(),
+			);
+		}
 
 		return privateJsonResponse(accountOkResponse(true), { status: 201 });
 	};
@@ -366,7 +385,7 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'invalid-password') {
-			return refusalResponse(422, newPasswordHelp);
+			return refusalResponse(422, outcome.message);
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -379,6 +398,10 @@ export class AccountApiController {
 
 		if (outcome.status === 'invalid') {
 			return refusalResponse(403, 'Invalid or expired verification link.', 'invalid_link');
+		}
+
+		if (outcome.status === 'other-account') {
+			return refusalResponse(403, 'This link is for another account.', 'other_account');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -615,6 +638,7 @@ export class AccountApiController {
 			ports,
 			user,
 			command,
+			{ linkToPage: this.options.browserLinks },
 		);
 
 		// Every invitation answers alike, so it reveals nothing about which emails have accounts.
@@ -640,7 +664,7 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const accepted = await authServices.workflows.acceptWorkspaceInvitation(ports, user);
+		const accepted = await authServices.workflows.acceptWorkspaceInvitation(ports, request, user);
 
 		return accepted
 			? privateJsonResponse(accountOkResponse(true))

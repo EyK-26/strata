@@ -12,6 +12,8 @@ import {
 	generatedRlsBootstrapSql,
 } from '#core/tenant/enableTenantRls';
 
+import { WORKSPACES_PER_ACCOUNT } from '../workspaceCommands';
+
 interface AccountSchemaMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspaces and forced row-level security. */
 	readonly rls?: boolean;
@@ -136,7 +138,8 @@ ${tenants ? homeTenantColumn(rls) : ''}    mfa_secret TEXT,
     user_id INTEGER NOT NULL${userReference},
     token_hash TEXT NOT NULL UNIQUE,
     expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    consumed_at TIMESTAMPTZ
+    consumed_at TIMESTAMPTZ,
+    email TEXT
   )`,
 		`CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
@@ -171,6 +174,54 @@ ${rls ? '    tenant_id INTEGER REFERENCES tenant(id),\n' : ''}    name TEXT NOT 
 	];
 }
 
+/**
+ * The one write to `tenant` the runtime login can cause: a workspace and its owner's
+ * membership, for an active account that owns fewer than the limit. It runs as the role that
+ * migrated, under the same forced row-level security. Returns the id, 0 at the limit and NULL
+ * when the slug is taken.
+ */
+function createWorkspaceFunction(): string[] {
+	const signature = 'strata_create_workspace(new_slug text, owner_id integer)';
+
+	return [
+		`CREATE FUNCTION ${signature} RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  DECLARE
+    created integer;
+    scope_tenant text := COALESCE(current_setting('app.tenant_id', true), '');
+    scope_identifier text := COALESCE(current_setting('app.bypass_identifier', true), '');
+  BEGIN
+    IF length(new_slug) > 63 OR new_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' THEN
+      RAISE EXCEPTION 'Invalid workspace slug.';
+    END IF;
+    -- One creation at a time per account, so that the count below holds.
+    PERFORM pg_advisory_xact_lock(hashtext('strata_create_workspace'), owner_id);
+    PERFORM set_config('app.bypass_identifier', owner_id::text, true);
+    IF NOT EXISTS (SELECT 1 FROM users WHERE id = owner_id AND is_active) THEN
+      RAISE EXCEPTION 'No active account to own the workspace.';
+    END IF;
+    IF (SELECT count(*) FROM workspace_memberships WHERE user_id = owner_id AND role = 'owner')
+      >= ${WORKSPACES_PER_ACCOUNT} THEN
+      created := 0;
+    ELSE
+      INSERT INTO tenant (slug) VALUES (new_slug) ON CONFLICT (slug) DO NOTHING
+        RETURNING id INTO created;
+      IF created IS NOT NULL THEN
+        PERFORM set_config('app.tenant_id', created::text, true);
+        INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+          VALUES (created, owner_id, 'owner', 'active');
+      END IF;
+    END IF;
+    PERFORM set_config('app.tenant_id', scope_tenant, true);
+    PERFORM set_config('app.bypass_identifier', scope_identifier, true);
+    RETURN created;
+  END
+  $$`,
+		// The runtime grants give it back to the runtime role alone.
+		'REVOKE ALL ON FUNCTION strata_create_workspace(text, integer) FROM PUBLIC',
+	];
+}
+
 function workspaceStatements(): string[] {
 	return [
 		'CREATE INDEX idx_users_identifier ON users((id::text))',
@@ -202,6 +253,7 @@ function workspaceStatements(): string[] {
     ))`,
 		...workspaceInvitationSql(),
 		...tokenPolicies(),
+		...createWorkspaceFunction(),
 	];
 }
 
@@ -288,12 +340,7 @@ function workspaceInvitationSql(): string[] {
     role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
     created_at TIMESTAMPTZ NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (tenant_id, email_lookup)
-  )`,
-		`CREATE TABLE workspace_invitation_mail (
-    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
-    email_lookup TEXT NOT NULL,
-    sent_at TIMESTAMPTZ NOT NULL,
+    mailed_at TIMESTAMPTZ,
     PRIMARY KEY (tenant_id, email_lookup)
   )`,
 		`CREATE TABLE workspace_removals (
@@ -303,19 +350,21 @@ function workspaceInvitationSql(): string[] {
     PRIMARY KEY (tenant_id, user_id)
   )`,
 		"COMMENT ON CONSTRAINT workspace_removals_user_id_fkey ON workspace_removals IS 'strata:cross-domain'",
-		...['workspace_invitations', 'workspace_invitation_mail', 'workspace_removals'].flatMap(
-			(table) => [
-				`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
-				`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
-				`CREATE POLICY workspace_tenant ON ${table}
+		...['workspace_invitations', 'workspace_removals'].flatMap((table) => [
+			`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+			`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+			`CREATE POLICY workspace_tenant ON ${table}
     USING (tenant_id = app_current_tenant_id())
     WITH CHECK (tenant_id = app_current_tenant_id())`,
-			],
-		),
+		]),
 		`CREATE POLICY workspace_invitee ON workspace_invitations FOR SELECT
     USING (${ownEmail})`,
-		`CREATE POLICY workspace_invitee_consumes ON workspace_invitations FOR DELETE
-    USING (${ownEmail})`,
+		// A signed link names its invitation; a sign-in names the address it was given.
+		`CREATE POLICY workspace_invitation_named ON workspace_invitations FOR SELECT
+    USING (id::text = app_bypass_identifier() OR email_lookup = app_bypass_identifier())`,
+		// The invited account can end its invitation and never reopen it.
+		`CREATE POLICY workspace_invitee_ends ON workspace_invitations FOR UPDATE
+    USING (${ownEmail}) WITH CHECK (${ownEmail} AND expires_at <= clock_timestamp())`,
 		`CREATE POLICY workspace_account ON workspace_removals FOR SELECT
     USING (user_id::text = app_bypass_identifier())`,
 		`CREATE POLICY workspace_accept_new_invitation ON workspace_memberships FOR INSERT
@@ -364,14 +413,7 @@ function schemaTables(rls: boolean, tenants: boolean): string[] {
 		'api_tokens',
 		'sessions',
 		'auth_one_time_tokens',
-		...(rls
-			? [
-					'workspace_invitations',
-					'workspace_invitation_mail',
-					'workspace_removals',
-					'workspace_memberships',
-				]
-			: []),
+		...(rls ? ['workspace_invitations', 'workspace_removals', 'workspace_memberships'] : []),
 		'users',
 		...(tenants ? ['tenant'] : []),
 	];
@@ -398,6 +440,7 @@ export function createAccountSchemaMigration(
 				...schemaTables(rls, tenants).map((table) => `DROP TABLE IF EXISTS ${table} CASCADE`),
 				'DROP FUNCTION IF EXISTS strata_touch_updated_at()',
 				'DROP FUNCTION IF EXISTS strata_credential_home_tenant()',
+				'DROP FUNCTION IF EXISTS strata_create_workspace(text, integer)',
 			];
 
 			if (context?.operation === 'fresh') {

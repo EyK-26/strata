@@ -43,7 +43,15 @@ function applyBrowserCachePolicy(
 		}
 	}
 
-	if (!headers.has('Cache-Control') && ((html && presentation.user) || headers.has('Set-Cookie'))) {
+	const unset = !headers.has('Cache-Control');
+
+	// A cookie is one visitor's, so what sets one is never for a shared cache.
+	const shared =
+		headers.has('Set-Cookie') &&
+		!/\b(private|no-store)\b/i.test(headers.get('Cache-Control') ?? '');
+
+	// HTML for a signed-in visitor may name them, so the route's own header does not apply.
+	if ((html && presentation.user) || shared || (unset && presentation.signInRequired)) {
 		headers.set('Cache-Control', 'private, no-store');
 	}
 }
@@ -150,7 +158,7 @@ function createSecurityHeadersMiddleware(
 					headers.append('Set-Cookie', cookie);
 				}
 
-				if (!plain || cookie) {
+				if (!plain || cookie || presentation.signInRequired) {
 					applyBrowserCachePolicy(headers, presentation);
 				}
 

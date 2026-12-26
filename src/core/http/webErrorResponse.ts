@@ -1,5 +1,11 @@
 import { PersistenceError } from '../database/errors';
-import { type HttpError, InvalidCredentialsError, ValidationError } from '../errors/http';
+import {
+	ForbiddenError,
+	type HttpError,
+	InvalidCredentialsError,
+	NOT_A_MEMBER,
+	ValidationError,
+} from '../errors/http';
 import { appLogger } from '../logging/logger';
 import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
@@ -110,7 +116,14 @@ async function webErrorResponse(
 		return redirect;
 	}
 
-	const mappedError = mapRequestError(error);
+	let mappedError = mapRequestError(error);
+
+	const signedIn = currentRequestMeta().presentation?.user;
+
+	// Signing in cannot help someone signed in already who has no role here: they are no member.
+	if (mappedError.status === 401 && signedIn && signedIn.role === undefined) {
+		mappedError = new ForbiddenError(NOT_A_MEMBER);
+	}
 
 	if (options.logServerError !== false) {
 		logServerError(error, mappedError);

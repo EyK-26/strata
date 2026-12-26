@@ -1,5 +1,7 @@
 import { kebabCase, pluralize } from '../database/inflection';
 
+import { withheldMessage } from './withheldRole';
+
 /** Every policy decision is awaited, including synchronous policies. */
 type PolicyDecision = boolean | Promise<boolean>;
 
@@ -53,9 +55,13 @@ function policyResourceName(policy: PolicyClass): string {
 
 /** Domain denial; transport adapters decide how to present it. */
 class PolicyDeniedError extends Error {
-	constructor() {
+	/** Set when the refused user holds a role they cannot use yet: what the response says. */
+	readonly withheld: string | undefined;
+
+	constructor(user?: unknown) {
 		super('Forbidden');
 		this.name = 'PolicyDeniedError';
+		this.withheld = withheldMessage(user);
 	}
 }
 
@@ -288,7 +294,7 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 		}
 
 		if (!(await this.allows(resource, action, user, ...model))) {
-			throw new PolicyDeniedError();
+			throw new PolicyDeniedError(user);
 		}
 	}
 
@@ -301,7 +307,7 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 		context?: object,
 	): Promise<void> {
 		if (!(await this.check(resource, action, context ? [user, model, context] : [user, model]))) {
-			throw new PolicyDeniedError();
+			throw new PolicyDeniedError(user);
 		}
 	}
 }

@@ -227,7 +227,6 @@ describe('cookies of a handler', () => {
 			features: {
 				emailVerificationRequired: false,
 				viewsEnabled: true,
-				publicReadsEnabled: false,
 				etagEnabled: true,
 			},
 		});

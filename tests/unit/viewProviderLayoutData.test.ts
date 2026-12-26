@@ -77,7 +77,6 @@ describe('view provider layout data', () => {
 			data: {
 				csrf: { ...csrf },
 				flash: { ...flash },
-				loadUser: async () => null,
 				extra: { section: 'static' },
 			},
 		};
@@ -105,32 +104,40 @@ describe('view provider layout data', () => {
 		expect(await renderShell(provider, request)).toBe(`Ledger|static|0|${proof.token}|Saved`);
 	});
 
-	test('function extra data receives the loaded user and keeps provider defaults underneath', async () => {
+	test('function extra data receives the shown user and keeps provider defaults underneath', async () => {
 		const seen: unknown[] = [];
 
-		const html = await renderShell(
-			createViewProvider({
-				enabled: true,
-				env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-				createRenderer: shell,
-				data: {
-					csrf: {
-						secret: 'explicit-view-csrf-secret-at-least-32-chars',
-						cookieName: 'fixture_csrf',
-						production: false,
-					},
-					loadUser: async () => ({ id: 7, email: 'owner@example.test' }),
-					extra: async (user) => {
-						seen.push(user);
+		const request = new Request('http://localhost/shell');
 
-						return { section: `user-${String(user?.id)}` };
-					},
+		const user = { id: 7, email: 'owner@example.test', isActive: true, authVersion: 0 };
+
+		const provider = createViewProvider({
+			enabled: true,
+			env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
+			createRenderer: shell,
+			data: {
+				csrf: {
+					secret: 'explicit-view-csrf-secret-at-least-32-chars',
+					cookieName: 'fixture_csrf',
+					production: false,
 				},
-			}),
-			new Request('http://localhost/shell'),
+				extra: async (user) => {
+					seen.push(user);
+
+					return { section: `user-${String(user?.id)}` };
+				},
+			},
+		});
+
+		const html = await runWithRequestMeta(
+			{ ipAddress: null, userAgent: null, request, presentation: { user } },
+			() => renderShell(provider, request),
 		);
 
-		expect(seen).toEqual([{ id: 7, email: 'owner@example.test' }]);
+		// An account that is no member of the workspace has no role.
+		expect(seen).toEqual([
+			{ id: 7, name: '', email: 'owner@example.test', role: undefined, abilities: [] },
+		]);
 		expect(html.split('|').slice(0, 3)).toEqual(['Ledger', 'user-7', '0']);
 		expect(html.endsWith('|none')).toBe(true);
 	});
@@ -159,8 +166,6 @@ test.each([
 });
 
 test('a page gets exactly its data, and the shared request data goes to the layout', async () => {
-	const seen: Array<Request | undefined> = [];
-
 	const calls: Array<{ data: object; context: RenderContext }> = [];
 
 	const container = await register(
@@ -168,11 +173,6 @@ test('a page gets exactly its data, and the shared request data goes to the layo
 			enabled: true,
 			env: { APP_ENV: 'test', APP_NAME: 'Owned app' },
 			data: {
-				loadUser: async (_container, request) => {
-					seen.push(request);
-
-					return null;
-				},
 				extra: { source: 'shared' },
 			},
 			createRenderer: fakePageRenderer((_name, data, context) => {
@@ -189,7 +189,11 @@ test('a page gets exactly its data, and the shared request data goes to the layo
 
 	const props = { source: 'page', appName: 'page app', csrfToken: 'page token' };
 
-	await runWithRequestMeta({ request: ambient, ipAddress: null, userAgent: null }, async () => {
+	const presentation = { user: { id: 7, isActive: true, authVersion: 0 } };
+
+	const meta = { request: ambient, ipAddress: null, userAgent: null, presentation };
+
+	await runWithRequestMeta(meta, async () => {
 		const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
 		expect(await (await renderer.render('account', props)).text()).toBe('rendered');
@@ -197,7 +201,11 @@ test('a page gets exactly its data, and the shared request data goes to the layo
 			'rendered',
 		);
 	});
-	expect(seen).toEqual([ambient, explicit]);
+	// Only the request being served shows who is signed in.
+	expect(calls.map(({ context }) => context.layoutData?.authUser)).toEqual([
+		expect.objectContaining({ id: 7 }),
+		null,
+	]);
 	for (const { data, context } of calls) {
 		expect(data).toEqual(props);
 		expect(context.layoutData).toMatchObject({ source: 'shared', appName: 'Owned app' });
@@ -280,9 +288,6 @@ test('error pages render with a guest layout or the request’s established disp
 			env: { APP_ENV: 'test' },
 			data: {
 				userKey: 'currentUser',
-				loadUser: async () => {
-					throw new Error('Persistence is unavailable');
-				},
 			},
 			createRenderer: fakePageRenderer((name, data, context) => {
 				calls.push({ name, data, context });
@@ -328,7 +333,7 @@ test('web requests clear stale session cookies and default authenticated HTML to
 
 	const kernel = createHttpKernel(
 		createMockDependencies(container, undefined, undefined, undefined, {
-			features: { viewsEnabled: true, emailVerificationRequired: false, publicReadsEnabled: false },
+			features: { viewsEnabled: true, emailVerificationRequired: false },
 			invalidSessionCookie: {
 				name: 'fixture_session',
 				expiredHeader: 'fixture_session=; Path=/; Max-Age=0',
@@ -404,7 +409,7 @@ test('web requests clear stale session cookies and default authenticated HTML to
 		'web',
 	);
 
-	expect(explicit.headers.get('Cache-Control')).toBe('private, max-age=60');
+	expect(explicit.headers.get('Cache-Control')).toBe('private, no-store');
 	const guest = await kernel.run(request(), () => html(), 'web');
 
 	expect(guest.headers.get('Cache-Control')).toBeNull();
@@ -418,5 +423,5 @@ test('web requests clear stale session cookies and default authenticated HTML to
 	);
 
 	expect(missing.status).toBe(404);
-	expect(missing.headers.get('Cache-Control')).toBe('no-store');
+	expect(missing.headers.get('Cache-Control')).toBe('private, no-store');
 });

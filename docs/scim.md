@@ -43,9 +43,9 @@ The email is the primary entry of `emails`, else the `work` entry, else the firs
 
 ## What happens to accounts
 
-- `active: false` suspends the account: its sessions and tokens end, in every workspace.
+- `active: false` suspends the account: its sessions, tokens and mailed links end, in every workspace.
   `active: true` lets the user sign in again with a new credential.
-- A changed email removes the verification and ends credentials.
+- A changed email removes the verification and ends them too.
 - `DELETE` suspends the account and hides it, and keeps its identity reserved. Suspend users who
   may come back.
 - SCIM sees only accounts its workspace created. An email that another account uses answers

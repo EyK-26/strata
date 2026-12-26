@@ -103,7 +103,8 @@ an [`ability`](authorization.md) to those who may pay. In Stripe, send `customer
 `linkCustomer('cus_...')` links to the current workspace, or to the signed-in user, and
 `customer()` returns the linked id or `null`. Pass only an id your server got from Stripe, never
 one from a request. An owner has one customer. The same pair again does nothing; a customer or an
-owner linked elsewhere is refused with `409`, and a request nobody signed in to with `401`.
+owner linked elsewhere is refused with `409`, and a request nobody signed in to with `401`. With
+workspaces, a signed-in account that is no member is refused with `403`.
 
 Outside a request, name the owner: without workspaces, pass the user id
 (`linkCustomer('cus_...', userId)`, `subscription(userId)`); with workspaces, use a workspace job or

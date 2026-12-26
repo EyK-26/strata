@@ -1,20 +1,8 @@
-import type { AuthUser } from '#core/auth/authContext';
-import { AUTH_ONE_TIME_PURPOSES, revokeUserSessions } from '#core/auth/oneTimeToken';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
 import { hashPassword, verifyAccountPassword } from '#core/auth/password';
 import { isUniqueConstraintError } from '#core/database/errors';
 import { ConflictError, ValidationError } from '#core/errors/http';
-import { appLogger } from '#core/logging/logger';
-import { transportErrorCodes } from '#core/mail/mailer';
 import { rule, validateObject } from '#core/validation/rules';
-
-import {
-	acceptWorkspaceInvite,
-	changeWorkspaceMember,
-	delayInvitationMail,
-	listWorkspaceInvitations,
-	WORKSPACE_INVITATION_DAYS,
-	type WorkspaceCommand,
-} from '../membershipService';
 
 import {
 	type createAccountAccess,
@@ -23,7 +11,7 @@ import {
 	runAuthTransaction,
 } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
-import { deliverAccountMail, logWithoutFailing } from './accountDelivery';
+import { deliverAccountMail } from './accountDelivery';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -58,27 +46,22 @@ const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 ]);
 
 export function createAccountProfile(
-	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace' | 'workspaceOrigin'> &
-		AccountQueries<
-			'directory' | 'emailColumns' | 'storedEmailColumns' | 'emailIdentifier' | 'revealEmail'
-		> &
+	context: Pick<AccountFlowContext, 'mail' | 'workspace'> &
+		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
-	{
-		user: User,
-		oneTimeToken: OneTimeToken,
-	}: Pick<AccountDirectoryDefinition['models'], 'oneTimeToken' | 'user'>,
+	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	{ tenantColumn }: Pick<AccountDirectoryDefinition['schema'], 'tenantColumn'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
 		'recordSuccess' | 'reserveCredential' | 'runAuthWrite' | 'withAccount'
 	>,
 	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
-	mail: Pick<ReturnType<typeof createAccountMail>, 'prepareSignedAuthMail'>,
+	mail: Pick<ReturnType<typeof createAccountMail>, 'prepareVerificationMail'>,
 ) {
 	const { accounts, config } = context;
 
 	/** Confirm a current password and hold the credential epoch through a sensitive mutation. */
-	async function confirmCurrentAccount<T>(
+	async function confirmCurrentAccount<T extends { readonly status: string }>(
 		ports: AccountRequestPorts,
 		request: Request,
 		user: AccountPrincipal,
@@ -102,19 +85,13 @@ export function createAccountProfile(
 
 			const result = await work(record, child);
 
-			await deferAuthEffect(child, refund);
+			// Asking after another account's address counts as an attempt, and so does a mail.
+			if (result.status !== 'duplicate' && result.status !== 'pending') {
+				await deferAuthEffect(child, refund);
+			}
 
 			return result;
 		});
-	}
-
-	/** The invited address, or null when the running keys cannot read it. */
-	function invitedAddress(storedEmail: string): string | null {
-		try {
-			return accounts.revealEmail(storedEmail);
-		} catch {
-			return null;
-		}
 	}
 
 	return {
@@ -216,15 +193,7 @@ export function createAccountProfile(
 					const message =
 						verificationLink === undefined
 							? undefined
-							: await mail.prepareSignedAuthMail(
-									child,
-									email,
-									'Verify your email',
-									verificationLink,
-									AUTH_ONE_TIME_PURPOSES.emailVerify,
-									id,
-									{ id: String(id) },
-								);
+							: await mail.prepareVerificationMail(child, email, verificationLink, id);
 
 					const issued = options.token
 						? await tokens.createApiToken(
@@ -262,7 +231,10 @@ export function createAccountProfile(
 				: { status: 'accepted' };
 		},
 
-		/** Change a password after current-password proof and revoke outstanding reset links. */
+		/**
+		 * Changes a password after proof of the current one, which ends the account's sessions,
+		 * tokens and mailed links.
+		 */
 		async changePassword(
 			ports: AccountRequestPorts,
 			request: Request,
@@ -282,10 +254,6 @@ export function createAccountProfile(
 					const account = await child.database.model(User).findOrFail(record.id);
 
 					await account.set('password', password).save();
-					await child.database
-						.table(child.database.model(OneTimeToken).definition.table)
-						.where({ purpose: AUTH_ONE_TIME_PURPOSES.passwordReset, user_id: record.id })
-						.delete();
 					await revokeUserSessions(child.database, record.id);
 					identity.recordSuccess(child, 'account-password-change', 'password');
 
@@ -294,7 +262,11 @@ export function createAccountProfile(
 			);
 		},
 
-		/** Change an account's address, revoke credentials and start verification of the new address. */
+		/**
+		 * Changes an account's address and revokes its credentials. With a verification link
+		 * nothing changes yet: the link is mailed to the address asked for, and opening it does.
+		 * Only the newest link works, so asking for the present address takes a change back.
+		 */
 		async changeEmail(
 			ports: AccountRequestPorts,
 			request: Request,
@@ -312,194 +284,48 @@ export function createAccountProfile(
 				{ email: [rule.required(), rule.string(), rule.email()] },
 			);
 
-			try {
-				return await confirmCurrentAccount(
-					ports,
-					request,
-					user,
-					input.currentPassword,
-					async (record, child) => {
-						if (record.email === newEmail) {
-							return { status: 'unchanged' } as const;
-						}
+			return confirmCurrentAccount(
+				ports,
+				request,
+				user,
+				input.currentPassword,
+				async (record, child) => {
+					const unchanged = record.email === newEmail;
 
-						const account = await child.database.model(User).findOrFail(record.id);
-
-						const { email, email_lookup } = accounts.emailColumns(newEmail);
-
-						account.set('email', email).set('email_verified_at', null);
-
-						if (email_lookup !== undefined) {
-							account.set('email_lookup', email_lookup);
-						}
-
-						await account.save();
-						await child.database
-							.table(child.database.model(OneTimeToken).definition.table)
-							.where({ user_id: record.id })
-							.delete();
-						await revokeUserSessions(child.database, record.id);
-
-						if (input.verificationLink) {
-							const message = await mail.prepareSignedAuthMail(
-								child,
-								newEmail,
-								'Verify your email',
-								input.verificationLink,
-								AUTH_ONE_TIME_PURPOSES.emailVerify,
-								record.id,
-								{ id: String(record.id) },
-							);
-
-							await deferAuthEffect(child, async () => {
-								await deliverAccountMail(context.mail, message, 'Email change verification');
-							});
-						}
-
-						identity.recordSuccess(child, 'account-email-change', 'password');
-
-						return { status: 'changed' } as const;
-					},
-				);
-			} catch (error) {
-				if (
-					!isUniqueConstraintError(error) ||
-					!(await accounts.directory(ports).findByEmail(newEmail))
-				) {
-					throw error;
-				}
-
-				return { status: 'duplicate' } as const;
-			}
-		},
-
-		/**
-		 * A membership change by a workspace administrator. An invitation is answered alike
-		 * whether or not the address has an account, and is mailed either way once the change
-		 * commits; a failed delivery is logged and the invitation stands. Inviting again sends once
-		 * the address's mail claim has lapsed: five minutes after a refused delivery, an hour
-		 * after an accepted one.
-		 */
-		async changeWorkspaceMembership(
-			ports: AccountRequestPorts,
-			actor: AuthUser,
-			command: WorkspaceCommand,
-		) {
-			if (command.action !== 'invite') {
-				return changeWorkspaceMember(
-					ports.database,
-					actor,
-					command.action === 'revoke' && 'email' in command
-						? { action: command.action, emailLookup: accounts.emailIdentifier(command.email) }
-						: command,
-				);
-			}
-
-			const address = command.email.trim().toLowerCase();
-
-			const emailLookup = accounts.emailIdentifier(address);
-
-			const mailDue = await changeWorkspaceMember(ports.database, actor, {
-				action: command.action,
-				role: command.role,
-				emailLookup,
-				storedEmail: accounts.storedEmailColumns(address).email,
-			});
-
-			if (mailDue) {
-				const origin = await context.workspaceOrigin(
-					ports.established.tenant,
-					ports.established.workspaceHostname,
-				);
-
-				const subject = 'You have been invited to a workspace';
-
-				const tenantId = ports.established.tenant.id;
-
-				await deferAuthEffect(ports, async () => {
-					const delivered = await deliverAccountMail(
-						context.mail,
-						{
-							to: address,
-							subject,
-							body: `${subject}\n\nYou can join the workspace "${ports.established.tenant.slug}". Sign in or register with this address, verify it and accept the invitation within ${WORKSPACE_INVITATION_DAYS} days.\n\n${origin.origin}\n`,
-						},
-						'Workspace invitation',
-					);
-
-					if (delivered) {
-						return;
+					if (!unchanged && (await accounts.directory(child).findByEmail(newEmail))) {
+						return { status: 'duplicate' } as const;
 					}
 
-					try {
-						await context.runInTenant(tenantId, (database) =>
-							delayInvitationMail(database, emailLookup),
+					if (input.verificationLink) {
+						const message = await mail.prepareVerificationMail(
+							child,
+							newEmail,
+							input.verificationLink,
+							record.id,
 						);
-					} catch (error) {
-						// The claim lapses with its window; the invitation is already recorded.
-						logWithoutFailing(() =>
-							appLogger.error('Workspace invitation mail claim not shortened', {
-								codes: transportErrorCodes(error),
-							}),
-						);
+
+						await deferAuthEffect(child, async () => {
+							await deliverAccountMail(context.mail, message, 'Email change verification');
+						});
+
+						return { status: 'pending' } as const;
 					}
-				});
-			}
 
-			return true;
-		},
+					if (unchanged) {
+						return { status: 'unchanged' } as const;
+					}
 
-		/**
-		 * The workspace's pending invitations, with the invited addresses. One that cannot be read
-		 * is listed without an address and stays: the right keys read it again.
-		 */
-		async workspaceInvitations(ports: AccountRequestPorts, actor: AuthUser) {
-			const invitations = await listWorkspaceInvitations(ports.database, actor);
+					const account = await child.database.model(User).findOrFail(record.id);
 
-			const listed = invitations.map(({ id, storedEmail, role, invitedAt, expiresAt }) => ({
-				id,
-				email: invitedAddress(storedEmail),
-				role,
-				invitedAt: new Date(invitedAt).toISOString(),
-				expiresAt: new Date(expiresAt).toISOString(),
-			}));
+					await account
+						.mergeAttributes({ ...accounts.emailColumns(newEmail), email_verified_at: null })
+						.save();
+					await revokeUserSessions(child.database, record.id);
+					identity.recordSuccess(child, 'account-email-change', 'password');
 
-			const unreadable = listed.filter(({ email }) => email === null).length;
-
-			if (unreadable) {
-				logWithoutFailing(() =>
-					appLogger.warn('Unreadable workspace invitations', {
-						tenantId: ports.established.tenant.id,
-						count: unreadable,
-					}),
-				);
-			}
-
-			return listed;
-		},
-
-		/** A verified account can accept its invitation on the workspace's selected host. */
-		async acceptWorkspaceInvitation(ports: AccountRequestPorts, user: AccountPrincipal) {
-			if (!context.workspace) {
-				throw new TypeError('Membership invitations require a workspace application.');
-			}
-
-			return identity.withAccount(ports, Number(user.id), (record, child) => {
-				if (!record || record.auth_version !== user.authVersion) {
-					throw new ConflictError('Account changed. Sign in again.');
-				}
-
-				return acceptWorkspaceInvite(
-					child.database,
-					{
-						id: record.id,
-						isActive: record.is_active,
-						authVersion: record.auth_version,
-						emailVerifiedAt: record.email_verified_at,
-					},
-					establishedTenantId(child),
-				);
-			});
+					return { status: 'changed' } as const;
+				},
+			);
 		},
 	};
 }

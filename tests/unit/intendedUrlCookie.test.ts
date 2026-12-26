@@ -86,7 +86,7 @@ describe('intendedUrlCookie', () => {
 		).toBeNull();
 		expect(
 			createIntendedUrlCookie(
-				'/email/verify',
+				'/verify-email',
 				intendedUrlCookieOptionsFromEnvironment(process.env),
 			),
 		).toBeNull();

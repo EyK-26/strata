@@ -3,7 +3,7 @@ import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authRe
 import { CredentialAdmissionError } from '#core/auth/basicAuthGuard';
 import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '#core/auth/guard';
 import { runWithMembershipSnapshot } from '#core/auth/membershipContext';
-import { withheldAbilities } from '#core/auth/tokenAbilityChecker';
+import { withheldRole } from '#core/auth/withheldRole';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { DB } from '#core/database/model';
 import {
@@ -12,6 +12,7 @@ import {
 	type HttpError,
 	InternalServerError,
 	InvalidCredentialsError,
+	NOT_A_MEMBER,
 } from '#core/errors/http';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { errorResponse } from '#core/http/response';
@@ -31,7 +32,7 @@ import {
 } from '#core/tenant/tenantMiddleware';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
-import type { GuestRedirect } from './httpRoutePolicy';
+import type { GuestRedirect, RouteAudience } from './httpRoutePolicy';
 import { businessPorts } from './ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
@@ -70,6 +71,7 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 					authVersion: user.authVersion,
 					...(user.mfaEnabled === true ? { mfaEnabled: true } : {}),
 					...(user.tokenId !== undefined ? { tokenId: user.tokenId } : {}),
+					...(user.tokenScoped === true ? { tokenScoped: true } : undefined),
 					...(user.abilities ? { abilities: Object.freeze([...user.abilities]) } : {}),
 					...(user.emailVerifiedAt !== undefined
 						? {
@@ -92,30 +94,47 @@ type Admission = EstablishedRequest & {
 	readonly refusal?: HttpError | Response | undefined;
 };
 
+/**
+ * Who the request is in the selected workspace: a member with the role's abilities, or for a
+ * user with no active membership what the route's audience says.
+ */
 function workspaceAccess(
 	auth: EstablishedRequest['auth'],
 	user: NonNullable<EstablishedRequest['auth']['user']>,
 	tenant: TenantContext,
 	memberships: EstablishedRequest['memberships'],
 	grants: MetadataPorts['workspaceAbilities'],
-	accountOnly: boolean,
+	audience: RouteAudience,
 ): Admission {
 	const current = memberships.find((row) => row.organization_id === tenant.id);
 
 	if (!current || !['owner', 'admin', 'member'].includes(current.role)) {
-		// A token reaches only the workspace it was issued in, whatever its holder belongs to.
-		const refusal = accountOnly
-			? undefined
-			: new ForbiddenError(
+		// A token with abilities was issued in one workspace and reaches no other. One without
+		// was issued in none, and stands for its account.
+		const scopedToken = user.tokenScoped === true;
+
+		const refused = audience === 'member' || (audience !== 'identity' && scopedToken);
+
+		const refusal = refused
+			? new ForbiddenError(
 					user.tokenId !== undefined
 						? 'This API token does not give access to this workspace. Create one while signed in to this workspace, with the abilities it needs.'
-						: 'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
-				);
+						: NOT_A_MEMBER,
+				)
+			: undefined;
 
-		const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze([]) });
+		const { role: _platformRole, ...account } = user;
+
+		const principal =
+			audience === 'visitor' && !refusal
+				? { user: null, credentialSource: null }
+				: {
+						...auth,
+						user: Object.freeze({ ...account, abilities: Object.freeze([]) }),
+					};
 
 		return Object.freeze({
-			auth: Object.freeze({ ...auth, user: principal }),
+			auth: Object.freeze(principal),
 			tenant,
 			memberships: Object.freeze([]),
 			refusal,
@@ -147,7 +166,7 @@ function workspaceAccess(
 		...user,
 		role: 'member',
 		abilities: Object.freeze(abilities),
-		...(withheld.length ? withheldAbilities(withheld, user) : {}),
+		...(role === current.role ? {} : withheldRole(withheld, user)),
 	});
 
 	return Object.freeze({
@@ -281,9 +300,10 @@ export function createHttpPersistence(
 		admit?: (request: T) => Promise<Response | undefined>,
 		verifiedTenant?: VerifiedTenantResolver<T>,
 		route: {
-			readonly workspaceAccount?: boolean;
+			readonly audience?: RouteAudience;
 			readonly admitApiTokens?: boolean;
 			readonly guestRedirect?: GuestRedirect;
+			readonly signInRequired?: boolean;
 		} = {},
 	): Promise<Response> => {
 		const meta = currentRequestMeta();
@@ -292,6 +312,10 @@ export function createHttpPersistence(
 
 		if (transport) {
 			transport.phase = 'metadata';
+		}
+
+		if (presentation) {
+			presentation.signInRequired = route.signInRequired === true;
 		}
 
 		const routeTemplate = meta.routeTemplate ?? '';
@@ -442,9 +466,9 @@ export function createHttpPersistence(
 					}
 
 					// Name the signed-in visitor before anything below can refuse the request, so its
-					// error page keeps the signed-in header. No platform grant is shown.
+					// error page keeps the signed-in header. No role or grant is shown yet.
 					if (presentation && auth.user) {
-						presentation.user = Object.freeze({ ...auth.user, role: 'member', abilities: [] });
+						presentation.user = Object.freeze({ ...auth.user, role: undefined, abilities: [] });
 					}
 
 					const memberships = auth.user
@@ -469,27 +493,19 @@ export function createHttpPersistence(
 							throw new ForbiddenError('Tenant header does not match the selected workspace.');
 						}
 
-						if (
-							presentation &&
-							!route.workspaceAccount &&
-							!memberships.some((row) => row.organization_id === tenant.id)
-						) {
-							presentation.membershipRequired = true;
-						}
-
 						const selected = workspaceAccess(
 							auth,
 							auth.user,
 							tenant,
 							memberships,
 							lookup.workspaceAbilities,
-							route.workspaceAccount === true,
+							route.audience ?? 'member',
 						);
 
 						// An identity-only token can report its holder's membership without carrying
 						// any membership grants. A scoped token likewise keeps its issuing host boundary.
 						const accountMemberships =
-							route.workspaceAccount &&
+							route.audience === 'identity' &&
 							auth.user.tokenId !== undefined &&
 							!selected.workspaceMembershipRole
 								? await lookup.memberships({ ...auth.user, tokenId: undefined })
@@ -527,7 +543,8 @@ export function createHttpPersistence(
 		}
 
 		if (presentation) {
-			presentation.user = established.auth.user;
+			// A non-member served as a guest keeps the signed-in header of its pages.
+			presentation.user = established.auth.user ?? presentation.user ?? null;
 
 			if (options.tenancy === 'rls' && established.auth.user && !established.refusal) {
 				presentation.workspace = {

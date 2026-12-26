@@ -6,6 +6,8 @@ import {
 import type { SelectedSession } from '#core/contracts/persistence';
 import type { AuthEvents } from '#core/security/securityEvents';
 
+import { findOpenInvitation } from '../membershipService';
+
 import type { AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -57,7 +59,9 @@ export function establishedTenantId(ports: AccountRequestPorts): number {
 
 export function createAccountAccess(
 	context: Pick<AccountFlowContext, 'credentialAdmission' | 'events' | 'mfaSecrets'> &
-		AccountQueries<'directory' | 'runWithLockedAuthUser' | 'withAuthIdentifier'> &
+		AccountQueries<
+			'directory' | 'emailIdentifier' | 'runWithLockedAuthUser' | 'withAuthIdentifier'
+		> &
 		AccountSettings<'tokenPepper'>,
 ) {
 	const { events, accounts, config } = context;
@@ -104,6 +108,15 @@ export function createAccountAccess(
 	): Promise<T> {
 		return accounts.withAuthIdentifier(ports, identifier, (database) =>
 			work(withAuthDatabase(ports, database)),
+		);
+	}
+
+	/** The stored address of the workspace's open invitation with this id or email lookup. */
+	function openInvitation(ports: AccountRequestPorts, idOrLookup: string) {
+		const tenantId = establishedTenantId(ports);
+
+		return runAuthWrite(ports, idOrLookup, ({ database }) =>
+			findOpenInvitation(database, tenantId, idOrLookup),
 		);
 	}
 
@@ -191,6 +204,7 @@ export function createAccountAccess(
 		reserveCredential,
 		recordSuccess,
 		runAuthWrite,
+		openInvitation,
 		persistTotp,
 		persistRecovery,
 		authenticatePassword,

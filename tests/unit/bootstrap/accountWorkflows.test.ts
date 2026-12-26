@@ -164,6 +164,16 @@ test('new passwords count exact Unicode code points and enforce the UTF-8 byte l
 		expect(() => parseRegisterCredentials({ ...profile, password })).toThrow();
 	}
 
+	// The refusal names the limit that was exceeded.
+	for (const [password, message] of [
+		['short', 'Use at least 8 characters.'],
+		['📦'.repeat(65), 'Use a shorter password.'],
+	]) {
+		expect(() => parseRegisterCredentials({ ...profile, password })).toThrow(
+			expect.objectContaining({ details: { password: [message] } }),
+		);
+	}
+
 	const properties = {
 		password: {
 			minLength: 8,

@@ -81,15 +81,6 @@ test('two app providers and interleaved requests retain isolated shared data', a
 				data: {
 					userKey: 'currentUser',
 					extra: { app: `app${index}` },
-					loadUser: async (_container, request) => {
-						if (!request) {
-							throw new Error('Expected request context');
-						}
-
-						await Bun.sleep(request?.url.endsWith('slow') ? 10 : 1);
-
-						return { email: new URL(request.url).pathname.slice(1) };
-					},
 				},
 			});
 
@@ -116,6 +107,8 @@ test('two app providers and interleaved requests retain isolated shared data', a
 			csrf.map((proof, index) => {
 				const actor = index % 2 ? `actor${index}` : `actor${index}-slow`;
 
+				const user = { id: index + 1, email: actor, isActive: true, authVersion: 0 };
+
 				return runWithRequestMeta(
 					{
 						ipAddress: null,
@@ -126,6 +119,7 @@ test('two app providers and interleaved requests retain isolated shared data', a
 						resolveCspNonce: () => `nonce${index}`,
 						csrfToken: proof.token,
 						flash: { level: 'info', message: `flash${index}` },
+						presentation: { user },
 					},
 					async () => {
 						const container = containers[index % 2];
@@ -135,6 +129,8 @@ test('two app providers and interleaved requests retain isolated shared data', a
 						}
 
 						const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
+
+						await Bun.sleep(actor.endsWith('slow') ? 10 : 1);
 
 						return (await renderer.render('identity')).text();
 					},

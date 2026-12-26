@@ -1647,25 +1647,25 @@
 		},
 		"published workspace:create": {
 			"help": [
-				"Description:\n  Create a workspace through the operations role\n\nUsage:\n  bun strata workspace:create <slug>\n\nArguments:\n  slug  The new workspace’s slug\n\nExamples:\n  bun strata workspace:create acme\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/workspaces.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a workspace through the operations role\n\nUsage:\n  bun strata workspace:create <slug> [options]\n\nArguments:\n  slug  The new workspace’s slug\n\nOptions:\n      --owner <email>  The email of an existing account that becomes the owner.\n\nExamples:\n  bun strata workspace:create acme\n  bun strata workspace:create acme --owner you@acme.test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/workspace-members.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
-				"[] → 1 \"workspace:create requires <slug>.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--typo\"] → 1 \"Unknown option for workspace:create: --typo.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
+				"[] → 1 \"workspace:create requires <slug>.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--typo\"] → 1 \"Unknown option for workspace:create: --typo.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
 				"[\"Name\"] → 0 [[\"Name\"]]",
-				"[\"one\",\"two\",\"three\"] → 1 \"workspace:create received too many arguments.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--force\"] → 1 \"Unknown option for workspace:create: --force.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for workspace:create: --force.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--seed\"] → 1 \"Unknown option for workspace:create: --seed.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for workspace:create: --migrate.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for workspace:create: -mfsc.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for workspace:create: --email.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for workspace:create: --.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
+				"[\"one\",\"two\",\"three\"] → 1 \"workspace:create received too many arguments.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--force\"] → 1 \"Unknown option for workspace:create: --force.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--force=yes\"] → 1 \"Unknown option for workspace:create: --force.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--seed\"] → 1 \"Unknown option for workspace:create: --seed.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--migrate\"] → 1 \"Unknown option for workspace:create: --migrate.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for workspace:create: -mfsc.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for workspace:create: --email.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for workspace:create: --.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
 				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for workspace:create: --web.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for workspace:create: --frontend.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\""
+				"[\"--web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for workspace:create: --web.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\"",
+				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for workspace:create: --frontend.\\nUsage: bun strata workspace:create <slug> [options]\\nRun bun strata help workspace:create for details.\""
 			],
-			"production": "1 workspace:create requires <slug>.\nUsage: bun strata workspace:create <slug>\nRun bun strata help workspace:create for details."
+			"production": "1 workspace:create requires <slug>.\nUsage: bun strata workspace:create <slug> [options]\nRun bun strata help workspace:create for details."
 		},
 		"reference (no arguments)": {
 			"help": [

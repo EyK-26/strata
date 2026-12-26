@@ -27,7 +27,8 @@ Start with [getting started](getting-started.md).
 - [Passkeys](passkeys.md): sign in without a password.
 - [Single sign-on](single-sign-on.md): GitHub, OIDC and SAML.
 - [SCIM](scim.md): directory provisioning.
-- [Workspaces](workspaces.md): tenancy, membership and isolation.
+- [Workspaces](workspaces.md): tenancy, hosts and isolation.
+- [Members and access](workspace-members.md): roles, invitations and who may call a route.
 
 ## Features
 

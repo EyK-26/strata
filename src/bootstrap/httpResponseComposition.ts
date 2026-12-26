@@ -81,8 +81,6 @@ function resolveHttpResponseSettings(
 
 	const viewsEnabled = features?.viewsEnabled ?? false;
 
-	const publicReadsEnabled = features?.publicReadsEnabled ?? false;
-
 	const etagEnabled = features?.etagEnabled ?? true;
 
 	const policy = http?.responsePolicy;
@@ -132,7 +130,6 @@ function resolveHttpResponseSettings(
 		production: http?.production ?? true,
 		emailVerificationRequired,
 		viewsEnabled,
-		publicReadsEnabled,
 		etagEnabled,
 		responsePolicy,
 		forms: formOptions(http?.flash, csrf),

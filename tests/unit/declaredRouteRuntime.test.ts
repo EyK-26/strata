@@ -212,7 +212,6 @@ async function serve(
 	work: (harness: Harness) => Promise<void>,
 	rows: { title: string } = { title: 'First' },
 	{
-		publicReads = false,
 		cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 100))),
 		notes = new NotePolicy(),
 		registry = false,
@@ -295,7 +294,6 @@ async function serve(
 						etagEnabled: etags,
 						emailVerificationRequired: verification,
 						viewsEnabled: false,
-						publicReadsEnabled: publicReads,
 					},
 					metadata: () => {
 						let claimed: readonly string[] = [];
@@ -1019,10 +1017,8 @@ describe('declared routes at runtime', () => {
 
 	test('answers 401 when a public route reads the user, and 403 when authorize denies', async () => {
 		const routes = defineRoutes({
-			user: get('/user', ({ user }) => ({ id: user.id }), { auth: 'public-read' }),
-			visitor: get('/visitor', ({ visitor }) => ({ id: visitor?.id ?? null }), {
-				auth: 'public-read',
-			}),
+			user: get('/user', ({ user }) => ({ id: user.id })),
+			visitor: get('/visitor', ({ visitor }) => ({ id: visitor?.id ?? null })),
 			write: post('/write', async ({ authorize }) => {
 				await authorize('tasks', 'delete', await Task.create({ title: 'x' }));
 
@@ -1039,16 +1035,9 @@ describe('declared routes at runtime', () => {
 			expect((await request('/write', 2, { method: 'POST' })).status).toBe(403);
 			expect((await request('/write', 1, { method: 'POST' })).status).toBe(200);
 			expect((await request('/create', 2, { method: 'POST' })).status).toBe(200);
+			expect((await request('/user', 0)).status).toBe(401);
+			expect(await (await request('/visitor', 0)).json()).toEqual({ id: null });
 		});
-		await serve(
-			routes,
-			async ({ request }) => {
-				expect((await request('/user', 0)).status).toBe(401);
-				expect(await (await request('/visitor', 0)).json()).toEqual({ id: null });
-			},
-			undefined,
-			{ publicReads: true },
-		);
 	});
 
 	test('fails the boot when a controller cannot be constructed', () => {

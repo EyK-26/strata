@@ -156,7 +156,6 @@ class HttpKernel {
 			http,
 			viewsEnabled: settings.viewsEnabled,
 			emailVerificationRequired: settings.emailVerificationRequired,
-			publicReadsEnabled: settings.publicReadsEnabled,
 			csrf: settings.configuredCsrfMiddleware,
 			exempt: settings.exemptCsrfMiddleware,
 			throttle: (name) => this.routeThrottle(name),
@@ -507,10 +506,10 @@ class HttpKernel {
 		);
 
 		const routePersistence = Object.freeze({
-			// Account routes reach account data alone, so they need no workspace membership.
-			workspaceAccount: identity !== undefined,
+			audience: identity === undefined ? compiled.audience : ('identity' as const),
 			guestRedirect: compiled.guest,
 			admitApiTokens: !compiled.labels.includes('token:denied'),
+			signInRequired: compiled.audience !== 'visitor',
 		});
 
 		const enter = withMiddleware(
@@ -548,7 +547,15 @@ class HttpKernel {
 				: compiled.labels;
 
 		recordHttpRoutePolicy<T>(route, labels, compiled.guest);
-		recordRouteContract(route, labels, this.routeServices.http, captured.openApi, handler);
+		recordRouteContract(
+			route,
+			labels,
+			this.routeServices.http,
+			captured.openApi,
+			handler,
+			// SCIM authenticates for itself, so its compiled audience says nothing.
+			scim !== undefined || routePersistence.audience === 'member',
+		);
 		this.handlers.add(route);
 
 		return captured.request ? withRouteRequestPolicy(route, captured.request) : route;

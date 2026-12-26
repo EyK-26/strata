@@ -7,8 +7,6 @@ export const MAX_NEW_PASSWORD_BYTES = 256;
 
 export const MAX_PASSWORD_PROOF_CODE_POINTS = 1024;
 
-export const newPasswordHelp = `Use a password with at least ${MIN_NEW_PASSWORD_CODE_POINTS} Unicode code points, at most ${MAX_NEW_PASSWORD_BYTES} UTF-8 bytes, and at least one non-whitespace character.`;
-
 function passwordRule(
 	required: boolean,
 	schema: NonNullable<ValidationRule['schema']>,
@@ -72,15 +70,15 @@ export const newPasswordRule = Object.assign(
 			minLength: MIN_NEW_PASSWORD_CODE_POINTS,
 			maxLength: MAX_NEW_PASSWORD_BYTES,
 			pattern: '\\S',
-			description: newPasswordHelp,
+			description: `Use a password with at least ${MIN_NEW_PASSWORD_CODE_POINTS} Unicode code points, at most ${MAX_NEW_PASSWORD_BYTES} UTF-8 bytes, and at least one non-whitespace character.`,
 		},
 		(_field, value) => {
-			if (
-				Buffer.byteLength(value, 'utf8') > MAX_NEW_PASSWORD_BYTES ||
-				value.trim() === '' ||
-				[...value].length < MIN_NEW_PASSWORD_CODE_POINTS
-			) {
-				return newPasswordHelp;
+			if (Buffer.byteLength(value, 'utf8') > MAX_NEW_PASSWORD_BYTES) {
+				return 'Use a shorter password.';
+			}
+
+			if (value.trim() === '' || [...value].length < MIN_NEW_PASSWORD_CODE_POINTS) {
+				return `Use at least ${MIN_NEW_PASSWORD_CODE_POINTS} characters.`;
 			}
 
 			return undefined;

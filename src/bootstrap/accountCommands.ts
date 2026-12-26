@@ -210,7 +210,14 @@ async function provisionInitialAdmin(
 }
 
 /** Create a workspace explicitly through the already validated operations role. */
-async function createWorkspace({ accounts, boot }: AccountCommandOptions, slug: string) {
+async function createWorkspace(
+	{ accounts, environment, boot }: AccountCommandOptions,
+	slug: string,
+	owner?: string,
+) {
+	const [lookup] =
+		owner === undefined ? [] : Object.entries(accounts.bindEmails(environment).emailWhere(owner));
+
 	const app = await boot();
 
 	try {
@@ -218,7 +225,29 @@ async function createWorkspace({ accounts, boot }: AccountCommandOptions, slug: 
 
 		return await invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'cli.workspace-create' } },
-			({ database }) => database.transaction((db) => insertWorkspace(db, slug)),
+			({ database }) =>
+				database.transaction(async (db) => {
+					const workspace = await insertWorkspace(db, slug);
+
+					if (lookup) {
+						const [column, value] = lookup;
+
+						const [membership] = await db.execute({
+							text: `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+								SELECT $1, id, 'owner', 'active' FROM users
+								WHERE ${column} = $2 AND is_active
+								RETURNING user_id`,
+							params: [workspace.id, value],
+						});
+
+						// The workspace goes with the refusal.
+						if (!membership) {
+							throw new Error(`No active account has the email ${owner}.`);
+						}
+					}
+
+					return workspace;
+				}),
 		);
 	} finally {
 		await app.context.dispose();

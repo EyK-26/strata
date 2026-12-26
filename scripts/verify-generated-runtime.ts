@@ -91,7 +91,6 @@ try {
 		SCIM_BEARER_TOKEN: '',
 		SCIM_TENANT_TOKENS:
 			'1:q01-scim-tenant-1-directory-credential,2:q01-scim-tenant-2-directory-credential',
-		FEATURE_PUBLIC_READS: 'false',
 		SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
 		SAML_IDP_CERT: 'unused-without-an-assertion',
 		SAML_SP_ENTITY_ID: 'https://app.example.test/saml/metadata',
@@ -779,7 +778,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await run([cli, 'openapi:check', '--sdk'], { env: contractEnv });
 
 		const htmlPath =
-			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/_strata\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
+			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/invitation$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/_strata\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
 
 		const documentedOperations = Object.entries(spec.paths).flatMap(([path, operations]) => {
 			assert.ok(!htmlPath.test(path), `HTML path leaked into OpenAPI: ${path}`);

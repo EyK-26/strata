@@ -80,9 +80,17 @@ class AuthOneTimeToken extends defineModel({
 		token_hash: field.string(),
 		expires_at: field.timestamp(),
 		consumed_at: field.nullable(field.timestamp()),
+		email: field.nullable(field.string()),
 	},
 }) {
-	static $fillable = ['purpose', 'user_id', 'token_hash', 'expires_at', 'consumed_at'] as const;
+	static $fillable = [
+		'purpose',
+		'user_id',
+		'token_hash',
+		'expires_at',
+		'consumed_at',
+		'email',
+	] as const;
 	static $timestamps = false;
 }
 

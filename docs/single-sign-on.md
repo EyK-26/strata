@@ -9,7 +9,9 @@ bun strata install oidc     # or github, saml
 
 It sets the flag in `src/config/auth.ts` and appends the settings to `.env`. A button appears on
 `/login`. Set `registration: true` to create accounts on first sign-in; otherwise only linked
-accounts get in.
+accounts get in, and with workspaces [invited addresses](workspace-members.md#invite-members). Where
+single sign-on is required, an operator [links](#accounts-and-linking) an invited person who already
+has an account.
 
 ## Settings
 

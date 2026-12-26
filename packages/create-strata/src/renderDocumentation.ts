@@ -48,18 +48,7 @@ function accountSetup(plan: StarterFeaturePlan): string {
 
 	return `${csrf}
 
-\`MAIL_DRIVER=log\` redacts signed links. To test verification and password reset locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
-
-\`\`\`dotenv
-MAIL_DRIVER=smtp
-MAIL_HOST=127.0.0.1
-MAIL_PORT=1025
-MAIL_FROM=noreply@example.test
-MAIL_SECURE=false
-MAIL_ALLOW_INSECURE_LOCAL=true
-\`\`\`
-
-Use these plaintext settings only for local loopback delivery.`;
+With \`APP_ENV=local\`, account mail is printed in the server log with its link.`;
 }
 
 /**
@@ -89,7 +78,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	rows.push(
-		'| `POST` | `/api/v1/auth/register` | With `registration: true` in `src/config/auth.ts`, returns neutral `{ ok: true }` (201); 404 otherwise. Sign in separately. |',
+		`| \`POST\` | \`/api/v1/auth/register\` | With \`registration: true\` in \`src/config/auth.ts\`, returns neutral \`{ ok: true }\` (201); 404 otherwise.${plan.decisions.rls ? ' With the query of an invitation link, creates the invited account as a verified member.' : ''} Sign in separately. |`,
 		'| `POST` | `/api/v1/auth/forgot-password` | Accepts a reset request and returns neutral `{ ok: true }`. Eligible accounts are mailed a signed link in the background. |',
 		'| `POST` | `/api/v1/auth/reset-password` | Consumes the signed link. |',
 		...(plan.decisions.bearerApi
@@ -99,13 +88,13 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 			? ['| `GET` | `/api/v1/auth/csrf` | Issues the current browser CSRF token. |']
 			: []),
 		`| \`POST\` | \`/api/v1/auth/logout\` | ${plan.decisions.cookie ? 'Ends the browser session and rotates CSRF.' : 'Revokes the submitted opaque token.'}${plan.decisions.cookie && plan.decisions.token ? ' With an opaque token, revokes that token instead.' : ''} |`,
-		'| `PATCH` | `/api/v1/auth/email` | Submit `{ current_password, email }` to change your email and revoke credentials. |',
+		'| `PATCH` | `/api/v1/auth/email` | Submit `{ current_password, email }` to change your email, which revokes credentials. Where addresses are verified, it changes once you open the link mailed to the new one, signed in. |',
 		'| `PATCH` | `/api/v1/auth/password` | Submit `{ current_password, password }` to update your password and revoke credentials. |',
 		...(plan.decisions.rls
 			? [
 					'| `GET` | `/api/v1/workspace/invitations` | List the pending invitations, with `workspace:manage`. |',
 					'| `POST` | `/api/v1/workspace/memberships` | Invite an account by email, or change, suspend, resume or remove a member, with `workspace:manage`. |',
-					'| `POST` | `/api/v1/auth/workspace-invitation` | Accept your invitation to the selected workspace after verifying your email. |',
+					'| `POST` | `/api/v1/auth/workspace-invitation` | Accept your invitation to the selected workspace, from a verified account or with the query of your invitation link. |',
 				]
 			: []),
 	);
@@ -120,7 +109,9 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		}
 	}
 
-	rows.push('| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token. |');
+	rows.push(
+		'| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification link, signed in to its account. |',
+	);
 
 	rows.push(
 		`| \`POST\` | \`/api/v1/auth/credentials\` | ${plan.decisions.cookie ? 'Use the browser session with CSRF and supply `{ password }` or a recent session-bound confirmation.' : 'Use the current opaque token and supply `{ password }`.'} Include a returned handle as \`revoke\` to revoke it. |`,
@@ -308,16 +299,16 @@ function renderAccountsReadme(plan: StarterFeaturePlan): string {
 		: '';
 
 	const pages = decisions.htmlCookieAccounts
-		? 'The account pages are in `resources/js/pages/auth`: `/login`, `/register`, `/forgot-password`, `/login/mfa` and `/account/mfa`.'
+		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\` and \`/account/mfa\`.${decisions.rls ? ' Invitation mails link to `/invitation`.' : ''}`
 		: '';
 
 	return `## Accounts and sign-in
 
-\`src/config/auth.ts\` selects what the framework serves. Public registration is ${layers.registration ? 'on' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${layers.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${decisions.tenantUsers ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}
+\`src/config/auth.ts\` selects what the framework serves. Public registration is ${layers.registration ? 'on' : decisions.rls ? 'off; an invitation link still registers its address' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${layers.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${decisions.tenantUsers ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}${decisions.rls ? ` [Members and access](${GUIDES}/workspace-members.md) says who may call a route and how people join.` : ''}
 
 ${renderFirstAdmin(plan)}
 
-Run \`bun run db:seed\` to create the local member \`demo@example.com\` with password \`StrataDemo!ChangeMe\`. \`MAIL_DRIVER=log\` redacts signed links: to test verification and password reset locally, run Mailpit and set \`MAIL_DRIVER=smtp\`, \`MAIL_HOST=127.0.0.1\`, \`MAIL_PORT=1025\`, \`MAIL_FROM=noreply@example.test\`, \`MAIL_SECURE=false\` and \`MAIL_ALLOW_INSECURE_LOCAL=true\`.
+Run \`bun run db:seed\` to create the local member \`demo@example.com\` with password \`StrataDemo!ChangeMe\`. With \`APP_ENV=local\`, account mail is printed in the server log with its link.
 
 ${renderInstallers(plan)}
 
@@ -373,8 +364,7 @@ Run \`APP_ENV=production bun strata secrets:check\` with the deployment environm
 - \`APP_DATABASE_URL\`, when set, is the runtime URL instead of \`DATABASE_URL\`.
 - Keep migration credentials (\`MIGRATION_DATABASE_URL\`) out of the HTTP and worker environment.
 - Set \`CORS_ALLOWED_ORIGINS\` for cross-origin browsers and \`TRUSTED_PROXIES\` behind a proxy.
-- Keep \`AUTH_DEV_HEADERS=false\` and \`TENANT_DEV_HEADERS=false\`.
-- Routes declared with \`auth: "public-read"\` follow \`FEATURE_PUBLIC_READS\`; the \`false\` default requires login.${tenancy}
+- Keep \`AUTH_DEV_HEADERS=false\` and \`TENANT_DEV_HEADERS=false\`.${tenancy}
 
 Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer and, whenever \`REDIS_URL\` is set, Redis ${GENERATED_REDIS_MINIMUM} or newer (boot refuses an older server); later patch, minor and major releases of each are accepted. See [deployment](${GUIDES}/deployment.md) and [database roles](${GUIDES}/database-roles.md).
 `;

@@ -145,3 +145,15 @@ test('a route that any visitor reads a record from says so in every listing', ()
 
 	expect(JSON.parse(printed(() => printRoutes(open, ['--json'])))).toMatchObject([{ open: true }]);
 });
+
+test('a route that admits any account is not described as one that asks to be a member', () => {
+	const table = printed(() =>
+		printRoutes(
+			[{ method: 'GET', path: '/a', middleware: ['global', 'authenticated', 'account'] }],
+			[],
+		),
+	);
+
+	expect(table).toContain('any account');
+	expect(table).not.toContain('signed in');
+});

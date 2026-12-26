@@ -26,14 +26,12 @@ for (const source of ['without HTTP options', 'with HTTP options that omit them'
 
 		expect({
 			viewsEnabled: settings.viewsEnabled,
-			publicReadsEnabled: settings.publicReadsEnabled,
 			emailVerificationRequired: settings.emailVerificationRequired,
 			etagEnabled: settings.etagEnabled,
 			maxBodyBytes: settings.responsePolicy.maxBodyBytes,
 			rateLimitPerMinute: settings.responsePolicy.rateLimitPerMinute,
 		}).toEqual({
 			viewsEnabled: false,
-			publicReadsEnabled: false,
 			emailVerificationRequired: false,
 			etagEnabled: true,
 			maxBodyBytes: 1_048_576,
@@ -53,7 +51,6 @@ test('explicit HTTP options supply the features and response policy', () => {
 		...http,
 		features: {
 			viewsEnabled: true,
-			publicReadsEnabled: false,
 			emailVerificationRequired: true,
 			etagEnabled: false,
 		},

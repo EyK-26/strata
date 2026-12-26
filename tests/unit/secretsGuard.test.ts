@@ -146,7 +146,6 @@ describe('assertProductionSecrets', () => {
 					...PRODUCTION_BASELINE,
 					APP_URL: 'https://app.example',
 					AUTH_DEV_HEADERS: 'false',
-					FEATURE_PUBLIC_READS: 'false',
 					FRONTEND_MODE: 'api',
 					SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
 					SAML_IDP_CERT: 'cert',
@@ -166,7 +165,6 @@ describe('assertProductionSecrets', () => {
 					...PRODUCTION_BASELINE,
 					APP_URL: 'https://app.example',
 					AUTH_DEV_HEADERS: 'false',
-					FEATURE_PUBLIC_READS: 'false',
 					FRONTEND_MODE: 'api',
 					OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 					SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
@@ -229,7 +227,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
@@ -247,7 +244,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
@@ -267,7 +263,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
@@ -303,7 +298,6 @@ describe('assertProductionSecrets', () => {
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
-				FEATURE_PUBLIC_READS: 'false',
 			}),
 		).not.toThrow();
 	});
@@ -341,7 +335,6 @@ describe('assertProductionSecrets', () => {
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
-				FEATURE_PUBLIC_READS: 'false',
 			}),
 		).not.toThrow();
 	});
@@ -356,7 +349,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'true',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -366,7 +358,7 @@ describe('assertProductionSecrets', () => {
 		).toThrow(/TENANT_DEV_HEADERS=false/);
 	});
 
-	test('allows public-read policy in production with development tenant headers disabled', () => {
+	test('allows a production environment with development tenant headers disabled', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -376,7 +368,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -396,7 +387,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'react',
-				FEATURE_PUBLIC_READS: 'false',
 				SESSION_SECRET: 'dev-session-secret-change-me-please-32ch',
 			}),
 		).toThrow(/replace the generated placeholder values for SESSION_SECRET/);
@@ -422,7 +412,6 @@ describe('assertProductionSecrets', () => {
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_PUBLIC_READS: 'false',
 				TOKEN_HASH_PEPPER: 'dev-token-pepper-change-me',
 				METRICS_TOKEN: 'dev-metrics-token-change-me',
 				SCIM_BEARER_TOKEN: 'dev-scim-token-change-me',
@@ -447,7 +436,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'react',
-				FEATURE_PUBLIC_READS: 'false',
 				SESSION_SECRET: 'a-real-rotated-session-secret-value-32ch',
 			}),
 		).not.toThrow();
@@ -461,7 +449,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
 			}),
 		).toThrow(/DATABASE_URL for TENANCY_DRIVER=rls must use a NOBYPASSRLS role, not postgres/);
@@ -475,7 +462,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				APP_DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
 			}),
@@ -490,7 +476,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				DATABASE_URL:
 					'postgresql://postgres:rotated-superuser-secret@localhost/strata_fixture_test',
 				APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
@@ -506,7 +491,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:dev-strata-app-change-me@localhost:5432/app',
 			}),
 		).toThrow(/replace the generated placeholder values for DATABASE_URL/);
@@ -547,7 +531,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 			}),
 		).not.toThrow();
@@ -561,7 +544,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				TENANCY_DRIVER: 'none',
 				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
 			}),
@@ -576,7 +558,6 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				FEATURE_PUBLIC_READS: 'false',
 				DATABASE_URL: 'postgres://localhost/getstrata',
 			}),
 		).toThrow(/must include a NOBYPASSRLS role username/);
@@ -780,7 +761,6 @@ describe('assertProductionSecrets APP_URL', () => {
 		APP_ENV: 'production',
 		...PRODUCTION_BASELINE,
 		AUTH_DEV_HEADERS: 'false',
-		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
 	};
 
@@ -956,7 +936,6 @@ describe('production feature and token checks', () => {
 		APP_URL: 'https://app.example',
 		AUTH_DEV_HEADERS: 'false',
 		FRONTEND_MODE: 'api',
-		FEATURE_PUBLIC_READS: 'false',
 	};
 
 	const tokenAuth = {
@@ -1114,7 +1093,6 @@ describe('production key strength, pepper and mail', () => {
 		APP_ENV: 'production',
 		APP_URL: 'https://app.example',
 		AUTH_DEV_HEADERS: 'false',
-		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
 		SESSION_SECRET: 's'.repeat(32),
 		SIGNED_URL_SECRET: 'u'.repeat(32),

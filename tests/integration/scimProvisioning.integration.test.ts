@@ -66,6 +66,7 @@ class Proof extends defineModel({
 		token_hash: field.string(),
 		expires_at: field.timestamp(),
 		consumed_at: field.nullable(field.timestamp()),
+		email: field.nullable(field.string()),
 	},
 }) {}
 
@@ -119,6 +120,7 @@ async function installFixture(admin: SQL, runtime: URL, rls: boolean, encryptEma
 			PRIMARY KEY (tenant_id, user_id)
 		);
 		CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id));
+		CREATE TABLE auth_one_time_tokens (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), token_hash TEXT);
 		CREATE TABLE api_tokens (
 			id INTEGER PRIMARY KEY,
 			tenant_id INTEGER NOT NULL REFERENCES tenant(id),
@@ -127,7 +129,7 @@ async function installFixture(admin: SQL, runtime: URL, rls: boolean, encryptEma
 		);
 		GRANT SELECT ON tenant TO ${runtimeRole};
 		GRANT SELECT, INSERT, UPDATE ON users, auth_scim_profiles, workspace_memberships TO ${runtimeRole};
-		GRANT SELECT, DELETE ON sessions, api_tokens TO ${runtimeRole};
+		GRANT SELECT, DELETE ON sessions, api_tokens, auth_one_time_tokens TO ${runtimeRole};
 		GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole};
 	`);
 
@@ -139,6 +141,7 @@ async function installFixture(admin: SQL, runtime: URL, rls: boolean, encryptEma
 			),
 		);
 		await admin.unsafe(enableUserOwnedRlsSql('api_tokens', 'user_id', 'tenant_id'));
+		await admin.unsafe(enableUserOwnedRlsSql('auth_one_time_tokens', 'user_id'));
 	}
 }
 
@@ -567,6 +570,10 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 				other.id,
 			]);
 			await admin.unsafe(
+				"INSERT INTO auth_one_time_tokens VALUES ('north-link',$1),('south-link',$2)",
+				[north.id, other.id],
+			);
+			await admin.unsafe(
 				"INSERT INTO api_tokens VALUES (1,1,$1,'home-token'),(2,2,$1,'other-workspace-token'),(3,2,$2,'south-token')",
 				[north.id, other.id],
 			);
@@ -605,6 +612,10 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 			]);
 			expect([...(await admin.unsafe('SELECT id FROM sessions ORDER BY id'))]).toEqual([
 				{ id: 'south-session' },
+			]);
+			// A link mailed to the earlier address ends with it.
+			expect([...(await admin.unsafe('SELECT id FROM auth_one_time_tokens'))]).toEqual([
+				{ id: 'south-link' },
 			]);
 			const [moved] = await admin.unsafe<{ email: string; [column: string]: unknown }[]>(
 				'SELECT email, email_lookup, auth_version, email_verified_at, session_valid_after IS NOT NULL AS session_revoked FROM users WHERE id = $1',
@@ -692,6 +703,7 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 
 			await admin.unsafe("INSERT INTO sessions VALUES('session-before',$1)", [account.id]);
 			await admin.unsafe("INSERT INTO api_tokens VALUES(1,1,$1,'token-before')", [account.id]);
+			await admin.unsafe("INSERT INTO auth_one_time_tokens VALUES('link-before',$1)", [account.id]);
 			await admin.unsafe(
 				`ALTER TABLE auth_scim_profiles ADD CONSTRAINT fixture_display_name CHECK (display_name <> 'blocked')`,
 			);
@@ -726,6 +738,7 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 			expect([reveal(changed?.email), changed?.auth_version]).toEqual(['new@example.test', 1]);
 			expect([...(await admin.unsafe('SELECT id FROM sessions'))]).toEqual([]);
 			expect([...(await admin.unsafe('SELECT id FROM api_tokens'))]).toEqual([]);
+			expect([...(await admin.unsafe('SELECT id FROM auth_one_time_tokens'))]).toEqual([]);
 			expect([...(await admin.unsafe('SELECT tenant_id FROM workspace_memberships'))]).toEqual([]);
 			expect(events).toEqual([
 				event('provisioning'),

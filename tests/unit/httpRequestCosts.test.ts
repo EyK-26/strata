@@ -13,9 +13,7 @@ import { redisThrottleKey } from '#core/http/throttleMiddleware';
 import { appLogger, Logger } from '#core/logging/logger';
 import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
-import { resolveWebLayoutData } from '#core/view/webLayoutData';
-
-import { ServiceContainer } from '../../src/core/contracts/container';
+import { createWebLayoutDataResolver } from '#core/view/webLayoutData';
 
 test('plain JSON applies the production template without issuing an HTML nonce or sharing response state', async () => {
 	const secure = createSecurityHeadersMiddleware(
@@ -70,7 +68,7 @@ test('each HTML request shares one lazy nonce across metadata copies, layout and
 
 			expect(nonce).toBeTruthy();
 			const layout = await runWithRequestMeta({ ...original }, () =>
-				resolveWebLayoutData(new ServiceContainer(), req),
+				createWebLayoutDataResolver()(req),
 			);
 
 			expect(layout.cspNonce).toBe(nonce);

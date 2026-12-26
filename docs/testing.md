@@ -47,11 +47,11 @@ Call `useApplication()` at the top of a file or a `describe` block. Create data 
 `beforeEach`, not in `beforeAll`: the database resets before each test.
 
 ```ts
-// tests/feature/PublicReads.test.ts
+// tests/feature/Listing.test.ts
 import { useApplication } from '@getstrata/framework/testing';
 
 const app = useApplication({
-	environment: { FEATURE_PUBLIC_READS: 'true' }, // settings for this file
+	environment: { RATE_LIMIT_PER_MINUTE: '1000' }, // settings for this file
 	redis: true, // keep the Redis drivers, on TEST_REDIS_URL
 });
 ```

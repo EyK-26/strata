@@ -24,7 +24,7 @@ test('a verification link resumes only the matching signed-in account', async ()
 		);
 		const verificationPage = (await browser.get('/email/verify')).assertOk();
 
-		assert.match(verificationPage.text, /If verification is needed, a link is on its way\./);
+		assert.match(verificationPage.text, /A link is on its way to your current address/);
 		const message = app.mail.sent().find((item) => item.to === email);
 		const link = message?.body.match(/https?:\/\/[^\s]+/)?.[0];
 
@@ -60,24 +60,20 @@ test('a verification link resumes only the matching signed-in account', async ()
 	assert.doesNotMatch(html, /Email verified\. Sign in\./);
 	await expectAccount(matching.browser, 'matching@example.test');
 
-	const replay = await matching.browser.get(matching.path);
-
-	// A used token is not a successful verification.
-	replay.assertRedirect('/login');
+	// Opened again, it finds the address verified.
+	(await matching.browser.get(matching.path)).assertRedirect('/');
 
 	const notOwn = await other.browser.get(otherTarget.path);
 
-	// A different session does not get the matching redirect.
-	notOwn.assertRedirect('/login');
+	// A link verifies for its own account alone.
+	notOwn.assertForbidden();
+	assert.match(notOwn.text, /another account/);
 	await expectAccount(other.browser, 'other-viewer@example.test');
 
 	const guest = await app.get(anonTarget.path);
 
-	// An anonymous recipient still signs in after verification.
-	guest.assertRedirect('/login');
-	const guestLogin = (await app.get('/login')).assertOk();
-
-	assert.match(guestLogin.text, /Email verified\. Sign in\./);
+	// Signed out, it leads to sign-in and verifies nothing.
+	assert.match(guest.headers.get('location') ?? '', /^\/login\?redirect=/);
 	(await app.get('/api/v1/auth/me')).assertUnauthorized();
 
 	const users = await app.run((db) =>
@@ -92,8 +88,8 @@ test('a verification link resumes only the matching signed-in account', async ()
 		[...users],
 		[
 			{ id: matching.id, verified: true, is_admin: false, auth_version: 0 },
-			{ id: otherTarget.id, verified: true, is_admin: false, auth_version: 0 },
-			{ id: anonTarget.id, verified: true, is_admin: false, auth_version: 0 },
+			{ id: otherTarget.id, verified: false, is_admin: false, auth_version: 0 },
+			{ id: anonTarget.id, verified: false, is_admin: false, auth_version: 0 },
 			{ id: other.id, verified: false, is_admin: false, auth_version: 0 },
 		],
 	);

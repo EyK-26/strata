@@ -40,10 +40,8 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				await sql.unsafe('CREATE TABLE users (id int, email_lookup text)');
 				await sql.unsafe("INSERT INTO users VALUES (1, 'one@example.test')");
 				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
-					email text, role text, created_at timestamptz, expires_at timestamptz,
+					email text, role text, created_at timestamptz, expires_at timestamptz, mailed_at timestamptz,
 					PRIMARY KEY (tenant_id, email_lookup))`);
-				await sql.unsafe(`CREATE TABLE workspace_invitation_mail (tenant_id int, email_lookup text,
-					sent_at timestamptz, PRIMARY KEY (tenant_id, email_lookup))`);
 				await sql.unsafe(`CREATE TABLE workspace_removals (tenant_id int, user_id int,
 					removed_at timestamptz, PRIMARY KEY (tenant_id, user_id))`);
 				await sql.unsafe(`INSERT INTO workspace_memberships VALUES
@@ -231,7 +229,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 						emailLookup: pending.emailLookup,
 					}),
 				).toBe(true);
-				await sessionSql(db).unsafe('DELETE FROM workspace_invitation_mail');
+				await sessionSql(db).unsafe('DELETE FROM workspace_invitations');
 
 				const unknown = JSON.parse('{"action":"archive","userId":1}');
 
@@ -241,7 +239,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				// Every refusal came before the write.
 				expect(await sessionSql(db).unsafe('SELECT 1 FROM workspace_invitations')).toHaveLength(0);
 				// Only the first invitation of an address within the window is due an email.
-				expect(await invite({})).toBe(true);
+				expect(await invite({})).toBeString();
 				expect(await invite({})).toBe(false);
 			});
 			await expect(visit(other)).rejects.toThrow('not a member of this workspace yet');
@@ -334,10 +332,8 @@ test('a revoked invitation never becomes a membership, however the accept interl
 				await sql.unsafe('CREATE TABLE users (id int, email_lookup text)');
 				await sql.unsafe("INSERT INTO users VALUES (1, 'one@example.test')");
 				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
-					email text, role text, created_at timestamptz, expires_at timestamptz,
+					email text, role text, created_at timestamptz, expires_at timestamptz, mailed_at timestamptz,
 					PRIMARY KEY (tenant_id, email_lookup))`);
-				await sql.unsafe(`CREATE TABLE workspace_invitation_mail (tenant_id int, email_lookup text,
-					sent_at timestamptz, PRIMARY KEY (tenant_id, email_lookup))`);
 				await sql.unsafe(`CREATE TABLE workspace_removals (tenant_id int, user_id int,
 					removed_at timestamptz, PRIMARY KEY (tenant_id, user_id))`);
 				await sql.unsafe("INSERT INTO workspace_memberships VALUES (1, 9, 'owner', 'active')");
@@ -413,7 +409,7 @@ test('a revoked invitation never becomes a membership, however the accept interl
 				await observer.unsafe('SELECT 1 FROM workspace_invitations WHERE tenant_id = 2'),
 			).toHaveLength(1);
 
-			// The revocation holds its delete open while the accept starts, then commits.
+			// The revocation holds its update open while the accept starts, then commits.
 			await reset();
 			let accepting: Promise<boolean> | undefined;
 
@@ -427,7 +423,7 @@ test('a revoked invitation never becomes a membership, however the accept interl
 
 			// The accept holds its transaction open while the revocation starts, then commits.
 			await reset();
-			let revoking: Promise<boolean> | undefined;
+			let revoking: Promise<unknown> | undefined;
 
 			await app.tenant(1, async (db) => {
 				expect(await acceptWorkspaceInvite(db, invitee)).toBe(true);

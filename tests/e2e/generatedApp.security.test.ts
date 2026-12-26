@@ -261,7 +261,6 @@ beforeAll(async () => {
 	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring(
 		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 	);
-	process.env.FEATURE_PUBLIC_READS = 'false';
 	process.env.MAIL_DRIVER = 'log';
 	process.env.APP_ENV_METRICS = 'local';
 	process.env.METRICS_TOKEN = '';

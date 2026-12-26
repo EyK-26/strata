@@ -274,6 +274,7 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 			'resources/js/pages/auth/mfa-setup.tsx',
 			'resources/js/pages/auth/confirm-password.tsx',
 			'resources/js/pages/auth/verify-email.tsx',
+			...(decisions.rls ? ['resources/js/pages/auth/invitation.tsx'] : []),
 		);
 	}
 

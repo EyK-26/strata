@@ -30,8 +30,8 @@ const calls = [];
 export { calls };
 export const accountCommands = {
 	tenantRequired: true,
-	async createWorkspace(slug, environment) {
-		calls.push(['workspace', slug, Object.isFrozen(environment)]);
+	async createWorkspace(slug, environment, owner) {
+		calls.push(['workspace', slug, Object.isFrozen(environment), ...(owner ? [owner] : [])]);
 		return { id: 17, slug };
 	},
 	async resetMfa(email, environment) {
@@ -47,7 +47,7 @@ export const accountCommands = {
 
 				expect(await run('workspace:create')).toBe(1);
 				expect(output.errors.at(-1)).toStartWith(
-					'workspace:create requires <slug>.\nUsage: bun strata workspace:create <slug>\n',
+					'workspace:create requires <slug>.\nUsage: bun strata workspace:create <slug> [options]\n',
 				);
 				expect(await run('auth:reset-mfa')).toBe(1);
 				expect(output.errors.at(-1)).toStartWith(
@@ -64,13 +64,16 @@ export const accountCommands = {
 				expect(output.logs).toEqual([]);
 				expect(await run('workspace:create', 'north-shop')).toBe(0);
 				expect(await run('auth:reset-mfa', 'operator@example.test')).toBe(0);
+				expect(await run('workspace:create', 'south', '--owner', 'you@example.test')).toBe(0);
 				expect(calls).toEqual([
 					['workspace', 'north-shop', true],
 					['reset', 'operator@example.test', true],
+					['workspace', 'south', true, 'you@example.test'],
 				]);
 				expect(output.logs).toEqual([
 					'Created workspace north-shop (ID 17).',
 					'MFA reset. The account must sign in and enroll a new factor.',
+					'Created workspace south (ID 17), owned by you@example.test.',
 				]);
 			} finally {
 				output.restore();

@@ -11,15 +11,31 @@ import { SQL } from 'bun';
 
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { currentAuthUser } from '#core/auth/authContext';
+import { hashPassword } from '#core/auth/password';
+import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generator';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { type TestCalls, type TestHarness, useApplication } from '../../src/bootstrap/testing';
+import type { ModuleServices } from '../../src/bootstrap/contracts';
+import {
+	type TestCalls,
+	type TestHarness,
+	type TestResponse,
+	useApplication,
+} from '../../src/bootstrap/testing';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { User } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
+
+class WorkspaceController {
+	constructor(private readonly services: ModuleServices) {}
+
+	async store() {
+		return await this.services.workspaces.create({ slug: 'mine' });
+	}
+}
 
 /** Who the request runs as, read from what the handler was given. */
 const who = () => {
@@ -28,7 +44,12 @@ const who = () => {
 	return Response.json({ user: user ? Number(user.id) : null });
 };
 
-function definition(workspaceGrants?: { owner: string[]; admin: string[]; member: string[] }) {
+function definition(
+	workspaceGrants?: { owner: string[]; admin: string[]; member: string[] },
+	tenants: object = { publicHost: async () => 1 },
+	registration = true,
+	emailVerification = true,
+) {
 	return defineApplication({
 		name: 'workspace-access',
 		frontend: 'react',
@@ -37,15 +58,17 @@ function definition(workspaceGrants?: { owner: string[]; admin: string[]; member
 		auth: defineAuth({
 			model: User,
 			guards: ['session', 'api'],
-			registration: true,
+			registration,
+			emailVerification,
 			...(workspaceGrants ? { workspaceGrants } : {}),
 		} as never),
-		tenants: { publicHost: async () => 1 },
+		tenants,
 		routes: {
 			api: defineRoutes({
 				notes: get('/notes', who, { auth: 'required' }),
 				write: post('/notes', who, { auth: 'required' }),
 				open: get('/open', who),
+				create: post('/workspaces', [WorkspaceController, 'store'], { auth: 'account' }),
 			}),
 			web: defineRoutes({
 				page: get('/pages/notes', who, { auth: 'required' }),
@@ -110,10 +133,19 @@ const environment = {
 	TEST_OPERATIONS_DATABASE_URL: url(operator),
 };
 
-const root = await pageRoot(ACCOUNT_PAGE_FILES);
+const PROPS_PAGE =
+	'export default function Page(props) { return <main>{JSON.stringify(props)}</main>; }\n';
+
+const root = await pageRoot({
+	...ACCOUNT_PAGE_FILES,
+	// What each page was given, as the test reads it back.
+	'pages/auth/invitation.tsx': PROPS_PAGE,
+	'pages/auth/register.tsx': PROPS_PAGE,
+	'pages/auth/verify-email.tsx': PROPS_PAGE,
+});
 
 /** As the server's superuser, in the database the application under test runs on. */
-async function administer(app: TestHarness, statement: string, params: unknown[] = []) {
+async function administer<Row>(app: TestHarness, statement: string, params: unknown[] = []) {
 	const target = new URL(server);
 
 	target.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
@@ -121,9 +153,57 @@ async function administer(app: TestHarness, statement: string, params: unknown[]
 	const sql = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 
 	try {
-		await sql.unsafe(statement, params);
+		return [...(await sql.unsafe<Row[]>(statement, params))];
 	} finally {
 		await sql.close();
+	}
+}
+
+/**
+ * Runs `work` while the statements a trigger names wait, so that requests overlap. `waiting`
+ * resolves once that many wait for a lock; `release` lets the held ones go on.
+ */
+async function whileHeld(
+	app: TestHarness,
+	trigger: string,
+	work: (held: {
+		waiting(count: number): Promise<void>;
+		release(): Promise<unknown>;
+	}) => Promise<void>,
+) {
+	await administer(
+		app,
+		`CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql
+		AS $$ BEGIN PERFORM pg_advisory_xact_lock(1); RETURN NEW; END $$`,
+	);
+	await administer(app, `CREATE TRIGGER hold ${trigger} EXECUTE FUNCTION hold()`);
+
+	const target = new URL(server);
+
+	target.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+
+	const holder = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
+
+	const waiters = `SELECT 1 FROM pg_stat_activity
+		WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+
+	try {
+		await holder.unsafe('SELECT pg_advisory_lock(1)');
+		await work({
+			waiting: async (count) => {
+				for (let round = 0; (await holder.unsafe(waiters)).length < count; round++) {
+					if (round === 2_000) {
+						throw new Error(`Fewer than ${count} statements wait for a lock.`);
+					}
+
+					await Bun.sleep(5);
+				}
+			},
+			release: () => holder.unsafe('SELECT pg_advisory_unlock(1)'),
+		});
+	} finally {
+		await holder.close();
+		await administer(app, 'DROP FUNCTION hold() CASCADE');
 	}
 }
 
@@ -320,8 +400,8 @@ describe.each([
 
 				for (const path of open) {
 					await visit(`${state} ${credential}`, client, path);
-					// Signing in asks for the membership even where a guest may look.
-					expected[`${state} ${credential} ${path}`] = member ? { user: person.id } : 403;
+					// A guest may look, so an account that is no member does too, as a guest.
+					expected[`${state} ${credential} ${path}`] = { user: member ? person.id : null };
 				}
 			}
 
@@ -401,5 +481,1152 @@ describe('without workspaceGrants', () => {
 		(await app.get('/api/v1/webhooks')).assertForbidden();
 		(await owner.get('/api/v1/workspace/invitations')).assertOk();
 		(await owner.get('/api/v1/webhooks')).assertOk();
+	}, 60_000);
+});
+
+/** What the page of an answer was given. */
+function given(response: TestResponse): Record<string, unknown> {
+	if (response.status >= 500) {
+		response.assertOk();
+	}
+
+	const main = /<main>([^<]*)<\/main>/.exec(response.text)?.[1];
+
+	ok(main, `no page in a ${response.status}`);
+
+	return JSON.parse(
+		main.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&amp;', '&'),
+	);
+}
+
+const form = (fields: Record<string, string> = {}) => new URLSearchParams(fields);
+
+/** The link of the newest mail to an address with this subject. */
+function mailed(app: TestHarness, to: string, subject: RegExp): string {
+	const mail = app.mail.sent().findLast((sent) => sent.to === to && subject.test(sent.subject));
+
+	ok(mail, `no mail to ${to} matching ${subject}`);
+
+	return /https?:\/\/\S+/.exec(mail.body)?.[0] ?? '';
+}
+
+/** A workspace with its owner, and what its owner and its visitors do. */
+async function workspaceOf(app: TestHarness, slug: string, host?: string) {
+	const workspace = await app.workspace(slug);
+
+	const owner = app.actingAs(await app.user({ role: 'owner', workspace }));
+
+	const base = `http://${host ?? `${workspace.slug}.test.local`}`;
+
+	const change = (command: Record<string, unknown>) =>
+		owner.post(`${base}/api/v1/workspace/memberships`, command);
+
+	return {
+		id: workspace.id,
+		base,
+		owner,
+		change,
+		/** Invites an address and returns the link that was mailed to it. */
+		async invite(email: string, role = 'member') {
+			(await change({ action: 'invite', email, role })).assertStatus(202);
+
+			return mailed(app, email, /invited/);
+		},
+		role: async (email: string) => {
+			const [row] = await administer<{ role: string; status: string; verified: boolean }>(
+				app,
+				`SELECT m.role, m.status, u.email_verified_at IS NOT NULL AS verified FROM users u
+				LEFT JOIN workspace_memberships m ON m.user_id = u.id AND m.tenant_id = $1
+				WHERE u.email = $2`,
+				[workspace.id, email],
+			);
+
+			return row;
+		},
+	};
+}
+
+/** The address of the sign-up page or route that takes the query of an invitation link. */
+const sameQuery = (link: string, path: string) =>
+	`${new URL(link).origin}${path}${new URL(link).search}`;
+
+const account = { name: 'Newcomer', password };
+
+describe.each([
+	['open', true],
+	['closed', false],
+])('an invitation link, with registration %s', (_label, registration) => {
+	const domains = new Map<string, number>();
+
+	const app = useApplication({
+		app: definition(
+			undefined,
+			{ subdomains: true, publicHost: async (host: string) => domains.get(host) ?? null },
+			registration,
+		),
+		root,
+		environment: { ...environment, APP_URL: 'http://test.local' },
+	});
+
+	test.each([
+		['a subdomain', undefined],
+		['a custom domain', 'shop.example.test'],
+	])(
+		'makes a newcomer on %s a verified member with one mail and a form',
+		async (_kind, host) => {
+			const workspace = await workspaceOf(app, 'acme', host);
+
+			domains.clear();
+			domains.set('shop.example.test', workspace.id);
+
+			const email = 'newcomer@example.test';
+
+			const link = await workspace.invite(email, 'admin');
+
+			expect(link.startsWith(`${workspace.base}/invitation?`)).toBe(true);
+			expect(link).not.toContain('newcomer');
+
+			const create = sameQuery(link, '/register');
+
+			expect(given(await app.get(link))).toEqual({
+				state: 'signed-out',
+				workspace: expect.any(String),
+				email,
+				create: create.slice(workspace.base.length),
+				registered: false,
+			});
+			expect(given(await app.get(create))).toEqual({ email });
+
+			const sent = app.mail.sent().length;
+
+			// The address is the invitation's, whatever the form says.
+			(await app.post(create, form({ ...account, email: 'other@example.test' }))).assertRedirect(
+				'/',
+			);
+
+			expect(await workspace.role(email)).toEqual({
+				role: 'admin',
+				status: 'active',
+				verified: true,
+			});
+			expect(await workspace.role('other@example.test')).toBeUndefined();
+			expect(app.mail.sent()).toHaveLength(sent);
+			(await app.get(`${workspace.base}/pages/notes`)).assertOk();
+			expect(given(await app.get(link)).state).toBe('member');
+
+			// The invitation is used up: the link makes no second account.
+			(await app.post(`${workspace.base}/logout`, form())).assertStatus(302);
+			const closed = `/invitation${new URL(link).search}`;
+
+			(await app.get(create)).assertRedirect(closed);
+			(await app.post(create, form({ ...account, email }))).assertRedirect(closed);
+			(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertNotFound();
+			expect(given(await app.get(link))).toEqual({
+				state: 'signed-out',
+				workspace: expect.any(String),
+			});
+		},
+		60_000,
+	);
+
+	test('signs up over JSON with the query of the link, with the role it has by then', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'json@example.test';
+
+		const link = await workspace.invite(email);
+
+		(await workspace.change({ action: 'revoke', email })).assertOk();
+		(await workspace.change({ action: 'revoke', email })).assertNotFound();
+		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertNotFound();
+
+		const sent = app.mail.sent().length;
+
+		// Inviting again mails nothing yet; the first link grants what the invitation now says.
+		(await workspace.change({ action: 'invite', email, role: 'admin' })).assertStatus(202);
+		expect(app.mail.sent()).toHaveLength(sent);
+
+		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertStatus(201);
+
+		expect(await workspace.role(email)).toEqual({
+			role: 'admin',
+			status: 'active',
+			verified: true,
+		});
+		(await app.post(`${workspace.base}/api/v1/auth/login`, { email, password })).assertOk();
+	}, 60_000);
+
+	test('lets an administrator invite again what an owner revoked', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'again@example.test';
+
+		await workspace.invite(email, 'admin');
+
+		const admin = app.actingAs(
+			await app.user({ role: 'admin', workspace: workspace.id, mfa: true }),
+		);
+
+		const reinvite = () =>
+			admin.post(`${workspace.base}/api/v1/workspace/memberships`, { action: 'invite', email });
+
+		(await reinvite()).assertForbidden();
+		(await workspace.change({ action: 'revoke', email })).assertOk();
+		(await reinvite()).assertStatus(202);
+		expect(
+			await administer(app, 'SELECT role FROM workspace_invitations WHERE expires_at > now()'),
+		).toEqual([{ role: 'member' }]);
+	}, 60_000);
+
+	test('accepts in the workspace it is asked in alone', async () => {
+		const first = await workspaceOf(app, 'acme');
+
+		const second = await workspaceOf(app, 'other');
+
+		const email = 'both@example.test';
+
+		await first.invite(email);
+		await second.invite(email);
+
+		const user = await app.user({ email, workspace: first.id });
+
+		await administer(app, 'DELETE FROM workspace_memberships WHERE user_id = $1', [user.id]);
+		(
+			await app.actingAs(user).post(`${first.base}/api/v1/auth/workspace-invitation`, {})
+		).assertOk();
+
+		expect(
+			await administer(app, 'SELECT tenant_id FROM workspace_memberships WHERE user_id = $1', [
+				user.id,
+			]),
+		).toEqual([{ tenant_id: first.id }]);
+		expect(
+			await administer(app, 'SELECT tenant_id FROM workspace_invitations WHERE expires_at > now()'),
+		).toEqual([{ tenant_id: second.id }]);
+	}, 60_000);
+
+	test('mails one address once for invitations made at once', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const sent = app.mail.sent().length;
+
+		const answers = await Promise.all(
+			[1, 2, 3, 4].map(() => workspace.change({ action: 'invite', email: 'four@example.test' })),
+		);
+
+		expect(answers.map((response) => response.status)).toEqual([202, 202, 202, 202]);
+		expect(app.mail.sent()).toHaveLength(sent + 1);
+	}, 60_000);
+
+	test('invites while an ended invitation is invited again', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const change = (action: string, email: string) => workspace.change({ action, email });
+
+		await workspace.invite('held@example.test');
+		// Outside its mail window, so that ending it lets the next invitation delete it.
+		await administer(
+			app,
+			"UPDATE workspace_invitations SET mailed_at = now() - interval '2 hours'",
+		);
+		await whileHeld(
+			app,
+			"BEFORE INSERT ON workspace_invitations FOR EACH ROW WHEN (NEW.email = 'held@example.test')",
+			async (held) => {
+				const again = change('invite', 'held@example.test').then((response) => response);
+
+				await held.waiting(1);
+				(await change('revoke', 'held@example.test')).assertOk();
+
+				const another = change('invite', 'another@example.test').then((response) => response);
+
+				await held.waiting(2);
+				await held.release();
+				expect([(await again).status, (await another).status]).toEqual([202, 202]);
+			},
+		);
+	}, 60_000);
+
+	test('removes a pending member who accepts at that moment', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const user = await app.user({ email: 'pending@example.test', workspace: workspace.id });
+
+		await administer(
+			app,
+			"UPDATE workspace_memberships SET status = 'invited' WHERE user_id = $1",
+			[user.id],
+		);
+		await whileHeld(
+			app,
+			'BEFORE UPDATE ON workspace_memberships FOR EACH STATEMENT',
+			async (held) => {
+				const accepted = app
+					.actingAs(user)
+					.post(`${workspace.base}/api/v1/auth/workspace-invitation`, {})
+					.then((response) => response);
+
+				await held.waiting(1);
+
+				const removed = workspace
+					.change({ action: 'remove', userId: user.id })
+					.then((response) => response);
+
+				await held.waiting(2);
+				await held.release();
+				expect([(await accepted).status, (await removed).status]).toEqual([200, 200]);
+			},
+		);
+		expect(await workspace.role('pending@example.test')).toMatchObject({ role: null });
+	}, 60_000);
+
+	test('creates one account for two sign-ups at once', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const link = await workspace.invite('twice@example.test');
+
+		const create = sameQuery(link, '/api/v1/auth/register');
+
+		// Both sign-ups wait to write their account, so neither sees the other's.
+		await whileHeld(app, 'BEFORE INSERT ON users FOR EACH ROW', async (held) => {
+			const answers = Promise.all([app.post(create, account), app.post(create, account)]);
+
+			await held.waiting(2);
+			await held.release();
+			expect((await answers).map((response) => response.status).sort()).toEqual([201, 409]);
+		});
+
+		expect(
+			await administer(app, "SELECT id FROM users WHERE email = 'twice@example.test'"),
+		).toHaveLength(1);
+	}, 60_000);
+
+	test('leaves nothing behind when joining fails', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'undone@example.test';
+
+		const link = await workspace.invite(email);
+
+		await administer(
+			app,
+			`CREATE FUNCTION refuse_membership() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`,
+		);
+		await administer(
+			app,
+			`CREATE TRIGGER refuse_membership BEFORE INSERT ON workspace_memberships
+			FOR EACH ROW EXECUTE FUNCTION refuse_membership()`,
+		);
+
+		try {
+			(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertStatus(500);
+		} finally {
+			await administer(app, 'DROP TRIGGER refuse_membership ON workspace_memberships');
+			await administer(app, 'DROP FUNCTION refuse_membership()');
+		}
+
+		expect(await workspace.role(email)).toBeUndefined();
+
+		// Revoked between reading the link and joining: the account goes with it.
+		await administer(
+			app,
+			`CREATE FUNCTION revoke_meanwhile() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+			AS $$ BEGIN UPDATE workspace_invitations SET expires_at = now(); RETURN NEW; END $$`,
+		);
+		await administer(
+			app,
+			`CREATE TRIGGER revoke_meanwhile AFTER INSERT ON users
+			FOR EACH ROW EXECUTE FUNCTION revoke_meanwhile()`,
+		);
+
+		try {
+			(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertNotFound();
+		} finally {
+			await administer(app, 'DROP TRIGGER revoke_meanwhile ON users');
+			await administer(app, 'DROP FUNCTION revoke_meanwhile()');
+		}
+
+		expect(await workspace.role(email)).toBeUndefined();
+		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertStatus(201);
+	}, 60_000);
+
+	test('refuses a link that was changed, is over or belongs elsewhere', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const other = await workspaceOf(app, 'other');
+
+		const elsewhere = await other.invite('elsewhere@example.test');
+
+		const expired = await workspace.invite('expired@example.test');
+
+		const revoked = await workspace.invite('revoked@example.test');
+
+		(await workspace.change({ action: 'revoke', email: 'revoked@example.test' })).assertOk();
+
+		const changed = new URL(await workspace.invite('changed@example.test'));
+
+		changed.searchParams.set('expires', String(Number(changed.searchParams.get('expires')) + 1));
+
+		await administer(
+			app,
+			`UPDATE workspace_invitations SET expires_at = now() - interval '1 minute'
+			WHERE email = 'expired@example.test'`,
+		);
+
+		// No policy shows an invitation to a connection that names no account, address or link.
+		const applicationUrl = new URL(url(runtime));
+
+		applicationUrl.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+
+		const reader = new SQL({
+			...postgresUrlOptions(applicationUrl.href),
+			max: 1,
+		});
+
+		try {
+			expect(
+				await reader.begin(async (tx) => {
+					await tx.unsafe(
+						"SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', 'another', true)",
+						[String(other.id + 1000)],
+					);
+
+					const seen = [...(await tx.unsafe('SELECT id FROM workspace_invitations'))];
+
+					// Nothing to end either: a row in reach would be refused, not skipped.
+					await tx.unsafe('UPDATE workspace_invitations SET expires_at = now()');
+
+					return seen;
+				}),
+			).toEqual([]);
+		} finally {
+			await reader.close();
+		}
+
+		// The invited account reads its invitation and can end it, on no terms but its own.
+		const invitee = await app.user({ email: 'elsewhere@example.test', workspace: workspace.id });
+
+		const asInvitee = new SQL({ ...postgresUrlOptions(applicationUrl.href), max: 1 });
+
+		const act = (identifier: string, ...statements: string[]) =>
+			asInvitee.begin(async (tx) => {
+				await tx.unsafe(
+					"SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', $2, true)",
+					[String(other.id + 1000), identifier],
+				);
+
+				let rows: unknown[] = [];
+
+				for (const statement of statements) {
+					rows = [...(await tx.unsafe(statement))];
+				}
+
+				return rows;
+			});
+
+		const end = 'UPDATE workspace_invitations SET expires_at = now()';
+
+		const join = (role: string) =>
+			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			VALUES (${other.id}, ${invitee.id}, '${role}', 'active')`;
+
+		try {
+			expect(
+				await act('elsewhere@example.test', 'SELECT id FROM workspace_invitations'),
+			).toHaveLength(1);
+
+			for (const statements of [
+				["UPDATE workspace_invitations SET expires_at = now() + interval '1 day'"],
+				[join('admin')],
+				[end, join('member')],
+			]) {
+				await expect(act(String(invitee.id), ...statements)).rejects.toThrow('row-level security');
+			}
+
+			await administer(
+				app,
+				`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				VALUES ($1, $2, 'member', 'invited')`,
+				[other.id, invitee.id],
+			);
+			await expect(
+				act(
+					String(invitee.id),
+					"UPDATE workspace_memberships SET role = 'admin', status = 'active'",
+				),
+			).rejects.toThrow('row-level security');
+		} finally {
+			await asInvitee.close();
+		}
+
+		const links = {
+			changed: changed.href,
+			elsewhere: elsewhere.replace(other.base, workspace.base),
+			expired,
+			revoked,
+		};
+
+		const seen: Record<string, number[]> = {};
+
+		for (const [kind, link] of Object.entries(links)) {
+			const answers = [
+				await app.get(link),
+				await app.get(sameQuery(link, '/register')),
+				await app.post(sameQuery(link, '/register'), form({ ...account, email: 'a@b.test' })),
+				await app.post(sameQuery(link, '/api/v1/auth/register'), account),
+			];
+
+			seen[kind] = answers.map((response) => response.status);
+		}
+
+		const closed = [200, 302, 302, 404];
+
+		expect(seen).toEqual({ changed: closed, elsewhere: closed, expired: closed, revoked: closed });
+		expect(given(await app.get(revoked))).toEqual({
+			state: 'signed-out',
+			workspace: expect.any(String),
+		});
+		expect(await administer(app, "SELECT id FROM users WHERE name = 'Newcomer'")).toEqual([]);
+
+		// Without a link there is only the sign-up the application offers to anyone.
+		(await app.get(`${workspace.base}/register`)).assertStatus(registration ? 200 : 404);
+
+		const stranger = { ...account, email: 'stranger@example.test' };
+
+		(await app.post(`${workspace.base}/register`, form(stranger))).assertStatus(
+			registration ? 302 : 404,
+		);
+		(
+			await app.post(`${workspace.base}/api/v1/auth/register`, {
+				...stranger,
+				email: 'second@example.test',
+			})
+		).assertStatus(registration ? 201 : 404);
+	}, 60_000);
+
+	test('verifies an account of the invited address as it joins', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'unverified@example.test';
+
+		const link = await workspace.invite(email);
+
+		const unverified = await app.user({ email, password, verified: false });
+
+		const json = `${workspace.base}/api/v1/auth/workspace-invitation`;
+
+		(await app.post(`${workspace.base}/login`, form({ email, password }))).assertStatus(302);
+
+		// Signed in without the link, the address is still to be proven.
+		expect(given(await app.get(`${workspace.base}/invitation`)).state).toBe('unverified');
+		(await app.post(`${workspace.base}/invitation`, form())).assertForbidden();
+		expect((await app.post(json, {})).assertForbidden().json).toMatchObject({
+			code: 'email_unverified',
+		});
+
+		expect(given(await app.get(link))).toMatchObject({ state: 'invited', email });
+		(await app.post(link, form())).assertRedirect('/');
+
+		expect(await workspace.role(email)).toEqual({
+			role: 'member',
+			status: 'active',
+			verified: true,
+		});
+		expect(unverified.id).toBeGreaterThan(0);
+		// A member is told so whatever the link says and whether or not the address is verified.
+		await administer(app, 'UPDATE users SET email_verified_at = NULL WHERE id = $1', [
+			unverified.id,
+		]);
+		expect(given(await app.get(`${workspace.base}/invitation`)).state).toBe('member');
+		await administer(app, 'UPDATE users SET email_verified_at = now() WHERE id = $1', [
+			unverified.id,
+		]);
+
+		// With nothing left to accept, the answer stays on the page of this link.
+		(await app.post(link, form())).assertRedirect(`/invitation${new URL(link).search}`);
+
+		// Another account is neither verified nor admitted by a link to an address it does not have.
+		const next = await workspace.invite('next@example.test');
+
+		const bystander = await app.user({ email: 'bystander@example.test', verified: false });
+
+		expect(given(await app.actingAs(bystander).get(next)).state).toBe('unverified');
+		(
+			await app.actingAs(bystander).post(sameQuery(next, '/api/v1/auth/workspace-invitation'), {})
+		).assertForbidden();
+		expect((await workspace.role('bystander@example.test'))?.verified).toBe(false);
+
+		// A link that opens nothing proves nothing and takes nothing away.
+		const dead = next.replace('signature=', 'signature=0');
+
+		const invited = await app.user({ email: 'next@example.test', password, verified: false });
+
+		(await app.actingAs(invited).post(dead, form())).assertForbidden();
+		await administer(app, 'UPDATE users SET email_verified_at = now() WHERE id = $1', [invited.id]);
+
+		const verified = app.actingAs(invited);
+
+		expect(given(await verified.get(dead)).state).toBe('invited');
+		(await verified.post(dead, form())).assertRedirect('/');
+		expect((await workspace.role('next@example.test'))?.status).toBe('active');
+	}, 60_000);
+});
+
+describe('an invitation to an address that registered first', () => {
+	const app = useApplication({
+		app: definition(undefined, { subdomains: true }),
+		root,
+		environment: { ...environment, APP_URL: 'http://test.local' },
+	});
+
+	test('says the address is verified once joining has proven it', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'joined@example.test';
+
+		(
+			await app.post(`${workspace.base}/api/v1/auth/register`, { name: 'J', email, password })
+		).assertStatus(201);
+
+		const verification = mailed(app, email, /Verify/);
+
+		expect(app.mail.sent().at(-1)?.body).toContain('Sign in to your account first');
+
+		const invitation = await workspace.invite(email);
+
+		(await app.post(`${workspace.base}/login`, form({ email, password }))).assertStatus(302);
+		(await app.post(invitation, form())).assertRedirect('/');
+		(await app.post(sameQuery(verification, '/api/v1/auth/verify-email'), {})).assertOk();
+	}, 60_000);
+
+	test('joins after a password reset, which ends the earlier credentials', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'bea@example.test';
+
+		const theirs = { name: 'Earlier', email, password };
+
+		(await app.post(`${workspace.base}/api/v1/auth/register`, theirs)).assertStatus(201);
+
+		const verification = mailed(app, email, /Verify/);
+
+		const { token } = (
+			await app.post(`${workspace.base}/api/v1/auth/tokens`, { email, password })
+		).assertOk().json as { token: string };
+
+		const asEarlier = () =>
+			app.visiting('acme').get(`${workspace.base}/api/v1/auth/me`, {
+				headers: { authorization: `Bearer ${token}` },
+			});
+
+		(await asEarlier()).assertOk();
+
+		const link = await workspace.invite(email);
+
+		// Signed out, neither mail changes anything.
+		expect((await app.get(verification)).headers.get('location')).toStartWith('/login?');
+		expect(given(await app.get(link))).toMatchObject({ state: 'signed-out', registered: true });
+		(await app.get(sameQuery(link, '/register'))).assertRedirect(
+			`/invitation${new URL(link).search}`,
+		);
+		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertStatus(409);
+		expect(await workspace.role(email)).toMatchObject({ status: null, verified: false });
+
+		(await app.post(`${workspace.base}/forgot-password`, form({ email }))).assertStatus(302);
+
+		// The reset is mailed after the response.
+		while (!app.mail.sent().some((sent) => /Reset/.test(sent.subject))) {
+			await Bun.sleep(5);
+		}
+
+		const mine = `${password}-mine`;
+
+		(await app.post(mailed(app, email, /Reset/), form({ password: mine }))).assertRedirect(
+			'/login',
+		);
+		(await asEarlier()).assertUnauthorized();
+		expect((await workspace.role(email))?.verified).toBe(true);
+
+		expect(given(await app.get(link))).toMatchObject({ state: 'signed-out' });
+		(await app.post(`${workspace.base}/login`, form({ email, password: mine }))).assertRedirect(
+			`/invitation${new URL(link).search}`,
+		);
+		(await app.post(link, form())).assertRedirect('/');
+
+		expect(await workspace.role(email)).toEqual({
+			role: 'member',
+			status: 'active',
+			verified: true,
+		});
+	}, 60_000);
+});
+
+describe('the generated client', () => {
+	const declared = definition(undefined, { subdomains: true });
+
+	const app = useApplication({
+		app: declared,
+		root,
+		environment: { ...environment, APP_URL: 'http://test.local' },
+	});
+
+	/** The client generated from this application's own API description, sent as this visitor. */
+	async function client(visitor: TestCalls, baseUrl: string) {
+		const { inventory } = await (
+			await buildApplication(declared, { root })
+		).inspectRoutes(app.environment);
+
+		const path = join(root, 'client.ts');
+
+		await writeFile(
+			path,
+			renderTypeScriptSdk(
+				generateOpenApiSpec(inventory.filter((route) => !route.path.includes('*'))),
+				'/api/v1',
+			),
+		);
+
+		const { createClient } = await import(path);
+
+		return createClient({
+			baseUrl,
+			fetch: async (url: string, init: RequestInit) => {
+				const options = { headers: Object.fromEntries(new Headers(init.headers)) };
+
+				const answer =
+					init.method === 'GET'
+						? await visitor.get(url, options)
+						: await visitor[init.method === 'PATCH' ? 'patch' : 'post'](url, init.body, options);
+
+				return new Response(answer.text, { status: answer.status, headers: answer.headers });
+			},
+		}).auth;
+	}
+
+	const query = (link: string) => Object.fromEntries(new URL(link).searchParams);
+
+	test('uses every mailed link', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const auth = await client(app, workspace.base);
+
+		const email = 'sdk@example.test';
+
+		const link = await workspace.invite(email);
+
+		expect(
+			await auth.register({ name: 'Sdk', email, password }, { query: query(link) }),
+		).toMatchObject({ status: 201 });
+		expect(await workspace.role(email)).toMatchObject({ role: 'member', verified: true });
+
+		const own = 'sdk-own@example.test';
+
+		expect(await auth.register({ name: 'Own', email: own, password })).toMatchObject({
+			status: 201,
+		});
+		expect(await auth.login({ email: own, password })).toMatchObject({ status: 200 });
+		expect(await auth.verifyEmail({ query: query(mailed(app, own, /Verify/)) })).toMatchObject({
+			status: 200,
+		});
+
+		const unverified = await app.user({
+			email: 'sdk-later@example.test',
+			password,
+			verified: false,
+		});
+
+		const invitation = await workspace.invite('sdk-later@example.test');
+
+		expect(unverified.id).toBeGreaterThan(0);
+		(await app.post(`${workspace.base}/logout`, form())).assertStatus(302);
+		expect(await auth.login({ email: 'sdk-later@example.test', password })).toMatchObject({
+			status: 200,
+		});
+		expect(await auth.workspaceInvitation({ query: query(invitation) })).toMatchObject({
+			status: 200,
+		});
+
+		expect(await auth.forgotPassword({ email })).toMatchObject({ status: 200 });
+
+		// The reset is mailed after the response.
+		while (!app.mail.sent().some((sent) => sent.to === email && /Reset/.test(sent.subject))) {
+			await Bun.sleep(5);
+		}
+
+		expect(
+			await auth.resetPassword(
+				{ password: `${password}-new` },
+				{ query: query(mailed(app, email, /Reset/)) },
+			),
+		).toMatchObject({ status: 200 });
+
+		expect(
+			await auth.email.update({ email: 'sdk-moved@example.test', current_password: password }),
+		).toMatchObject({ status: 200 });
+		expect(
+			await auth.verifyEmail({
+				query: query(mailed(app, 'sdk-moved@example.test', /Verify/)),
+			}),
+		).toMatchObject({ status: 200 });
+	}, 60_000);
+});
+
+describe.each([
+	['verification', true],
+	['no verification', false],
+])('a change of address, with %s', (_label, verification) => {
+	const app = useApplication({
+		app: definition(undefined, { subdomains: true }, true, verification),
+		root,
+		environment: { ...environment, APP_URL: 'http://test.local' },
+	});
+
+	/** A workspace, a member of it and the browsers of one test. */
+	async function member(email: string, options: { verified?: boolean; mfa?: boolean } = {}) {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const user = await app.user({ email, password, workspace: workspace.id, ...options });
+
+		const url = (path: string) => `${workspace.base}${path}`;
+
+		const signIn = async (address: string, secret = password) =>
+			app.visiting(workspace.id).post(url('/api/v1/auth/login'), {
+				email: address,
+				password: secret,
+			});
+
+		const change = (browser: TestCalls, address: string) =>
+			browser.patch(url('/api/v1/auth/email'), { email: address, current_password: password });
+
+		const reset = async (address: string, next: string) => {
+			const sent = app.mail.sent().length;
+
+			const visitor = app.visiting(workspace.id);
+
+			(await visitor.post(url('/forgot-password'), form({ email: address }))).assertStatus(302);
+
+			// The reset is mailed after the response.
+			while (app.mail.sent().length === sent) {
+				await Bun.sleep(5);
+			}
+
+			(await visitor.post(mailed(app, address, /Reset/), form({ password: next }))).assertRedirect(
+				'/login',
+			);
+		};
+
+		const account = async () =>
+			(
+				await administer<{ email: string; verified: boolean; mfa: boolean }>(
+					app,
+					`SELECT email, email_verified_at IS NOT NULL AS verified, mfa_enabled AS mfa
+					FROM users WHERE id = $1`,
+					[user.id],
+				)
+			)[0];
+
+		return { workspace, user, url, signIn, change, reset, account };
+	}
+
+	test.if(verification)(
+		'changes nothing until the new address opens its link',
+		async () => {
+			const { workspace, user, url, signIn, change, reset, account } =
+				await member('old@example.test');
+
+			const own = app.actingAs(user);
+
+			const request = async (address: string) => {
+				(await change(own, address)).assertOk();
+
+				return mailed(app, address, /Verify/);
+			};
+
+			const first = await request('first@example.test');
+
+			const unchanged = { email: 'old@example.test', verified: true, mfa: false };
+
+			expect(await account()).toEqual(unchanged);
+			(await own.get(url('/pages/notes'))).assertOk();
+			(await signIn('old@example.test')).assertOk();
+			(await signIn('first@example.test')).assertStatus(422);
+			expect((await workspace.role('old@example.test'))?.role).toBe('member');
+
+			// Signed out, or signed in as someone else, the link does nothing.
+			expect((await app.visiting(workspace.id).get(first)).headers.get('location')).toStartWith(
+				'/login?',
+			);
+
+			const another = await app.user({ workspace: workspace.id });
+
+			(await app.actingAs(another).get(first)).assertForbidden();
+			expect(await account()).toEqual(unchanged);
+
+			const second = await request('second@example.test');
+
+			(await own.get(first)).assertRedirect('/email/verify');
+			expect(await account()).toEqual(unchanged);
+
+			await reset('old@example.test', `${password}-reset`);
+			(await app.actingAs(user).get(second)).assertRedirect('/email/verify');
+			expect(await account()).toEqual(unchanged);
+
+			const again = app.actingAs(user);
+
+			(await change(again, 'third@example.test')).assertStatus(403);
+			await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
+				user.id,
+				await hashPassword(password),
+			]);
+
+			(await change(again, 'third@example.test')).assertOk();
+
+			const expired = mailed(app, 'third@example.test', /Verify/);
+
+			await administer(
+				app,
+				"UPDATE auth_one_time_tokens SET expires_at = now() - interval '1 minute'",
+			);
+			(await again.get(expired)).assertRedirect('/email/verify');
+			expect(await account()).toEqual(unchanged);
+
+			(await change(again, 'taken@example.test')).assertOk();
+
+			const taken = mailed(app, 'taken@example.test', /Verify/);
+
+			await app.user({ email: 'taken@example.test' });
+			(await again.get(taken)).assertRedirect('/email/verify');
+			expect(await account()).toEqual(unchanged);
+			(await change(again, 'taken@example.test')).assertStatus(409);
+			(await change(again, 'old@example.test')).assertOk();
+
+			(await change(again, 'new@example.test')).assertOk();
+
+			const link = mailed(app, 'new@example.test', /Verify/);
+
+			const elsewhere = app.actingAs(user);
+
+			(await elsewhere.get(url('/pages/notes'))).assertOk();
+
+			const changed = await again.get(link);
+
+			changed.assertRedirect('/login');
+			expect(await account()).toEqual({ ...unchanged, email: 'new@example.test' });
+			// Every session ends, not this browser's alone.
+			(await elsewhere.get(url('/pages/notes'))).assertStatus(302);
+			(await again.get(url('/pages/notes'))).assertStatus(302);
+			(await signIn('old@example.test')).assertStatus(422);
+			(await signIn('new@example.test')).assertOk();
+			expect((await workspace.role('new@example.test'))?.role).toBe('member');
+
+			// Asking for the present address again takes a change back.
+			await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
+				user.id,
+				await hashPassword(password),
+			]);
+
+			const current = app.actingAs(user);
+
+			(await change(current, 'mistaken@example.test')).assertOk();
+
+			const mistaken = mailed(app, 'mistaken@example.test', /Verify/);
+
+			(await change(current, 'new@example.test')).assertOk();
+			(await current.get(mistaken)).assertRedirect('/email/verify');
+			expect((await account())?.email).toBe('new@example.test');
+
+			// A second click says what is true.
+			(await app.actingAs(user).get(link)).assertRedirect('/');
+		},
+		60_000,
+	);
+
+	test.if(verification)(
+		'takes the link over JSON, and lets an unverified account correct its address',
+		async () => {
+			const { user, url, signIn, change, reset, account } = await member('typo@example.test', {
+				verified: false,
+			});
+
+			const own = app.actingAs(user);
+
+			(await change(own, 'right@example.test')).assertOk();
+
+			const link = mailed(app, 'right@example.test', /Verify/);
+
+			(await own.post(sameQuery(link, '/api/v1/auth/verify-email'), {})).assertOk();
+			expect(await account()).toEqual({
+				email: 'right@example.test',
+				verified: true,
+				mfa: false,
+			});
+			(await own.get(url('/api/v1/auth/me'))).assertUnauthorized();
+
+			// Whoever reads the mistyped mailbox finds no account there.
+			const sent = app.mail.sent().length;
+
+			(
+				await app
+					.visiting('acme')
+					.post(url('/forgot-password'), form({ email: 'typo@example.test' }))
+			).assertStatus(302);
+			(await signIn('typo@example.test')).assertStatus(422);
+			await reset('right@example.test', `${password}-mine`);
+			expect(app.mail.sent()).toHaveLength(sent + 1);
+		},
+		60_000,
+	);
+
+	test.if(!verification)(
+		'applies at once where no address is verified',
+		async () => {
+			const { user, url, signIn, change, account } = await member('old@example.test');
+
+			const own = app.actingAs(user);
+
+			const sent = app.mail.sent().length;
+
+			(await change(own, 'old@example.test')).assertOk();
+			(await change(own, 'new@example.test')).assertOk();
+			expect(app.mail.sent()).toHaveLength(sent);
+			// Nobody proved the new address, so it takes no invitation.
+			expect(await account()).toMatchObject({ email: 'new@example.test', verified: false });
+			(await own.get(url('/api/v1/auth/me'))).assertUnauthorized();
+			(await signIn('new@example.test')).assertOk();
+		},
+		60_000,
+	);
+
+	test('keeps an authenticator through a reset and a change of address', async () => {
+		const { user, signIn, change, reset, account } = await member('guarded@example.test', {
+			mfa: true,
+			verified: !verification,
+		});
+
+		const challenged = async (address: string, secret: string) => {
+			expect((await signIn(address, secret)).assertUnauthorized().json).toMatchObject({
+				code: 'mfa_required',
+			});
+		};
+
+		const next = `${password}-reset`;
+
+		await reset('guarded@example.test', next);
+		expect(await account()).toMatchObject({ verified: true, mfa: true });
+		await challenged('guarded@example.test', next);
+
+		await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
+			user.id,
+			await hashPassword(password),
+		]);
+
+		const own = app.actingAs(user);
+
+		(await change(own, 'moved@example.test')).assertOk();
+
+		if (verification) {
+			(await own.get(mailed(app, 'moved@example.test', /Verify/))).assertRedirect('/login');
+		}
+
+		expect(await account()).toMatchObject({ email: 'moved@example.test', mfa: true });
+		await challenged('moved@example.test', password);
+	}, 60_000);
+});
+
+describe('a verification link', () => {
+	const app = useApplication({
+		app: definition(),
+		root,
+		environment,
+	});
+
+	test('answers two clicks at once alike', async () => {
+		const email = 'clicks@example.test';
+
+		(await app.post('/api/v1/auth/register', { name: 'Own', email, password })).assertStatus(201);
+
+		const link = mailed(app, email, /Verify/);
+
+		const [user] = await administer<{ id: number }>(app, 'SELECT id FROM users WHERE email = $1', [
+			email,
+		]);
+
+		if (!user) {
+			throw new Error('Expected the registered account.');
+		}
+
+		await whileHeld(
+			app,
+			'BEFORE UPDATE ON auth_one_time_tokens FOR EACH STATEMENT',
+			async (held) => {
+				const clicks = Promise.all([1, 2].map(() => app.actingAs({ id: user.id }).get(link)));
+
+				await held.waiting(2);
+				await held.release();
+				expect((await clicks).map((response) => response.headers.get('location'))).toEqual([
+					'/',
+					'/',
+				]);
+			},
+		);
+	}, 60_000);
+
+	test('needs its account signed in', async () => {
+		const email = 'owner-of@example.test';
+
+		(await app.post('/api/v1/auth/register', { name: 'Own', email, password })).assertStatus(201);
+
+		const link = mailed(app, email, /Verify/);
+
+		const json = sameQuery(link, '/api/v1/auth/verify-email');
+
+		const verified = async () =>
+			(
+				await administer<{ verified: boolean }>(
+					app,
+					'SELECT email_verified_at IS NOT NULL AS verified FROM users WHERE email = $1',
+					[email],
+				)
+			)[0]?.verified;
+
+		(await app.post(json, {})).assertUnauthorized();
+
+		// Signed out, as a mail scanner is, a link changes nothing and leads to sign-in and back.
+		const signIn = (await app.get(link)).headers.get('location') ?? '';
+
+		expect(signIn).toStartWith('/login?');
+		expect(await verified()).toBe(false);
+		(await app.post(signIn, form({ email, password }))).assertRedirect(
+			link.slice(new URL(link).origin.length),
+		);
+		(await app.post('/logout', form())).assertStatus(302);
+
+		const another = await app.user({ password });
+
+		(await app.post('/login', form({ email: another.email, password }))).assertStatus(302);
+
+		const refused = await app.get(link);
+
+		refused.assertForbidden();
+		expect(given(refused)).toEqual({ otherAccount: true });
+		expect(refused.text).not.toContain(email);
+		(await app.post(json, {})).assertForbidden();
+		expect(await verified()).toBe(false);
+
+		// Signing out leads to the link, which asks for a sign-in and comes back.
+		const path = link.slice(new URL(link).origin.length);
+
+		(await app.post('/logout', form())).assertRedirect(path);
+		expect((await app.get(link)).headers.get('location')).toStartWith('/login?');
+		(await app.post('/login', form({ email, password }))).assertRedirect(
+			link.slice(new URL(link).origin.length),
+		);
+		(await app.get(link)).assertRedirect('/');
+		expect(await verified()).toBe(true);
+
+		// A second click says what is true.
+		(await app.get(link)).assertRedirect('/');
+		(await app.post(json, {})).assertOk();
 	}, 60_000);
 });

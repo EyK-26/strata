@@ -298,6 +298,20 @@ for (const profile of PROFILES) {
 			expect(await succeed('model:check')).toContain('match their tables');
 			await succeed('migrate', '--test');
 			await httpTests();
+
+			// Each workspace then has a host of its own, and the generated tests still pass.
+			if (profile.tenancy === 'rls') {
+				const path = join(app.directory, 'src/app.ts');
+
+				const source = await readFile(path, 'utf8');
+
+				const start = 'export default defineApplication({\n';
+
+				expect(source).toContain(start);
+				await writeFile(path, source.replace(start, `${start}\ttenants: { subdomains: true },\n`));
+				await httpTests();
+				await writeFile(path, source);
+			}
 		}, 120_000);
 
 		test('a tenant foreign key the schema check rejects is explained without --verbose', async () => {

@@ -201,7 +201,8 @@ function inherit(name: string, parent: AccessOptions, child: AccessOptions): Acc
 		parent.auth !== undefined &&
 		child.auth !== undefined &&
 		parent.auth !== child.auth &&
-		!(parent.auth === 'required' && child.auth === 'verified')
+		!(parent.auth === 'required' && child.auth === 'verified') &&
+		!(parent.auth === 'account' && (child.auth === 'required' || child.auth === 'verified'))
 	) {
 		refuse(name, 'conflicting route group authentication.');
 	}
@@ -228,6 +229,10 @@ function inherit(name: string, parent: AccessOptions, child: AccessOptions): Acc
 
 	if (merged.auth === 'guest' && (merged.admin || merged.ability || merged.tokenAbility)) {
 		refuse(name, 'guest routes cannot require administrator access or an ability.');
+	}
+
+	if (merged.auth === 'account' && merged.ability) {
+		refuse(name, 'a route with auth "account" cannot require an ability of a member.');
 	}
 
 	return Object.freeze(merged);
@@ -511,7 +516,7 @@ function resourceBuilder(
 
 		const access = inherit(label, shared, accessOf(own));
 
-		if (access.auth === 'guest' || access.auth === 'public-read' || access.csrf !== undefined) {
+		if (access.auth === 'guest' || access.csrf !== undefined) {
 			refuse(label, 'resource routes cannot relax CSRF or sign-in.');
 		}
 
@@ -618,7 +623,7 @@ function planResource(
 
 	const shared = inherit(name, group, accessOf(options));
 
-	if (shared.auth === 'guest' || shared.auth === 'public-read') {
+	if (shared.auth === 'guest') {
 		refuse(name, 'resources require signed-in visitors.');
 	}
 

@@ -325,6 +325,39 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		}
 	});
 
+	test('a password reset proves the address of an unverified account alone', async () => {
+		for (const verified of [false, true]) {
+			const account = await createUser({
+				mfa: generateTotpSecret(),
+				email_verified_at: verified ? new Date() : null,
+			});
+
+			mails.length = 0;
+			await run((ports) =>
+				flows.requestPasswordReset(ports, request(), account.email, { link: '/reset-password' }),
+			);
+			await Promise.all(dispatched.splice(0));
+
+			const link = new URL(lastLink());
+
+			expect(
+				await run((ports) =>
+					flows.resetPassword(ports, request(link.pathname + link.search), {
+						email: account.email,
+						password: 'Replacement!Password123',
+					}),
+				),
+			).toEqual({ status: 'reset' });
+
+			const after = await userRow(account.id);
+
+			expect(after.email_verified_at).not.toBeNull();
+			// Reading a mailbox does not stand in for the authenticator.
+			expect(after.mfa_enabled).toBe(true);
+			expect(after.mfa_secret).not.toBeNull();
+		}
+	});
+
 	test('JSON sign-in maps every password outcome and refunds only challenges and successes', async () => {
 		const { email } = await createUser();
 
@@ -714,20 +747,21 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			flows.completeSsoLogin(ports, request(), profile(unverified.email), 'github'),
 		);
 
-		expect(claimed.status).toBe('signed-in');
+		expect(claimed.status).toBe('challenge');
 		const after = await userRow(unverified.id);
 
 		expect(before.password).not.toBe('');
 		expect(after.password).toBe('');
-		expect(after.mfa_enabled).toBe(false);
-		expect(after.mfa_secret).toBeNull();
+		// The provider proves the address, not the authenticator.
+		expect(after.mfa_enabled).toBe(true);
+		expect(after.mfa_secret).toBe(before.mfa_secret);
 		expect(Number(after.auth_version)).toBe(Number(before.auth_version) + 1);
 		expect(after.email_verified_at).not.toBeNull();
 		expect(
 			await admin.unsafe('SELECT id FROM auth_passkeys WHERE user_id=$1', [unverified.id]),
 		).toHaveLength(0);
 
-		// Without MFA columns, a claim replaces the password, proofs and sessions only.
+		// Without MFA columns a claim signs in at once.
 		const plainClaim = await createUser({ email_verified_at: null });
 
 		expect(
@@ -778,6 +812,64 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				),
 			),
 		).toEqual({ status: 'unavailable' });
+	});
+
+	test('closed sign-up admits a provider-vouched address invited to this workspace', async () => {
+		const closed = createAccountServices(
+			options,
+			{ ...browserConfig, registration: false },
+			directory,
+		).workflows;
+
+		const address = () => `invited-${++sequence}@example.test`;
+
+		const invite = async (tenant: number, days: number) => {
+			const email = address();
+
+			await admin.unsafe(
+				`INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+				VALUES ($1, $2, $3, 'member', NOW(), NOW() + make_interval(days => $4))`,
+				[tenant, lookup(email), services.accounts.storedEmailColumns(email).email, days],
+			);
+
+			return email;
+		};
+
+		const profile = (email: string, providerUserId: string) => ({
+			email,
+			name: 'Federated',
+			providerScope: JSON.stringify(['https://directory.example.test', 'fixture-client', '']),
+			providerUserId,
+		});
+
+		const signIn = (email: string, mechanism: 'github' | 'oidc') =>
+			run((ports) =>
+				closed.completeSsoLogin(ports, request(), profile(email, `closed-${email}`), mechanism),
+			);
+
+		for (const mechanism of ['github', 'oidc'] as const) {
+			for (const email of [address(), await invite(2, 1), await invite(1, -1)]) {
+				expect(await signIn(email, mechanism)).toEqual({ status: 'not-provisioned' });
+			}
+
+			const email = await invite(1, 1);
+
+			expect((await signIn(email, mechanism)).status).toBe('signed-in');
+			// The invitation, not the sign-in, grants membership: revoking it still shuts them out.
+			expect(
+				await admin.unsafe(
+					'SELECT 1 FROM workspace_memberships m JOIN users u ON u.id = m.user_id WHERE u.email_lookup = $1',
+					[lookup(email)],
+				),
+			).toHaveLength(0);
+		}
+
+		// An invitation admits a password sign-up only through its link.
+		const form = { name: 'Form', email: await invite(1, 1), password };
+
+		expect(await run((ports) => closed.register(ports, form, { outcome: 'detailed' }))).toEqual({
+			status: 'disabled',
+		});
 	});
 
 	test('enterprise SSO follows its immutable binding and preserves local account ownership', async () => {
@@ -968,14 +1060,23 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 		const link = request(new URL(lastLink()).pathname + new URL(lastLink()).search);
 
-		expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({
-			status: 'verified',
-			matchesBrowserSession: false,
-		});
-		expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'invalid' });
-		expect(await run((ports) => flows.verifyEmail(ports, request('/email/verify')))).toEqual({
-			status: 'invalid',
-		});
+		const verify = (presented: Request, signedInAs = String(row?.id)) =>
+			run((ports) => {
+				const user = { id: Number(signedInAs), isActive: true, authVersion: 0 };
+
+				const auth = { credentialSource: 'session' as const, user };
+
+				return flows.verifyEmail(
+					{ ...ports, established: { ...ports.established, auth } },
+					presented,
+				);
+			});
+
+		expect(await verify(link)).toEqual({ status: 'verified' });
+		// The second click finds the address proven.
+		expect(await verify(link)).toEqual({ status: 'verified' });
+		expect(await verify(request('/email/verify'))).toEqual({ status: 'other-account' });
+		expect(await verify(request(`/email/verify?id=${row?.id}`))).toEqual({ status: 'invalid' });
 
 		// A uniqueness failure is neutral only when the account reads back afterwards.
 		const racing = (misses: number) =>
@@ -1070,9 +1171,11 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			{ email: target.email, password: `${'📦'.repeat(64)}a` },
 			{ email: target.email, password: ' \t '.repeat(3) },
 		]) {
-			expect(await run((ports) => flows.resetPassword(ports, signed, input))).toEqual({
-				status: input.email === null ? 'invalid' : 'invalid-password',
-			});
+			expect(await run((ports) => flows.resetPassword(ports, signed, input))).toEqual(
+				input.email === null
+					? { status: 'invalid' }
+					: { status: 'invalid-password', message: expect.any(String) },
+			);
 		}
 
 		const before = await userRow(target.id);

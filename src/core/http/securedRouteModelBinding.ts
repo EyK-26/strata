@@ -1,12 +1,12 @@
 import type { AuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
-import { type CheckedRecordPolicy, isCheckedRecordPolicy, PolicyDeniedError } from '../auth/policy';
+import { type CheckedRecordPolicy, isCheckedRecordPolicy } from '../auth/policy';
 import { Model } from '../database/model';
 import { isLockedModel, withLockedModel } from '../database/modelPersistence';
 import type { TransactionSession } from '../database/session';
 import {
 	BadRequestError,
-	ForbiddenError,
+	concealableRefusal,
 	NotFoundError,
 	PreconditionFailedError,
 	ValidationError,
@@ -161,10 +161,8 @@ async function authorizeBoundModel(
 	try {
 		await ports.authorize(authorization.resource, authorization.action, user, model);
 	} catch (error) {
-		if (
-			authorization.conceal &&
-			(error instanceof PolicyDeniedError || error instanceof ForbiddenError)
-		) {
+		// Someone who only has to set up their account is told so, not that the record is missing.
+		if (authorization.conceal && concealableRefusal(error)) {
 			throw new NotFoundError();
 		}
 

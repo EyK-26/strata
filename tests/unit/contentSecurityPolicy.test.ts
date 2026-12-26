@@ -4,6 +4,7 @@ import {
 	resolveHtmlContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '#core/http/contentSecurityPolicy';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 
 describe('resolveHtmlContentSecurityPolicy', () => {
@@ -147,4 +148,40 @@ test('explicit CSP directives preserve removal, nonce, and alias restrictions', 
 	expect(resolveHtmlContentSecurityPolicy({ csp: 'default-src https://override.test' })).toBe(
 		'default-src https://override.test',
 	);
+});
+
+test('what sets a cookie or needs sign-in is private unless the response already says so', async () => {
+	const middleware = createSecurityHeadersMiddleware();
+
+	const cacheControl = async (headers: Record<string, string>, signInRequired = false) => {
+		const request = new Request('https://app.test/');
+
+		const response = await middleware(request, async () => {
+			const { presentation } = currentRequestMeta();
+
+			if (presentation) {
+				presentation.signInRequired = signInRequired;
+			}
+
+			return new Response('{}', {
+				headers: { 'content-type': 'application/json;charset=utf-8', ...headers },
+			});
+		});
+
+		return response.headers.get('cache-control');
+	};
+
+	const cookie = { 'set-cookie': 'a=1' };
+
+	expect(await cacheControl(cookie)).toBe('private, no-store');
+	expect(await cacheControl({ ...cookie, 'cache-control': 'public, max-age=60' })).toBe(
+		'private, no-store',
+	);
+	expect(await cacheControl({ ...cookie, 'cache-control': 'private, max-age=60' })).toBe(
+		'private, max-age=60',
+	);
+	expect(await cacheControl({ ...cookie, 'cache-control': 'no-store' })).toBe('no-store');
+	expect(await cacheControl({}, true)).toBe('private, no-store');
+	expect(await cacheControl({ 'cache-control': 'max-age=5' }, true)).toBe('max-age=5');
+	expect(await cacheControl({})).toBeNull();
 });

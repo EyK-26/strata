@@ -11,7 +11,6 @@ import {
 	type CheckedRecordPolicy,
 	isCheckedRecordPolicy,
 	isCheckedRoutePolicy,
-	PolicyDeniedError,
 	type RoutePolicy,
 } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
@@ -22,7 +21,7 @@ import {
 } from '#core/contracts/serviceTokens';
 import { pluralize } from '#core/database/inflection';
 import { type AnyModelClass, modelFieldKind, modelTable } from '#core/database/model';
-import { ForbiddenError } from '#core/errors/http';
+import { concealableRefusal } from '#core/errors/http';
 import {
 	conditionalJsonResponse,
 	snapshotJsonResponsePolicy,
@@ -471,7 +470,7 @@ function memberRoute(
 					database: ports.database,
 				});
 		} catch (error) {
-			if (error instanceof PolicyDeniedError || error instanceof ForbiddenError) {
+			if (concealableRefusal(error)) {
 				return null;
 			}
 

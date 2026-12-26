@@ -303,12 +303,11 @@ test(
 
 							expect(link.searchParams.has('workspace')).toBeFalse();
 							const followed = await fetch(url(`${link.pathname}${link.search}`), {
-								headers: { host: 'localhost' },
+								headers: { host: 'localhost', cookie: session },
 								redirect: 'manual',
 							});
 
-							expect([followed.status, followed.headers.get('location')]).toEqual([302, '/login']);
-							await fixture.admin.unsafe('UPDATE users SET email_verified_at = NOW()');
+							expect([followed.status, followed.headers.get('location')]).toEqual([302, '/']);
 
 							const admitted = await fetch(url('/verified-only'), {
 								headers: { cookie: session },

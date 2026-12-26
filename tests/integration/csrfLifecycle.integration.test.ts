@@ -14,7 +14,6 @@ import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { createWebErrorMiddleware } from '#core/http/response';
 import { createWebLayoutDataResolver } from '#core/view/webLayoutData';
 
-import { ServiceContainer } from '../../src/core/contracts/container';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
 const options = {
@@ -61,7 +60,7 @@ async function fixture(work: (origin: string) => Promise<void>) {
 
 	const exempt = createCsrfMiddleware({ token: options, exempt: true });
 
-	const layout = createWebLayoutDataResolver(new ServiceContainer(), { csrf: options });
+	const layout = createWebLayoutDataResolver({ csrf: options });
 
 	const errors = createWebErrorMiddleware({
 		enabled: true,

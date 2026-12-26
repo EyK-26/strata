@@ -216,7 +216,12 @@ class AuthManager {
 				scoped && claimed !== undefined ? scopeTokenAbilities(claimed, granted) : [...granted];
 
 			return authenticatedAuth(
-				{ ...user, id: user.id, abilities: Object.freeze(abilities) },
+				{
+					...user,
+					id: user.id,
+					abilities: Object.freeze(abilities),
+					...(user.tokenId !== undefined && claimed?.length ? { tokenScoped: true } : undefined),
+				},
 				credentialSource,
 			);
 		} catch (error) {

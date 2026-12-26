@@ -51,7 +51,7 @@ test('a view keeps the declared nullability, which PostgreSQL does not record', 
 	const drift = compareColumns(
 		shape([id, { name: 'title', type: 'string', nullable: false }]),
 		[column('id', 'integer', true), column('title', 'integer', true), column('n', 'text', true)],
-		true,
+		{ view: true },
 	);
 
 	expect(drift.map(({ problem, field, expected }) => [problem, field, expected?.nullable])).toEqual(

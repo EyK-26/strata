@@ -1,3 +1,8 @@
+import {
+	clearIntendedUrlCookie,
+	createIntendedUrlCookieFromRequest,
+	readIntendedUrl,
+} from '#core/auth/intendedUrlCookie';
 import { NotFoundError, UnauthorizedError, ValidationError } from '#core/errors/http';
 import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
@@ -9,7 +14,7 @@ import type { ViewRenderer } from '#core/view/index';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
 import type { AccountPersistence } from './accountDirectory';
-import { newPasswordHelp } from './accountPassword';
+import type { LinkedInvitation } from './accountInvitations';
 import {
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
@@ -51,7 +56,7 @@ interface AccountWebControllerOptions {
 }
 
 type AccountWebServices = Required<
-	Pick<AccountServices<AccountConfig>, 'config' | 'workflows' | 'flash'>
+	Pick<AccountServices<AccountConfig>, 'config' | 'workflows' | 'flash' | 'intendedUrl'>
 > & {
 	readonly accounts: {
 		directory(ports: AccountPersistence): {
@@ -109,6 +114,17 @@ export class AccountWebController {
 		});
 	}
 
+	/** Remembers this page, so that signing in next comes back to it. */
+	private returningHere(request: Request, response: Response): Response {
+		const intended = createIntendedUrlCookieFromRequest(request, this.authServices.intendedUrl);
+
+		if (intended) {
+			response.headers.append('set-cookie', intended);
+		}
+
+		return response;
+	}
+
 	private loginErrors(request: Request): Record<string, string> {
 		return (this.options.oidc || this.options.saml) &&
 			new URL(request.url).searchParams.get('sso_error') === '1'
@@ -149,6 +165,8 @@ export class AccountWebController {
 
 		const url = new URL(request.url);
 
+		const page = { request, title: 'Verify email' };
+
 		if (url.searchParams.get('signature')) {
 			assertValidSignature(request, authServices.config.signatureSecret, {
 				workspace: this.options.rls ? ports.established.tenant.id : undefined,
@@ -156,24 +174,58 @@ export class AccountWebController {
 
 			const outcome = await authServices.workflows.verifyEmail(ports, request);
 
-			if (outcome.status === 'verified' && outcome.matchesBrowserSession) {
+			if (outcome.status === 'other-account') {
+				const response = await this.show(
+					'verify-email',
+					{ otherAccount: true },
+					{ ...page, status: 403 },
+				);
+
+				// Signing out leads to sign-in, and signing in comes back here.
+				return this.returningHere(request, response);
+			}
+
+			if (outcome.status === 'changed') {
 				return flashResponse(
-					redirectTo('/'),
-					{ level: 'success', message: 'Email verified.' },
+					redirectTo('/login'),
+					{ level: 'success', message: 'Your email is changed. Sign in with it.' },
 					authServices.flash,
 				);
 			}
 
+			if (outcome.status === 'invalid') {
+				return flashResponse(
+					redirectTo('/email/verify'),
+					{
+						level: 'error',
+						message:
+							'Invalid or expired verification link. If it was for a new address, change the address again.',
+					},
+					authServices.flash,
+				);
+			}
+
+			const invited =
+				this.options.rls === true &&
+				(await authServices.workflows.workspaceInvitationState(
+					ports,
+					await ports.auth.requireUser(request),
+				)) === 'invited';
+
+			const next = readIntendedUrl(request, authServices.intendedUrl);
+
+			const response = redirectTo(invited ? '/invitation' : (next ?? '/'));
+
+			response.headers.append('set-cookie', clearIntendedUrlCookie(authServices.intendedUrl));
+
 			return flashResponse(
-				redirectTo('/login'),
-				outcome.status === 'verified'
-					? { level: 'success', message: 'Email verified. Sign in.' }
-					: { level: 'error', message: 'Invalid or expired verification link.' },
+				response,
+				{ level: 'success', message: 'Email verified.' },
 				authServices.flash,
 			);
 		}
 
-		return this.show('verify-email', {}, { request, title: 'Verify email' });
+		return this.show('verify-email', {}, page);
 	};
 
 	readonly sendVerification: BusinessRouteHandler = async (request, ports) => {
@@ -191,7 +243,10 @@ export class AccountWebController {
 
 		return flashResponse(
 			redirectTo('/email/verify'),
-			{ level: 'info', message: 'If verification is needed, a link is on its way.' },
+			{
+				level: 'info',
+				message: 'A link is on its way to your current address, unless it is verified already.',
+			},
 			authServices.flash,
 		);
 	};
@@ -264,71 +319,118 @@ export class AccountWebController {
 	private renderRegistration(
 		request: Request,
 		refusal: Pick<Shown, 'status' | 'errors' | 'old'> = {},
+		invited?: { readonly email: string },
 	) {
-		return this.show(
-			'register',
-			{ passwordHelp: newPasswordHelp },
-			{ request, title: 'Create account', ...refusal },
-		);
+		return this.show('register', invited ? { email: invited.email } : {}, {
+			request,
+			title: 'Create account',
+			...refusal,
+		});
 	}
 
-	readonly showRegistration: BusinessRouteHandler = async (request, ports) => {
-		const { authServices } = this;
+	/**
+	 * Runs `answer` with the invitation of the request's link. Not found where no sign-up is
+	 * served; a link that opens nothing leads to the invitation page.
+	 */
+	private async signUp(
+		request: Request,
+		ports: Parameters<BusinessRouteHandler>[1],
+		answer: (invited?: LinkedInvitation) => Response | Promise<Response>,
+	) {
+		const signUp = await this.authServices.workflows.registration(ports, request);
 
-		if (
-			!authServices.config.registrationEnabled ||
-			authServices.config.enterpriseSsoRequired(ports.established.tenant.id)
-		) {
+		if (!signUp) {
 			throw new NotFoundError();
 		}
 
-		return this.renderRegistration(request);
-	};
+		return signUp === 'closed' ? this.invitationPage(request) : answer(signUp.invitation);
+	}
 
-	readonly register: BusinessRouteHandler = async (request, ports) => {
-		const { authServices } = this;
+	/** The invitation page of the request's link. */
+	private invitationPage(request: Request) {
+		return redirectTo(`/invitation${new URL(request.url).search}`);
+	}
 
-		if (
-			!authServices.config.registrationEnabled ||
-			authServices.config.enterpriseSsoRequired(ports.established.tenant.id)
-		) {
-			throw new NotFoundError();
-		}
+	readonly showRegistration: BusinessRouteHandler = (request, ports) =>
+		this.signUp(request, ports, (invited) =>
+			invited?.registered
+				? this.invitationPage(request)
+				: this.renderRegistration(request, {}, invited),
+		);
 
-		const fields = await parseFormBody(request);
+	readonly register: BusinessRouteHandler = (request, ports) =>
+		this.signUp(request, ports, async (invited) => {
+			const { authServices } = this;
 
-		const input = validateFields(fields, parseRegisterCredentials);
+			const fields = await parseFormBody(request);
 
-		if (!input.valid) {
-			return this.renderRegistration(request, {
-				errors: input.errors,
-				old: {
-					name: fields.name?.slice(0, 200) ?? '',
-					email: fields.email?.slice(0, 254) ?? '',
+			// An invitation decides the address: whatever the form says of it is ignored.
+			const input = validateFields(
+				invited ? { ...fields, email: invited.email } : fields,
+				parseRegisterCredentials,
+			);
+
+			if (!input.valid) {
+				return this.renderRegistration(
+					request,
+					{
+						errors: input.errors,
+						old: {
+							name: fields.name?.slice(0, 200) ?? '',
+							email: invited?.email ?? fields.email?.slice(0, 254) ?? '',
+						},
+						status: 422,
+					},
+					invited,
+				);
+			}
+
+			if (invited) {
+				const outcome = await authServices.workflows.registerInvited(ports, invited, input.data);
+
+				if (outcome.status === 'duplicate') {
+					return this.invitationPage(request);
+				}
+
+				const response = await authServices.workflows.signInRegistered(ports, request, outcome.id);
+
+				// The invitation page may be the one to return to; its work is done.
+				response.headers.set('location', '/');
+
+				return flashResponse(
+					response,
+					{ level: 'success', message: 'You joined the workspace.' },
+					authServices.flash,
+				);
+			}
+
+			// The response is the same whether or not the email was taken.
+			await authServices.workflows.register(
+				ports,
+				input.data,
+				this.options.emailVerification ? { verificationLink: '/email/verify' } : undefined,
+			);
+
+			return flashResponse(
+				redirectTo('/login'),
+				{
+					level: 'success',
+					message: this.options.emailVerification
+						? 'If that email is available, we sent it a link to verify it.'
+						: 'If that email is available, continue from the sign-in page.',
 				},
-				status: 422,
-			});
-		}
-
-		// The response is the same whether or not the email was taken.
-		await authServices.workflows.register(
-			ports,
-			input.data,
-			this.options.emailVerification ? { verificationLink: '/email/verify' } : undefined,
-		);
-
-		return flashResponse(
-			redirectTo('/login'),
-			{ level: 'success', message: 'If that email is available, continue from the sign-in page.' },
-			authServices.flash,
-		);
-	};
-
-	readonly registrationThrottled: BusinessRouteHandler = async (request) =>
-		this.renderRegistration(request, {
-			errors: { form: 'Too many registration attempts. Try again shortly.' },
-			status: 429,
+				authServices.flash,
+			);
 		});
+
+	readonly registrationThrottled: BusinessRouteHandler = (request, ports) =>
+		this.signUp(request, ports, (invited) =>
+			this.renderRegistration(
+				request,
+				{ errors: { form: 'Too many registration attempts. Try again shortly.' }, status: 429 },
+				invited,
+			),
+		);
 
 	private renderForgotPassword(
 		request: Request,
@@ -374,11 +476,7 @@ export class AccountWebController {
 	};
 
 	private renderResetPassword(request: Request, refusal: Pick<Shown, 'status' | 'errors'> = {}) {
-		return this.show(
-			'reset-password',
-			{ passwordHelp: newPasswordHelp },
-			{ request, title: 'Reset password', ...refusal },
-		);
+		return this.show('reset-password', {}, { request, title: 'Reset password', ...refusal });
 	}
 
 	readonly showResetPassword: BusinessRouteHandler = (request) => this.renderResetPassword(request);
@@ -409,7 +507,7 @@ export class AccountWebController {
 
 		if (outcome.status === 'invalid-password') {
 			return this.renderResetPassword(request, {
-				errors: { password: newPasswordHelp },
+				errors: { password: outcome.message },
 				status: 422,
 			});
 		}
@@ -417,6 +515,70 @@ export class AccountWebController {
 		return flashResponse(
 			redirectTo('/login'),
 			{ level: 'success', message: 'Password updated. Sign in.' },
+			authServices.flash,
+		);
+	};
+
+	/**
+	 * Where the invitation mail leads. Signed out, its open link offers to create the account or
+	 * to sign in; signed in, the account decides what the page says.
+	 */
+	readonly showInvitation: BusinessRouteHandler = async (request, ports) => {
+		const { authServices } = this;
+
+		const { id, slug: workspace } = ports.established.tenant;
+
+		const user = await ports.auth.user(request);
+
+		const invitation = await authServices.workflows.linkedInvitation(ports, request);
+
+		const state = user
+			? await authServices.workflows.workspaceInvitationState(ports, user, invitation)
+			: 'signed-out';
+
+		// What a signed-out holder of an open link is offered besides signing in.
+		const offered =
+			!user && typeof invitation === 'object'
+				? {
+						email: invitation.email,
+						registered: invitation.registered,
+						create: authServices.config.enterpriseSsoRequired(id)
+							? undefined
+							: `/register${new URL(request.url).search}`,
+					}
+				: undefined;
+
+		const response = await this.show(
+			'invitation',
+			user
+				? {
+						state,
+						workspace,
+						email: user.email,
+						emailVerification: this.options.emailVerification === true,
+					}
+				: { state, workspace, ...offered },
+			{ request, title: 'Workspace invitation' },
+		);
+
+		// Signing in, also after signing out of the wrong account, comes back here.
+		return state === 'member' || state === 'invited'
+			? response
+			: this.returningHere(request, response);
+	};
+
+	readonly acceptInvitation: BusinessRouteHandler = async (request, ports) => {
+		const { authServices } = this;
+
+		const user = await ports.auth.requireUser(request);
+
+		if (!(await authServices.workflows.acceptWorkspaceInvitation(ports, request, user))) {
+			return this.invitationPage(request);
+		}
+
+		return flashResponse(
+			redirectTo('/'),
+			{ level: 'success', message: 'You joined the workspace.' },
 			authServices.flash,
 		);
 	};
@@ -430,7 +592,12 @@ export class AccountWebController {
 			throw new UnauthorizedError('Browser session authentication is required.');
 		}
 
-		return authServices.workflows.signOutBrowser(ports, request, '/');
+		return authServices.workflows.signOutBrowser(
+			ports,
+			request,
+			// A page waiting to be returned to is shown again, or asks to sign in first.
+			readIntendedUrl(request, authServices.intendedUrl) ?? '/',
+		);
 	};
 
 	readonly showMfaChallenge: BusinessRouteHandler = async (request, ports) => {

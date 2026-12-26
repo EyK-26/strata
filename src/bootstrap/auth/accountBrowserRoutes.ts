@@ -20,12 +20,17 @@ import { SingleSignOnController } from './enterpriseHttp';
 type Kernel = ReturnType<typeof createHttpKernel>;
 
 /** The page names the browser account routes render, for the features that are on. */
-export function accountPages({ mfa, emailVerification }: AccountRouteFeatures): readonly string[] {
+export function accountPages({
+	rls,
+	mfa,
+	emailVerification,
+}: AccountRouteFeatures): readonly string[] {
 	return [
 		'login',
 		'register',
 		'forgot-password',
 		'reset-password',
+		...(rls ? ['invitation'] : []),
 		...(emailVerification ? ['verify-email'] : []),
 		...(mfa ? ['mfa-challenge', 'mfa-setup', 'confirm-password'] : []),
 	];
@@ -63,7 +68,7 @@ export function accountBrowserRoutes(
 			POST: web(controller.login, { identity: true }),
 		},
 		'/register': {
-			GET: web(controller.showRegistration, { auth: 'guest' }),
+			GET: web(controller.showRegistration, { auth: 'guest', identity: true }),
 			POST: web(controller.register, {
 				throttle: 'register',
 				onThrottled: controller.registrationThrottled,
@@ -82,8 +87,18 @@ export function accountBrowserRoutes(
 		'/logout': { POST: web(controller.logout, { auth: 'required', identity: true }) },
 	};
 
+	if (rls) {
+		routes['/invitation'] = {
+			GET: web(controller.showInvitation, { identity: true }),
+			// An unverified account may accept with the link of its own address.
+			POST: web(controller.acceptInvitation, { auth: 'required', identity: true }),
+		};
+	}
+
 	if (emailVerification) {
-		routes['/email/verify'] = { GET: web(controller.verifyEmail, { identity: true }) };
+		routes['/email/verify'] = {
+			GET: web(controller.verifyEmail, { auth: 'required', identity: true }),
+		};
 		routes['/email/verification-notification'] = {
 			POST: web(controller.sendVerification, { auth: 'required', identity: true }),
 		};

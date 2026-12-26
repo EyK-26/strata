@@ -6,6 +6,9 @@ function isWorkspaceSlug(slug: unknown): slug is string {
 	return typeof slug === 'string' && slug.length <= 63 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
 }
 
+/** How many workspaces an account can own before `services.workspaces` refuses another. */
+export const WORKSPACES_PER_ACCOUNT = 10;
+
 /** Workspaces use explicit stable slugs for storage and administration. */
 export { isWorkspaceSlug };
 

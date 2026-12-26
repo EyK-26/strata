@@ -121,7 +121,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 									etagEnabled: true,
 									emailVerificationRequired: false,
 									viewsEnabled: false,
-									publicReadsEnabled: false,
 								},
 								metadata: () => ({
 									authenticate: async () => ({

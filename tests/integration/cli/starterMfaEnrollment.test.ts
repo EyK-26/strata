@@ -1146,7 +1146,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const member = await joined('member', 'member', true);
 
 				const invitations = async () =>
-					Number((await db.unsafe('SELECT count(*) AS total FROM workspace_invitations'))[0].total);
+					Number(
+						(
+							await db.unsafe(
+								'SELECT count(*) AS total FROM workspace_invitations WHERE expires_at > now()',
+							)
+						)[0].total,
+					);
 
 				const memberships = (id: number) =>
 					db.unsafe('SELECT tenant_id, role, status FROM workspace_memberships WHERE user_id=$1', [
@@ -1187,7 +1193,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					'away@example.test',
 				]);
 				expect(sent[0]?.body).toContain('the workspace "');
-				expect(sent[0]?.body).toContain('Sign in or register with this address');
+				expect(sent[0]?.body).toMatch(/\/invitation\?invitation=\S+&signature=\w+\n$/);
 
 				const listed = await admin.list();
 
@@ -1271,9 +1277,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				await owner.command(invite('revoked'));
 				expect(mailed()).toBe(1);
-				await db.unsafe(
-					"UPDATE workspace_invitation_mail SET sent_at = now() - interval '2 hours'",
-				);
+				await db.unsafe("UPDATE workspace_invitations SET mailed_at = now() - interval '2 hours'");
 				await owner.command(invite('revoked'));
 				expect(mailed()).toBe(2);
 
@@ -1291,7 +1295,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const age = (seconds: number) =>
 					db.unsafe(
-						'UPDATE workspace_invitation_mail SET sent_at = sent_at - make_interval(secs => $1)',
+						'UPDATE workspace_invitations SET mailed_at = mailed_at - make_interval(secs => $1)',
 						[seconds],
 					);
 
@@ -1307,7 +1311,9 @@ test.skipIf(!adminSource || !runtimeSource)(
 				// Addresses the relay refuses still count toward the workspace's limit.
 				const before = await invitations();
 
-				await db.unsafe('DELETE FROM workspace_invitation_mail');
+				const [start] = await db.unsafe('SELECT clock_timestamp() AS at');
+
+				await db.unsafe('UPDATE workspace_invitations SET mailed_at = NULL');
 				outage = true;
 
 				for (let refused = 0; refused < 50; refused++) {
@@ -1317,11 +1323,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect((await owner.command(invite('refused-50'))).status).toBe(429);
 				outage = false;
 				expect(await invitations()).toBe(before + 50);
-				await db.unsafe(
-					'DELETE FROM workspace_invitations WHERE email_lookup NOT IN (SELECT email_lookup FROM workspace_invitations ORDER BY created_at LIMIT $1)',
-					[before],
-				);
-				await db.unsafe('DELETE FROM workspace_invitation_mail');
+				await db.unsafe('DELETE FROM workspace_invitations WHERE created_at > $1', [start?.at]);
+				await db.unsafe('UPDATE workspace_invitations SET mailed_at = NULL');
 
 				// An expired invitation admits no one and is removed by the next operation.
 				const staleId = await account('stale');
@@ -1338,13 +1341,14 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(await invitations()).toBe(0);
 
 				// One workspace mails a bounded number of addresses in a window.
-				await db.unsafe(`INSERT INTO workspace_invitation_mail
-					SELECT 1, 'filler-' || n, now() FROM generate_series(1, 50) n
-					ON CONFLICT DO NOTHING`);
+				await db.unsafe(`INSERT INTO workspace_invitations
+					(tenant_id, email_lookup, email, role, created_at, expires_at, mailed_at)
+					SELECT 1, 'filler-' || n, 'filler', 'member', now(), now(), now()
+					FROM generate_series(1, 50) n`);
 				expect((await owner.command(invite('one-too-many'))).status).toBe(429);
 				expect(await invitations()).toBe(0);
 				expect(await owner.command(invite('stale'))).toEqual(known);
-				await db.unsafe('DELETE FROM workspace_invitation_mail');
+				await db.unsafe("DELETE FROM workspace_invitations WHERE email = 'filler'");
 
 				// A row whose address no configured key reads does not fail the list.
 				await owner.command(invite('unreadable'));
@@ -1377,21 +1381,24 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect((await owner.command(revokeById(unreadableId))).status).toBe(200);
 				expect(await invitations()).toBe(2);
 				await db.unsafe('DELETE FROM workspace_invitations WHERE tenant_id = 2');
-				await db.unsafe('DELETE FROM workspace_invitation_mail');
 
-				// Listing removes the claims whose window has passed, without another invitation.
-				const claims = async () =>
-					Number(
-						(await db.unsafe('SELECT count(*) AS total FROM workspace_invitation_mail'))[0].total,
-					);
+				// Listing removes what is over once its mail window has passed, without an invitation.
+				const rows = async () =>
+					Number((await db.unsafe('SELECT count(*) AS total FROM workspace_invitations'))[0].total);
+
+				const rowsBefore = await rows();
 
 				await owner.command(invite('lapsing'));
-				expect(await claims()).toBe(1);
+				expect(
+					(await owner.command({ action: 'revoke', email: 'lapsing@example.test' })).status,
+				).toBe(200);
+				expect((await owner.list()).status).toBe(200);
+				expect(await rows()).toBe(rowsBefore + 1);
 				await db.unsafe(
-					"UPDATE workspace_invitation_mail SET sent_at = now() - interval '2 hours'",
+					"UPDATE workspace_invitations SET mailed_at = now() - interval '2 hours' WHERE expires_at <= now()",
 				);
 				expect((await owner.list()).status).toBe(200);
-				expect(await claims()).toBe(0);
+				expect(await rows()).toBeLessThanOrEqual(rowsBefore);
 
 				// Removing a member voids an invitation recorded while they still belonged.
 				await owner.command(invite('known'));

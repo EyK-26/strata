@@ -363,11 +363,83 @@ async function invitationJourney(
 		const invitation = { action: 'invite', email: invitee.email?.toUpperCase() };
 
 		assert.equal((await inviting.post(memberships, invitation)).status(), 202);
-		assert.equal((await joining.post('/api/v1/auth/workspace-invitation', {})).status(), 200);
+		// The invitee accepts on the page the mail links to.
+		const invited = await joining.context.newPage();
+
+		await invited.goto(`${origin}/invitation`);
+		const [accepted] = await Promise.all([
+			invited.waitForResponse((candidate) => candidate.request().method() === 'POST'),
+			invited.getByRole('button', { name: /^Join / }).click(),
+		]);
+
+		assert.equal(accepted.status(), 302);
+		await invited.getByText('You joined the workspace.', { exact: true }).waitFor();
 		assert.equal((await joining.context.request.get(`${origin}/api/v1/notes`)).status(), 200);
+		await newcomerInvitationJourney(inviting.post);
 	} finally {
 		await joining.context.close();
 		await inviting.context.close();
+	}
+}
+
+/** The newest invitation link the log mail driver printed for an address. */
+function invitationLink(email: string): string | undefined {
+	const mail = server?.output
+		.split('\n')
+		.filter((line) => line.includes('"channel":"mail"') && line.includes(email))
+		.map((line) => (JSON.parse(line) as { body: string }).body)
+		.findLast((body) => body.includes('/invitation?'));
+
+	return mail && /https?:\/\/\S+/.exec(mail)?.[0];
+}
+
+/** Someone without an account follows the invitation mail all the way into the workspace. */
+async function newcomerInvitationJourney(
+	invite: (path: string, data: object) => Promise<{ status(): number }>,
+): Promise<void> {
+	assert.ok(browser);
+	const email = `stranger-${crypto.randomUUID()}@example.test`;
+
+	const password = 'Stranger!Password123';
+
+	const invitation = { action: 'invite', email };
+
+	assert.equal((await invite('/api/v1/workspace/memberships', invitation)).status(), 202);
+
+	const context = await browser.newContext();
+
+	try {
+		const visitor = await context.newPage();
+
+		const press = async (name: string | RegExp) => {
+			const [response] = await Promise.all([
+				visitor.waitForResponse((candidate) => candidate.request().method() === 'POST'),
+				visitor.getByRole('button', { name }).click(),
+			]);
+
+			return response;
+		};
+
+		let link = invitationLink(email);
+
+		for (let attempt = 0; !link && attempt < 100; attempt += 1) {
+			await Bun.sleep(100);
+			link = invitationLink(email);
+		}
+
+		assert.ok(link, 'The invitation is mailed');
+		// One mail, two clicks and a form: the link is the proof of the address.
+		await visitor.goto(link);
+		await visitor.locator('#page-content').getByRole('link', { name: 'Create account' }).click();
+		await visitor.getByText(email).waitFor();
+		await visitor.getByLabel('Name', { exact: true }).fill('Stranger');
+		await visitor.getByLabel('Password', { exact: true }).fill(password);
+		assert.equal((await press('Create account')).status(), 302);
+		await visitor.waitForURL(`${origin}/`);
+		await visitor.getByText('You joined the workspace.', { exact: true }).waitFor();
+		assert.equal((await context.request.get(`${origin}/api/v1/notes`)).status(), 200);
+	} finally {
+		await context.close();
 	}
 }
 
@@ -376,9 +448,6 @@ async function nonMemberJourney(browserPage: Page, owner?: Record<string, string
 	const email = `newcomer-${crypto.randomUUID()}@example.test`;
 
 	const password = 'Newcomer!Password123';
-
-	const notMember =
-		'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.';
 
 	const signedIn = async () => {
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
@@ -415,13 +484,12 @@ async function nonMemberJourney(browserPage: Page, owner?: Record<string, string
 		await admin.close();
 	}
 
-	for (const path of ['/', '/login', '/register']) {
+	// A non-member reads public pages as a guest does, and is signed in all the same.
+	for (const path of ['/', '/login', '/register', '/forgot-password']) {
 		const response = await browserPage.goto(`${origin}${path}`);
 
-		assert.equal(response?.status(), 403, `${path} leads to the membership page`);
+		assert.equal(response?.status(), 200, `${path} leads to the home page`);
 		assert.equal(new URL(browserPage.url()).pathname, '/');
-		await browserPage.getByText(notMember, { exact: true }).waitFor();
-		assert.equal(await browserPage.getByRole('link', { name: 'Return home' }).count(), 0);
 		await signedIn();
 	}
 
@@ -429,7 +497,6 @@ async function nonMemberJourney(browserPage: Page, owner?: Record<string, string
 
 	assert.equal(missing?.status(), 404);
 	await signedIn();
-	assert.equal((await browserPage.goto(`${origin}/forgot-password`))?.status(), 403);
 
 	const invitee: Record<string, string> = { email, password };
 
@@ -692,7 +759,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	const explicitPolicy = await browserPage.request.get(`${origin}/acceptance-cache-policy`);
 
 	assert.equal(explicitPolicy.status(), 200);
-	assert.equal(explicitPolicy.headers()['cache-control'], 'private, max-age=60');
+	assert.equal(explicitPolicy.headers()['cache-control'], 'private, no-store');
 	const vary = headerFields(explicitPolicy.headers().vary);
 
 	assert.ok(['accept-language', 'cookie', 'authorization'].every((field) => vary.includes(field)));

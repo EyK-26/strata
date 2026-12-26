@@ -43,7 +43,6 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 				sessionEnabled: false,
 				emailVerificationRequired: false,
 				viewsEnabled: false,
-				publicReadsEnabled: false,
 			},
 			metadata,
 			extensions: {

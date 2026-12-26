@@ -182,8 +182,14 @@ function oldInput(request: Request, input: FormInput | undefined): OldInput {
 	);
 }
 
+/**
+ * Whose refusal it is. A page that serves a non-member as a guest still knows who is signed in,
+ * so it reads what the same account posted to an `account` route.
+ */
 function visitor() {
-	return { user: currentAuthUser()?.id ?? null, workspace: currentTenant()?.id ?? null };
+	const user = currentAuthUser() ?? currentRequestMeta().presentation?.user;
+
+	return { user: user?.id ?? null, workspace: currentTenant()?.id ?? null };
 }
 
 /**

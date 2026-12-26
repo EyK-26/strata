@@ -392,22 +392,15 @@ export function createScimHandler(options: {
 
 			const user = await database.model(User).findOrFail(row.user_id);
 
-			user.set('name', scimDisplayName(next));
-			user.set('is_active', next.active);
-
-			if (emailChanged) {
-				const columns = accounts.emailColumns(next.email);
-
-				user.set('email', columns.email);
-
-				if (columns.email_lookup !== undefined) {
-					user.set('email_lookup', columns.email_lookup);
-				}
-
-				user.set('email_verified_at', null);
-			}
-
-			await user.save();
+			await user
+				.mergeAttributes({
+					name: scimDisplayName(next),
+					is_active: next.active,
+					...(emailChanged
+						? { ...accounts.emailColumns(next.email), email_verified_at: null }
+						: {}),
+				})
+				.save();
 
 			if (body === null || activeChanged || emailChanged) {
 				if (definition.rls) {

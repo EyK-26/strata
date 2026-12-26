@@ -116,8 +116,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`MAIL_DRIVER=${layers.mail}`,
 		'STORAGE_DRIVER=local',
 		'AUTH_DEV_HEADERS=false',
-		'FEATURE_PUBLIC_READS=false',
-		'# Routes declared with auth: "public-read" require login unless this is true.',
 		'TENANT_DEV_HEADERS=false',
 		'TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch',
 		'# Account capabilities are in src/config/auth.ts. Production reads none of this file.',

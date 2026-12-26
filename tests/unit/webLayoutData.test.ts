@@ -1,83 +1,4 @@
-import { describe, expect, test } from 'bun:test';
-
-import { runWithAuthUser } from '#core/auth/authContext';
-import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '#core/contracts/serviceTokens';
-import { resolveWebLayoutData } from '#core/view/webLayoutData';
-
-import type { ServiceContainer } from '../../src/core/contracts/container';
-
-describe('resolveWebLayoutData', () => {
-	test('returns null auth user when there is no session', async () => {
-		const container = {
-			has: () => false,
-			resolve: () => {
-				throw new Error('should not resolve');
-			},
-		} as unknown as ServiceContainer;
-
-		const data = await resolveWebLayoutData(container);
-
-		expect(data.authUser).toBeNull();
-	});
-
-	test('returns email for the authenticated session user', async () => {
-		const container = {
-			has: (token: unknown) => token === CORE_AUTH_USER_DIRECTORY_TOKEN,
-			resolve: () => ({
-				findByIdOrThrow: async (id: number) => ({
-					id,
-					email: 'admin@strata.test',
-					role: 'admin',
-				}),
-			}),
-		} as unknown as ServiceContainer;
-
-		const data = await runWithAuthUser(
-			{ isActive: true, authVersion: 0, id: 7, role: 'admin', abilities: ['*'] },
-			async () => resolveWebLayoutData(container),
-		);
-
-		expect(data.authUser).toEqual({
-			id: 7,
-			email: 'admin@strata.test',
-			role: 'admin',
-		});
-	});
-
-	test('loadUser receives the current Request', async () => {
-		const request = new Request('http://example.test/forum?page=2', {
-			headers: { cookie: 'strata_session=abc' },
-		});
-
-		let seen: Request | undefined;
-
-		const options = {
-			userKey: 'currentUser' as const,
-			loadUser: async (_container: unknown, incoming: Request | undefined) => {
-				seen = incoming;
-
-				return { id: 3, email: 'member@example.test', role: 'member' };
-			},
-		};
-
-		const container = {
-			has: () => false,
-			resolve: () => {
-				throw new Error('should not resolve');
-			},
-		} as unknown as ServiceContainer;
-
-		const data = await resolveWebLayoutData(container, request, options);
-
-		expect(seen).toBe(request);
-		expect(data.currentUser).toEqual({
-			id: 3,
-			email: 'member@example.test',
-			role: 'member',
-		});
-		expect(data.cspNonce).toBe('');
-	});
-});
+import { expect, test } from 'bun:test';
 
 test("captured cookie policies preserve owner tokens and reject another owner's flash", async () => {
 	const { csrfTokenOptionsFromEnvironment, createCsrfTokenCookie } =
@@ -106,20 +27,13 @@ test("captured cookie policies preserve owner tokens and reject another owner's 
 		},
 	});
 
-	const container = {
-		has: () => false,
-		resolve: () => {
-			throw new Error('unused');
-		},
-	} as unknown as ServiceContainer;
-
 	const options = { csrf: { ...csrf }, flash: { ...flash } };
 
-	const resolveFirst = createWebLayoutDataResolver(container, options);
+	const resolveFirst = createWebLayoutDataResolver(options);
 
 	options.csrf.secret = 'mutated';
 	options.flash.secret = 'mutated';
-	const resolveSecond = createWebLayoutDataResolver(container, {
+	const resolveSecond = createWebLayoutDataResolver({
 		csrf: csrfTokenOptionsFromEnvironment({
 			...env,
 			APP_KEY_PREFIX: 'second',
@@ -135,7 +49,7 @@ test("captured cookie policies preserve owner tokens and reject another owner's 
 	const [firstData, secondData, ownerless] = await Promise.all([
 		resolveFirst(request),
 		resolveSecond(request),
-		resolveWebLayoutData(container, request),
+		createWebLayoutDataResolver()(request),
 	]);
 
 	expect(firstData.csrfToken).toBe(first.token);
@@ -171,14 +85,7 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 		headers: { cookie: proofB.cookie.split(';')[0] ?? '' },
 	});
 
-	const container = {
-		has: () => false,
-		resolve: () => {
-			throw new Error('unused');
-		},
-	} as unknown as ServiceContainer;
-
-	const resolve = createWebLayoutDataResolver(container, { csrf });
+	const resolve = createWebLayoutDataResolver({ csrf });
 
 	await runWithRequestMeta(
 		{
@@ -206,17 +113,42 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 test('layout without a request cannot adopt unbound request metadata', async () => {
 	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
-	const container = {
-		has: () => false,
-		resolve: () => {
-			throw new Error('unused');
-		},
-	} as unknown as ServiceContainer;
+	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
 
 	const data = await runWithRequestMeta(
 		{ ipAddress: null, userAgent: null, resolveCspNonce: () => 'unbound' },
-		() => resolveWebLayoutData(container),
+		() => createWebLayoutDataResolver()(),
 	);
 
 	expect(data.cspNonce).toBe('');
+});
+
+test('reuses the CSRF token already issued for the current request', async () => {
+	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
+
+	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
+
+	const request = new Request('http://example.test/dashboard');
+
+	const resolve = createWebLayoutDataResolver();
+
+	const data = await runWithRequestMeta(
+		{
+			ipAddress: null,
+			userAgent: null,
+			request,
+			csrfToken: 'issued-token',
+			resolveCspNonce: () => 'n-1',
+		},
+		() => resolve(request),
+	);
+
+	expect(data).toMatchObject({ csrfToken: 'issued-token', cspNonce: 'n-1', flash: null });
+	expect(data.authUser).toBeNull();
+
+	const withoutToken = await runWithRequestMeta({ ipAddress: null, userAgent: null, request }, () =>
+		resolve(request),
+	);
+
+	expect(withoutToken).toMatchObject({ csrfToken: '', cspNonce: '' });
 });

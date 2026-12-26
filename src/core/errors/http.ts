@@ -101,6 +101,10 @@ class ForbiddenError extends HttpError {
 	}
 }
 
+/** What a signed-in account that is no member of the workspace is told when it is refused. */
+const NOT_A_MEMBER =
+	'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.';
+
 class UnauthorizedError extends HttpError {
 	constructor(message: string = defaultHttpMessage(401), details?: unknown, code?: string) {
 		super(401, message, details, code);
@@ -151,6 +155,21 @@ function isHttpErrorLike(error: unknown): error is HttpErrorLike {
 	);
 }
 
+/** The response to a refusal by a policy. */
+function policyRefusal(denial: PolicyDeniedError): ForbiddenError {
+	return denial.withheld
+		? new ForbiddenError(denial.withheld, undefined, 'ability_withheld')
+		: new ForbiddenError();
+}
+
+/**
+ * Whether a concealed record may answer this refusal as missing. One the user can lift by
+ * setting up their account is said instead.
+ */
+function concealableRefusal(error: unknown): boolean {
+	return error instanceof PolicyDeniedError ? !error.withheld : error instanceof ForbiddenError;
+}
+
 function toHttpError(error: unknown): HttpError | null {
 	if (error instanceof AuthenticationRequiredError) {
 		return new UnauthorizedError(error.message);
@@ -161,7 +180,7 @@ function toHttpError(error: unknown): HttpError | null {
 	}
 
 	if (error instanceof PolicyDeniedError) {
-		return new ForbiddenError();
+		return policyRefusal(error);
 	}
 
 	if (error instanceof HttpError) {
@@ -179,14 +198,17 @@ function toHttpError(error: unknown): HttpError | null {
 
 export {
 	BadRequestError,
+	concealableRefusal,
 	ConflictError,
 	ForbiddenError,
 	HttpError,
 	InternalServerError,
 	InvalidCredentialsError,
+	NOT_A_MEMBER,
 	NotFoundError,
 	PayloadTooLargeError,
 	PreconditionFailedError,
+	policyRefusal,
 	toHttpError,
 	UnauthorizedError,
 	UnprocessableEntityError,

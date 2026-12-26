@@ -156,7 +156,6 @@ test('stateless API writes omit CSRF while browser writes continue to require it
 			features: {
 				sessionEnabled,
 				viewsEnabled: false,
-				publicReadsEnabled: false,
 				emailVerificationRequired: false,
 			},
 			metadata: () => ({ ...details, authenticate: async () => absentAuth }),
@@ -175,7 +174,6 @@ test('documents a bearer credential unless the application turned API tokens off
 				sessionEnabled: false,
 				tokenEnabled,
 				viewsEnabled: false,
-				publicReadsEnabled: false,
 				emailVerificationRequired: false,
 			},
 		});
@@ -207,7 +205,6 @@ test('describes the request, response and actual credentials together at the rou
 				sessionEnabled,
 				tokenEnabled: true,
 				viewsEnabled: false,
-				publicReadsEnabled: false,
 				emailVerificationRequired: false,
 			},
 			invalidSessionCookie: { name: '__Host-fixture_session', expiredHeader: '' },
@@ -272,7 +269,6 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 		features: {
 			etagEnabled: true,
 			viewsEnabled: false,
-			publicReadsEnabled: false,
 			emailVerificationRequired: false,
 		},
 	});
@@ -375,7 +371,8 @@ test('an identity-only account request can report its membership without workspa
 
 	expect(account.status).toBe(200);
 	expect(await account.json()).toMatchObject({
-		auth: { user: { role: 'member', abilities: [] } },
+		// No membership here, so no role: only the reported membership names one.
+		auth: { user: { abilities: [] } },
 		memberships: [],
 		workspaceMembershipRole: 'owner',
 		workspaceHostname: 'example.test',
@@ -582,7 +579,10 @@ test('identity and guest routes need no workspace membership, unlike other route
 	const admitted = await account(request);
 
 	expect(admitted.status).toBe(200);
-	expect(await admitted.json()).toMatchObject({ user: { role: 'member', abilities: [] } });
+	const { user }: { user: Record<string, unknown> } = Object(await admitted.json());
+
+	expect(user).toMatchObject({ abilities: [] });
+	expect(user.role).toBeUndefined();
 
 	const ran: string[] = [];
 
@@ -615,30 +615,10 @@ test('identity and guest routes need no workspace membership, unlike other route
 
 	expect(ran).toEqual([]);
 
-	const refusal = async (options: Parameters<typeof routes.route>[1]) => {
-		const presentation: { membershipRequired?: boolean } = {};
-
-		const meta = {
-			requestId: 'fixture',
-			ipAddress: null,
-			userAgent: null,
-			request,
-			presentation,
-		};
-
-		const response = await runWithRequestMeta(meta, () =>
-			routes.route(() => new Response('notes'), options)(request),
-		);
-
-		return { response, presentation };
-	};
-
-	expect((await refusal({ auth: 'required', identity: true })).presentation).not.toHaveProperty(
-		'membershipRequired',
+	const refused = await runWithRequestMeta(
+		{ requestId: 'fixture', ipAddress: null, userAgent: null, request },
+		() => routes.route(() => new Response('notes'), { auth: 'required' })(request),
 	);
-	const { response: refused, presentation } = await refusal({ auth: 'required' });
-
-	expect(presentation.membershipRequired).toBe(true);
 
 	expect(refused.status).toBe(403);
 	expect(await refused.json()).toEqual({
@@ -731,4 +711,63 @@ test('no exported means gives a business route identifier database access', asyn
 		'Business routes allow only their established tenant database policy.',
 	]);
 	expect(Object.keys(membershipService).filter((name) => /lookup/i.test(name))).toEqual([]);
+});
+
+test('auth "account" requires a signed-in account, and a wrapper may ask for more', () => {
+	const routes = kernel({
+		intendedUrl: { cookieName: 'intended', production: false, ttlSeconds: 30 },
+	});
+
+	const handler = () => new Response('ok');
+
+	const account = routes.route(handler, { auth: 'account' });
+
+	expect(readHttpRoutePolicy(account)).toContain('account');
+	expect(readHttpRoutePolicy(account)).toContain('authenticated');
+	expect(readHttpRoutePolicy(routes.route(account))).toContain('account');
+	expect(readHttpRoutePolicy(routes.route(account, { auth: 'required' }))).not.toContain('account');
+	expect(() => routes.route(handler, { auth: 'account', ability: 'notes.view' })).toThrow(
+		'cannot require an ability of a member',
+	);
+});
+
+test('OpenAPI marks what a route asks of a visitor in a workspace application', () => {
+	const routes = kernel({ tenancy: 'rls' });
+
+	const handler = () => new Response('ok');
+
+	const map = {
+		'/none': { GET: routes.route(handler) },
+		'/account': { GET: routes.route(handler, { auth: 'account' }) },
+		'/member': { GET: routes.route(handler, { auth: 'required' }) },
+		'/wrapped': {
+			GET: routes.route(routes.route(handler, { auth: 'account' }), { auth: 'required' }),
+		},
+	};
+
+	const spec = generateOpenApiSpec(getRouteInventory(compileRouteMap(map)));
+
+	expect(
+		Object.keys(map).map((path) => Reflect.get(spec.paths[path]?.get ?? {}, 'x-strata-workspace')),
+	).toEqual(['account', 'account', 'required', 'required']);
+});
+
+test('a route that only confirms the password still asks for membership', async () => {
+	const routes = kernel({
+		tenancy: 'rls',
+		publicTenancy: { resolveTenantId: async () => 1 },
+		passwordConfirmation: { matches: () => true },
+		metadata: () => ({
+			...details,
+			authenticate: async () =>
+				authenticatedAuth({ id: 5, isActive: true, authVersion: 0 }, 'session'),
+		}),
+	} as never);
+
+	const response = await routes.route(() => new Response('secret'), { passwordConfirm: true })(
+		new Request('https://workspace.example.test/', { headers: { accept: 'application/json' } }),
+	);
+
+	expect(response.status).toBe(403);
+	expect(await response.text()).toContain('Your account is not a member of this workspace yet.');
 });

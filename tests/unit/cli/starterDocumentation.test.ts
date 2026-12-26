@@ -88,3 +88,26 @@ test.each(['react', 'api'])('a %s README stays a short, example-first page', (fr
 	expect(readme.split(/\s+/).length).toBeLessThan(1800);
 	expect(readme.indexOf('## A first resource')).toBeLessThan(readme.indexOf('## Layout'));
 });
+
+test('a workspace app says how people get in', () => {
+	const rls = compileStarterFeatures(
+		fixtureLayers(parseFixtureArgs(['--frontend=react', '--tenancy=rls', '--yes'])),
+	);
+
+	const plain = compileStarterFeatures(
+		fixtureLayers(parseFixtureArgs(['--frontend=react', '--yes'])),
+	);
+
+	const guide = 'https://github.com/EyK-26/strata/blob/main/docs/workspace-members.md';
+
+	expect(renderReadme('app', rls)).toContain('`/invitation`');
+	expect(renderReadme('app', rls)).toContain(guide);
+	expect(renderReadme('app', rls)).toContain('an invitation link still registers its address');
+	expect(renderAgentInstructions('app', rls)).toContain(guide);
+	expect(renderAgentInstructions('app', rls)).toContain('with a role only if it is a member');
+	expect(renderApiDocs('app', rls)).toContain('the query of an invitation link');
+
+	for (const render of [renderReadme, renderAgentInstructions, renderApiDocs]) {
+		expect(render('app', plain)).not.toContain('invitation');
+	}
+});

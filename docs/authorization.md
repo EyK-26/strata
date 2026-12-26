@@ -137,7 +137,7 @@ export default {
 ```
 
 In a workspace application, `workspaceGrants` in `src/config/auth.ts` gives abilities to
-[workspace roles](workspaces.md).
+[workspace roles](workspace-members.md#authorize).
 
 ## Helpers
 

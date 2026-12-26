@@ -58,6 +58,8 @@ export interface OneTimeTokenColumns {
 	token_hash: string;
 	expires_at: Stamp;
 	consumed_at: Stamp;
+	/** The address a verification link was mailed to, stored like `users.email`. */
+	email: string | null;
 }
 
 export interface AccountModels {

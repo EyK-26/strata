@@ -24,14 +24,15 @@ import type {
 	AccountSettings,
 	Refused,
 } from './accountFlows';
-import { isNewPassword } from './accountPassword';
+import { isNewPassword, newPasswordRule } from './accountPassword';
 import {
 	completeAccountToken,
 	deliverPasswordResetMail,
 	prepareAccountMail,
+	readStoredAddress,
 	requestAccountMail,
 } from './accountWorkflows';
-import { forgetPasskeys } from './passkeys';
+import { replaceCredentials } from './replaceCredentials';
 
 export function createAccountMail(
 	context: Pick<
@@ -43,13 +44,15 @@ export function createAccountMail(
 		| 'workspace'
 		| 'workspaceOrigin'
 	> &
-		AccountQueries<'directory' | 'runWithLockedAuthUser'> &
+		AccountQueries<
+			'directory' | 'emailColumns' | 'storedEmailColumns' | 'revealEmail' | 'runWithLockedAuthUser'
+		> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'signatureSecret' | 'tokenPepper'>,
 	{
 		user: User,
 		oneTimeToken: OneTimeToken,
 	}: Pick<AccountDirectoryDefinition['models'], 'oneTimeToken' | 'user'>,
-	{ passkeys }: Pick<AccountDirectoryDefinition['schema'], 'passkeys'>,
+	schema: Pick<AccountDirectoryDefinition['schema'], 'passkeys'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
 		'recordSuccess' | 'runAuthWrite' | 'withAccount'
@@ -66,7 +69,6 @@ export function createAccountMail(
 		path: string,
 		purpose: string,
 		userId: number,
-		extra: Record<string, string> = {},
 	) {
 		const tenant = context.workspace ? ports.established.tenant : undefined;
 
@@ -82,10 +84,12 @@ export function createAccountMail(
 				path,
 				purpose,
 				userId,
-				extra:
-					purpose === AUTH_ONE_TIME_PURPOSES.emailVerify
-						? { ...extra, address: hashOneTimeToken(to, pepper) }
-						: extra,
+				...(purpose === AUTH_ONE_TIME_PURPOSES.emailVerify
+					? {
+							extra: { id: String(userId), address: hashOneTimeToken(to, pepper) },
+							note: 'Sign in to your account first, then use this link.',
+						}
+					: { extra: { email: to } }),
 			},
 			{
 				issue: () => generateOneTimeToken(pepper),
@@ -100,6 +104,10 @@ export function createAccountMail(
 							user_id: token.userId,
 							token_hash: token.hash,
 							expires_at: authTimestamp(child, token.expiresAt),
+							// What a verification link proves, and a change of address sets.
+							...(purpose === AUTH_ONE_TIME_PURPOSES.emailVerify
+								? { email: accounts.storedEmailColumns(to).email }
+								: {}),
 						});
 					}),
 				sign: (link, ttl, parameters) =>
@@ -110,11 +118,28 @@ export function createAccountMail(
 		);
 	}
 
+	/** A link that proves `to` for the account, and makes it the account's address. */
+	const prepareVerificationMail = (
+		ports: AccountRequestPorts,
+		to: string,
+		path: string,
+		userId: number,
+	) =>
+		prepareSignedAuthMail(
+			ports,
+			to,
+			'Verify your email',
+			path,
+			AUTH_ONE_TIME_PURPOSES.emailVerify,
+			userId,
+		);
+
+	/** The account a link is for, and the address it proves: for a verification, the mailed one. */
 	async function consumeSignedAuthToken(
 		ports: AccountRequestPorts,
 		request: Request,
 		purpose: string,
-	): Promise<number | null> {
+	): Promise<{ userId: number; address: string; changed: boolean } | null> {
 		const parameters = new URL(request.url).searchParams;
 
 		const token = parameters.get('token');
@@ -139,34 +164,31 @@ export function createAccountMail(
 				async (account, child) => {
 					const verification = purpose === AUTH_ONE_TIME_PURPOSES.emailVerify;
 
+					const address = verification
+						? readStoredAddress(accounts.revealEmail, candidate.get('email'))
+						: parameters.get('email');
+
+					const changed = address !== account?.email;
+
 					if (
 						!account?.is_active ||
-						!account.email ||
-						(verification
-							? account.email_verified_at ||
-								parameters.get('address') !== hashOneTimeToken(account.email, pepper)
-							: parameters.get('email') !== account.email)
+						!address ||
+						// A reset proves the account's address alone; a verification moves to a free one.
+						(changed && (!verification || (await accounts.directory(child).findByEmail(address))))
 					) {
 						return null;
 					}
 
 					const userId = await consumeOneTimeToken(child.database, purpose, token, pepper);
 
-					if (userId !== null) {
-						await child.database
-							.table(child.database.model(OneTimeToken).definition.table)
-							.where({ purpose, user_id: userId, ...(verification ? { consumed_at: null } : {}) })
-							.delete();
-					}
-
-					return userId;
+					return userId === null ? null : { userId, address, changed };
 				},
 			);
 		});
 	}
 
 	return {
-		prepareSignedAuthMail,
+		prepareVerificationMail,
 		methods: {
 			/**
 			 * A neutral password reset request: the response is the same for every address, and the
@@ -212,7 +234,6 @@ export function createAccountMail(
 										options.link,
 										AUTH_ONE_TIME_PURPOSES.passwordReset,
 										account.id,
-										{ email },
 									)
 								: Promise.resolve(undefined),
 					);
@@ -225,12 +246,19 @@ export function createAccountMail(
 				return { status: 'accepted' };
 			},
 
-			/** Completes a signed reset link: one proof sets one password and ends every session. */
+			/**
+			 * Completes a signed reset link: one proof sets one password and ends every session.
+			 * It proves the address of an unverified account.
+			 */
 			async resetPassword(
 				ports: AccountRequestPorts,
 				request: Request,
 				input: { readonly email: string | null; readonly password: unknown },
-			): Promise<Refused | { readonly status: 'invalid' | 'invalid-password' | 'reset' }> {
+			): Promise<
+				| Refused
+				| { readonly status: 'invalid' | 'reset' }
+				| { readonly status: 'invalid-password'; readonly message: string }
+			> {
 				const refused = await context.credentialAdmission(
 					request,
 					input.email,
@@ -251,7 +279,9 @@ export function createAccountMail(
 				if (!isNewPassword(password)) {
 					events.record('password-reset', 'denied', 'signed-link');
 
-					return { status: 'invalid-password' };
+					const message = String(newPasswordRule('password', password, {}));
+
+					return { status: 'invalid-password', message };
 				}
 
 				if (!input.email) {
@@ -268,22 +298,11 @@ export function createAccountMail(
 					AUTH_ONE_TIME_PURPOSES.passwordReset,
 					{
 						transaction: runAuthTransaction,
-						consume: (selected, link, purpose) => consumeSignedAuthToken(selected, link, purpose),
-						update: (selected, userId) =>
-							identity.runAuthWrite(selected, userId, async (child) => {
-								const user = await child.database
-									.model(User)
-									.where({ id: userId })
-									.lockForUpdate()
-									.findOrFail(userId);
-
-								if (passkeys) {
-									await forgetPasskeys(child.database, userId);
-								}
-
-								await user.set('password', hashed).save();
-								await revokeUserSessions(child.database, userId);
-							}),
+						consume: consumeSignedAuthToken,
+						update: (selected, { userId }) =>
+							identity.runAuthWrite(selected, userId, (child) =>
+								replaceCredentials(child, User, schema, userId, hashed),
+							),
 					},
 				);
 
@@ -296,46 +315,77 @@ export function createAccountMail(
 				return completed ? { status: 'reset' } : { status: 'invalid' };
 			},
 
-			/** Completes a signed email verification link. */
+			/**
+			 * Completes a signed verification link, for the signed-in account it names alone: the
+			 * account's address is then the one the link was mailed to, verified. A new address
+			 * ends every session and mailed link of the account.
+			 */
 			async verifyEmail(
 				ports: AccountRequestPorts,
 				request: Request,
-			): Promise<
-				| { readonly status: 'verified'; readonly matchesBrowserSession: boolean }
-				| { readonly status: 'invalid' }
-			> {
-				const verifiedUserId = await completeAccountToken(
+			): Promise<{ readonly status: 'verified' | 'changed' | 'invalid' | 'other-account' }> {
+				const { user } = ports.established.auth;
+
+				const parameters = new URL(request.url).searchParams;
+
+				if (parameters.get('id') !== String(user?.id)) {
+					return { status: 'other-account' };
+				}
+
+				const completed = await completeAccountToken(
 					ports,
 					request,
 					AUTH_ONE_TIME_PURPOSES.emailVerify,
 					{
 						transaction: runAuthTransaction,
-						consume: (selected, link, purpose) => consumeSignedAuthToken(selected, link, purpose),
-						update: (selected, userId) =>
+						consume: consumeSignedAuthToken,
+						update: (selected, { userId, address, changed }) =>
 							identity.runAuthWrite(selected, userId, async (child) => {
-								const user = await child.database.model(User).findOrFail(userId);
+								const account = await child.database.model(User).findOrFail(userId);
 
-								await user.set('email_verified_at', authTimestamp(child)).save();
+								await account
+									.mergeAttributes({
+										...(changed ? accounts.emailColumns(address) : {}),
+										email_verified_at: authTimestamp(child),
+									})
+									.save();
+
+								if (changed) {
+									await revokeUserSessions(child.database, userId);
+								}
 							}),
 					},
 				);
 
-				if (verifiedUserId === null) {
+				if (completed === null) {
+					// Already proven, by an earlier click, a reset or an invitation. The principal of a token
+					// carries no address, so the account is read.
+					const proven = await identity.withAccount(ports, Number(user?.id), async (account) =>
+						Boolean(
+							account?.email_verified_at &&
+							account.email &&
+							parameters.get('address') === hashOneTimeToken(account.email, pepper),
+						),
+					);
+
+					if (proven) {
+						return { status: 'verified' };
+					}
+
 					events.record('email-verification', 'denied', 'signed-link');
 
 					return { status: 'invalid' };
 				}
 
 				identity.recordSuccess(ports, 'email-verification', 'signed-link');
-				const { credentialSource, user } = ports.established.auth;
 
-				return {
-					status: 'verified',
-					matchesBrowserSession:
-						credentialSource === 'session' &&
-						user !== null &&
-						String(user.id) === String(verifiedUserId),
-				};
+				if (!completed.changed) {
+					return { status: 'verified' };
+				}
+
+				identity.recordSuccess(ports, 'account-email-change', 'signed-link');
+
+				return { status: 'changed' };
 			},
 
 			/**
@@ -354,15 +404,7 @@ export function createAccountMail(
 					lookup: accounts.directory(ports).findByEmail,
 					lock: (id, work) => identity.withAccount(ports, id, work),
 					issue: async (child, id, email) => {
-						const message = await prepareSignedAuthMail(
-							child,
-							email,
-							'Verify your email',
-							options.link,
-							AUTH_ONE_TIME_PURPOSES.emailVerify,
-							id,
-							{ id: String(id) },
-						);
+						const message = await prepareVerificationMail(child, email, options.link, id);
 
 						await deferAuthEffect(child, async () => {
 							await deliverAccountMail(context.mail, message, 'Verification resend');

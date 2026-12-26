@@ -38,7 +38,7 @@ export interface CacheOptions {
 
 /** Access rules a route, a group or a resource can declare. */
 interface AccessOptions {
-	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
+	readonly auth?: 'guest' | 'account' | 'required' | 'verified';
 	/** Required of every credential: session users need it from their role. */
 	readonly ability?: string;
 	/** Required of bearer and API tokens only. */
@@ -141,7 +141,7 @@ interface ResourceOptions {
 	/** The name of the token abilities; defaults to the policy name. `false` refuses API tokens. */
 	readonly abilities?: string | false;
 	readonly key?: string;
-	readonly auth?: 'required' | 'verified';
+	readonly auth?: 'account' | 'required' | 'verified';
 }
 
 /**

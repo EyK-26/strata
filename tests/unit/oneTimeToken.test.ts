@@ -152,10 +152,10 @@ describe('oneTimeToken', () => {
 		});
 	});
 
-	test('revokeUserSessions advances the epoch, updates the watermark and deletes sessions and tokens', async () => {
+	test('revokeUserSessions advances the epoch, updates the watermark and deletes sessions, links and tokens', async () => {
 		const queries: string[] = [];
 
-		const lookup = relationLookup(['sessions', 'api_tokens']);
+		const lookup = relationLookup(['sessions', 'auth_one_time_tokens', 'api_tokens']);
 
 		const sql = {
 			async unsafe<T>(query: string, params: readonly unknown[] = []): Promise<T[]> {
@@ -171,25 +171,9 @@ describe('oneTimeToken', () => {
 		expect(queries[0]).toContain('auth_version = auth_version + 1');
 		expect(queries.filter((query) => query.startsWith('DELETE'))).toEqual([
 			'DELETE FROM sessions WHERE user_id = $1',
+			'DELETE FROM auth_one_time_tokens WHERE user_id = $1',
 			'DELETE FROM api_tokens WHERE user_id = $1',
 		]);
-	});
-
-	test('revokeUserSessions can keep api tokens', async () => {
-		const queries: string[] = [];
-
-		const lookup = relationLookup(['sessions', 'api_tokens']);
-
-		const sql = {
-			async unsafe<T>(query: string, params: readonly unknown[] = []): Promise<T[]> {
-				queries.push(query);
-
-				return (lookup(query, params) ?? []) as T[];
-			},
-		};
-
-		await withSql(sql, (selected) => revokeUserSessions(selected, 3, { revokeApiTokens: false }));
-		expect(queries.some((query) => query.includes('DELETE FROM api_tokens'))).toBe(false);
 	});
 
 	test('revokeUserSessions omits a missing sessions table before attempting deletion', async () => {

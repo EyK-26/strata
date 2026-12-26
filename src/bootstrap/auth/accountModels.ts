@@ -11,10 +11,18 @@ export class AuthOneTimeToken extends defineModel({
 		token_hash: field.string(),
 		expires_at: field.timestamp(),
 		consumed_at: field.nullable(field.timestamp()),
+		email: field.nullable(field.string()),
 	},
 	defaultOrderBy: { column: 'id', direction: 'ASC' },
 }) {
-	static $fillable = ['purpose', 'user_id', 'token_hash', 'expires_at', 'consumed_at'] as const;
+	static $fillable = [
+		'purpose',
+		'user_id',
+		'token_hash',
+		'expires_at',
+		'consumed_at',
+		'email',
+	] as const;
 
 	// Row-level security applications: a trigger sets it and the table's policy reads it.
 	static $databaseColumns = ['owner_tenant_id'] as const;

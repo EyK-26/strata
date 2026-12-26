@@ -34,7 +34,6 @@ export function routeHandlerContracts(
 		kernel.route(handler, { auth: 'required' }),
 		kernel.route(handler, { surface: 'web' }),
 		kernel.route(handler, { surface: 'web', auth: 'guest' }),
-		kernel.route(handler, { surface: 'web', auth: 'public-read' }),
 		kernel.route(handler, { surface: 'web', auth: 'verified' }),
 		kernel.route(handler, { surface: 'web', auth: 'required' }),
 		kernel.route(handler, { surface: 'web', auth: 'verified' }),
@@ -43,7 +42,6 @@ export function routeHandlerContracts(
 		kernel.route(handler, { surface: 'web', auth: 'verified', admin: true }),
 		kernel.route(handler, { auth: 'required' }),
 		kernel.route(handler, { auth: 'verified' }),
-		kernel.route(handler, { auth: 'public-read' }),
 		kernel.route(handler, { auth: 'required', admin: true }),
 		kernel.route(handler, { auth: 'required', ability: 'items:read' }),
 		kernel.route(handler, { policy: { resource: 'item', action: 'viewAny' } }),
@@ -52,7 +50,7 @@ export function routeHandlerContracts(
 		kernel.route(handler, { throttle: 'register' }),
 		kernel.route(handler, { surface: 'web', throttle: 'login', onThrottled: handler }),
 		kernel.route(handler, { surface: 'web', throttle: 'register', onThrottled: handler }),
-		kernel.route(withJsonErrorHandling(handler), { auth: 'public-read' }),
+		kernel.route(withJsonErrorHandling(handler), { auth: 'account' }),
 	] as const;
 
 	const noWidening: Extract<(typeof wrapped)[number], RouteHandler> extends never ? true : false =

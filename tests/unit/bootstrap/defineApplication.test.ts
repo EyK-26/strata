@@ -291,7 +291,7 @@ test('without auth, a route that asks for sign-in refuses the boot', async () =>
 		{ auth: 'required' },
 		{ auth: 'guest' },
 		{ auth: 'verified' },
-		{ auth: 'public-read' },
+		{ auth: 'account' },
 		{ ability: 'things:read' },
 		{ admin: true },
 		{ passwordConfirm: true },

@@ -247,7 +247,6 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		DATABASE_URL: rls?.connection.url ?? database.url,
 		...(rls ? { OPERATIONS_DATABASE_URL: rls.operationsUrl } : {}),
 		APP_ENV: 'development',
-		FEATURE_PUBLIC_READS: 'true',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		SESSION_SECRET: 'test-application-secret-of-sufficient-length',
@@ -448,14 +447,11 @@ test.each([false, true])(
 
 		const { app, database } = await fixture({
 			routes: (dependencies) => ({
-				'/dispatch': createHttpKernel(dependencies).route(
-					async () => {
-						await dependencies.container.resolve(QUEUE_TOKEN).dispatch(new RetryJob(), {});
+				'/dispatch': createHttpKernel(dependencies).route(async () => {
+					await dependencies.container.resolve(QUEUE_TOKEN).dispatch(new RetryJob(), {});
 
-						return new Response('accepted');
-					},
-					{ auth: 'public-read' },
-				),
+					return new Response('accepted');
+				}),
 			}),
 			createContextProviders: () => [
 				{
@@ -690,17 +686,14 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			return { url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
-			'/owner': createHttpKernel(dependencies).route(
-				async (_request, { database }) => {
-					const rows = await database.execute<{ name: string }>({
-						text: 'SELECT name FROM boot_owner',
-						params: [],
-					});
+			'/owner': createHttpKernel(dependencies).route(async (_request, { database }) => {
+				const rows = await database.execute<{ name: string }>({
+					text: 'SELECT name FROM boot_owner',
+					params: [],
+				});
 
-					return Response.json(rows[0]);
-				},
-				{ auth: 'public-read' },
-			),
+				return Response.json(rows[0]);
+			}),
 		}),
 	});
 
@@ -721,7 +714,6 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	const first = {
 		APP_ENV: 'test',
 		APP_URL: 'http://first.example.test',
-		FEATURE_PUBLIC_READS: 'true',
 		DATABASE_URL: owned.first.url,
 		REDIS_URL: firstRedis,
 	};
@@ -729,7 +721,6 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	const second = {
 		APP_ENV: 'test',
 		APP_URL: 'http://second.example.test',
-		FEATURE_PUBLIC_READS: 'true',
 		DATABASE_URL: owned.second.url,
 		REDIS_URL: secondRedis,
 	};
@@ -1160,9 +1151,8 @@ test('per-boot context providers register after framework bindings and boot befo
 			const owner = dependencies.container.resolve(label);
 
 			return {
-				'/context-owner': createHttpKernel(dependencies).route(
-					async () => Response.json({ owner }),
-					{ auth: 'public-read' },
+				'/context-owner': createHttpKernel(dependencies).route(async () =>
+					Response.json({ owner }),
 				),
 			};
 		},
@@ -1177,7 +1167,6 @@ test('per-boot context providers register after framework bindings and boot befo
 				APP_ENV: 'test',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
-				FEATURE_PUBLIC_READS: 'true',
 				FIXTURE_OWNER: owner,
 			},
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -1305,9 +1294,8 @@ test('context providers share application services and their owner lifecycle', a
 			expect(consumed.has(resource)).toBe(true);
 
 			return {
-				'/context-service': createHttpKernel(dependencies).route(
-					async () => Response.json(resource),
-					{ auth: 'public-read' },
+				'/context-service': createHttpKernel(dependencies).route(async () =>
+					Response.json(resource),
 				),
 			};
 		},
@@ -1322,7 +1310,6 @@ test('context providers share application services and their owner lifecycle', a
 				APP_ENV: 'test',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
-				FEATURE_PUBLIC_READS: 'true',
 				FIXTURE_OWNER: label,
 			},
 			onConstructed(application) {
@@ -1622,7 +1609,6 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		DATABASE_URL: process.env.DATABASE_URL,
 		OPERATIONS_DATABASE_URL: process.env.OPERATIONS_DATABASE_URL,
 		APP_ENV: 'development',
-		FEATURE_PUBLIC_READS: 'true',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		FEATURE_SCIM: 'true',
@@ -1900,9 +1886,8 @@ async function startPublicTenantServer(
 	const { definition, operationsUrl } = await fixture({
 		tenancy: 'rls',
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).route(
-				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ auth: 'public-read' },
+			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
+				Response.json({ tenant: established.tenant.id }),
 			),
 		}),
 	});
@@ -1992,9 +1977,8 @@ test('starter guest metadata resolves the tenant directory through operations', 
 		},
 		publicTenancy: { resolveTenantId: async (host) => domains.get(host) ?? null },
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).route(
-				async (_request, { established }) => Response.json(established.tenant),
-				{ auth: 'public-read' },
+			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
+				Response.json(established.tenant),
 			),
 		}),
 	});
@@ -2095,9 +2079,8 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			},
 		},
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).route(
-				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ auth: 'public-read' },
+			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
+				Response.json({ tenant: established.tenant.id }),
 			),
 		}),
 	});
@@ -2111,7 +2094,6 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
-				FEATURE_PUBLIC_READS: 'true',
 				RLS_UNISOLATED_TABLES: 'approved_domains',
 				DATABASE_URL: configured[name].connection.url,
 				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
@@ -2368,8 +2350,10 @@ for (const trusted of [false, true]) {
 
 		expect(account.status).toBe(200);
 		expect(await account.json()).toEqual({ tenant: 8 });
-		// The host names the workspace, and the account is no member of this one.
-		expect((await request('catalog.example.test', authorization)).status).toBe(403);
+		// The host names the workspace; an account that is no member of it visits as a guest.
+		const visiting = await request('catalog.example.test', authorization);
+
+		expect(await visiting.json()).toEqual({ tenant: 7 });
 		expect((await request('unknown.example.test', authorization)).status).toBe(403);
 		expect(await tenancy.resolveTenantId('catalog.example.test')).toBe(7);
 		expect(await tenancy.resolveTenantId('app.example.test')).toBeNull();

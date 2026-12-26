@@ -216,6 +216,7 @@ const BASE_LABELS = new Set(['global', 'api', 'web', 'csrf', 'token:denied']);
 const ACCESS_WORDS: Readonly<Record<string, string>> = {
 	guest: 'guests only',
 	authenticated: 'signed in',
+	account: 'any account',
 	verified: 'verified email',
 	admin: 'administrators',
 	signed: 'signed URL',
@@ -237,7 +238,11 @@ const LABEL_WORDS: readonly (readonly [string, string])[] = [
 function accessRules({ middleware, model }: RegisteredRoute): string[] {
 	const rules = middleware
 		.filter((label) => !BASE_LABELS.has(label))
-		.filter((label) => label !== 'authenticated' || !middleware.includes('verified'))
+		.filter(
+			(label) =>
+				label !== 'authenticated' ||
+				(!middleware.includes('verified') && !middleware.includes('account')),
+		)
 		.map((label) => {
 			const known = LABEL_WORDS.find(([prefix]) => label.startsWith(prefix));
 

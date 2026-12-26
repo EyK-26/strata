@@ -2790,8 +2790,6 @@ export default probeModule;
 					),
 				);
 
-				const csrf = await jsonCsrfHeaders(origin);
-
 				for (const html of [false, true]) {
 					const path = html ? '/email/verify' : '/api/v1/auth/verify-email';
 
@@ -2809,6 +2807,23 @@ export default probeModule;
 
 					const id = Number(user.get('id'));
 
+					// A verification link works for its own signed-in account.
+					const signIn = async (email: string) => {
+						const anonymous = await jsonCsrfHeaders(origin);
+
+						const login = await fetch(`${origin}/api/v1/auth/login`, {
+							method: 'POST',
+							headers: anonymous.headers,
+							body: JSON.stringify({ email, password: 'Initial!Password123' }),
+						});
+
+						expect(login.status).toBe(200);
+
+						return jsonCsrfHeaders(origin, mergeCookies(login, anonymous.cookie));
+					};
+
+					let csrf = await signIn(`verify-${html}@example.test`);
+
 					const issue = async (purpose: string, expires = Date.now() + 60000) => {
 						const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
@@ -2818,6 +2833,7 @@ export default probeModule;
 								user_id: id,
 								token_hash: issued.hash,
 								expires_at: new Date(expires).toISOString(),
+								email: String(user.get('email')),
 							}),
 						);
 
@@ -2849,7 +2865,9 @@ export default probeModule;
 						fetch(link, {
 							method: html ? 'GET' : 'POST',
 							redirect: 'manual',
-							headers: withCsrf ? csrf.headers : { origin, 'content-type': 'application/json' },
+							headers: withCsrf
+								? csrf.headers
+								: { origin, cookie: csrf.cookie, 'content-type': 'application/json' },
 							body: html ? undefined : '{}',
 						});
 
@@ -2945,7 +2963,7 @@ export default probeModule;
 					).get('email_verified_at');
 
 					expect(verified).not.toBeNull();
-					expect((await submit(valid.link)).status).toBe(html ? 302 : 403);
+					expect((await submit(valid.link)).status).toBe(html ? 302 : 200);
 					expect(
 						(
 							await run(async (database) =>
@@ -2974,6 +2992,8 @@ export default probeModule;
 
 					const nextId = Number(next.get('id'));
 
+					csrf = await signIn(`concurrent-${html}@example.test`);
+
 					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 					await run(async (database) =>
@@ -2982,6 +3002,7 @@ export default probeModule;
 							user_id: nextId,
 							token_hash: issued.hash,
 							expires_at: new Date(Date.now() + 60000).toISOString(),
+							email: String(next.get('email')),
 						}),
 					);
 					const link = absoluteTemporarySignedUrl(
@@ -3003,7 +3024,9 @@ export default probeModule;
 
 					const attempts = await Promise.all([submit(link), submit(link)]);
 
-					expect(attempts.map((r) => r.status).sort()).toEqual(html ? [302, 302] : [200, 403]);
+					// The later click is refused, or finds the address verified already.
+					expect(attempts.map((r) => r.status).sort()[0]).toBe(html ? 302 : 200);
+					expect(attempts.every((r) => (html ? [302] : [200, 403]).includes(r.status))).toBe(true);
 					expect(
 						(
 							await run(async (database) =>
@@ -3035,6 +3058,8 @@ export default probeModule;
 						).get('password'),
 					).toBe(password);
 				}
+
+				const csrf = await jsonCsrfHeaders(origin);
 
 				const forgot = () =>
 					fetch(`${origin}/forgot-password`, {

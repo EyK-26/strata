@@ -17,7 +17,6 @@ const intendedUrlEnvSchema = defineEnvSchema({
 });
 
 const SKIP_EXACT_PATHS = new Set([
-	'/email/verify',
 	'/verify-email',
 	'/login',
 	'/login/mfa',

@@ -73,7 +73,7 @@ async function fixture() {
 		tenancy: 'none',
 		production: false,
 		allowTenantDevHeaders: false,
-		features: { viewsEnabled: false, publicReadsEnabled: true, emailVerificationRequired: false },
+		features: { viewsEnabled: false, emailVerificationRequired: false },
 		passwordConfirmation: {
 			cookieName: 'boundary_confirm',
 			secret: 'boundary-fixture-secret',
@@ -157,10 +157,10 @@ test('real kernel rejects original malformed handlers before configuration, serv
 	);
 
 	const options = {
-		get auth(): 'public-read' {
+		get auth(): 'account' {
 			counts.option++;
 
-			return 'public-read';
+			return 'account';
 		},
 	};
 
@@ -170,10 +170,10 @@ test('real kernel rejects original malformed handlers before configuration, serv
 
 			return 'web';
 		},
-		get auth(): 'public-read' {
+		get auth(): 'account' {
 			counts.option++;
 
-			return 'public-read';
+			return 'account';
 		},
 	};
 
@@ -216,8 +216,8 @@ test('real kernel rejects original malformed handlers before configuration, serv
 		['register throttle', () => kernel.route({} as never, { throttle: 'register' })],
 		['signature configuration', () => kernel.route(null as never, { signed: true })],
 		['guest closure', () => kernel.route(invalidProxy as never, { surface: 'web', auth: 'guest' })],
-		['public-read option', () => kernel.route(undefined as never, options)],
-		['web public-read option', () => kernel.route({} as never, webOptions)],
+		['account option', () => kernel.route(undefined as never, options)],
+		['web account option', () => kernel.route({} as never, webOptions)],
 		[
 			'web admin group',
 			() => kernel.route(null as never, { surface: 'web', auth: 'verified', admin: true }),

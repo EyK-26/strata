@@ -127,6 +127,8 @@ function recordRouteContract(
 	http: HttpPersistenceOptions | undefined,
 	declared: HttpRouteContract | undefined,
 	inherited: unknown,
+	/** Only a member of the workspace is admitted. */
+	member: boolean,
 ): void {
 	const previous = readRouteContract(inherited);
 
@@ -231,12 +233,7 @@ function recordRouteContract(
 				? undefined
 				: cookieNames(cookie),
 		csrfCookies: csrf ? cookieNames(csrf) : undefined,
-		workspace:
-			http?.tenancy !== 'rls'
-				? undefined
-				: middleware.includes('identity') || middleware.includes('guest')
-					? 'account'
-					: 'required',
+		workspace: http?.tenancy !== 'rls' ? undefined : member ? 'required' : 'account',
 	};
 
 	Object.defineProperty(handler, contractKey, {

@@ -1592,6 +1592,35 @@
     "/api/v1/auth/register": {
       "post": {
         "summary": "Register an account",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "invitation",
+            "required": false,
+            "description": "From the invitation link. The invited address replaces `email`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "signature",
+            "required": false,
+            "description": "From the invitation link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expires",
+            "required": false,
+            "description": "From the invitation link.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Registration request accepted",
@@ -1632,6 +1661,16 @@
           },
           "404": {
             "description": "Password registration is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An invited address that already has an account",
             "content": {
               "application/json": {
                 "schema": {
@@ -2170,6 +2209,24 @@
             }
           },
           {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "description": "Account from the issued link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "address",
+            "required": true,
+            "description": "Address proof from the issued link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "expires",
             "in": "query",
             "required": true,
@@ -2199,6 +2256,16 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Invalid or expired verification link",
             "content": {
@@ -2212,28 +2279,69 @@
         },
         "security": [
           {
+            "bearerAuth": [],
+            "signedUrlAuth": []
+          },
+          {
             "basicAuth": [],
             "signedUrlAuth": []
           },
           {
+            "sessionCookieDevelopment": [],
             "csrfCookieDevelopment": [],
             "csrfHeader": [],
             "signedUrlAuth": []
           },
           {
+            "sessionCookieProduction": [],
             "csrfCookieProduction": [],
             "csrfHeader": [],
             "signedUrlAuth": []
           }
         ],
-        "x-strata-token-access": "denied",
+        "x-strata-token-access": "identity",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "signed", "identity"]
+        "x-strata-middleware": [
+          "csrf",
+          "token:identity",
+          "authenticated",
+          "signed",
+          "identity"
+        ]
       }
     },
     "/api/v1/auth/workspace-invitation": {
       "post": {
         "summary": "Accept a workspace invitation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "invitation",
+            "required": false,
+            "description": "From the invitation link. It verifies its own address.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "signature",
+            "required": false,
+            "description": "From the invitation link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expires",
+            "required": false,
+            "description": "From the invitation link.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response",
@@ -2263,7 +2371,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "The account is not verified",
             "content": {
               "application/json": {
                 "schema": {
@@ -2307,7 +2415,6 @@
           "csrf",
           "token:identity",
           "authenticated",
-          "verified",
           "identity"
         ]
       }

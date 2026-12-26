@@ -160,10 +160,9 @@ const ERROR_PAGE = `interface Props {
   title: string;
   message: string;
   errors: Record<string, string[]>;
-  membershipRequired: boolean;
 }
 
-export default function ErrorPage({ title, message, errors, membershipRequired }: Props) {
+export default function ErrorPage({ title, message, errors }: Props) {
   return (
     <section className="page-header">
       <h1>{title}</h1>
@@ -171,7 +170,7 @@ export default function ErrorPage({ title, message, errors, membershipRequired }
       {Object.entries(errors).map(([field, messages]) => (
         <p key={field}>{field}: {messages.join(" ")}</p>
       ))}
-      {!membershipRequired && <p><a href="/">Return home</a></p>}
+      <p><a href="/">Return home</a></p>
     </section>
   );
 }
@@ -259,12 +258,19 @@ function renderHomePage(plan: StarterFeaturePlan, project: string): string {
 	const restyle =
 		'Edit <code>resources/js/pages/home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.';
 
-	const signedOut = `      {!signedIn ? (
-        <>
-          <p className="lede">Sign in to continue. ${restyle}</p>
+	// A signed-in account that is no member of the workspace sees this page too, and the header
+	// already offers to sign in.
+	const invitation = plan.decisions.rls
+		? `          <p className="lede">This workspace is for its members. ${restyle}</p>
+          <p><a href="/invitation">Have an invitation?</a></p>`
+		: `          <p className="lede">Sign in to continue. ${restyle}</p>
           <div className="actions">
             <a className="button button-secondary" href="/login">Sign in</a>
-          </div>
+          </div>`;
+
+	const signedOut = `      {!signedIn ? (
+        <>
+${invitation}
         </>
       ) : (
         <>
@@ -374,15 +380,19 @@ export default function Login({ enterpriseSsoRequired, registrationEnabled, pass
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
-export default function Register({ passwordHelp }: { passwordHelp: string }) {
-  const form = useForm("auth.register", { name: "", email: "", password: "" });
+export default function Register({ email }: { email?: string }) {
+  const form = useForm("auth.register", { name: "", email: email ?? "", password: "" });
 
   return (
     <AuthCard title="Create account" error={form.errors.form} links={<a href="/login">Already have an account</a>}>
       <Form form={form}>
         <Field form={form} name="name" label="Name" autoComplete="name" required />
-        <Field form={form} name="email" label="Email" type="email" autoComplete="email" required />
-        <Field form={form} name="password" label="Password" type="password" hint={passwordHelp} autoComplete="new-password" required />
+        {email === undefined ? (
+          <Field form={form} name="email" label="Email" type="email" autoComplete="email" required />
+        ) : (
+          <p>Email: {email}</p>
+        )}
+        <Field form={form} name="password" label="Password" type="password" hint="At least 8 characters" autoComplete="new-password" required />
         <div className="actions"><button type="submit">Create account</button></div>
       </Form>
     </AuthCard>
@@ -410,13 +420,13 @@ export default function ForgotPassword() {
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
-export default function ResetPassword({ passwordHelp }: { passwordHelp: string }) {
+export default function ResetPassword() {
   const form = useForm("auth.resetPassword", { password: "" });
 
   return (
     <AuthCard title="Set a new password" error={form.errors.form} links={<a href="/login">Back to sign in</a>}>
       <Form form={form}>
-        <Field form={form} name="password" label="New password" type="password" hint={passwordHelp} autoComplete="new-password" required />
+        <Field form={form} name="password" label="New password" type="password" hint="At least 8 characters" autoComplete="new-password" required />
         <div className="actions"><button type="submit">Update password</button></div>
       </Form>
     </AuthCard>
@@ -543,12 +553,106 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
 `;
 	}
 
+	if (plan.decisions.rls) {
+		files['resources/js/pages/auth/invitation.tsx'] =
+			`import { Form, useForm } from "@getstrata/framework/react";
+import { AuthCard } from "../../components/auth-form";
+
+interface Props {
+  state: "signed-out" | "unverified" | "invited" | "member" | "none";
+  workspace: string;
+  email?: string;
+  emailVerification?: boolean;
+  registered?: boolean;
+  create?: string;
+}
+
+export default function Invitation({ state, workspace, email, emailVerification, registered, create }: Props) {
+  const accept = useForm("auth.acceptInvitation", {});
+
+  const logout = useForm("auth.logout", {});
+
+  const title = "Invitation to " + workspace;
+
+  if (state === "signed-out") {
+    return (
+      <AuthCard title={title}>
+        {registered ? (
+          <p>There is already an account for {email}. Sign in{create && <>, or <a href="/forgot-password">reset its password</a></>}.</p>
+        ) : create ? (
+          <p>Create an account for {email} to join {workspace}.</p>
+        ) : email ? (
+          <p>Sign in as {email} to join {workspace}.</p>
+        ) : (
+          <p>No open invitation was found. If you have an account, sign in; otherwise ask for a new invitation.</p>
+        )}
+        <div className="actions">
+          {!registered && create && <a className="button" href={create}>Create account</a>}
+          <a className={!registered && create ? "button button-secondary" : "button"} href="/login">Sign in</a>
+        </div>
+      </AuthCard>
+    );
+  }
+
+  if (state === "member") {
+    return (
+      <AuthCard title={title}>
+        <p>You are a member of this workspace.</p>
+        <div className="actions"><a className="button" href="/">Open the app</a></div>
+      </AuthCard>
+    );
+  }
+
+  if (state === "invited") {
+    return (
+      <AuthCard title={title} error={accept.errors.form}>
+        <p>You are signed in as {email}.</p>
+        <Form form={accept}>
+          <div className="actions"><button type="submit">Join {workspace}</button></div>
+        </Form>
+      </AuthCard>
+    );
+  }
+
+  return (
+    <AuthCard title={title}>
+      {state === "unverified" ? (
+        <p>
+          {email} is not verified. To join, open the link in your invitation mail
+          {emailVerification ? <>, or <a href="/email/verify">verify the address</a></> : null}.
+          {" "}If you came from that link, it is over or was sent to another address: ask for a new invitation, or sign out and open it again.
+        </p>
+      ) : (
+        <p>You are signed in as {email}. If the invitation mail went to another address, sign out and open its link again. An invitation may have expired or been withdrawn: ask for a new one.</p>
+      )}
+      <Form form={logout}>
+        <button className="button-secondary" type="submit">Sign out</button>
+      </Form>
+    </AuthCard>
+  );
+}
+`;
+	}
+
 	files['resources/js/pages/auth/verify-email.tsx'] =
 		`import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 
-export default function VerifyEmail() {
+export default function VerifyEmail({ otherAccount }: { otherAccount?: boolean }) {
   const form = useForm("auth.verification", {});
+
+  const logout = useForm("auth.logout", {});
+
+  if (otherAccount) {
+    return (
+      <AuthCard title="Verify your email">
+        <p>This verification link is for another account. Sign out, then sign in to that one.</p>
+        <Form form={logout}>
+          <button type="submit">Sign out</button>
+        </Form>
+      </AuthCard>
+    );
+  }
 
   return (
     <AuthCard title="Verify your email" error={form.errors.form}>

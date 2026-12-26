@@ -634,7 +634,7 @@ try {
 		const link = await mailLink('Verify your email', operator.email);
 
 		await status(
-			await request(link, browser ? undefined : {}, browser),
+			await request(link, browser ? undefined : {}, browser, cookie, bearer),
 			browser ? 302 : 200,
 			'verify provisioned email',
 		);
@@ -754,22 +754,78 @@ try {
 	assert.equal(await withModels((User, _tokens) => User.where(userPredicate(email)).count()), 1);
 	const verify = await mailLink('Verify your email');
 
+	const loginPath = browser ? '/login' : '/api/v1/auth/login';
+
+	const openLink = (link: string, client = cookie, bearer?: string) =>
+		request(link, browser ? undefined : {}, browser, client, bearer);
+
+	async function stillUnverified() {
+		assert.equal((await readUser()).get('email_verified_at'), null);
+	}
+
+	// Signed out, the link changes nothing: the page asks for a sign-in and keeps the link.
+	const signedOut = await openLink(verify);
+
+	await status(signedOut, browser ? 302 : 401, 'signed-out verification');
+
+	if (browser) {
+		assert.match(signedOut.headers.get('location') ?? '', /^\/login\?/);
+	}
+
+	await stillUnverified();
+	const otherAccount = { email: `other-${crypto.randomUUID()}@example.test`, password };
+
+	const otherGuest = await guestCredentials();
+
+	await status(
+		await request(register, { name: 'Other', ...otherAccount }, browser, otherGuest.cookie),
+		browser ? 302 : 201,
+		'another registration',
+	);
+	const otherLogin = await request(loginPath, otherAccount, browser, otherGuest.cookie);
+
+	const otherCookie = mergeCookies(otherLogin, otherGuest.cookie);
+
+	const otherBody = await status(otherLogin, browser ? 302 : 200, 'another account signs in');
+
+	await status(
+		await openLink(
+			verify,
+			otherCookie,
+			cookieAuth ? undefined : (JSON.parse(otherBody) as { token: string }).token,
+		),
+		403,
+		'verification by another account',
+	);
+	await stillUnverified();
+	const login = await request(loginPath, { email, password });
+
+	let token: string | undefined;
+
+	if (browser) {
+		await status(login, 302, 'browser login');
+		assert.equal(login.headers.get('location'), verify, 'Sign-in leads back to the link.');
+	} else if (cookieAuth) {
+		await status(login, 200, 'JSON cookie login');
+	} else {
+		assert.equal(login.status, 200);
+		token = ((await login.json()) as { token: string }).token;
+		assert.ok(token);
+	}
+
 	const tampered = new URL(verify, origin);
 
 	tampered.searchParams.set('token', 'tampered');
 	await status(
-		await request(tampered.pathname + tampered.search, browser ? undefined : {}, browser),
+		await openLink(tampered.pathname + tampered.search, cookie, token),
 		403,
 		'signature tampering',
 	);
-	await status(
-		await request(verify, browser ? undefined : {}, browser),
-		browser ? 302 : 200,
-		'email verification',
-	);
-	const replay = await request(verify, browser ? undefined : {}, browser);
+	await stillUnverified();
+	await status(await openLink(verify, cookie, token), browser ? 302 : 200, 'email verification');
+	const replay = await openLink(verify, cookie, token);
 
-	await status(replay, browser ? 302 : 403, 'verification replay');
+	await status(replay, browser ? 302 : 200, 'verification replay');
 	assert.ok((await readUser()).get('email_verified_at'));
 	assert.equal(
 		await withModels((_users, AuthOneTimeToken) =>
@@ -779,21 +835,6 @@ try {
 		),
 		0,
 	);
-	const loginPath = browser ? '/login' : '/api/v1/auth/login';
-
-	const login = await request(loginPath, { email, password });
-
-	let token: string | undefined;
-
-	if (browser) {
-		await status(login, 302, 'browser login');
-	} else if (cookieAuth) {
-		await status(login, 200, 'JSON cookie login');
-	} else {
-		assert.equal(login.status, 200);
-		token = ((await login.json()) as { token: string }).token;
-		assert.ok(token);
-	}
 
 	const oldCookie = cookie;
 
@@ -993,8 +1034,7 @@ try {
 		);
 
 		assert.deepEqual(JSON.parse(invalidPassword), {
-			error:
-				'Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character.',
+			error: resetRace ? 'Use a shorter password.' : 'Use at least 8 characters.',
 			code: 'validation_failed',
 		});
 	}
@@ -1548,20 +1588,17 @@ try {
 		);
 
 		assert.deepEqual(
-			JSON.parse(await status(change, 200, 'committed address change during SMTP outage')),
+			JSON.parse(await status(change, 200, 'address change requested during SMTP outage')),
 			{ ok: true },
 		);
 		await status(
 			await request('/api/v1/auth/me', undefined, false, cookie, bearer),
-			401,
-			'address change revokes old credentials despite mail outage',
+			200,
+			'an address change that waits for its link keeps the credentials',
 		);
 		await withModels(async (User) => {
-			const saved = await User.where(userPredicate(changed)).first();
-
-			assert.ok(saved);
-			assert.equal(saved.get('email_verified_at'), null);
-			assert.equal(await User.where(userPredicate(faultEmail)).count(), 0);
+			assert.equal(await User.where(userPredicate(changed)).count(), 0);
+			assert.equal(await User.where(userPredicate(faultEmail)).count(), 1);
 		});
 		cookie = csrf.cookie;
 	}

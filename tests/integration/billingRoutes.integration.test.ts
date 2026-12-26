@@ -234,6 +234,10 @@ test.each(['none', 'rls'] as const)(
 						'/api/v1/my-customer': post(async () => ({
 							customer: await services.billing.customer(),
 						})),
+						// Admits an account that is no member, which may not link.
+						'/api/v1/account-link': route({ auth: 'account', token: 'identity' })(({ customer }) =>
+							services.billing.linkCustomer(customer),
+						),
 						// Nobody has to sign in to these.
 						'/api/v1/anonymous-link': open(({ customer }) =>
 							services.billing.linkCustomer(customer),
@@ -368,6 +372,24 @@ test.each(['none', 'rls'] as const)(
 					).toBe(401);
 					expect(await links()).toEqual([]);
 					expect((await anonymous('/api/v1/anonymous-read', 1, {})).status).toBe(rls ? 200 : 401);
+
+					// Signed in, but no member of the workspace the request is in.
+					if (rls) {
+						const email = 'dave@example.test';
+
+						await call('/api/v1/auth/register', '', 2, { name: 'dave', email, password });
+						const login = await call('/api/v1/auth/login', '', 2, { email, password });
+
+						const refused = await call('/api/v1/account-link', String(login.body.token), 1, {
+							customer: 'cus_dave',
+						});
+
+						expect([refused.status, refused.body.error]).toEqual([
+							403,
+							expect.stringContaining('not a member of this workspace'),
+						]);
+						expect(await links()).toEqual([]);
+					}
 
 					// A request that fails after linking leaves no link under a workspace's transaction.
 					if (rls) {

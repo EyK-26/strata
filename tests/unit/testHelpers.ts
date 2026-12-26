@@ -186,7 +186,6 @@ function createMockDependencies(
 			features: {
 				emailVerificationRequired,
 				viewsEnabled: environment.FRONTEND_MODE === 'react',
-				publicReadsEnabled: environment.FEATURE_PUBLIC_READS === 'true',
 				etagEnabled: environment.FEATURE_ETAG !== 'false',
 			},
 			intendedUrl: intendedUrlCookieOptionsFromEnvironment(environment),

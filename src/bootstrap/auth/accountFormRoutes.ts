@@ -10,6 +10,7 @@ const ACCOUNT_FORMS = {
 	'auth.forgotPassword': '/forgot-password',
 	'auth.resetPassword': '/reset-password',
 	'auth.logout': '/logout',
+	'auth.acceptInvitation': '/invitation',
 	'auth.verification': '/email/verification-notification',
 	'auth.mfaChallenge': '/login/mfa',
 	'auth.confirmPassword': '/confirm-password',

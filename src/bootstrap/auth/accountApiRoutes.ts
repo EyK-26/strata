@@ -50,20 +50,30 @@ export function accountApiRoutes(
 
 	const controller = new AccountApiController(services, {
 		browserLinks: htmlAuth,
-		workspaceProfile: rls,
+		rls,
 		emailVerification,
 	});
 
 	// A token credential authenticates these; a cookie app keeps them to the browser session.
 	const tokenIdentity = cookie ? {} : { token: 'identity' as const };
 
-	const accountLinkParameters: OpenApiParameter[] = [
+	const query = (name: string, description: string, required = true): OpenApiParameter => ({
+		in: 'query',
+		name,
+		required,
+		description,
+		schema: { type: 'string' },
+	});
+
+	const linkToken = query('token', 'Token from the issued link.');
+
+	// The query of an invitation link, which these routes take with or without one.
+	const invitationParameters = (note: string) => [
+		query('invitation', `From the invitation link. ${note}`, false),
+		query('signature', 'From the invitation link.', false),
 		{
-			in: 'query',
-			name: 'token',
-			required: true,
-			description: 'Token from the issued link.',
-			schema: { type: 'string' },
+			...query('expires', 'From the invitation link.', false),
+			schema: { type: 'integer' as const },
 		},
 	];
 
@@ -174,12 +184,16 @@ export function accountApiRoutes(
 				identity: true,
 				openApi: {
 					summary: 'Register an account',
+					...(rls
+						? { parameters: invitationParameters('The invited address replaces `email`.') }
+						: {}),
 					body: accountRequestContracts.register,
 					resource: accountOkResponse,
 					status: 201,
 					responses: {
 						201: { description: 'Registration request accepted' },
 						404: { description: 'Password registration is unavailable' },
+						409: { description: 'An invited address that already has an account' },
 					},
 				},
 			}),
@@ -202,12 +216,9 @@ export function accountApiRoutes(
 				openApi: {
 					summary: 'Complete a password reset',
 					parameters: [
-						...accountLinkParameters,
+						linkToken,
 						{
-							in: 'query',
-							name: 'email',
-							required: true,
-							description: 'Email from the issued link.',
+							...query('email', 'Email from the issued link.'),
 							schema: { type: 'string', format: 'email' },
 						},
 					],
@@ -299,11 +310,17 @@ export function accountApiRoutes(
 	if (emailVerification) {
 		routes['/api/v1/auth/verify-email'] = {
 			POST: kernel.route(controller.verifyEmail, {
+				auth: 'required',
 				signed: [htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'],
 				identity: true,
+				token: 'identity',
 				openApi: {
 					summary: 'Verify the account email',
-					parameters: accountLinkParameters,
+					parameters: [
+						linkToken,
+						query('id', 'Account from the issued link.'),
+						query('address', 'Address proof from the issued link.'),
+					],
 					resource: accountOkResponse,
 					responses: { 403: { description: 'Invalid or expired verification link' } },
 				},
@@ -439,13 +456,20 @@ export function accountApiRoutes(
 	}
 
 	if (rls) {
-		Object.assign(routes, workspaceRoutes(kernel, controller));
+		Object.assign(
+			routes,
+			workspaceRoutes(kernel, controller, invitationParameters('It verifies its own address.')),
+		);
 	}
 
 	return routes;
 }
 
-function workspaceRoutes(kernel: Kernel, controller: AccountApiController): AppRouteDeclarations {
+function workspaceRoutes(
+	kernel: Kernel,
+	controller: AccountApiController,
+	invitation: OpenApiParameter[],
+): AppRouteDeclarations {
 	const dateTime = { type: 'string', format: 'date-time' } as const;
 
 	return {
@@ -507,13 +531,18 @@ function workspaceRoutes(kernel: Kernel, controller: AccountApiController): AppR
 		},
 		'/api/v1/auth/workspace-invitation': {
 			POST: kernel.route(controller.acceptWorkspaceInvitation, {
-				auth: 'verified',
+				// An unverified account may accept with the link of its own address.
+				auth: 'required',
 				identity: true,
 				token: 'identity',
 				openApi: {
 					summary: 'Accept a workspace invitation',
+					parameters: invitation,
 					resource: accountOkResponse,
-					responses: { 404: { description: 'No pending invitation' } },
+					responses: {
+						403: { description: 'The account is not verified' },
+						404: { description: 'No pending invitation' },
+					},
 				},
 			}),
 		},

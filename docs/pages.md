@@ -181,8 +181,7 @@ files, and a `<script nonce={cspNonce}>` or `<style nonce={cspNonce}>` in the la
 ## Error pages
 
 `resources/js/pages/errors/error.tsx` shows every error. Add `errors/not-found.tsx` or
-`errors/forbidden.tsx` for 404 and 403. They receive `status`, `title`, `message`, `errors` and
-`membershipRequired`. A browser gets this page for every refusal, those made before the handler
+`errors/forbidden.tsx` for 404 and 403. They receive `status`, `title`, `message` and `errors`. A browser gets this page for every refusal, those made before the handler
 included (admin, policy, CSRF, rate limit, body size, maintenance); `/api` paths and requests
 that ask for JSON get JSON.
 

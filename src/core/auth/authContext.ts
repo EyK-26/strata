@@ -6,6 +6,7 @@ type AuthUser<TId extends number | string = number | string> = {
 	id: TId;
 	readonly name?: string;
 	readonly email?: string;
+	/** Absent for a signed-in user with no membership of the request's workspace. */
 	role?: string;
 	/**
 	 * Live account state, projected by the guard or resolver that admitted the principal from a
@@ -18,6 +19,8 @@ type AuthUser<TId extends number | string = number | string> = {
 	mfaEnabled?: boolean;
 	abilities?: readonly string[];
 	tokenId?: number;
+	/** The token was issued with abilities, whether or not the application still grants them. */
+	tokenScoped?: boolean;
 	emailVerifiedAt?: Date | string | null;
 };
 

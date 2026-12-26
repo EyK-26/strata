@@ -50,10 +50,10 @@ type RequestMeta = {
 			effectiveRole: OrganizationMemberRole | null;
 		};
 		expiredSession?: { readonly name: string; readonly expiredHeader: string };
+		/** The route needs sign-in, so its answer is private unless it says otherwise. */
+		signInRequired?: boolean;
 		/** Replaces the page policy of the response that set it. */
 		contentSecurityPolicy?: string;
-		/** The request was refused because the account is not yet a member of the workspace. */
-		membershipRequired?: boolean;
 	};
 	/** API error contracts take precedence over client content negotiation. */
 	errorFormat?: 'json' | 'web';

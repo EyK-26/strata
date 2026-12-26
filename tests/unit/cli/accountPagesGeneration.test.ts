@@ -3,6 +3,9 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createElement, Fragment, type FunctionComponent, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -22,7 +25,7 @@ const EVERYTHING = [
 ];
 
 /** The account pages and layout, with the project name the pages print normalised away. */
-async function pages(args: string[], name: string) {
+async function pages(args: string[], name: string, more: string[] = []) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-pages-'));
 
 	const directory = join(root, name);
@@ -42,6 +45,7 @@ async function pages(args: string[], name: string) {
 			'layout.tsx',
 			'components/auth-form.tsx',
 			'components/field.tsx',
+			...more,
 			...(await readdir(join(resources, 'pages/auth'))).map((file) => `pages/auth/${file}`),
 		].sort();
 
@@ -58,11 +62,110 @@ async function pages(args: string[], name: string) {
 	}
 }
 
+/** A generated page as markup, with plain elements for the framework's parts. */
+function pageMarkup(source: string) {
+	const body = new Bun.Transpiler({
+		loader: 'tsx',
+		tsconfig: { compilerOptions: { jsx: 'react' } },
+	})
+		.transformSync(source.replace(/^import .*$/gm, ''))
+		.replace('export default function', 'return function');
+
+	const passThrough = ({ children }: { children?: ReactNode }) =>
+		createElement('div', {}, children);
+
+	const Page = new Function('React', 'Form', 'useForm', 'AuthCard', 'Field', body)(
+		{ createElement, Fragment },
+		passThrough,
+		() => ({ errors: {} }),
+		passThrough,
+		({ hint }: { hint?: string }) => createElement('small', {}, hint),
+	) as FunctionComponent<Record<string, unknown>>;
+
+	return (props: Record<string, unknown>) =>
+		renderToStaticMarkup(createElement(Page, { workspace: 'acme', ...props }));
+}
+
+test('the invitation page asks to verify only where the application verifies addresses', async () => {
+	const { 'pages/auth/invitation.tsx': source = '' } = await pages(EVERYTHING, 'full-app');
+
+	const render = pageMarkup(source);
+
+	const unverified = { state: 'unverified', email: 'bob@example.test' };
+
+	expect(render({ ...unverified, emailVerification: true })).toContain('/email/verify');
+
+	const never = render({ ...unverified, emailVerification: false });
+
+	// The link of the invitation mail verifies an address either way.
+	expect(never).toContain('open the link in your invitation mail');
+	expect(never).toContain('sign out and open it again');
+	expect(never).not.toContain('/email/verify');
+
+	const stranger = {
+		state: 'signed-out',
+		email: 'bob@example.test',
+		create: '/register?invitation=1',
+	};
+
+	expect(render({ ...stranger, registered: false })).toContain('/register?invitation=1');
+
+	const taken = render({ ...stranger, registered: true });
+
+	expect(taken).toContain('already an account for bob@example.test');
+	expect(taken).toContain('/forgot-password');
+	expect(taken).not.toContain('/register');
+	// Where single sign-on is required there is neither an account to create nor a password.
+	const sso = render({ state: 'signed-out', email: 'bob@example.test' });
+
+	expect(sso).toContain('Sign in as bob@example.test');
+	expect(sso).not.toContain('Create account');
+	expect(
+		render({ state: 'signed-out', email: 'bob@example.test', registered: true }),
+	).not.toContain('/forgot-password');
+	expect(render({ state: 'signed-out' })).toContain('No open invitation');
+	// The mail may have expired or been withdrawn: the address is not the only explanation.
+	expect(render({ state: 'none', email: 'bob@example.test' })).toContain('ask for a new one');
+});
+
+test('the account pages show an invited address and what a password needs', async () => {
+	const files = await pages(EVERYTHING, 'full-app');
+
+	const register = pageMarkup(files['pages/auth/register.tsx'] ?? '');
+
+	expect(register({ email: 'bob@example.test' })).toContain('bob@example.test');
+
+	const verify = pageMarkup(files['pages/auth/verify-email.tsx'] ?? '');
+
+	expect(verify({ otherAccount: true })).toContain('another account');
+	expect(verify({})).toContain('Resend link');
+
+	for (const page of ['register', 'reset-password']) {
+		const markup = pageMarkup(files[`pages/auth/${page}.tsx`] ?? '')({});
+
+		expect(markup).toContain('At least 8 characters');
+	}
+});
+
+test('a field puts its hint and its error on lines of their own', async () => {
+	const { 'components/field.tsx': field = '' } = await pages(EVERYTHING, 'full-app', [
+		'components/field.tsx',
+	]);
+
+	expect(field).toContain('<div id={shown}');
+	expect(field).not.toContain('<span');
+});
+
 test('every configuration gets the same account pages and layout', async () => {
 	const plain = await pages(['--frontend=react'], 'plain-app');
 
-	const everything = await pages(EVERYTHING, 'full-app');
+	// A workspace application adds the page its invitation mail links to.
+	const { 'pages/auth/invitation.tsx': invitation, ...everything } = await pages(
+		EVERYTHING,
+		'full-app',
+	);
 
+	expect(invitation).toContain('useForm("auth.acceptInvitation"');
 	expect(everything).toEqual(plain);
 	expect(Object.keys(plain)).toHaveLength(11);
 

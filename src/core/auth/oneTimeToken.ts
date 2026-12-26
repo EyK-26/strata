@@ -64,11 +64,8 @@ async function consumeOneTimeToken(
 	return userId == null ? null : Number(userId);
 }
 
-async function revokeUserSessions(
-	sql: SqlClient,
-	userId: number,
-	options: { revokeApiTokens?: boolean } = {},
-): Promise<void> {
+/** Ends an account's sessions, mailed links and API tokens. */
+async function revokeUserSessions(sql: SqlClient, userId: number): Promise<void> {
 	const dialect = sql.dialect;
 
 	// The epoch is what every reader compares, so each revocation advances it. Requires the
@@ -80,15 +77,13 @@ async function revokeUserSessions(
 	);
 
 	await deleteOptionalCredentials(sql, 'sessions', userId);
-
-	if (options.revokeApiTokens !== false) {
-		await deleteOptionalCredentials(sql, 'api_tokens', userId);
-	}
+	await deleteOptionalCredentials(sql, 'auth_one_time_tokens', userId);
+	await deleteOptionalCredentials(sql, 'api_tokens', userId);
 }
 
 async function deleteOptionalCredentials(
 	sql: SqlClient,
-	table: 'sessions' | 'api_tokens',
+	table: 'sessions' | 'api_tokens' | 'auth_one_time_tokens',
 	userId: number,
 ): Promise<void> {
 	const dialect = sql.dialect;

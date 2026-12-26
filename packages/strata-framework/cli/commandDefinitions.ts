@@ -676,8 +676,18 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		name: 'workspace:create',
 		description: 'Create a workspace through the operations role',
 		arguments: [{ name: 'slug', description: 'The new workspace’s slug' }],
-		examples: ['bun strata workspace:create acme'],
-		guide: 'workspaces.md',
+		options: {
+			owner: {
+				type: 'string',
+				value: '<email>',
+				description: 'The email of an existing account that becomes the owner.',
+			},
+		},
+		examples: [
+			'bun strata workspace:create acme',
+			'bun strata workspace:create acme --owner you@acme.test',
+		],
+		guide: 'workspace-members.md',
 		mode: 'cli',
 		entry: 'application',
 		handler:

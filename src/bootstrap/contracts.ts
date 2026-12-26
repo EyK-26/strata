@@ -32,6 +32,8 @@ interface ModuleServices {
 	 * `APP_URL`; with workspaces it is bound to the current one and leads to its host.
 	 */
 	readonly signedUrl: import('./router/types').SignedUrlFor;
+	/** Lets the signed-in account create a workspace it owns, with tenancy "rls". */
+	readonly workspaces: import('./workspaceService').WorkspaceService;
 	/** Stripe customers and subscriptions, with `billing` in `defineApplication`. */
 	readonly billing: import('./integrations/billingService').BillingService;
 	/** A framework service, or one the application declares in `providers`. */

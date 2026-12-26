@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
+import { withheldRole } from '#core/auth/withheldRole';
 
 class LearnPolicy extends Policy {
 	viewPremiumEpisode(user: { id: number } | null, record: { learn_subscriber: boolean } | null) {
@@ -37,6 +38,20 @@ describe('PolicyGate', () => {
 		await expect(
 			gate.authorize('learn', 'viewPremiumEpisode', null, { learn_subscriber: false }),
 		).rejects.toThrow(PolicyDeniedError);
+	});
+
+	test('authorize says what an account with a withheld role is missing', async () => {
+		const gate = new PolicyGate<{ learn: LearnPolicy }>();
+
+		gate.register('learn', new LearnPolicy());
+
+		const account = { id: 1, isActive: true, authVersion: 0 };
+
+		const user = { ...account, ...withheldRole([], account) };
+
+		await expect(
+			gate.authorize('learn', 'viewPremiumEpisode', user, { learn_subscriber: false }),
+		).rejects.toMatchObject({ withheld: expect.stringContaining('multi-factor') });
 	});
 
 	test('ignores inherited action names on the Policy prototype', async () => {

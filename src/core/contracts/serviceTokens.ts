@@ -13,7 +13,6 @@ import type { Storage } from '../storage/storage';
 import type { PublicTenancyOptions } from '../tenant/tenantMiddleware';
 import type { TracingRuntime } from '../tracing/otel';
 
-import type { AuthAccountLookup } from './authUserDirectory';
 import { createServiceToken } from './token';
 import type { ServiceResolver } from './token';
 
@@ -72,40 +71,14 @@ const CORE_AUTH_TOKEN = createServiceToken<AuthReader>('core.auth');
 
 const CORE_ABILITY_CHECKER_TOKEN = createServiceToken<AbilityChecker>('core.abilityChecker');
 
-const CORE_AUTH_USER_DIRECTORY_TOKEN =
-	createServiceToken<AuthAccountLookup>('core.authUserDirectory');
-
-function isAuthUserDirectory(value: unknown): value is AuthAccountLookup {
-	if (!value || typeof value !== 'object') {
-		return false;
-	}
-
-	return 'findByIdOrThrow' in value && typeof value.findByIdOrThrow === 'function';
-}
-
 function resolveAbilityChecker(container: ServiceResolver): AbilityChecker {
 	return container.resolve(CORE_ABILITY_CHECKER_TOKEN);
-}
-
-function resolveAuthUserDirectory(container: ServiceResolver): AuthAccountLookup | null {
-	if (!container.has(CORE_AUTH_USER_DIRECTORY_TOKEN)) {
-		return null;
-	}
-
-	const directory = container.resolve(CORE_AUTH_USER_DIRECTORY_TOKEN);
-
-	if (!isAuthUserDirectory(directory)) {
-		throw new TypeError('Invalid auth account lookup capability.');
-	}
-
-	return directory;
 }
 
 export type { SharedThrottleStore };
 export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
-	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	EVENTS_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
@@ -123,7 +96,5 @@ export {
 	STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 	FAILED_JOB_SERVICE_TOKEN,
-	isAuthUserDirectory,
 	resolveAbilityChecker,
-	resolveAuthUserDirectory,
 };

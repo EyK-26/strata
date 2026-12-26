@@ -1,4 +1,3 @@
-import { revokeUserSessions } from '#core/auth/oneTimeToken';
 import { isUniqueConstraintError } from '#core/database/errors';
 
 import {
@@ -22,7 +21,7 @@ import {
 	redirectTo,
 } from './browserSessions';
 import { enterpriseIdentityBinding, type EnterpriseMechanism } from './enterpriseIdentity';
-import { forgetPasskeys } from './passkeys';
+import { replaceCredentials } from './replaceCredentials';
 
 /**
  * The stored password of an account only an identity provider can sign in: password login and
@@ -34,49 +33,28 @@ export function createFederatedSignIn(
 	context: Pick<AccountFlowContext, 'events' | 'pendingMfa' | 'workspace'> &
 		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
 		AccountSettings<'enterpriseConnection' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
-	{
-		user: User,
-		oneTimeToken: OneTimeToken,
-	}: Pick<AccountDirectoryDefinition['models'], 'oneTimeToken' | 'user'>,
+	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	{
 		passkeys,
-		mfa,
 		tenantColumn,
-	}: Pick<AccountDirectoryDefinition['schema'], 'mfa' | 'passkeys' | 'tenantColumn'>,
+	}: Pick<AccountDirectoryDefinition['schema'], 'passkeys' | 'tenantColumn'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		'recordSuccess' | 'runAuthWrite' | 'withAccount'
+		'openInvitation' | 'recordSuccess' | 'runAuthWrite' | 'withAccount'
 	>,
 	sessions: Pick<ReturnType<typeof createBrowserSessions>, 'signInBrowserSession'>,
 ) {
 	const { events, accounts, config } = context;
 
-	/** Under the account lock: replace every credential of an unverified account, then verify it. */
-	async function claimUnverifiedAccount(ports: AccountRequestPorts, record: AccountRecord) {
-		if (passkeys) {
-			await forgetPasskeys(ports.database, record.id);
-		}
+	/** Whether a first sign-in creates the account: always, or only for an address invited here. */
+	const provisions = async (ports: AccountRequestPorts, email: string) =>
+		config.registrationEnabled ||
+		(Boolean(context.workspace) &&
+			(await identity.openInvitation(ports, accounts.emailIdentifier(email))) !== undefined);
 
-		await ports.database
-			.table(ports.database.model(User).definition.table)
-			.where({ id: record.id })
-			.update({
-				password: NO_PASSWORD,
-				email_verified_at: authTimestamp(ports),
-				...(mfa
-					? {
-							mfa_enabled: false,
-							mfa_secret: null,
-							mfa_recovery_codes: null,
-							mfa_last_totp_step: null,
-						}
-					: {}),
-			});
-		await ports.database
-			.table(ports.database.model(OneTimeToken).definition.table)
-			.where({ user_id: record.id })
-			.delete();
-		await revokeUserSessions(ports.database, record.id);
+	/** Under the account lock: verify an unverified account and end its password and sessions. */
+	async function claimUnverifiedAccount(ports: AccountRequestPorts, record: AccountRecord) {
+		await replaceCredentials(ports, User, { passkeys }, record.id, NO_PASSWORD);
 
 		return accounts.directory(ports).findByIdOrThrow(record.id);
 	}
@@ -162,10 +140,10 @@ export function createFederatedSignIn(
 
 		if (
 			id === undefined &&
-			config.registrationEnabled &&
 			email.length <= 254 &&
 			!/\p{Cc}/u.test(email) &&
-			/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)
+			/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email) &&
+			(await provisions(ports, email))
 		) {
 			try {
 				id = await runAuthTransaction(ports, async (transaction) => {
@@ -192,7 +170,8 @@ export function createFederatedSignIn(
 
 							const userId = Number(user.get('id'));
 
-							if (context.workspace) {
+							// Closed sign-up leaves the invitation to grant membership, or be revoked.
+							if (context.workspace && config.registrationEnabled) {
 								await child.database.execute({
 									text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'invited')",
 									params: [workspaceId, userId],
@@ -245,7 +224,8 @@ export function createFederatedSignIn(
 	return {
 		/**
 		 * Signs in the account an identity provider vouched for: provisions it when registration
-		 * is open and takes over an unverified one, whose earlier credentials all stop working.
+		 * is open or the address is invited, and takes over an unverified one, whose password, passkeys and
+		 * sessions stop working. An authenticator is still asked for.
 		 */
 		async completeSsoLogin(
 			ports: AccountRequestPorts,
@@ -274,7 +254,7 @@ export function createFederatedSignIn(
 			let found = await accounts.directory(ports).findByEmail(email);
 
 			if (!found) {
-				if (!config.registrationEnabled) {
+				if (!(await provisions(ports, email))) {
 					events.record('login', 'denied', mechanism);
 
 					return { status: 'not-provisioned' };
@@ -319,9 +299,8 @@ export function createFederatedSignIn(
 				let record = locked;
 
 				if (!record.email_verified_at) {
-					// Nobody proved this address before: whoever registered it may not own it. The IdP
-					// now has, so the IdP user takes the account over and every credential the earlier
-					// party could hold stops working.
+					// Nobody proved this address before; the IdP now has, so its user takes the account
+					// over. An authenticator stays.
 					record = await claimUnverifiedAccount(child, record);
 					recordAuthEventAfterCommit(child.database, events, 'account-claim', 'success', mechanism);
 				}

@@ -993,7 +993,6 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 					production: true,
 					features: {
 						emailVerificationRequired: false,
-						publicReadsEnabled: false,
 						etagEnabled: true,
 						...http.features,
 						viewsEnabled: true,

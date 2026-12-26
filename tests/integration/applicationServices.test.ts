@@ -13,6 +13,7 @@ import {
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
 import { createServiceToken, serviceTokenName } from '#core/contracts/token';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { Job } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 import { createApplication, defineProvider } from '#core/runtime/application';
@@ -607,11 +608,22 @@ test('application view data renders established users and leaves provider select
 				authVersion: 0,
 			},
 		]) {
-			const rendered = await runWithEstablishedAuth(
-				request,
-				{ user, credentialSource: user ? 'session' : 'guest' },
-				() => engine.render('user', {}, { request }),
-			);
+			// What a request sets for display once it has established who it is.
+			const meta = { ipAddress: null, userAgent: null, request, presentation: { user } };
+
+			const show = (shown: Request) =>
+				runWithRequestMeta(meta, () =>
+					runWithEstablishedAuth(
+						shown,
+						{ user, credentialSource: user ? 'session' : 'guest' },
+						() => engine.render('user', {}, { request: shown }),
+					),
+				);
+
+			const rendered = await show(request);
+
+			// Another request than the one the display state belongs to shows nobody.
+			expect(layoutData(await show(new Request(request.url))).user).toBeNull();
 
 			const data = layoutData(rendered);
 
@@ -624,7 +636,8 @@ test('application view data renders established users and leaves provider select
 							id: Number(user.id),
 							name: 'name' in user ? user.name : '',
 							email: 'email' in user ? user.email : '',
-							role: 'role' in user ? user.role : 'member',
+							// A signed-in account that holds no role is shown with none.
+							...('role' in user ? { role: user.role } : {}),
 							abilities: [],
 						}
 					: null,

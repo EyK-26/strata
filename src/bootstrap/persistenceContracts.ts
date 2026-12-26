@@ -98,7 +98,6 @@ export interface HttpPersistenceOptions {
 	readonly features?: Readonly<{
 		emailVerificationRequired: boolean;
 		viewsEnabled: boolean;
-		publicReadsEnabled: boolean;
 		etagEnabled?: boolean;
 		sessionEnabled?: boolean;
 		tokenEnabled?: boolean;

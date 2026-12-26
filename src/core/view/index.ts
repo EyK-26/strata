@@ -18,4 +18,4 @@ export type {
 	WebLayoutDataOptions,
 	WebLayoutUserKey,
 } from './webLayoutData';
-export { createWebLayoutDataResolver, resolveWebLayoutData } from './webLayoutData';
+export { createWebLayoutDataResolver } from './webLayoutData';

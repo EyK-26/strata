@@ -49,7 +49,7 @@ Add what you use:
 | `outbox:prune`                              | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                                                                                          |
 | [Billing](billing.md), to move a link       | `SELECT, UPDATE ON stripe_customer`                                                                                                                                                                                              |
 | [Audit export](audit.md)                    | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                                                                                       |
-| `workspace:create`                          | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`                                                                                                                                                                     |
+| `workspace:create`                          | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`; with `--owner`, `SELECT (id, email, email_lookup, is_active) ON users` and `INSERT, SELECT (user_id) ON workspace_memberships`                                     |
 | First administrator                         | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships`                                                              |
 | The server and workers, with `encryptEmail` | `SELECT (id, email, email_lookup) ON users`                                                                                                                                                                                      |
 | [Encryption rotation](encryption.md)        | `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, email_lookup, mfa_secret) ON users`; `SELECT (id, tenant_id, secret), UPDATE (secret) ON webhooks`; `SELECT, UPDATE` on each of your tables with encrypted columns |
@@ -61,6 +61,8 @@ Grant again after you recreate a table. `bun strata doctor` warns when a failed-
 Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every table, plus its sequences. It never grants `CREATE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`.
 
 With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant` and `failed_job`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
+
+The runtime login may also run `strata_create_workspace`, because it cannot write `tenant` while an application creates workspaces for its users. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
 
 ## Startup checks
 

@@ -42,7 +42,6 @@ function application() {
 		features: {
 			emailVerificationRequired: false,
 			viewsEnabled: true,
-			publicReadsEnabled: false,
 			etagEnabled: true,
 		},
 		flash,

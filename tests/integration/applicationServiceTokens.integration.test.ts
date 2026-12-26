@@ -212,7 +212,7 @@ const probeModule: AppModule = {
 		return undefined;
 	},
 	routes: defineRoutes({
-		probe: get('/controller', [ProbeController, 'index'], { auth: 'public-read' }),
+		probe: get('/controller', [ProbeController, 'index']),
 	}),
 };
 
@@ -312,7 +312,6 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 		APP_URL: 'http://localhost:3000',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
-		FEATURE_PUBLIC_READS: 'true',
 		SESSION_SECRET: 'probe-application-secret-of-sufficient-length',
 		SIGNED_URL_SECRET: 'probe-application-signed-secret-of-sufficient-length',
 		DATABASE_URL: database.url,

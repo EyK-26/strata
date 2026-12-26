@@ -47,6 +47,7 @@ class AuthOneTimeToken extends defineModel({
 		token_hash: field.string(),
 		expires_at: field.timestamp(),
 		consumed_at: field.nullable(field.timestamp()),
+		email: field.nullable(field.string()),
 	},
 }) {}
 
@@ -343,6 +344,25 @@ describe('workspace commands', () => {
 			createWorkspace({ ...command, boot: duplicate.boot }, 'north-east'),
 		).rejects.toThrow('already exists');
 		expect(duplicate.disposed()).toBe(1);
+	});
+
+	test('an owner is an existing account, joined in the same transaction', async () => {
+		const fake = fakeBoot(records);
+
+		const command = { boot: fake.boot, accounts: directory({ rls: true }), environment };
+
+		expect(await createWorkspace(command, 'north-east', 'Owner@example.test')).toEqual(workspace);
+		expect(fake.statements.map(({ text }) => text.trim().split(/\s+/)[2])).toEqual([
+			'tenant',
+			'workspace_memberships',
+		]);
+		expect(fake.statements[1]?.params).toEqual([workspace.id, 'owner@example.test']);
+
+		const unknown = fakeBoot({ 'INSERT INTO tenant': [workspace] });
+
+		await expect(
+			createWorkspace({ ...command, boot: unknown.boot }, 'north-east', 'nobody@example.test'),
+		).rejects.toThrow('No active account has the email nobody@example.test.');
 	});
 
 	test('local administrator enrollment returns the same factor stored under encryption', async () => {

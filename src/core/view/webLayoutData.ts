@@ -1,6 +1,3 @@
-import { currentAuthUser } from '../auth/authContext';
-import { resolveAuthUserDirectory } from '../contracts/serviceTokens';
-import type { ServiceResolver } from '../contracts/token';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '../http/csrfToken';
 import { type FlashSessionOptions, pullFlash } from '../http/flashSession';
 import { currentRequestMeta } from '../http/requestMetaContext';
@@ -8,7 +5,8 @@ import { currentRequestMeta } from '../http/requestMetaContext';
 interface WebLayoutAuthUser {
 	id: number;
 	email: string;
-	role: string;
+	/** Absent for an account that is no member of the workspace. */
+	role?: string;
 	[key: string]: unknown;
 }
 
@@ -26,10 +24,6 @@ interface WebLayoutDataOptions {
 	csrf?: CsrfTokenOptions;
 	flash?: FlashSessionOptions;
 	userKey?: WebLayoutUserKey;
-	loadUser?: (
-		container: ServiceResolver,
-		request: Request | undefined,
-	) => Promise<Record<string, unknown> | null>;
 	extra?:
 		| Record<string, unknown>
 		| ((
@@ -41,61 +35,10 @@ function layoutUserKey(options: WebLayoutDataOptions): WebLayoutUserKey {
 	return options.userKey ?? 'authUser';
 }
 
-async function defaultLoadLayoutUser(
-	container: ServiceResolver,
-	_request: Request | undefined,
-): Promise<Record<string, unknown> | null> {
-	const authUser = currentAuthUser();
-
-	if (!authUser) {
-		return null;
-	}
-
-	const userId = Number(authUser.id);
-
-	if (!Number.isInteger(userId) || userId <= 0) {
-		return null;
-	}
-
-	const directory = resolveAuthUserDirectory(container);
-
-	if (!directory) {
-		return {
-			id: userId,
-			email: '',
-			role: authUser.role ?? 'member',
-		};
-	}
-
-	try {
-		const user = await directory.findByIdOrThrow(userId);
-
-		return {
-			id: userId,
-			email: user.email ?? '',
-			role: authUser.role ?? user.role ?? 'member',
-		};
-	} catch {
-		return null;
-	}
-}
-
-async function resolveWebLayoutData(
-	container: ServiceResolver,
-	request?: Request,
-	options: WebLayoutDataOptions = {},
-): Promise<Record<string, unknown>> {
-	return createWebLayoutDataResolver(container, options)(request);
-}
-
 /** Captures layout configuration for one application. */
 function createWebLayoutDataResolver(
-	container: ServiceResolver,
 	options: WebLayoutDataOptions = {},
-): (
-	request?: Request,
-	displayUser?: Record<string, unknown> | null,
-) => Promise<Record<string, unknown>> {
+): (request?: Request, user?: Record<string, unknown> | null) => Promise<Record<string, unknown>> {
 	const scoped = {
 		...options,
 		csrf: options.csrf ? { ...options.csrf } : undefined,
@@ -103,14 +46,13 @@ function createWebLayoutDataResolver(
 		extra: typeof options.extra === 'function' ? options.extra : { ...options.extra },
 	};
 
-	return (request, displayUser) => loadWebLayoutData(container, request, scoped, displayUser);
+	return (request, user = null) => loadWebLayoutData(request, scoped, user);
 }
 
 async function loadWebLayoutData(
-	container: ServiceResolver,
 	request: Request | undefined,
 	resolved: WebLayoutDataOptions,
-	displayUser?: Record<string, unknown> | null,
+	user: Record<string, unknown> | null,
 ): Promise<Record<string, unknown>> {
 	const meta = currentRequestMeta();
 
@@ -134,10 +76,6 @@ async function loadWebLayoutData(
 
 	const userKey = layoutUserKey(resolved);
 
-	const loadUser = resolved.loadUser ?? defaultLoadLayoutUser;
-
-	const user = displayUser === undefined ? await loadUser(container, request) : displayUser;
-
 	const extra =
 		typeof resolved.extra === 'function' ? await resolved.extra(user) : (resolved.extra ?? {});
 
@@ -152,4 +90,4 @@ async function loadWebLayoutData(
 }
 
 export type { WebLayoutAuthUser, WebLayoutData, WebLayoutDataOptions, WebLayoutUserKey };
-export { createWebLayoutDataResolver, resolveWebLayoutData };
+export { createWebLayoutDataResolver };

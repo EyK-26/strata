@@ -330,27 +330,39 @@ export async function registerAccount<Ports, Result>(
 }
 
 /** Return the changed account after an atomic update. A failed update leaves the token usable. */
-export async function completeAccountToken<Ports>(
+export async function completeAccountToken<Ports, Claim>(
 	ports: Ports,
 	request: Request,
 	purpose: string,
 	options: {
 		transaction: <T>(ports: Ports, work: (child: Ports) => Promise<T>) => Promise<T>;
-		consume: (child: Ports, request: Request, purpose: string) => Promise<number | null>;
-		update: (child: Ports, userId: number) => Promise<void>;
+		consume: (child: Ports, request: Request, purpose: string) => Promise<Claim | null>;
+		update: (child: Ports, claim: Claim) => Promise<void>;
 	},
-): Promise<number | null> {
+): Promise<Claim | null> {
 	return options.transaction(ports, async (child) => {
-		const userId = await options.consume(child, request, purpose);
+		const claim = await options.consume(child, request, purpose);
 
-		if (!userId) {
+		if (!claim) {
 			return null;
 		}
 
-		await options.update(child, userId);
+		await options.update(child, claim);
 
-		return userId;
+		return claim;
 	});
+}
+
+/** A stored address, or null when there is none or the running keys cannot read it. */
+export function readStoredAddress(
+	reveal: (stored: string) => string,
+	stored: string | null | undefined,
+): string | null {
+	try {
+		return stored ? reveal(stored) : null;
+	} catch {
+		return null;
+	}
 }
 
 export async function prepareAccountMail<Ports>(
@@ -362,6 +374,8 @@ export async function prepareAccountMail<Ports>(
 		purpose: string;
 		userId: number;
 		extra?: Record<string, string>;
+		/** What to do with the link, when following it is not enough. */
+		note?: string;
 	},
 	options: {
 		issue: () => { plain: string; hash: string };
@@ -382,7 +396,13 @@ export async function prepareAccountMail<Ports>(
 	});
 	const link = options.sign(message.path, 3600, { ...message.extra, token: issued.plain });
 
-	return { to: message.to, subject: message.subject, body: `${message.subject}\n\n${link}\n` };
+	const note = message.note ? `${message.note}\n\n` : '';
+
+	return {
+		to: message.to,
+		subject: message.subject,
+		body: `${message.subject}\n\n${note}${link}\n`,
+	};
 }
 
 /** Delivery runs only after the prepared token commits. */

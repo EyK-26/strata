@@ -103,33 +103,7 @@ Behind a proxy, `X-Forwarded-Host` counts only with `TRUST_FORWARDED_HOST=true` 
 
 In development, subdomains of `localhost` reach your machine in most browsers. Outside production, `TENANT_DEV_HEADERS=true` lets an `x-tenant-id` header pick the workspace.
 
-A signed-in request needs an active membership of the workspace, whatever it signed in with. Account and guest routes are the exception.
-
-## Create workspaces and members
-
-A server with no workspace logs a warning naming `bun strata workspace:create <slug>`; requests that need one answer 403.
-
-```sh
-bun strata workspace:create acme
-bun strata auth:provision-admin --email you@acme.test --name "You" --tenant 2 --password-stdin < ./admin-password.txt
-```
-
-`--tenant` takes the id that `workspace:create` printed; the account is its owner. Only the application's first administrator is created this way, see [deployment](deployment.md#first-administrator). Members have the role `member`, `admin` or `owner`. Owners and administrators need a verified email and MFA to use their rights. Until then a route that needs an ability of the role answers 403 with code `ability_withheld` and says which of the two is missing.
-
-| Request (signed in)                                                                     | Effect                                             |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `POST /api/v1/workspace/memberships` `{"action":"invite","email":"..","role":"member"}` | Records an invitation, valid 7 days, and mails it. |
-| `GET /api/v1/workspace/invitations`                                                     | Lists them.                                        |
-| `POST .../memberships` `{"action":"revoke","email":".."}`                               | Removes one.                                       |
-| `POST /api/v1/auth/workspace-invitation`                                                | The invited, verified user accepts.                |
-| `{"action":"suspend" \| "resume" \| "remove","userId":5}`                               | Manages a member.                                  |
-| `{"action":"role","userId":5,"role":"admin"}`                                           | Changes a role.                                    |
-
-Managing needs an owner or admin. Only an owner can invite or change administrators. You cannot change yourself or an owner. A workspace can mail 50 invitations an hour, and one address once an hour. The answer never reveals whether an address has an account.
-
-## Authorize
-
-In a policy, `isWorkspaceAdmin(user)` from `@getstrata/framework/auth` passes the workspace's owners and admins. Give roles named abilities with `workspaceGrants` in `src/config/auth.ts`, listing `member`, `admin` and `owner`. Roles do not inherit one another's abilities. See [authorization](authorization.md).
+[Members and access](workspace-members.md) says who may call a route in a workspace and how people join one.
 
 ## Work outside a request
 

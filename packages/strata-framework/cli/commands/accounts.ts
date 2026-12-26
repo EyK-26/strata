@@ -1,3 +1,5 @@
+import { parseArgs } from 'node:util';
+
 import type { AccountCommands } from '#bootstrap/application';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { rule, validateObject } from '#core/validation/rules';
@@ -56,9 +58,14 @@ async function provisionAdminCommand(
 }
 
 async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	const [slug] = args;
+	const {
+		values: { owner },
+		positionals,
+	} = parseArgs({ args, options: { owner: { type: 'string' } }, allowPositionals: true });
 
-	if (args.length !== 1 || !slug) {
+	const [slug] = positionals;
+
+	if (positionals.length !== 1 || !slug) {
 		throw new Error('workspace:create takes one workspace slug.');
 	}
 
@@ -68,9 +75,11 @@ async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Pro
 		throw new Error('This application does not configure workspace accounts.');
 	}
 
-	const workspace = await createWorkspace(slug, Object.freeze({ ...process.env }));
+	const workspace = await createWorkspace(slug, Object.freeze({ ...process.env }), owner);
 
-	console.log(`Created workspace ${workspace.slug} (ID ${workspace.id}).`);
+	const owned = owner === undefined ? '' : `, owned by ${owner}`;
+
+	console.log(`Created workspace ${workspace.slug} (ID ${workspace.id})${owned}.`);
 }
 
 async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<void> {

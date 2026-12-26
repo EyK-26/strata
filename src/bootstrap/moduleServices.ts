@@ -9,7 +9,13 @@ import {
 } from '#core/contracts/serviceTokens';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 
-import { BILLING_TOKEN, OUTBOX_TOKEN, SIGNED_LINKS_TOKEN, URL_TOKEN } from './applicationTokens';
+import {
+	BILLING_TOKEN,
+	OUTBOX_TOKEN,
+	SIGNED_LINKS_TOKEN,
+	URL_TOKEN,
+	WORKSPACES_TOKEN,
+} from './applicationTokens';
 import type { AppDependencies, ModuleServices } from './contracts';
 import { routeUrls } from './router/registry';
 import type { UrlFor } from './router/types';
@@ -68,6 +74,9 @@ export function servicesOver(
 		},
 		get signedUrl() {
 			return signedUrls({ url: local.url() }, resolve(SIGNED_LINKS_TOKEN));
+		},
+		get workspaces() {
+			return resolve(WORKSPACES_TOKEN);
 		},
 		get billing() {
 			return resolve(BILLING_TOKEN);

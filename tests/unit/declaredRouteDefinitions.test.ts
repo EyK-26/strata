@@ -224,6 +224,17 @@ describe('route definitions', () => {
 			'Route "g.a": conflicting route group authentication.',
 		],
 		[
+			'account within a sign-in requirement',
+			() =>
+				unchecked({ g: group({ auth: 'required' }, { a: get('/a', run, { auth: 'account' }) }) }),
+			'Route "g.a": conflicting route group authentication.',
+		],
+		[
+			'account with a role ability',
+			() => unchecked({ a: get('/a', run, { auth: 'account', ability: 'x' }) }),
+			'Route "a": a route with auth "account" cannot require an ability of a member.',
+		],
+		[
 			'group replaces ability',
 			() => unchecked({ g: group({ ability: 'x' }, { a: get('/a', run, { ability: 'y' }) }) }),
 			'conflicting route group ability.',
@@ -303,7 +314,7 @@ describe('route definitions', () => {
 		],
 		[
 			'public resource',
-			() => unchecked({ t: resource('/t', Tasks, { model: Task, auth: any('public-read') }) }),
+			() => unchecked({ t: resource('/t', Tasks, { model: Task, auth: any('guest') }) }),
 			'resources require signed-in visitors.',
 		],
 		[
@@ -1252,4 +1263,16 @@ test('an action shadowed by a field of the controller is refused when routes are
 			],
 		}),
 	).toThrow('Route "api.x": Shadowed has no method "index".');
+});
+
+test('a group of account routes takes routes that ask for more', () => {
+	expect(() =>
+		group(
+			{ auth: 'account' },
+			{
+				a: get('/a', () => null, { auth: 'required' }),
+				b: get('/b', () => null, { auth: 'verified' }),
+			},
+		),
+	).not.toThrow();
 });

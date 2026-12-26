@@ -195,7 +195,7 @@ test('captured throttle namespace and request headers cannot move a distributed 
 	}
 });
 
-test('public upload, token expiry and public-read helpers consume explicit policy', async () => {
+test('public upload and token expiry helpers consume explicit policy', async () => {
 	const binary = new File(['12345'], 'binary', { type: 'application/octet-stream' });
 
 	await expect(

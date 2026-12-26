@@ -182,25 +182,6 @@ describe('HttpKernel authenticated web wrappers', () => {
 		).toBe(200);
 	});
 
-	test('public reads require sign-in unless the application enables them', async () => {
-		const withPublicReads = (publicReadsEnabled: boolean) =>
-			createHttpKernel(dependencies({ features: { publicReadsEnabled } as never }));
-
-		const guest = () => new Request('http://example.test/projects');
-
-		const closed = await withPublicReads(false).route(handler, {
-			surface: 'web',
-			auth: 'public-read',
-		})(guest());
-
-		expect(closed.status).toBe(302);
-		expect(closed.headers.get('Location')).toBe('/login?redirect=%2Fprojects');
-		expect(
-			(await withPublicReads(true).route(handler, { surface: 'web', auth: 'public-read' })(guest()))
-				.status,
-		).toBe(200);
-	});
-
 	test('password-confirmation route answers JSON 423 until the confirmation cookie is fresh', async () => {
 		const kernel = createHttpKernel(dependencies());
 

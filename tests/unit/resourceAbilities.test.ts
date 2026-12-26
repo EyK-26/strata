@@ -81,7 +81,6 @@ function harness() {
 			etagEnabled: false,
 			emailVerificationRequired: false,
 			viewsEnabled: false,
-			publicReadsEnabled: false,
 		},
 		metadata: () => ({
 			authenticate: async (request) =>

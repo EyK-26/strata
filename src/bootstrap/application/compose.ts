@@ -88,6 +88,7 @@ import {
 	OUTBOX_TOKEN,
 	SIGNED_LINKS_TOKEN,
 	URL_TOKEN,
+	WORKSPACES_TOKEN,
 } from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import {
@@ -173,6 +174,7 @@ import { selectedTestDatabase } from '../testDatabase';
 import type { TestTools } from '../testing/tools';
 import type { NativeServerOptions } from '../web/server';
 import { createWorkspaceOrigin, type WorkspaceOrigin } from '../workspaceOrigin';
+import { createWorkspaceService } from '../workspaceService';
 
 import type { AssemblyStep } from './assembly';
 import { createBootAuth } from './authentication';
@@ -1242,6 +1244,13 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			...(definition.tenancy === 'rls' ? { workspaceOrigin } : {}),
 		});
 
+		const workspaces = createWorkspaceService({
+			rls: definition.tenancy === 'rls',
+			appUrl: config.appUrl,
+			tenancy: tenantHosts,
+			emailVerification: auth.config.emailVerification !== false,
+		});
+
 		// What URL_TOKEN holds once services exist: `url`, unless a test replaces it.
 		let resolvedUrl = url;
 
@@ -1279,7 +1288,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				features: {
 					emailVerificationRequired: auth.config.emailVerification !== false,
 					viewsEnabled: isViewsMode(frontendMode),
-					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					sessionEnabled: auth.config.sessionEnabled,
 					tokenEnabled: auth.config.tokenEnabled,
 					basicEnabled: auth.config.basicEnabled,
@@ -1390,6 +1398,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							routeOwner = container;
 							container.set(URL_TOKEN, resolvedUrl);
 							container.set(SIGNED_LINKS_TOKEN, signedLinks);
+							container.set(WORKSPACES_TOKEN, workspaces);
 							container.set(OUTBOX_TOKEN, publisher);
 						},
 					},
@@ -1490,6 +1499,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							service(ENVIRONMENT_TOKEN, { create: () => env }),
 							service(URL_TOKEN, { create: () => url }),
 							service(SIGNED_LINKS_TOKEN, { create: () => signedLinks }),
+							service(WORKSPACES_TOKEN, { create: () => workspaces }),
 							service(LISTENER_SERVICES_TOKEN, {
 								create: () => servicesOver(listenerServices.services.resolve),
 							}),
@@ -1838,7 +1848,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						createWorkspace: (
 							slug: string,
 							environment: Readonly<Record<string, string | undefined>>,
-						) => createWorkspace(accountCommandOptions(accounts, environment), slug),
+							owner?: string,
+						) => createWorkspace(accountCommandOptions(accounts, environment), slug, owner),
 					}
 				: {}),
 			...(definition.auth.initialAdmin === true
@@ -1895,6 +1906,8 @@ export interface AccountCommands {
 	readonly createWorkspace?: (
 		slug: string,
 		environment: Readonly<Record<string, string | undefined>>,
+		/** The email of the account that becomes the owner. */
+		owner?: string,
 	) => Promise<TenantContext>;
 	/** Present only when the definition sets `auth.initialAdmin`. */
 	readonly provisionInitialAdmin?: (

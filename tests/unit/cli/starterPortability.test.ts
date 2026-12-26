@@ -355,10 +355,8 @@ describe('generated API docs', () => {
 			expect(guide).not.toContain('Origin: http://localhost:3000');
 			expect(guide).not.toContain('CSRF_TARGET_ORIGIN');
 			expect(guide).not.toContain('X-CSRF-Token');
-			expect(guide).toContain('`MAIL_DRIVER=log` redacts signed links');
-			expect(guide).toContain('MAIL_DRIVER=smtp');
-			expect(guide).toContain('MAIL_HOST=127.0.0.1');
-			expect(guide).toContain('MAIL_PORT=1025');
+			expect(guide).toContain('account mail is printed in the server log with its link');
+			expect(guide).not.toContain('redacts');
 		}
 
 		expect(docs).toContain('`GET` | `/health`');
@@ -494,7 +492,7 @@ describe('production defaults', () => {
 		expect(definition).not.toContain('migrate');
 	});
 
-	test('HTML apps explain the FEATURE_PUBLIC_READS default they ship', async () => {
+	test('HTML apps explain their environment and where to map tenant hosts', async () => {
 		const root = await tempDir();
 
 		const html = generateFromArgs(root, ['pr-html', '--frontend=react', '--auth=cookie', '--yes']);
@@ -503,15 +501,10 @@ describe('production defaults', () => {
 
 		const readme = await readFile(join(html, 'README.md'), 'utf8');
 
-		expect(env).toContain('FEATURE_PUBLIC_READS=false');
 		expect(env).toContain('TENANT_DEV_HEADERS=false');
 		expect(env).not.toContain('# GITHUB_CLIENT_ID=');
 		expect(env).not.toContain('# STRIPE_WEBHOOK_SECRET=');
 		expect(env).not.toContain('# WEBHOOK_ALLOW_PRIVATE=true');
-		expect(env).toContain('auth: "public-read"');
-		expect(readme).toContain('FEATURE_PUBLIC_READS');
-		expect(readme).toContain('default requires login');
-		expect(readme).toContain('Routes declared with `auth: "public-read"`');
 		// Only a tenancy app has a host resolver to configure.
 		expect(readme).not.toContain('createPublicTenancy');
 		expect(readme).toContain('TENANT_DEV_HEADERS=false');
@@ -534,7 +527,6 @@ describe('production defaults', () => {
 
 		const env = await readFile(join(api, '.env.example'), 'utf8');
 
-		expect(env).toContain('FEATURE_PUBLIC_READS=false');
 		expect(env).toContain('TENANT_DEV_HEADERS=false');
 	});
 
