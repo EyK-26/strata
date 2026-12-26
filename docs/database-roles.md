@@ -42,16 +42,17 @@ GRANT SELECT (id, slug, status) ON public.tenant TO shop_operations;
 
 Add what you use:
 
-| For                                   | Grant to `shop_operations`                                                                                                                                          |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed jobs                           | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                       |
-| Durable events                        | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                         |
-| `outbox:prune`                        | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                             |
-| [Billing](billing.md), to move a link | `SELECT, UPDATE ON stripe_customer`                                                                                                                                 |
-| [Audit export](audit.md)              | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                          |
-| `workspace:create`                    | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`                                                                                                        |
-| First administrator                   | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships` |
-| [Encryption rotation](encryption.md)  | `SELECT, INSERT, UPDATE ON strata_encryption_rotation`; `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, mfa_secret) ON users`                         |
+| For                                         | Grant to `shop_operations`                                                                                                                                                                                                       |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed jobs                                 | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                                                                                    |
+| Durable events                              | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                                                                                      |
+| `outbox:prune`                              | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                                                                                          |
+| [Billing](billing.md), to move a link       | `SELECT, UPDATE ON stripe_customer`                                                                                                                                                                                              |
+| [Audit export](audit.md)                    | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                                                                                       |
+| `workspace:create`                          | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`                                                                                                                                                                     |
+| First administrator                         | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships`                                                              |
+| The server and workers, with `encryptEmail` | `SELECT (id, email, email_lookup) ON users`                                                                                                                                                                                      |
+| [Encryption rotation](encryption.md)        | `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, email_lookup, mfa_secret) ON users`; `SELECT (id, tenant_id, secret), UPDATE (secret) ON webhooks`; `SELECT, UPDATE` on each of your tables with encrypted columns |
 
 Grant again after you recreate a table. `bun strata doctor` warns when a failed-job grant is missing; a refused command names the table and login.
 
@@ -59,7 +60,7 @@ Grant again after you recreate a table. `bun strata doctor` warns when a failed-
 
 Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every table, plus its sequences. It never grants `CREATE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`.
 
-With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant`, `failed_job` and `strata_encryption_rotation`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
+With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant` and `failed_job`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
 
 ## Startup checks
 

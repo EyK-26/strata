@@ -26,10 +26,6 @@ import {
 	renderDockerignore,
 } from './renderDocker.ts';
 import {
-	encryptionRotationMigrationName,
-	renderEncryptionRotationMigration,
-} from './renderEncryptionRotation.ts';
-import {
 	renderApiDocs,
 	renderEnvExample,
 	renderGitignore,
@@ -141,10 +137,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
 	writeText(join(src, 'app.ts'), renderApplicationTs(projectName, plan));
-	writeText(
-		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
-		renderEncryptionRotationMigration(plan),
-	);
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
 

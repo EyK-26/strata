@@ -71,6 +71,8 @@ export async function aggregateColumn<R extends object, K extends keyof R & stri
 		throw new TypeError('Scalar aggregates require ungrouped rows and do not support row locks.');
 	}
 
+	table.cipher?.refuse(column, 'aggregate');
+
 	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
 
 	const value = await projectAverage(binding, `${fn}(${qualifiedColumn})`, 'value', {
@@ -116,6 +118,9 @@ export async function sumRowsBy<
 ): Promise<Array<{ value: TEntity[K] | null; sum: string | null }>> {
 	const dialect = binding.dialect;
 
+	binding.table.cipher?.refuse(groupColumn, 'group by');
+	binding.table.cipher?.refuse(column, 'sum');
+
 	const { whereNodes, ...queryOptions } = options;
 
 	const statement = buildGroupedSumQuery(
@@ -142,6 +147,8 @@ export async function countRowsGroupedBy<
 	options: QueryOptions<TEntity>,
 ): Promise<Array<{ value: TEntity[K] | null; count: number }>> {
 	const dialect = binding.dialect;
+
+	binding.table.cipher?.refuse(column, 'group by');
 
 	const { where, whereNodes, withTrashed, onlyTrashed, ...rest } = options;
 

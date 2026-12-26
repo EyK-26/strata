@@ -558,6 +558,20 @@ export default defineMigration({
 			await httpTests();
 		}, 120_000);
 
+		test('an encrypted field migrates, checks and passes its HTTP test', async () => {
+			await succeed(
+				'make:model',
+				'Guest',
+				'-a',
+				'--fields=passport:encrypted:unique,note:encrypted?',
+			);
+			await typeCheck();
+			await succeed('migrate');
+			expect(await succeed('model:check')).toContain('match their tables');
+			await succeed('migrate', '--test');
+			await httpTests();
+		}, 120_000);
+
 		test('a json field takes every JSON value but null, on create and update', async () => {
 			await succeed('make:model', 'Note', '-a', '--fields=data:json');
 			await succeed('migrate');

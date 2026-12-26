@@ -86,6 +86,7 @@ export function composeDefinedAccounts(
 		oneTimeTokenModel: AuthOneTimeToken,
 		rls,
 		emailLookup: true,
+		encryptEmail: selection.encryptEmail === true,
 		mfa,
 		// The users column exists where the schema was written for workspaces or for SCIM.
 		tenantColumn: rls || scimSelected,

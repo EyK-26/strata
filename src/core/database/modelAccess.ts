@@ -8,6 +8,9 @@ interface ModelAccess {
 	follow<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelBinding<R, K>;
 	hold<R extends object, K extends keyof R & string>(entity: Model<R, K>): void;
 	state<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelState<R>;
+	relations<R extends object, K extends keyof R & string>(
+		entity: Model<R, K>,
+	): Readonly<Record<string, unknown>>;
 	accept<R extends object, K extends keyof R & string>(entity: Model<R, K>, record: R): void;
 	acceptRelation<R extends object, K extends keyof R & string>(
 		entity: Model<R, K>,
@@ -68,6 +71,12 @@ function inspectModelState<R extends object, K extends keyof R & string>(
 	return access.state(entity);
 }
 
+function loadedRelations<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+): Readonly<Record<string, unknown>> {
+	return access.relations(entity);
+}
+
 function acceptModelRecord<R extends object, K extends keyof R & string>(
 	entity: Model<R, K>,
 	record: R,
@@ -99,5 +108,6 @@ export {
 	holdModel,
 	inspectModelState,
 	installModelAccess,
+	loadedRelations,
 	saveRelatedModel,
 };

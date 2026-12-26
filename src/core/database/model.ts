@@ -360,6 +360,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		installModelAccess({
 			binding: (entity) => entity.#binding,
 			follow: (entity) => entity.#follow(),
+			relations: (entity) => entity.#loadedRelations,
 			hold: (entity) => entity.#hold(),
 			state: (entity) => ({
 				attributes: snapshotAttributes(entity.#attributes),
@@ -1191,6 +1192,7 @@ export type {
 } from './modelAuthoring';
 export {
 	defineAccountModel,
+	encrypted,
 	field,
 	isModelClass,
 	modelColumns,

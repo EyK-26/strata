@@ -25,6 +25,7 @@ import type {
 	TableBinding,
 } from './definitions';
 import type { AccountEmails, DatabaseConnectionOptions } from './driverPorts';
+import type { TableCipher } from './encryptedColumns';
 import { PersistenceError } from './errors';
 import type { Model } from './model';
 import type { AnyModelClass, AuthoredModelClass } from './modelAuthoring';
@@ -72,7 +73,9 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly dehydrate:
 		((values: Readonly<Partial<R>>) => Partial<R> | Promise<Partial<R>>) | undefined;
 	readonly observers: readonly ModelObserver<unknown>[];
-	readonly emails: AccountEmails['rule'] | undefined;
+	readonly emails: AccountEmails['where'] | undefined;
+	/** The ciphers by table name, for a query that reaches a table through a join. */
+	readonly ciphers: ReadonlyMap<string, TableCipher>;
 	/** The model's registered query scopes, each returning the query it was given, refined. */
 	readonly scopes: readonly (<Query extends object>(query: Query) => Query)[];
 	readonly construct:
@@ -183,6 +186,7 @@ interface SessionIdentity {
 	readonly app: object;
 	readonly execution: object;
 	readonly pool: object;
+	readonly ciphers: ReadonlyMap<string, TableCipher>;
 }
 
 /** Identities keyed by the session object they were attached to; never enumerable or forgeable. */
@@ -541,3 +545,14 @@ export {
 	takeHydrationState,
 	withHydrationState,
 } from './modelHydration';
+
+/** The ciphers of the application a session belongs to. */
+export function registeredCiphers(session: Session): ReadonlyMap<string, TableCipher> {
+	const identity = sessionIdentities.get(session);
+
+	if (!identity) {
+		throw new TypeError('Unattached database session.');
+	}
+
+	return identity.ciphers;
+}

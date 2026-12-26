@@ -250,7 +250,6 @@ beforeAll(async () => {
 	process.env.SCIM_BEARER_TOKEN = 'strata-scim-tenant-1-production-length-token';
 	process.env.SCIM_TENANT_TOKENS = '2:strata-scim-tenant-2-production-length-token';
 	// As in the generated .env: MFA secrets encrypt, account emails stay plaintext.
-	process.env.FEATURE_FIELD_ENCRYPTION = 'false';
 	// SAML is selected, so every boot needs its settings; the ACS case supplies a real IdP.
 	Object.assign(process.env, {
 		SAML_IDP_SSO_URL: 'https://idp.example.test/sso',

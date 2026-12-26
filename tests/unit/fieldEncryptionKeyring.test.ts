@@ -33,8 +33,12 @@ test('identified writes, retained reads and pinned lookups survive write-key rot
 			expect(rotated.decrypt(encrypted, 'email')).toBe(value);
 		}
 
-		expect(rotated.lookup(value)).toBe(old.lookup(value));
-		expect(rotated.lookup(value)).toBe(hashLookupValue(value, Buffer.alloc(32, 33)));
+		expect(rotated.lookup(value, 'email')).toBe(old.lookup(value, 'email'));
+		expect(rotated.lookup(value, 'email')).toBe(
+			hashLookupValue(`email\0${value}`, Buffer.alloc(32, 33)),
+		);
+		// Each column has its own lookup space.
+		expect(rotated.lookup(value, 'users.passport')).not.toBe(rotated.lookup(value, 'email'));
 		expect(rotated.encrypt(value, 'email')).not.toBe(current);
 	}
 
@@ -124,14 +128,14 @@ test('keyring configuration fails closed and takes immutable copies', () => {
 
 	const ciphertext = ring.encrypt('private', 'email');
 
-	const hash = ring.lookup('private');
+	const hash = ring.lookup('private', 'email');
 
 	mutable.fill(9);
 	mutableLookup.fill(10);
 	options.activeKeyId = 'other';
 	options.encryptionKeys.old = next;
 	expect(ring.decrypt(ciphertext, 'email')).toBe('private');
-	expect(ring.lookup('private')).toBe(hash);
+	expect(ring.lookup('private', 'email')).toBe(hash);
 	expect(Object.isFrozen(ring)).toBe(true);
 });
 

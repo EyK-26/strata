@@ -1,5 +1,6 @@
 import { assertOwnedSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
+import { stringifyForStorage } from '../../runtime/storedValues';
 import { currentTraceparent } from '../../tracing/traceContext';
 
 import type { OutboxContext } from './outboxContext';
@@ -88,7 +89,7 @@ class OutboxPublisher {
 
 		const version = positiveInteger(options.version ?? 1, 'version');
 
-		const serialized = JSON.stringify(payload);
+		const serialized = stringifyForStorage(payload, 'the outbox');
 
 		if (
 			serialized === undefined ||

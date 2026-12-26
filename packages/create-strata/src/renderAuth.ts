@@ -14,6 +14,8 @@ function renderAuthConfig(plan: StarterFeaturePlan): string {
 		`oidc: ${d.oidc},`,
 		`saml: ${d.saml},`,
 		`scim: ${d.scim},`,
+		// Stored in code, so every environment reads and writes addresses the same way.
+		'encryptEmail: false,',
 	];
 
 	return `import { defineAuth } from "@getstrata/framework/auth";

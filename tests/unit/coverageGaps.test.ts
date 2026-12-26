@@ -4,11 +4,7 @@ import { hashPassword, verifyPassword } from '#core/auth/password';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { clearSessionCookie } from '#core/auth/sessionCookie';
 import { hashApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
-import {
-	createFieldEncryptionCodec,
-	normalizeEmail,
-	resolveFieldEncryptionKeyring,
-} from '#core/crypto/fieldEncryption';
+import { normalizeEmail, resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { defineFactory, Factory } from '#core/database/factory';
 import { op } from '#core/database/model';
 import { buildWhereClause } from '#core/database/query';
@@ -21,8 +17,6 @@ import { assertSafeOutboundUrl, isBlockedHostname } from '#core/security/safeUrl
 import { parseScimTenantTokens } from '#core/security/scimTenantTokens';
 import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
 import { rule, validateObject } from '#core/validation/rules';
-
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
 const WidgetFactory = () =>
 	Factory.from(
@@ -40,8 +34,6 @@ class CoverageJob extends Job<{ ok?: boolean }> {
 describe('coverage gap helpers', () => {
 	const originalAppEnv = process.env.APP_ENV;
 
-	const originalFeatureEncryption = process.env.FEATURE_FIELD_ENCRYPTION;
-
 	const originalTokenPepper = process.env.TOKEN_HASH_PEPPER;
 
 	afterEach(() => {
@@ -49,12 +41,6 @@ describe('coverage gap helpers', () => {
 			delete process.env.APP_ENV;
 		} else {
 			process.env.APP_ENV = originalAppEnv;
-		}
-
-		if (originalFeatureEncryption === undefined) {
-			delete process.env.FEATURE_FIELD_ENCRYPTION;
-		} else {
-			process.env.FEATURE_FIELD_ENCRYPTION = originalFeatureEncryption;
 		}
 
 		if (originalTokenPepper === undefined) {
@@ -105,11 +91,7 @@ describe('coverage gap helpers', () => {
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
 		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
-		expect(createFieldEncryptionCodec({}).isFieldEncryptionEnabled()).toBeTypeOf('boolean');
 		expect(resolveFieldEncryptionKeyring({})).toBeNull();
-		expect(createFieldEncryptionCodec({}).protectEmail('plain@example.com').storedEmail).toBe(
-			'plain@example.com',
-		);
 	});
 
 	test('covers validation rule branches and query null equality', () => {
@@ -254,13 +236,5 @@ describe('coverage gap helpers', () => {
 
 		expect(isBlockedHostname('999.999.999.999')).toBe(true);
 		expect(isBlockedHostname('127.0.0.2')).toBe(true);
-
-		process.env.FEATURE_FIELD_ENCRYPTION = 'true';
-		expect(
-			createFieldEncryptionCodec({
-				FEATURE_FIELD_ENCRYPTION: 'true',
-				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-			}).isFieldEncryptionEnabled(),
-		).toBe(true);
 	});
 });

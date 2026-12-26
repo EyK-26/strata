@@ -11,7 +11,12 @@ import type { StrataAppConfig } from '../types.ts';
  */
 async function secretsCheckCommand(environment: EnvRecord, app?: StrataAppConfig): Promise<void> {
 	if (app?.application) {
-		(await loadApplication(app)).checkEnvironment(Object.freeze({ ...environment }));
+		const application = await loadApplication(app);
+
+		const snapshot = Object.freeze({ ...environment });
+
+		application.checkEnvironment(snapshot);
+		await application.checkModelKeys(snapshot);
 	} else {
 		const [{ frameworkEnvSchema }, { validateEnv }, { assertProductionSecrets }] =
 			await Promise.all([

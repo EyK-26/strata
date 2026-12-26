@@ -4,6 +4,7 @@ import {
 	createRedisCommandChannel,
 	type RedisCommandChannel,
 } from '../runtime/redisCommandChannel';
+import { stringifyForStorage } from '../runtime/storedValues';
 
 import { CacheLoader } from './cacheLoader';
 import {
@@ -436,7 +437,7 @@ class RedisCacheStore implements CacheStore {
 	}
 
 	private serialize(value: unknown): string {
-		const payload = JSON.stringify(value);
+		const payload = stringifyForStorage(value, 'the cache');
 
 		if (typeof payload !== 'string') {
 			throw new TypeError('Redis cache values must be JSON serializable.');

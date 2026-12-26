@@ -54,20 +54,22 @@ describe('assertProductionSecrets', () => {
 		).toThrow(/Production startup blocked/);
 	});
 
-	test('blocks production startup without KMS key when encryption is enabled', () => {
+	test('blocks production startup without KMS key when encryptEmail is on', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				ADMIN_API_TOKEN: 'rotated-admin-token',
-				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
-				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'true',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
-				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					ADMIN_API_TOKEN: 'rotated-admin-token',
+					MEMBER_API_TOKEN: 'rotated-member-token',
+					SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
+					AUTH_DEV_HEADERS: 'false',
+					TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
+					API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
+				},
+				{ token: false, encryptEmail: true },
+			),
 		).toThrow(/KMS_ENCRYPTION_KEYRING/);
 	});
 
@@ -144,7 +146,6 @@ describe('assertProductionSecrets', () => {
 					...PRODUCTION_BASELINE,
 					APP_URL: 'https://app.example',
 					AUTH_DEV_HEADERS: 'false',
-					FEATURE_FIELD_ENCRYPTION: 'false',
 					FEATURE_PUBLIC_READS: 'false',
 					FRONTEND_MODE: 'api',
 					SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
@@ -165,7 +166,6 @@ describe('assertProductionSecrets', () => {
 					...PRODUCTION_BASELINE,
 					APP_URL: 'https://app.example',
 					AUTH_DEV_HEADERS: 'false',
-					FEATURE_FIELD_ENCRYPTION: 'false',
 					FEATURE_PUBLIC_READS: 'false',
 					FRONTEND_MODE: 'api',
 					OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -193,7 +193,6 @@ describe('assertProductionSecrets', () => {
 					MEMBER_API_TOKEN: 'rotated-member-token',
 					SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 					AUTH_DEV_HEADERS: 'false',
-					FEATURE_FIELD_ENCRYPTION: 'false',
 					CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 					TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 					API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
@@ -213,7 +212,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				CORS_ALLOWED_ORIGINS: '*',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
@@ -231,7 +229,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -250,7 +247,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -271,7 +267,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -308,7 +303,6 @@ describe('assertProductionSecrets', () => {
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 			}),
 		).not.toThrow();
@@ -347,7 +341,6 @@ describe('assertProductionSecrets', () => {
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 			}),
 		).not.toThrow();
@@ -363,7 +356,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'true',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
@@ -384,7 +376,6 @@ describe('assertProductionSecrets', () => {
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
@@ -1040,7 +1031,7 @@ describe('production feature and token checks', () => {
 	test('MFA requires a keyring, and an application without it needs none', () => {
 		for (const env of [base, { ...base, APP_ENV: 'local' }]) {
 			expect(() => assertProductionSecrets(env, { mfa: true })).toThrow(
-				'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
+				'Set KMS_ENCRYPTION_KEYRING when encryptEmail, outbound webhooks, or MFA is enabled.',
 			);
 			expect(() => assertProductionSecrets(env, { mfa: false })).not.toThrow();
 		}
@@ -1357,7 +1348,7 @@ describe('one production error for every problem', () => {
 			[
 				'Production startup blocked by 2 problems; fix them all before restarting:',
 				'  - Missing required settings: DATABASE_URL, TOKEN_HASH_PEPPER, CSRF_SECRET, QUEUE_DRIVER, CACHE_DRIVER, MAIL_DRIVER, STORAGE_DRIVER, APP_URL. Set them in .env (see .env.example) or the environment.',
-				'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
+				'  - Set KMS_ENCRYPTION_KEYRING when encryptEmail, outbound webhooks, or MFA is enabled.',
 			].join('\n'),
 		);
 	});
@@ -1512,7 +1503,6 @@ test('production secrets check validates each workspace OIDC connection using th
 				APP_ENV: 'production',
 				APP_URL: 'https://app.example.test',
 				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
 				FRONTEND_MODE: 'api',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 7: { oidc, required: true } }),

@@ -1,17 +1,16 @@
 import { expect, test } from 'bun:test';
 
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { generateTotp } from '#core/security/totp';
 
+import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-test('interleaved crypto owners retain keyrings and feature flags and reject plaintext MFA', () => {
+test('interleaved crypto owners retain keyrings and reject plaintext MFA', () => {
 	const firstEnv = {
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32)),
-		FEATURE_FIELD_ENCRYPTION: 'true',
 		APP_ENV: 'production',
 	};
 
@@ -22,13 +21,12 @@ test('interleaved crypto owners retain keyrings and feature flags and reject pla
 			lookupKey: '33'.repeat(32),
 			version: 2,
 		}),
-		FEATURE_FIELD_ENCRYPTION: 'true',
 		APP_ENV: 'test',
 	};
 
-	const first = createFieldEncryptionCodec(firstEnv);
+	const first = emailCipher(firstEnv);
 
-	const second = createFieldEncryptionCodec(secondEnv);
+	const second = emailCipher(secondEnv);
 
 	const firstMfa = createMfaSecretCodec(firstEnv);
 
@@ -43,7 +41,6 @@ test('interleaved crypto owners retain keyrings and feature flags and reject pla
 	const developmentMfa = createMfaSecretCodec({ APP_ENV: 'test' }, { required: false });
 
 	firstEnv.KMS_ENCRYPTION_KEYRING = 'invalid';
-	firstEnv.FEATURE_FIELD_ENCRYPTION = 'false';
 	secondEnv.KMS_ENCRYPTION_KEYRING = 'invalid';
 	plaintextPolicy.APP_ENV = 'test';
 	for (const [fields, secrets, prefix] of [
@@ -60,7 +57,7 @@ test('interleaved crypto owners retain keyrings and feature flags and reject pla
 
 	expect(() => productionMfa.revealMfaSecret('plaintext-secret')).toThrow('must be encrypted');
 	expect(() => developmentMfa.revealMfaSecret('plaintext-secret')).toThrow('must be encrypted');
-	expect(() => createFieldEncryptionCodec(firstEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
+	expect(() => emailCipher(firstEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 	expect(() => createMfaSecretCodec(secondEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 });
 

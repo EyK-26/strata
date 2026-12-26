@@ -15,7 +15,6 @@ import {
 } from '#core/auth/saml/samlServiceProvider';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import {
@@ -105,6 +104,11 @@ type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification'> &
 		/** Authenticator codes and recovery codes. On unless `false`. */
 		readonly mfa?: boolean;
 		readonly passkeys?: boolean;
+		/**
+		 * Store account addresses encrypted, with `KMS_ENCRYPTION_KEYRING`. Off unless `true`;
+		 * a database with accounts is converted by `strata encryption:rotate`.
+		 */
+		readonly encryptEmail?: boolean;
 		readonly workspaceGrants?: WorkspaceGrants;
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 		/** HTTP Authorization scheme for opaque API tokens; defaults to Bearer. */
@@ -116,6 +120,7 @@ export type AccountCapabilityFlags = Readonly<{
 	token?: boolean;
 	mfa?: boolean;
 	passkeys?: boolean;
+	encryptEmail?: boolean;
 	registration?: boolean;
 	github?: boolean;
 	oidc?: boolean;
@@ -416,9 +421,9 @@ export function createAccountServices(
 
 	const mfaSecrets = createMfaSecretCodec(env, { required: accounts.schema.mfa });
 
-	// One codec and one token pepper for every account read and write; refuses encryption
-	// without a lookup column and a store without a pepper.
-	const store = accounts.bindAccounts(createFieldEncryptionCodec(env), config.tokenPepper);
+	// One keyring and one token pepper for every account read and write; refuses encryption
+	// without a keyring and a store without a pepper.
+	const store = accounts.bindAccounts(env, config.tokenPepper);
 
 	// Checked at composition by the runtime configuration when cookie sessions are selected.
 	const sessionSecret = authConfig.cookie ? (snapshot.sessionSecret ?? '') : '';
@@ -436,7 +441,8 @@ export function createAccountServices(
 			maxAgeSeconds: config.sessionCookie.maxAgeSeconds,
 			mapUser: (user) => ({
 				id: user.id,
-				// A row without a name falls back to its stored email, which may be ciphertext.
+				// The session reads the row with SQL, so the address is in its stored form, and a
+				// row without a name falls back to it.
 				name: user.name === user.email ? store.revealEmail(user.email) : user.name,
 				email: store.revealEmail(user.email),
 				authVersion: user.auth_version,
@@ -655,6 +661,7 @@ function capabilityFlags(
 		token: config.token,
 		mfa: accounts.schema.mfa,
 		passkeys: accounts.schema.passkeys,
+		encryptEmail: accounts.encryptEmail,
 		registration: config.registration === true,
 		github: config.github === true,
 		oidc: config.oidc === true,

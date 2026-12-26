@@ -17,6 +17,21 @@ function applicationSpecifier(directory = '.'): string {
 	return path.startsWith('.') ? path : `./${path}`;
 }
 
+/** Turn on `encryptEmail` in a generated application's auth configuration. */
+async function encryptAccountEmails(root: string): Promise<void> {
+	const path = join(root, 'src/config/auth.ts');
+
+	const source = await Bun.file(path).text();
+
+	const enabled = source.replace('encryptEmail: false,', 'encryptEmail: true,');
+
+	if (enabled === source) {
+		throw new Error('The generated auth configuration does not declare encryptEmail: false.');
+	}
+
+	await Bun.write(path, enabled);
+}
+
 /** A boot, with the listener, the observers and the extra services a test gives it. */
 type GeneratedBootOptions<M extends BootMode> = ApplicationBootOptions<M> &
 	Pick<BootstrapOptions, 'server' | 'onConstructed' | 'services'>;
@@ -41,4 +56,4 @@ async function loadGeneratedApp(root: string) {
 	return { ...application, ...(definition.auth && framework.accountsOf(definition)), boot };
 }
 
-export { APPLICATION_ENTRY, applicationSpecifier, loadGeneratedApp };
+export { APPLICATION_ENTRY, applicationSpecifier, encryptAccountEmails, loadGeneratedApp };

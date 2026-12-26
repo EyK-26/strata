@@ -20,7 +20,7 @@ export function fieldEncryptionKeyringContract(options: FieldEncryptionKeyringOp
 
 	const plaintext: string = ring.decrypt(encrypted, 'email');
 
-	const lookup: string = ring.lookup(plaintext);
+	const lookup: string = ring.lookup(plaintext, 'email');
 
 	// @ts-expect-error Purpose must be explicit for authenticated field separation.
 	ring.encrypt('example');

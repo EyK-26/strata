@@ -13,7 +13,6 @@ import type {
 	ScopedPolicy,
 	SelectedSession,
 } from '#core/contracts/persistence';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
 import type { Model } from '#core/database/model';
 import type { MailMessage } from '#core/mail/mailer';
@@ -24,7 +23,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import { loadGeneratedApp } from '../../../scripts/generated-app';
+import { encryptAccountEmails, loadGeneratedApp } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
@@ -73,10 +72,10 @@ async function accountEmails(
 ): Promise<(email: string) => { email: string; email_lookup: string }> {
 	const { accounts } = await loadGeneratedApp(app);
 
-	const emails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+	const emails = accounts.bindEmails(process.env);
 
 	return (email) => {
-		const columns: unknown = emails.emailColumns(email);
+		const columns: unknown = emails.storedEmailColumns(email);
 
 		if (
 			!columns ||
@@ -1028,6 +1027,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated RLS invitations reveal no account and admit only the invited email',
 	async () =>
 		withApp('rls', async (app, db) => {
+			await encryptAccountEmails(app);
+
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const emailColumns = await accountEmails(app);

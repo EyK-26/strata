@@ -64,7 +64,6 @@ for (const [tenancy, transport, frontend] of [
 						WORK_TRACKER_TRANSPORT: transport,
 						WORK_TRACKER_TENANCY: tenancy,
 						KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-						FEATURE_FIELD_ENCRYPTION: 'false',
 					},
 					stdout: 'pipe',
 					stderr: 'pipe',

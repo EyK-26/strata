@@ -505,13 +505,11 @@ test('a recipient with an id and an address needs no routing, and its record may
 				return input as unknown as Record<string, unknown>;
 			},
 		},
-		{},
-		(email) => email.replace('sealed:', ''),
 	);
 
 	await dispatcher.send({ id: 3, email: 'plain@example.test' }, new WelcomeNotification());
 	await dispatcher.send(
-		{ id: '4', get: (_key: 'email') => 'sealed:record@example.test' },
+		{ id: '4', get: (_key: 'email') => 'record@example.test' },
 		new WelcomeNotification(),
 	);
 

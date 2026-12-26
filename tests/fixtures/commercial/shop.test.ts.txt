@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
 import { hashPassword } from '#core/auth/password';
 import { passwordConfirmCookieName } from '#core/auth/passwordConfirmCookie';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createBunSqlPool } from '#core/database/bunSql';
 import {
 	createSchedulerLeaseStore,
@@ -89,7 +88,7 @@ test('workspace storefront and account recovery', async () => {
 		const [workspace] = await db`INSERT INTO tenant(slug) VALUES('other') RETURNING id`;
 		assert.equal(workspace.id, 2);
 		// Write account emails through the account services, which set users.email_lookup.
-		const { emailColumns } = accountsOf(application).accounts.bindEmails(createFieldEncryptionCodec(environment));
+		const { storedEmailColumns: emailColumns } = accountsOf(application).accounts.bindEmails(environment);
 		for (const [id, name, address, tenantId] of [
 			[1, 'Administrator', administrator, 1],
 			[2, 'Buyer', buyer, 1],

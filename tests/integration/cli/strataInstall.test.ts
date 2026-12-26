@@ -246,9 +246,9 @@ export function names(url: UrlFor) {
 			'.env',
 			'.env.example',
 			'src/app.ts',
-			'src/db/migrations/0004_scim_schema.ts',
-			'src/db/migrations/0005_billing_schema.ts',
-			'src/db/migrations/0006_webhooks_schema.ts',
+			'src/db/migrations/0003_scim_schema.ts',
+			'src/db/migrations/0004_billing_schema.ts',
+			'src/db/migrations/0005_webhooks_schema.ts',
 		];
 
 		const first = await Promise.all(installed.map(read));

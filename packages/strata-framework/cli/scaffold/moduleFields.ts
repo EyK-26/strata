@@ -54,6 +54,17 @@ function applyModuleFields(
 		);
 	}
 
+	// A cached response would keep what the columns hold encrypted.
+	if (fields.some((spec) => spec.type === 'encrypted')) {
+		files.set(
+			'routes.ts',
+			(files.get('routes.ts') ?? '').replace(
+				/\n {6}index: \{ cache: \{ tags: \[[^\]]*\] \} \},/,
+				'',
+			),
+		);
+	}
+
 	const presented = presenterFields(fields);
 
 	const resources = (files.get('resources.ts') ?? '').replace(NAME_ENTRY, () => presented.entries);

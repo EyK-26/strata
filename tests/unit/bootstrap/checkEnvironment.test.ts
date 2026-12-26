@@ -8,6 +8,7 @@ import { secretsCheckCommand } from '#cli/commands/secretsCheck';
 import * as loader from '#cli/loadApplication';
 import { EnvValidationError } from '#core/config/envSchema';
 import { createServiceToken } from '#core/contracts/token';
+import { defineModel, encrypted, field } from '#core/database/model';
 
 import type { ComposedApplication } from '../../../src/bootstrap/application';
 import type {
@@ -19,6 +20,7 @@ import { loadApplicationConfig } from '../../../src/bootstrap/application/config
 import { createGuestServices, defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { redacted } from '../../../src/bootstrap/bootRefusal';
 import { resolveDatabaseOptions } from '../../../src/bootstrap/databaseCommands.ts';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const runtimeUrl =
 	'postgresql://runtime:check-environment-secret-of-sufficient-length@127.0.0.1:1/check';
@@ -596,4 +598,23 @@ test('a boot failure that aggregates errors keeps no URL password in any of them
 
 	expect(inner?.message).toContain('[redacted]');
 	expect(inner?.message).not.toContain('hunter22');
+});
+
+test('a model with encrypted columns asks for the keyring without a boot', async () => {
+	class Guest extends defineModel({
+		table: 'guests',
+		fields: { id: field.number(), passport: encrypted() },
+	}) {}
+
+	const app = composeDefinition(definition({ register: { models: [Guest] } }));
+
+	const keyring = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
+
+	await expect(app.checkModelKeys({ APP_ENV: 'local' })).rejects.toThrow(
+		'Set KMS_ENCRYPTION_KEYRING: the Guest model declares encrypted columns.',
+	);
+	await expect(app.checkModelKeys({ APP_ENV: 'local', ...keyring })).resolves.toBeUndefined();
+	await expect(
+		composeDefinition(definition()).checkModelKeys({ APP_ENV: 'local' }),
+	).resolves.toBeUndefined();
 });

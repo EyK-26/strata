@@ -44,8 +44,10 @@ export async function transformWrite<R extends object, K extends keyof R & strin
 	assertWriteData(values);
 	const hook = getBindingPorts(binding).hooks?.transformWrite;
 
+	const cipher = binding.table.cipher;
+
 	if (!hook) {
-		return values;
+		return cipher ? cipher.seal(values) : values;
 	}
 
 	const action =
@@ -59,7 +61,7 @@ export async function transformWrite<R extends object, K extends keyof R & strin
 
 	assertWriteData(transformed);
 
-	return transformed;
+	return cipher ? cipher.seal(transformed) : transformed;
 }
 
 export function hydrateRow<R extends object, K extends keyof R & string>(
@@ -68,6 +70,12 @@ export function hydrateRow<R extends object, K extends keyof R & string>(
 	ownerAlias?: string,
 ): R {
 	const hook = getBindingPorts(binding).hooks?.hydrateRow;
+
+	const cipher = binding.table.cipher;
+
+	if (cipher) {
+		row = cipher.open(row);
+	}
 
 	if (!hook) {
 		return row;

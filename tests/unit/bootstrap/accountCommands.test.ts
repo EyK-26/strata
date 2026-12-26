@@ -8,7 +8,6 @@ import {
 	createWorkspace,
 	provisionInitialAdmin,
 	resetAccountMfa,
-	rotateAccountEncryption,
 } from '../../../src/bootstrap/accountCommands.ts';
 import { defineAccountDirectory } from '../../../src/bootstrap/auth/accountDirectory.ts';
 import { verifyPassword } from '../../../src/core/auth/password.ts';
@@ -54,6 +53,7 @@ class AuthOneTimeToken extends defineModel({
 function directory(options: {
 	rls: boolean;
 	emailLookup?: boolean;
+	encryptEmail?: boolean;
 	mfa?: boolean;
 	passkeys?: boolean;
 	tenantColumn?: boolean;
@@ -148,7 +148,7 @@ test('MFA recovery uses the operations role and discards the old credential epoc
 	await resetAccountMfa(
 		{
 			accounts: directory({ rls: true, emailLookup: true, mfa: true }),
-			environment: { APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' },
+			environment: { APP_ENV: 'local' },
 			boot: fixture.boot,
 		},
 		' Recover@Example.Test ',
@@ -163,7 +163,7 @@ test('MFA recovery uses the operations role and discards the old credential epoc
 
 const admin = { email: ' Admin@Example.TEST ', name: 'Admin', password: 'Provision!Password123' };
 
-const plaintext = { APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' };
+const plaintext = { APP_ENV: 'local' };
 
 describe('initial admin provisioning', () => {
 	test.each([{ APP_ENV: 'staging' }, { APP_ENV: 'local', NODE_ENV: 'production' }])(
@@ -240,7 +240,11 @@ describe('initial admin provisioning', () => {
 		const environment = { APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
 		await provisionInitialAdmin(
-			{ accounts: directory({ rls: true, emailLookup: true }), environment, boot: fake.boot },
+			{
+				accounts: directory({ rls: true, emailLookup: true, encryptEmail: true }),
+				environment,
+				boot: fake.boot,
+			},
 			{ ...admin, tenantId: 4 },
 		);
 
@@ -250,14 +254,14 @@ describe('initial admin provisioning', () => {
 		expect(texts[2]).toBe('SELECT id FROM users WHERE email_lookup = $1');
 		expect(texts[3]).toBe('SELECT id FROM tenant WHERE id = $1');
 		expect(texts[4]).toBe(
-			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+			'INSERT INTO users (name, email, password, is_admin, tenant_id, email_lookup) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
 		);
 		expect(texts[5]).toContain(
 			'INSERT INTO workspace_memberships (tenant_id, user_id, role, status)',
 		);
-		const [, email, lookup] = fake.statements[4]?.params ?? [];
+		const [, email, , , , lookup] = fake.statements[4]?.params ?? [];
 
-		// Field encryption is on by default with a keyring: the stored email is ciphertext.
+		// With encryptEmail the stored email is ciphertext.
 		expect(email).not.toBe('admin@example.test');
 		expect(fake.statements[2]?.params).toEqual([lookup]);
 		expect(fake.statements[5]?.params).toEqual([4, 1]);
@@ -303,72 +307,6 @@ describe('initial admin provisioning', () => {
 			'RLS initial-admin provisioning requires OPERATIONS_DATABASE_URL with a separately validated operations role.',
 		);
 		expect(fake.statements).toEqual([]);
-		expect(fake.disposed()).toBe(1);
-	});
-});
-
-describe('account encryption rotation', () => {
-	const keyed = { APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
-
-	test('needs a keyring before booting', async () => {
-		const fake = fakeBoot({});
-
-		await expect(
-			rotateAccountEncryption({
-				accounts: directory({ rls: false, emailLookup: true, mfa: true }),
-				environment: { APP_ENV: 'local' },
-				boot: fake.boot,
-			}),
-		).rejects.toThrow('encryption:rotate needs KMS_ENCRYPTION_KEYRING.');
-		expect(fake.booted).toEqual([]);
-	});
-
-	test('has nothing to rotate when no account field is encrypted', async () => {
-		for (const [accounts, environment] of [
-			[directory({ rls: false }), keyed],
-			[
-				directory({ rls: false, emailLookup: true }),
-				{ ...keyed, FEATURE_FIELD_ENCRYPTION: 'false' },
-			],
-		] as const) {
-			const fake = fakeBoot({});
-
-			expect(
-				await rotateAccountEncryption({ accounts, environment, boot: fake.boot }),
-			).toBeUndefined();
-			expect(fake.booted).toEqual([]);
-		}
-	});
-
-	test('with tenancy and no operations authority it refuses and disposes the boot', async () => {
-		const fake = fakeBoot({}, { operations: false });
-
-		await expect(
-			rotateAccountEncryption({
-				accounts: directory({ rls: true, mfa: true }),
-				environment: keyed,
-				boot: fake.boot,
-			}),
-		).rejects.toThrow('RLS encryption rotation requires OPERATIONS_DATABASE_URL');
-		expect(fake.booted).toHaveLength(1);
-		expect(fake.disposed()).toBe(1);
-	});
-
-	test('a failed account batch reports fresh-run recovery and preserves the underlying error', async () => {
-		const fake = fakeBoot({});
-
-		await expect(
-			rotateAccountEncryption({
-				accounts: directory({ rls: false, mfa: true }),
-				environment: keyed,
-				boot: fake.boot,
-			}),
-		).rejects.toMatchObject({
-			message: expect.stringContaining('rerun bun strata encryption:rotate to start a fresh pass'),
-			cause: expect.objectContaining({
-				message: 'Encryption rotation batch failed; resume using its persisted checkpoint.',
-			}),
-		});
 		expect(fake.disposed()).toBe(1);
 	});
 });

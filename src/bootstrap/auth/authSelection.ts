@@ -12,7 +12,7 @@ export const SWITCHABLE = ['registration', 'github', 'oidc', 'saml', 'scim'] as 
 export type SwitchableCapability = (typeof SWITCHABLE)[number];
 
 /** Capabilities the account schema and directory are built from: fixed in code. */
-const FIXED = ['mfa', 'emailVerification', 'passkeys'] as const;
+const FIXED = ['mfa', 'emailVerification', 'passkeys', 'encryptEmail'] as const;
 
 const GUARDS = ['api', 'session'];
 

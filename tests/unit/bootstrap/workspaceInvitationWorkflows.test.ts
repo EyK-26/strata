@@ -6,13 +6,13 @@ import {
 	listWorkspaceInvitations,
 	parseWorkspaceChange,
 } from '#bootstrap/membershipService';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { appLogger } from '#core/logging/logger';
 import type { MailMessage } from '#core/mail/mailer';
 
 import type { AccountRequestPorts } from '../../../src/bootstrap/auth/accountFlows';
 import { createAccountProfile } from '../../../src/bootstrap/auth/accountProfile';
 import { createWorkspaceOrigin } from '../../../src/bootstrap/workspaceOrigin';
+import { emailCipher } from '../../helpers/emailCipher';
 
 const actor = {
 	id: 1,
@@ -27,7 +27,7 @@ type Profile = Parameters<typeof createAccountProfile>;
 function workflows(
 	rows: { sent?: unknown[]; listed?: unknown[] } = {},
 	failures: { send?: Error; delay?: Error } = {},
-	codec?: ReturnType<typeof createFieldEncryptionCodec>,
+	codec?: ReturnType<typeof emailCipher>,
 ) {
 	const delayed: unknown[] = [];
 
@@ -85,7 +85,7 @@ function workflows(
 		},
 		accounts: {
 			emailIdentifier: (email: string) => `lookup:${email}`,
-			emailColumns: (email: string) => ({ email: `stored:${email}` }),
+			storedEmailColumns: (email: string) => ({ email: `stored:${email}` }),
 			revealEmail: (email: string) => {
 				if (email.startsWith('unreadable:')) {
 					throw new Error('Unknown key.');
@@ -317,7 +317,7 @@ function keys(change: Record<string, string> = {}) {
 	};
 }
 
-const written = createFieldEncryptionCodec(keys());
+const written = emailCipher(keys());
 
 const otherKeyring = (overrides: object) =>
 	keys({
@@ -333,12 +333,6 @@ test.each([
 		otherKeyring({ activeKeyId: 'second', encryptionKeys: keyId('second') }),
 		null,
 	],
-	['no keyring', {}, null],
-	[
-		'field encryption switched off',
-		keys({ FEATURE_FIELD_ENCRYPTION: 'false' }),
-		'new@example.test',
-	],
 	[
 		'another lookup key',
 		otherKeyring({ lookupKey: Buffer.alloc(32, 'other').toString('base64') }),
@@ -352,7 +346,7 @@ test.each([
 	const flows = workflows(
 		{ listed: [{ id: 'first', email: stored, role: 'member', created_at: at, expires_at: at }] },
 		{},
-		createFieldEncryptionCodec(environment),
+		emailCipher(environment),
 	);
 
 	const warn = spyOn(appLogger, 'warn');

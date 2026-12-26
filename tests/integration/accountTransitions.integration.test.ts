@@ -13,6 +13,7 @@ import { runWithAuthContext } from '#core/auth/authContext';
 import { verifyPassword } from '#core/auth/password';
 import { hashApiToken } from '#core/auth/tokenHash';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { PersistenceError } from '#core/database/errors';
 import { defineModel, field } from '#core/database/model';
 import {
@@ -61,6 +62,7 @@ const login = { name: 'Test Account', email, password };
 const request = new Request(app);
 
 const directory = {
+	encryptEmail: true,
 	model: ProfileUser,
 	tokenModel: ApiToken,
 	oneTimeTokenModel: AuthOneTimeToken,
@@ -71,6 +73,10 @@ const directory = {
 } as const;
 
 const accounts = defineAccountDirectory(directory);
+
+const plainAccounts = defineAccountDirectory({ ...directory, encryptEmail: false });
+
+const keys = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
 const tokenConfig = {
 	users: true,
@@ -96,6 +102,7 @@ type Fixture = ReturnType<typeof accountFixture>;
 function accountFixture(
 	admin: SQL,
 	owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>,
+	encryptEmail: boolean,
 ) {
 	const invoke = createPersistenceInvocation(owner.application, 'main');
 
@@ -129,7 +136,7 @@ function accountFixture(
 			OIDC_CLIENT_ID: 'fixture-client',
 			OIDC_CLIENT_SECRET: secret,
 			OIDC_REDIRECT_URI: `${app}/auth/oidc/callback`,
-			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+			...keys,
 			API_TOKEN_DEFAULT_EXPIRY_DAYS: '7',
 		},
 		production: false,
@@ -193,9 +200,11 @@ function accountFixture(
 		);
 	}
 
-	const tokens = createAccountServices(options, tokenConfig, accounts);
+	const selected = encryptEmail ? accounts : plainAccounts;
 
-	const browser = createAccountServices(options, browserConfig, accounts);
+	const tokens = createAccountServices(options, tokenConfig, selected);
+
+	const browser = createAccountServices(options, browserConfig, selected);
 
 	const single = createAccountServices(
 		options,
@@ -204,7 +213,7 @@ function accountFixture(
 			tenantTable: false,
 			workspaceGrants: undefined,
 		},
-		defineAccountDirectory({ ...directory, rls: false }),
+		defineAccountDirectory({ ...directory, encryptEmail, rls: false }),
 	);
 
 	async function register(address = email) {
@@ -272,7 +281,7 @@ function accountFixture(
 	};
 }
 
-async function withAccounts(work: (fixture: Fixture) => Promise<void>) {
+async function withAccounts(work: (fixture: Fixture) => Promise<void>, encryptEmail = true) {
 	await withIsolatedPostgres(async (database) => {
 		const admin = new SQL(postgresUrlOptions(database.url));
 
@@ -292,10 +301,17 @@ async function withAccounts(work: (fixture: Fixture) => Promise<void>) {
 				default: 'main',
 				connections: { main: { url: target.href } },
 				models: [ProfileUser, ApiToken, AuthOneTimeToken],
+				accountEmails: {
+					model: ProfileUser,
+					encrypted: encryptEmail,
+					where: (email) =>
+						(encryptEmail ? accounts : plainAccounts).bindEmails(keys).emailWhere(email),
+				},
+				fieldKeys: () => resolveFieldEncryptionKeyring(keys)?.keyring,
 			});
 
 			try {
-				await work(accountFixture(admin, owner));
+				await work(accountFixture(admin, owner, encryptEmail));
 			} finally {
 				await owner.close();
 			}
@@ -598,7 +614,7 @@ test('email and password changes require current proof and retire only the affec
 		});
 		const stored = await account(user.id);
 
-		const newColumns = tokens.accounts.emailColumns(changedEmail);
+		const newColumns = tokens.accounts.storedEmailColumns(changedEmail);
 
 		expect(stored).toMatchObject({
 			email_lookup: newColumns.email_lookup,
@@ -1109,3 +1125,22 @@ test('enterprise provisioning propagates database failures without creating a pa
 		expect(events).toEqual([{ event: 'auth.login', outcome: 'success', mechanism: 'oidc' }]);
 	});
 }, 30_000);
+
+test('an email change keeps the lookup of a plain address in step', async () => {
+	await withAccounts(async ({ run, register, tokens, account }) => {
+		const user = await register();
+
+		expect(
+			await run((ports) =>
+				tokens.workflows.changeEmail(ports, request, user, {
+					currentPassword: password,
+					newEmail: ' MOVED@example.test ',
+				}),
+			),
+		).toEqual({ status: 'changed' });
+		expect(await account(user.id)).toMatchObject({
+			email: 'moved@example.test',
+			email_lookup: 'moved@example.test',
+		});
+	}, false);
+});

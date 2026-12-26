@@ -12,12 +12,14 @@ import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.t
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
-import { loadGeneratedApp } from './generated-app.ts';
+import { encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
 
 const tenancy = process.argv[2];
 
 assert.ok(tenancy === 'rls');
 const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc'], { sources: true });
+
+await encryptAccountEmails(fixture.app);
 
 const failures: unknown[] = [];
 
@@ -275,7 +277,6 @@ try {
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-oidc-pepper',
-		FEATURE_FIELD_ENCRYPTION: 'true',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',
@@ -486,14 +487,10 @@ try {
 
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
-	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('#core/crypto/fieldEncryption')
-	)) as typeof import('#core/crypto/fieldEncryption');
-
 	const { accounts } = await loadGeneratedApp(fixture.app);
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
-	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+	const accountEmails = accounts.bindEmails(process.env);
 
 	const binding = enterpriseIdentityBinding(
 		tenant.id,
@@ -560,7 +557,13 @@ try {
 			.first();
 
 		assert.ok(jit);
-		assert.match(String(jit.get('email')), /^enc:v2:/, 'JIT provisioning encrypts the email.');
+		assert.equal(jit.get('email'), 'new.q01@example.test');
+		const [stored] = await selected.execute<{ email: string }>({
+			text: 'SELECT email FROM users WHERE id = $1',
+			params: [newId],
+		});
+
+		assert.match(String(stored?.email), /^enc:v2:/, 'JIT provisioning encrypts the email.');
 		assert.equal(jit.get('id'), newId);
 		assert.equal(jit.get('tenant_id'), tenant.id);
 		const user = await users.where({ id: demoId, tenant_id: tenant.id }).first();

@@ -22,27 +22,24 @@ type WhereNode<TEntity extends object> =
 			};
 	  };
 
-/** Whether any predicate reads one of these columns. */
-export function filtersColumn<TEntity extends object>(
+/** The columns the predicates read; a correlated subquery reads its own. */
+export function filteredColumns<TEntity extends object>(
 	nodes: readonly WhereNode<TEntity>[],
-	names: readonly string[],
-): boolean {
-	return nodes.some((node) => {
+): string[] {
+	return nodes.flatMap((node): readonly string[] => {
 		if ('group' in node) {
-			return filtersColumn(node.group, names);
+			return filteredColumns(node.group);
 		}
 
 		if ('where' in node) {
-			return Object.keys(node.where).some((column) => names.includes(column));
+			return Object.keys(node.where);
 		}
 
 		if ('exists' in node) {
-			return false;
+			return [];
 		}
 
-		const { columns } = 'fullText' in node ? node.fullText : node.compareRow;
-
-		return columns.some((column) => names.includes(column));
+		return 'fullText' in node ? node.fullText.columns : node.compareRow.columns;
 	});
 }
 

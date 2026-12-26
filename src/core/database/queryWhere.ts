@@ -653,11 +653,18 @@ function buildQueryWhereClause<TEntity extends object>(
 	whereNodes: readonly WhereNode<TEntity>[] = [],
 	params: unknown[] = [],
 ): { clause: string; params: unknown[] } {
+	// The whole options of the statement arrive here, whatever this function reads of them.
+	table.cipher?.check(options);
+
+	const filters = table.cipher
+		? table.cipher.filters(options.where, whereNodes)
+		: { where: options.where, whereNodes };
+
 	const { clause, params: whereParams } = buildAdvancedWhereClause(
 		dialect,
 		table.name,
-		options.where,
-		whereNodes,
+		filters.where,
+		filters.whereNodes,
 		params,
 	);
 

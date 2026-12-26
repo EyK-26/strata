@@ -26,6 +26,7 @@ export default defineAuth({
 | `passkeys`                         | `false`       | [Passkeys](passkeys.md).                             |
 | `github`, `oidc`, `saml`           | `false`       | [Single sign-on](single-sign-on.md).                 |
 | `scim`                             | `false`       | [SCIM](scim.md).                                     |
+| `encryptEmail`                     | `false`       | [Encrypted](encryption.md) account addresses.        |
 | `workspaceGrants`, `roleAbilities` |               | [Abilities](authorization.md#abilities).             |
 | `apiTokenScheme`                   | `Bearer`      | The `Authorization` scheme of API tokens.            |
 

@@ -1,17 +1,8 @@
 import { revokeUserSessions } from '#core/auth/oneTimeToken';
 import { hashPassword } from '#core/auth/password';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import {
-	createFieldEncryptionCodec,
-	resolveFieldEncryptionKeyring,
-} from '#core/crypto/fieldEncryption';
-import {
-	type FieldEncryptionRotationOptions,
-	runFieldEncryptionRotationBatch,
-} from '#core/crypto/fieldEncryptionRotation';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { buildOtpauthUrl, generateTotpSecret } from '#core/security/totp';
 
@@ -111,21 +102,18 @@ async function provisionInitialAdmin(
 	// Hash before acquiring the database claim; only the official auth helper owns crypto.
 	const passwordHash = await hashPassword(input.password);
 
-	// The stored email follows FEATURE_FIELD_ENCRYPTION like every other account write.
-	const columns = accounts
-		.bindEmails(createFieldEncryptionCodec(environment))
-		.emailColumns(input.email);
+	const emails = accounts.bindEmails(environment);
 
-	const lookup: readonly [string, string] = columns.email_lookup
-		? ['email_lookup', columns.email_lookup]
-		: ['email', columns.email];
+	const lookup: readonly [string, unknown][] = Object.entries(emails.emailWhere(input.email));
+
+	const [[lookupColumn, lookupValue] = ['email', input.email]] = lookup;
 
 	// With tenancy the operator names the tenant; a tenant column without it is the home tenant.
 	const tenantId = accounts.rls ? input.tenantId : accounts.schema.tenantColumn ? 1 : undefined;
 
 	const values: [string, unknown][] = [
 		['name', input.name],
-		...Object.entries(columns),
+		...Object.entries(emails.emailColumns(input.email)),
 		['password', passwordHash],
 		['is_admin', true],
 	];
@@ -147,7 +135,8 @@ async function provisionInitialAdmin(
 			// The singleton primary key serializes bootstrap commands across all tenants/processes.
 			const [claim] = await db.execute<{ id: number }>({
 				text: 'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1) ON CONFLICT (id) DO NOTHING RETURNING id',
-				params: [columns.email],
+				// The claim records which address took it, as it is looked up.
+				params: [lookupValue],
 			});
 
 			if (!claim) {
@@ -168,8 +157,8 @@ async function provisionInitialAdmin(
 			if (
 				(
 					await db.execute({
-						text: `SELECT id FROM users WHERE ${lookup[0]} = $1`,
-						params: [lookup[1]],
+						text: `SELECT id FROM users WHERE ${lookupColumn} = $1`,
+						params: [lookupValue],
 					})
 				).length
 			) {
@@ -184,9 +173,11 @@ async function provisionInitialAdmin(
 				throw new InitialAdminRefusal('missingWorkspace');
 			}
 
+			const stored = Object.entries(emails.storedColumns(Object.fromEntries(values)));
+
 			const [created] = await db.execute<{ id: number }>({
-				text: `INSERT INTO users (${values.map(([column]) => column).join(', ')}) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id`,
-				params: values.map(([, value]) => value),
+				text: `INSERT INTO users (${stored.map(([column]) => column).join(', ')}) VALUES (${stored.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id`,
+				params: stored.map(([, value]) => value),
 			});
 
 			if (accounts.rls) {
@@ -243,7 +234,7 @@ async function resetAccountMfa(
 		throw new Error('This application has no MFA enrollment to reset.');
 	}
 
-	const lookup = accounts.bindEmails(createFieldEncryptionCodec(environment));
+	const lookup = accounts.bindEmails(environment);
 
 	const app = await boot();
 
@@ -281,110 +272,5 @@ async function resetAccountMfa(
 	}
 }
 
-type EncryptedUserColumns = {
-	id: number;
-	email: string;
-	email_lookup: string;
-	mfa_secret: string | null;
-};
-
-/** Only the encrypted account columns and their lookup; rotation reads and writes nothing else. */
-const encryptedUsers = defineTable<EncryptedUserColumns, 'id'>({
-	name: 'users',
-	primaryKey: 'id',
-	columns: ['id', 'email', 'email_lookup', 'mfa_secret'],
-});
-
-type RotatedFields = FieldEncryptionRotationOptions<EncryptedUserColumns, 'id'>['fields'];
-
-/**
- * Re-encrypt the account fields under the active key, then audit that every row reads under it.
- * Run it with every HTTP process, worker and command stopped, after deploying the keyring to all
- * of them. A rerun after a failure starts a new pass that skips current accounts. Returns the
- * number of rewritten accounts, or undefined when there is nothing to rotate.
- */
-async function rotateAccountEncryption({
-	accounts,
-	environment,
-	boot,
-}: AccountCommandOptions): Promise<number | undefined> {
-	const configured = resolveFieldEncryptionKeyring(environment);
-
-	if (!configured) {
-		throw new Error('encryption:rotate needs KMS_ENCRYPTION_KEYRING.');
-	}
-
-	const emailsEncrypted =
-		accounts.emailLookup && createFieldEncryptionCodec(environment).isFieldEncryptionEnabled();
-
-	const fields: RotatedFields = [
-		...(emailsEncrypted
-			? ([
-					{
-						column: 'email',
-						purpose: 'email',
-						lookupColumn: 'email_lookup',
-						plaintext: 'encrypt',
-					},
-				] as const)
-			: []),
-		...(accounts.schema.mfa ? ([{ column: 'mfa_secret', purpose: 'mfa' }] as const) : []),
-	];
-
-	if (fields.length === 0) {
-		return undefined;
-	}
-
-	const keyring = configured.keyring;
-
-	// Distinct per invocation; a rerun starts a fresh pass that skips rows already current.
-	const run = Date.now().toString(36);
-
-	const app = await boot();
-
-	try {
-		const invoke = commandInvocation(app, accounts.rls, 'encryption rotation');
-
-		let changed = 0;
-
-		for (const mode of ['rotate', 'audit'] as const) {
-			for (let completed = false; !completed;) {
-				const batch = await invoke(
-					{ kind: 'command', actor: { kind: 'system', policy: 'cli.encryption-rotation' } },
-					async ({ database }) => {
-						try {
-							return await runFieldEncryptionRotationBatch({
-								session: database,
-								tenantId: null,
-								table: encryptedUsers,
-								runId: `users-${mode}-${run}`,
-								scopeId: 'users',
-								maintenanceMode: true,
-								source: keyring,
-								target: keyring,
-								fields,
-								mode,
-								batchSize: 100,
-							});
-						} catch (error) {
-							throw new Error(
-								'Account encryption rotation batch failed. After resolving the failure, rerun bun strata encryption:rotate to start a fresh pass that skips current rows.',
-								{ cause: error },
-							);
-						}
-					},
-				);
-
-				changed += batch.changed;
-				completed = batch.completed;
-			}
-		}
-
-		return changed;
-	} finally {
-		await app.context.dispose();
-	}
-}
-
 export type { AccountCommandApp, InitialAdminInput };
-export { createWorkspace, provisionInitialAdmin, resetAccountMfa, rotateAccountEncryption };
+export { commandInvocation, createWorkspace, provisionInitialAdmin, resetAccountMfa };

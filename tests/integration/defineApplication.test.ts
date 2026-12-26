@@ -30,7 +30,6 @@ import {
 	type ServiceDeclaration,
 } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
 import { defineModel, field } from '#core/database/model';
 import { BadRequestError } from '#core/errors/http';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
@@ -932,16 +931,27 @@ test('a staging boot without a database URL refuses before provisioning', async 
 	};
 
 	// One error names every problem: the missing database URL and the missing keyring.
-	await expect(
-		app.boot({
-			environment: { ...environment, FEATURE_FIELD_ENCRYPTION: 'true' },
-			onConstructed,
-		}),
-	).rejects.toThrow(
+	const sealing = composeDefinition({
+		...definition,
+		database: () => runtime.connection,
+		auth: {
+			...definition.auth,
+			accounts: defineAccountDirectory({
+				model: class User {} as never,
+				oneTimeTokenModel: class AuthOneTimeToken {} as never,
+				rls: false,
+				emailLookup: true,
+				encryptEmail: true,
+			}),
+			capabilities: { encryptEmail: true },
+		},
+	});
+
+	await expect(sealing.boot({ environment, onConstructed })).rejects.toThrow(
 		[
 			'Production startup blocked by 2 problems; fix them all before restarting:',
 			'  - Missing required settings: DATABASE_URL. Set them in .env (see .env.example) or the environment.',
-			'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
+			'  - Set KMS_ENCRYPTION_KEYRING when encryptEmail, outbound webhooks, or MFA is enabled.',
 		].join('\n'),
 	);
 	await expect(app.boot({ environment, onConstructed })).rejects.toThrow(
@@ -3824,26 +3834,42 @@ test('account commands provision the first admin and rotate its email through a 
 	await connection.unsafe(
 		'CREATE TABLE initial_admin_provisioning (id INTEGER PRIMARY KEY, email TEXT)',
 	);
-	await createFieldEncryptionRotationMigration('rotation').up(connection as never);
 	const keys = { old: '11'.repeat(32), new: '22'.repeat(32) };
 
 	const keyring = (activeKeyId: 'old' | 'new') =>
 		JSON.stringify({ version: 2, activeKeyId, encryptionKeys: keys, lookupKey: 'f1'.repeat(32) });
 
+	class User extends defineModel({
+		table: 'users',
+		fields: {
+			id: field.number(),
+			name: field.string(),
+			email: field.string(),
+			email_lookup: field.string(),
+			password: field.string(),
+			is_admin: field.boolean(),
+		},
+	}) {}
+
 	const accounts = defineAccountDirectory({
-		model: class User {} as never,
+		model: User as never,
 		oneTimeTokenModel: class AuthOneTimeToken {} as never,
 		rls: false,
 		emailLookup: true,
+		encryptEmail: true,
 	});
 
+	const application = { ...definition, register: { models: [User] } };
+
 	// Without the claim table the application can rotate but never provisions an admin.
-	const rotationOnly = composeDefinition({ ...definition, auth: { ...definition.auth, accounts } });
+	const rotationOnly = composeDefinition({
+		...application,
+		auth: { ...definition.auth, accounts },
+	});
 
 	expect(rotationOnly.accountCommands?.provisionInitialAdmin).toBeUndefined();
-	expect(rotationOnly.accountCommands?.rotateEncryption).toBeFunction();
-	const { accountCommands } = composeDefinition({
-		...definition,
+	const { accountCommands, rotateEncryption } = composeDefinition({
+		...application,
 		auth: { ...definition.auth, accounts, initialAdmin: true },
 	});
 
@@ -3862,12 +3888,12 @@ test('account commands provision the first admin and rotate its email through a 
 
 	const rotated = { ...process.env, KMS_ENCRYPTION_KEYRING: keyring('new') };
 
-	expect(await accountCommands.rotateEncryption(rotated)).toBe(1);
+	expect(await rotateEncryption(rotated)).toBe(1);
 	const [current] = await connection.unsafe<{ email: string }[]>('SELECT email FROM users');
 
 	expect(current?.email).not.toBe(stored?.email);
 	// A rerun finds every row current and rewrites nothing.
-	expect(await accountCommands.rotateEncryption(rotated)).toBe(0);
+	expect(await rotateEncryption(rotated)).toBe(0);
 	// The one-time claim row refuses a second provisioning before it reads any account.
 	await expect(
 		accountCommands.provisionInitialAdmin(

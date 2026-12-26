@@ -330,3 +330,22 @@ test('a column the model leaves to the database is not reported as missing from 
 		[],
 	);
 });
+
+test('an encrypted field keeps its helper when the column changes nullability', () => {
+	for (const [declared, nullable, written] of [
+		[
+			'encrypted({ lookup: "title_lookup" })',
+			true,
+			'encrypted({ lookup: "title_lookup" }).nullable()',
+		],
+		['encrypted().nullable()', false, 'encrypted()'],
+	] as const) {
+		const rewritten = rewrite(
+			`{ id: field.number(), title: ${declared} }`,
+			[column('id', 'integer'), column('title', 'text', nullable)],
+			[id, { name: 'title', type: 'string', nullable: !nullable }],
+		);
+
+		expect(JSON.stringify(rewritten)).toContain(JSON.stringify(`title: ${written}`).slice(1, -1));
+	}
+});

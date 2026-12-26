@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'node:fs';
 import { chmodSync, existsSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -676,5 +677,21 @@ test('Docker instructions distinguish external Redis from a generated service', 
 		expect(redis).toBe(services.includes('redis'));
 		expect(readme.includes('Set `REDIS_PASSWORD` on the Compose service')).toBe(redis);
 		expect(readme.includes('an external Redis server')).toBe(!redis);
+	}
+});
+
+test('a failed generation whose cleanup also fails reports both errors', async () => {
+	const target = join(await tempDir(), 'app');
+
+	const refused = spyOn(fs, 'rmSync').mockImplementation(() => {
+		throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+	});
+
+	try {
+		expect(() => generateInto(target, ['--yes'], join(target, 'no-templates'))).toThrow(
+			'Starter generation and owned-output cleanup failed.',
+		);
+	} finally {
+		refused.mockRestore();
 	}
 });

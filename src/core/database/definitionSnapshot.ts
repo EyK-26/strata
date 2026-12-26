@@ -1,3 +1,4 @@
+import type { EncryptedColumn, EncryptedColumns } from './encryptedColumns';
 import type { TableDefinition } from './table';
 
 function fields(input: unknown): Record<string, unknown> {
@@ -61,6 +62,54 @@ function snapshotFields<T extends object>(input: T): T {
 	return fields(input) as T;
 }
 
+function isNormalizer(value: unknown): value is (value: string) => string {
+	return typeof value === 'function';
+}
+
+function snapshotEncrypted(
+	input: object,
+	columns: readonly unknown[],
+	primaryKey: string,
+): EncryptedColumns {
+	const declared = fields(input);
+
+	const taken = new Set<unknown>([primaryKey, ...Object.keys(declared)]);
+
+	return Object.freeze(
+		Object.fromEntries(
+			Object.entries(declared).map(([column, options]) => {
+				const { lookup, normalize, ...rest } = fields(options);
+
+				if (
+					Object.keys(rest).length > 0 ||
+					!columns.includes(column) ||
+					column === primaryKey ||
+					(normalize !== undefined && !isNormalizer(normalize))
+				) {
+					throw new TypeError(`Invalid encrypted column ${column}.`);
+				}
+
+				if (lookup !== undefined) {
+					if (typeof lookup !== 'string' || !columns.includes(lookup) || taken.has(lookup)) {
+						throw new TypeError(
+							`The lookup of ${column} must be a column of its own, not the key or another encrypted column.`,
+						);
+					}
+
+					taken.add(lookup);
+				}
+
+				const snapshot: EncryptedColumn = {
+					...(typeof lookup === 'string' ? { lookup } : {}),
+					...(isNormalizer(normalize) ? { normalize } : {}),
+				};
+
+				return [column, Object.freeze(snapshot)];
+			}),
+		),
+	);
+}
+
 // Only immutable snapshots produced here can skip metadata validation.
 const snapshots = new WeakSet<object>();
 
@@ -82,8 +131,12 @@ function snapshotTable<R, K extends keyof R & string>(
 		throw new TypeError('Invalid table columns.');
 	}
 
+	const encrypted =
+		v.encrypted === undefined ? undefined : snapshotEncrypted(v.encrypted, columns, v.primaryKey);
+
 	const snapshot = Object.freeze({
 		...v,
+		...(encrypted === undefined ? {} : { encrypted }),
 		columns: Object.freeze(columns),
 		...(v.defaultOrderBy === undefined
 			? {}

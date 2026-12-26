@@ -203,6 +203,7 @@ interface PhysicalTable {
 	readonly columns: readonly string[];
 	readonly defaultOrderBy?: unknown;
 	readonly softDeletes?: unknown;
+	readonly encrypted?: import('./encryptedColumns').EncryptedColumns;
 }
 
 interface AnyModelDefinition extends Omit<

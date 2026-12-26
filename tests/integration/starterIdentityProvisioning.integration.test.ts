@@ -8,11 +8,11 @@ import { SQL } from 'bun';
 
 import type { BootstrappedApp } from '#bootstrap/application';
 import { oidcAccessTokenHash } from '#core/auth/oauth/oidcIdToken';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
-import { loadGeneratedApp } from '../../scripts/generated-app';
+import { encryptAccountEmails, loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { postgresAdminTest } from '../helpers/infrastructure';
@@ -51,6 +51,8 @@ interface IdentityApp {
 	readonly events: SecurityEvent[];
 	/** Signs in through the fake OIDC provider, which asserts `email` as verified. */
 	sso(origin: string, identity: { subject: string; email: string }): Promise<Response>;
+	/** Turn `encryptEmail` on, and load the application as it is then. */
+	encryptEmails(): ReturnType<typeof loadGeneratedApp>;
 }
 
 /** A generated RLS app with SCIM and OIDC, migrated into its own database, and a fake IdP. */
@@ -205,11 +207,10 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			OIDC_CLIENT_SECRET: 'fixture-secret',
 			// The keyring is deployed but email encryption stays off until a test turns it on.
 			KMS_ENCRYPTION_KEYRING: keyring,
-			FEATURE_FIELD_ENCRYPTION: 'false',
 		});
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 		admin = new SQL(postgresUrlOptions(adminUrl.href));
-		const { boot: bootGenerated, migrations } = await loadGeneratedApp(app);
+		let { boot: bootGenerated, migrations } = await loadGeneratedApp(app);
 
 		await migrations.migrate({ ...process.env });
 		await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one'), ('two')");
@@ -234,6 +235,19 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			app,
 			admin,
 			events,
+			async encryptEmails() {
+				await encryptAccountEmails(app);
+
+				for (const file of ['src/app.ts', 'src/config/auth.ts']) {
+					delete require.cache[Bun.resolveSync(`./${file}`, app)];
+				}
+
+				const reloaded = await loadGeneratedApp(app);
+
+				bootGenerated = reloaded.boot;
+
+				return reloaded;
+			},
 			async sso(origin, identity) {
 				const headers = { 'x-tenant-id': '1', accept: 'application/json' };
 
@@ -589,7 +603,7 @@ postgresAdminTest(
 postgresAdminTest(
 	'generated OIDC binds accounts by subject and preserves sign-in after email encryption',
 	async () => {
-		await withIdentityApp(async ({ app, admin, boot, events, sso }) => {
+		await withIdentityApp(async ({ admin, boot, events, sso, encryptEmails }) => {
 			let { http, origin } = await boot();
 
 			const password = 'Fixture!Password123';
@@ -647,11 +661,18 @@ postgresAdminTest(
 
 			type Account = { id: number; verified: boolean; auth_version: number };
 
+			// Until encryption is turned on, the lookup column holds the address itself.
+			let sealed = false;
+
 			const account = async (email: string): Promise<Account[]> => [
 				...(await admin.unsafe<Account[]>(
 					`SELECT id, email_verified_at IS NOT NULL AS verified, auth_version
 						FROM users WHERE email_lookup = $1`,
-					[createFieldEncryptionCodec(process.env).emailLookupForQuery(email)],
+					[
+						sealed
+							? emailCipher(process.env).emailLookupForQuery(email)
+							: email.trim().toLowerCase(),
+					],
 				)),
 			];
 
@@ -742,10 +763,11 @@ postgresAdminTest(
 
 				// Turn email encryption on: the rotation command encrypts existing rows in place.
 				await http.context.dispose();
-				process.env.FEATURE_FIELD_ENCRYPTION = 'true';
-				const { accountCommands } = await loadGeneratedApp(app);
+				const { rotateEncryption } = await encryptEmails();
 
-				expect(await accountCommands.rotateEncryption({ ...process.env })).toBeGreaterThan(0);
+				sealed = true;
+
+				expect(await rotateEncryption({ ...process.env })).toBeGreaterThan(0);
 				const rows = await admin.unsafe<{ email: string; email_lookup: string }[]>(
 					'SELECT email, email_lookup FROM users ORDER BY id',
 				);
@@ -757,7 +779,7 @@ postgresAdminTest(
 				}
 
 				// A second run finds nothing left to rewrite.
-				expect(await accountCommands.rotateEncryption({ ...process.env })).toBe(0);
+				expect(await rotateEncryption({ ...process.env })).toBe(0);
 				expect(
 					await admin.unsafe<{ email: string; email_lookup: string }[]>(
 						'SELECT email, email_lookup FROM users ORDER BY id',

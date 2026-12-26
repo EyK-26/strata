@@ -17,6 +17,8 @@ import {
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
+import { encryptAccountEmails } from './generated-app.ts';
+
 for (const raw of [
 	process.env.MIGRATION_DATABASE_URL,
 	process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL,
@@ -40,6 +42,8 @@ const fixture = await createGeneratedSecurityApp(
 	],
 	{ runtimeRole: 'dedicated' },
 );
+
+await encryptAccountEmails(fixture.app);
 
 const failures: unknown[] = [];
 
@@ -92,7 +96,6 @@ const env = {
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl,
 	MIGRATION_DATABASE_URL: '',
 	TENANCY_DRIVER: 'rls',
-	FEATURE_FIELD_ENCRYPTION: 'true',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',
@@ -218,8 +221,8 @@ try {
 		return {
 			name: 'Rotation Fixture',
 			tenant_id: 1,
-			email: source.encrypt(address, 'email'),
-			email_lookup: source.lookup(address),
+			email: source.encrypt(address, 'users.email'),
+			email_lookup: source.lookup(address, 'users.email'),
 			password: passwordHash,
 			mfa_secret: source.encrypt(syntheticMfa, 'mfa'),
 			mfa_enabled: true,
@@ -285,7 +288,7 @@ try {
 		await previousCredential.close();
 	}
 
-	// A fault on the final row leaves exactly one committed batch and an incomplete cursor.
+	// A fault on the final row is reported by name, and every other value is still rotated.
 	await db`
 		CREATE FUNCTION rehearsal_interrupt_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
@@ -299,24 +302,20 @@ try {
 	`;
 	const interrupted = await command('encryption:rotate', promoted, { exit: 1 });
 
-	assert.match(interrupted.output, /Account encryption rotation batch failed/);
+	assert.match(interrupted.output, /users\.email row \d+: could not be read or written/);
 	const partial = await accounts();
 
 	assert.equal(partial.filter((row) => row.email.startsWith('enc:v2:promoted:')).length, 100);
-	assert.deepEqual(partial[100], last);
-	assert.deepEqual(
-		[...(await db`SELECT cursor_id, completed FROM strata_encryption_rotation`)],
-		[{ cursor_id: String(before[99]?.id), completed: false }],
-	);
+	assert.equal(partial[100]?.email, last.email);
 	await db`DROP TRIGGER rehearsal_interrupt_rotation ON users`;
 	await db`DROP FUNCTION rehearsal_interrupt_rotation()`;
 	const withoutHistory = await command('encryption:rotate', targetOnly, { exit: 1 });
 
-	assert.match(withoutHistory.output, /Account encryption rotation batch failed/);
+	assert.match(withoutHistory.output, /users\.email row \d+: cannot be decrypted with the keyring/);
 	assert.deepEqual(await accounts(), partial);
 	const completed = await command('encryption:rotate', promoted);
 
-	assert.match(completed.output, /1 user\(s\) rewritten, audit passed/);
+	assert.match(completed.output, /1 value\(s\) rewritten, audit passed/);
 	const after = await accounts();
 
 	assert.deepEqual(after.slice(0, 100), partial.slice(0, 100));
@@ -332,7 +331,7 @@ try {
 	);
 	assert.match(
 		(await command('encryption:rotate', targetOnly)).output,
-		/0 user\(s\) rewritten, audit passed/,
+		/0 value\(s\) rewritten, audit passed/,
 	);
 
 	// Roll back the active writer selection while retaining the already-written key.

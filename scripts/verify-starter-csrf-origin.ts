@@ -265,7 +265,6 @@ if(signalled){
 		APP_DEBUG: 'false',
 		DATABASE_URL: fixture.runtimeUrl,
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		FEATURE_FIELD_ENCRYPTION: 'false',
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		AUTH_DEV_HEADERS: 'false',

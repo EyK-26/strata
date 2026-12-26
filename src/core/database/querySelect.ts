@@ -321,11 +321,7 @@ function buildCountQuery<TEntity extends object>(
 	const { clause, params: whereParams } = buildQueryWhereClause(
 		dialect,
 		table,
-		{
-			where,
-			withTrashed: options.withTrashed,
-			onlyTrashed: options.onlyTrashed,
-		},
+		{ ...options, where },
 		whereNodes,
 	);
 

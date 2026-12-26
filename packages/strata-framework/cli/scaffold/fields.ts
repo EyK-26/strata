@@ -20,6 +20,8 @@ const FIELD_TYPES = {
 	timestamp: 'timestamp',
 	json: 'json',
 	binary: 'binary',
+	// Stored as ciphertext in a text column, and read as the string.
+	encrypted: 'string',
 } as const satisfies Record<string, ModelFieldType>;
 
 type ColumnType = keyof typeof FIELD_TYPES;
@@ -86,6 +88,9 @@ const NAME_FIELD: FieldSpec = Object.freeze({
 	unique: false,
 	index: false,
 });
+
+/** The column a `unique` or `index` encrypted field is found by. */
+const lookupColumn = (name: string) => `${name}_lookup`;
 
 const RESERVED_COLUMNS = new Set(['id', 'tenant_id', 'created_at', 'updated_at', 'deleted_at']);
 
@@ -236,7 +241,7 @@ function fitsDecimal(
 
 /** The default `text` states for a column of `type`, or nothing when the column cannot hold it. */
 function defaultValue(
-	type: Exclude<ColumnType, 'binary'>,
+	type: Exclude<ColumnType, 'binary' | 'encrypted'>,
 	text: string,
 	shape: Pick<FieldSpec, 'precision' | 'scale' | 'values'>,
 ): FieldSpec['default'] {
@@ -363,7 +368,7 @@ function parseField(item: string, primaryKey: string): ParsedField {
 	let fallback: FieldSpec['default'];
 
 	if (text !== undefined) {
-		if (!isColumnType(type) || type === 'binary') {
+		if (!isColumnType(type) || type === 'binary' || type === 'encrypted') {
 			throw new Error(`A ${type} field takes no default: ${name}.`);
 		}
 
@@ -396,6 +401,10 @@ function parseField(item: string, primaryKey: string): ParsedField {
 
 	checkName(name, column, primaryKey);
 
+	if (type === 'encrypted' && (unique || modifiers.includes('index'))) {
+		checkName(name, lookupColumn(column), primaryKey);
+	}
+
 	return {
 		name: column,
 		type: isColumnType(type) ? type : 'integer',
@@ -422,12 +431,16 @@ function parseFields(value: string, primaryKey = 'id'): ParsedField[] {
 
 	const seen = new Set<string>();
 
-	for (const { name } of fields) {
-		if (seen.has(name)) {
-			throw new Error(`Field ${name} is declared twice.`);
-		}
+	for (const { name, type, unique, index } of fields) {
+		const columns = type === 'encrypted' && (unique || index) ? [name, lookupColumn(name)] : [name];
 
-		seen.add(name);
+		for (const column of columns) {
+			if (seen.has(column)) {
+				throw new Error(`Field ${column} is declared twice.`);
+			}
+
+			seen.add(column);
+		}
 	}
 
 	return fields;
@@ -464,4 +477,4 @@ function takeOption(args: readonly string[], option: string) {
 }
 
 export type { ColumnType, FieldSpec, ParsedField, RelatedModel };
-export { DECIMAL, FIELD_TYPES, isClientSet, NAME_FIELD, parseFields, takeOption };
+export { DECIMAL, FIELD_TYPES, isClientSet, lookupColumn, NAME_FIELD, parseFields, takeOption };

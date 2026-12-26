@@ -345,6 +345,7 @@ test('a session identity attaches once and cannot be replaced', async () => {
 						execution: {},
 						pool: {},
 						configuredPool: {},
+						ciphers: new Map(),
 						transactional: false,
 						modelSelection: true,
 						tenant: undefined,

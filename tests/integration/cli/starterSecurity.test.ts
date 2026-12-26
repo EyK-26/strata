@@ -52,7 +52,6 @@ const ENV_KEYS = [
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
 	'TOKEN_HASH_PEPPER',
-	'FEATURE_FIELD_ENCRYPTION',
 	'KMS_ENCRYPTION_KEYRING',
 	'MAIL_DRIVER',
 	'APP_KEY_PREFIX',
@@ -222,7 +221,6 @@ describe('starter security flows', () => {
 		process.env.SCIM_BEARER_TOKEN = '';
 		process.env.SCIM_TENANT_TOKENS = '1:tenant-one-scim-token,2:tenant-two-scim-token';
 		process.env.MAIL_DRIVER = 'log';
-		process.env.FEATURE_FIELD_ENCRYPTION = 'false';
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
 		process.env.APP_KEY_PREFIX = 'secboot';
 

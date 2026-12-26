@@ -59,7 +59,9 @@ const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 
 export function createAccountProfile(
 	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace' | 'workspaceOrigin'> &
-		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier' | 'revealEmail'> &
+		AccountQueries<
+			'directory' | 'emailColumns' | 'storedEmailColumns' | 'emailIdentifier' | 'revealEmail'
+		> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
 	{
 		user: User,
@@ -401,7 +403,7 @@ export function createAccountProfile(
 				action: command.action,
 				role: command.role,
 				emailLookup,
-				storedEmail: accounts.emailColumns(address).email,
+				storedEmail: accounts.storedEmailColumns(address).email,
 			});
 
 			if (mailDue) {

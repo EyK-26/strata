@@ -26,7 +26,7 @@ import {
 	starterJourneyProfiles,
 } from '../tests/helpers/starterJourneyProfiles';
 
-import { loadGeneratedApp } from './generated-app.ts';
+import { encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
 
 const internal = process.argv.includes('--internal-guard');
 
@@ -63,6 +63,8 @@ const fixture = await createGeneratedSecurityApp(
 		runtimeRole: 'dedicated',
 	},
 );
+
+await encryptAccountEmails(fixture.app);
 
 const container = `strata-signup-mail-${crypto.randomUUID()}`;
 
@@ -226,8 +228,6 @@ try {
 		MAIL_PASSWORD: '',
 		SESSION_SECRET: 'qualification-session-secret-at-least-32-characters',
 		TOKEN_HASH_PEPPER: 'qualification-token-pepper',
-		// Match the in-process server and CLI children even when the generated .env disables encryption.
-		FEATURE_FIELD_ENCRYPTION: 'true',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',
@@ -332,14 +332,10 @@ try {
 
 	const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
 
-	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('#core/crypto/fieldEncryption')
-	)) as typeof import('#core/crypto/fieldEncryption');
-
 	const { accounts: accountDirectory } = await loadGeneratedApp(fixture.app);
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
-	const accountEmails = accountDirectory.bindEmails(createFieldEncryptionCodec(process.env));
+	const accountEmails = accountDirectory.bindEmails(process.env);
 
 	async function bootApplication(
 		services: readonly ServiceDeclaration[] = [],
@@ -744,8 +740,15 @@ try {
 	const registered = await readUser();
 
 	assert.ok(registered);
-	assert.match(String(registered.get('email')), /^enc:v2:/, 'Registration encrypts the email.');
-	assert.equal(accountEmails.revealEmail(registered.get('email')), email);
+	assert.equal(registered.get('email'), email);
+	const [stored] = await withSelected((selected) =>
+		selected.execute<{ email: string }>({
+			text: 'SELECT email FROM users WHERE email_lookup = $1',
+			params: [accountEmails.emailIdentifier(email)],
+		}),
+	);
+
+	assert.match(String(stored?.email), /^enc:v2:/, 'Registration encrypts the email.');
 	assert.equal(await Bun.password.verify(password, registered.get('password')), true);
 	assert.equal(registered.get('email_verified_at'), null);
 	assert.equal(await withModels((User, _tokens) => User.where(userPredicate(email)).count()), 1);

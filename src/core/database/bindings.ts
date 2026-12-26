@@ -143,6 +143,7 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 		'modelEffects',
 		'preparation',
 		'accountEmails',
+		'fieldKeys',
 	]);
 
 	nonempty(definition.default);
@@ -271,6 +272,7 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 					values.slice(0, registrySnapshot.dependencies.length),
 					ownership.app,
 					definition.accountEmails,
+					definition.fieldKeys,
 				),
 		}),
 	);

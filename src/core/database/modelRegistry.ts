@@ -3,6 +3,7 @@ import type { OwnedExecution } from '../contracts/executionOwnership';
 import { assertServicePayload } from '../contracts/services';
 import type { AnyServiceToken } from '../contracts/token';
 import { serviceTokenKey } from '../contracts/token';
+import type { FieldEncryptionKeyring } from '../crypto/fieldEncryption';
 import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
 
 import { snapshotTable } from './definitionSnapshot';
@@ -21,6 +22,13 @@ import type {
 } from './definitions';
 import { assertDefinition, assertModelEffectsDeclaration } from './definitions';
 import type { AccountEmails, RawPool } from './driverPorts';
+import {
+	type EncryptedColumn,
+	encryptedColumnsOf,
+	type TableCipher,
+	tableCipher,
+} from './encryptedColumns';
+import { registerEncryptedTables } from './encryptedModels';
 import type {
 	AnyModelClass,
 	AuthoredModelClass,
@@ -111,7 +119,7 @@ interface PreparedModel {
 	readonly dependencies: readonly unknown[];
 	readonly observers: readonly ModelObserver<unknown>[];
 	/** Set on the account model. */
-	readonly emails: AccountEmails['rule'] | undefined;
+	readonly emails: AccountEmails['where'] | undefined;
 }
 
 interface PreparedRegistry {
@@ -120,6 +128,8 @@ interface PreparedRegistry {
 	readonly models: ReadonlyMap<AnyModelDefinition, PreparedModel>;
 	readonly names: ReadonlyMap<string, AnyModelDefinition>;
 	readonly classes: ReadonlyMap<AnyModelClass, AnyModelDefinition>;
+	/** The ciphers of the tables with encrypted columns, by table name. */
+	readonly encrypted: ReadonlyMap<string, TableCipher>;
 }
 
 interface RegistrySnapshot {
@@ -280,11 +290,87 @@ function snapshotRegistry(
 	});
 }
 
+/**
+ * One cipher per table with encrypted columns, whichever of its models declares them, so no
+ * binding of that table reads or writes it another way.
+ */
+function bindCiphers(
+	definitions: readonly AnyModelDefinition[],
+	account: AnyModelDefinition | undefined,
+	fieldKeys: (() => FieldEncryptionKeyring | undefined) | undefined,
+): PreparedRegistry['encrypted'] {
+	const declared = new Map<
+		string,
+		{ primaryKey: string; columns: Record<string, EncryptedColumn & { readonly model: string }> }
+	>();
+
+	for (const definition of definitions) {
+		const table = definition.table;
+
+		const columns = encryptedColumnsOf(table.encrypted, definition === account);
+
+		if (Object.keys(columns).length === 0) {
+			continue;
+		}
+
+		const found = declared.get(table.name) ?? { primaryKey: table.primaryKey, columns: {} };
+
+		for (const [name, column] of Object.entries(columns)) {
+			const other = found.columns[name];
+
+			// The table has one cipher, so two declarations would leave one of them unused.
+			if (other && (other.lookup !== column.lookup || other.normalize !== column.normalize)) {
+				throw new TypeError(
+					`Models ${other.model} and ${definition.name} declare ${table.name}.${name} differently: use one declaration.`,
+				);
+			}
+
+			found.columns[name] = { ...column, model: definition.name };
+		}
+
+		declared.set(table.name, found);
+	}
+
+	const keyring = declared.size > 0 ? fieldKeys?.() : undefined;
+
+	return new Map(
+		[...declared].map(([name, { primaryKey, columns }]) => [
+			name,
+			tableCipher(name, primaryKey, columns, keyring),
+		]),
+	);
+}
+
+/** The table with its cipher bound; `cipher: null` asks for the stored form. */
+function withCipher<R extends object, K extends keyof R & string>(
+	ciphers: PreparedRegistry['encrypted'],
+	table: TableDefinition<R, K>,
+): TableDefinition<R, K> {
+	const cipher = ciphers.get(table.name);
+
+	if (table.cipher === null || (cipher && table.cipher === cipher)) {
+		return table;
+	}
+
+	if (cipher) {
+		return snapshotTable({ ...table, cipher });
+	}
+
+	if (table.encrypted) {
+		throw new TypeError(
+			`Table ${table.name} declares encrypted columns, but no registered model does.`,
+		);
+	}
+
+	return table;
+}
+
 function prepareRegistry(
 	snapshot: RegistrySnapshot,
 	values: readonly unknown[],
 	app: object,
 	accountEmails?: AccountEmails,
+	fieldKeys?: () => FieldEncryptionKeyring | undefined,
 ): PreparedRegistry {
 	const account = accountEmails && snapshot.classes.get(accountEmails.model);
 
@@ -365,7 +451,7 @@ function prepareRegistry(
 				transactional,
 				afterCommit,
 				bulk,
-				emails: definition === account ? accountEmails?.rule : undefined,
+				emails: definition === account ? accountEmails?.where : undefined,
 				observers: Object.freeze(
 					[...definition.observers, ...declared.flatMap((item) => item.observers ?? [])].map(
 						resolve,
@@ -378,7 +464,17 @@ function prepareRegistry(
 		}
 	}
 
-	return Object.freeze({ app, models, names, classes: snapshot.classes });
+	const encrypted = bindCiphers(
+		snapshot.models,
+		accountEmails?.encrypted ? account : undefined,
+		fieldKeys,
+	);
+
+	if (encrypted.size > 0) {
+		registerEncryptedTables();
+	}
+
+	return Object.freeze({ app, models, names, classes: snapshot.classes, encrypted });
 }
 
 /** The session being attached; only transaction sessions carry transactional authority. */
@@ -550,10 +646,12 @@ function createBoundRegistryFactory(
 
 				const definition = model?.definition as ModelDefinition<Row, string, Entity> | undefined;
 
-				const table =
+				const table = withCipher(
+					prepared.encrypted,
 					'table' in input
 						? input.table
-						: (input.model.definition.table as TableDefinition<Row, string>);
+						: (input.model.definition.table as TableDefinition<Row, string>),
+				);
 
 				mutationPorts ??= createMutationPorts(ownership, authority.assertActive);
 				const mutation = mutationPorts;
@@ -703,6 +801,7 @@ function createBoundRegistryFactory(
 							: undefined,
 					observers: model?.observers ?? [],
 					emails: model?.emails,
+					ciphers: prepared.encrypted,
 					scopes: model
 						? model.definition.scopes.map(
 								(scope) =>
@@ -738,6 +837,7 @@ function createBoundRegistryFactory(
 
 			attachSessionIdentity(session, {
 				app: prepared.app,
+				ciphers: prepared.encrypted,
 				execution,
 				pool: authority.pool,
 				configuredPool: configuredPool(authority.pool),

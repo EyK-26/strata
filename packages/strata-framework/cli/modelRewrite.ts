@@ -140,6 +140,8 @@ function fieldsBlock(tokens: readonly Token[], table: string): number {
 
 const KIND = '(?:string|number|boolean|timestamp|date|binary|json(?:<.*>)?)';
 
+const ENCRYPTED_FIELD = /^encrypted\((?:\{[^{}]*\})?\)(?:\.nullable\(\))?$/;
+
 const PLAIN_FIELD = new RegExp(`^field\\.${KIND}\\(\\)(?:\\.nullable\\(\\))?$`);
 
 const WRAPPED_FIELD = new RegExp(`^field\\.nullable\\(field\\.${KIND}\\(\\)\\)$`);
@@ -185,7 +187,7 @@ function parseEntries(source: string, tokens: readonly Token[], open: number): E
 			tokens[index + 1]?.text !== ':' ||
 			!first ||
 			!final ||
-			!(PLAIN_FIELD.test(expression) || WRAPPED_FIELD.test(expression))
+			![PLAIN_FIELD, WRAPPED_FIELD, ENCRYPTED_FIELD].some((form) => form.test(expression))
 		) {
 			throw new UnsupportedFields(
 				`the entry "${source.slice(key.start, final?.end ?? key.end)}" is not a plain name: field.kind() declaration`,
@@ -211,6 +213,10 @@ function replacement(current: string, expected: NonNullable<Drift['expected']>):
 	const inner = /^field\s*\.\s*nullable\s*\(([\s\S]*)\)$/.exec(current)?.[1]?.trim() ?? current;
 
 	const bare = inner.replace(/\s*\.\s*nullable\s*\(\s*\)$/, '');
+
+	if (bare.startsWith('encrypted') && expected.type === 'string') {
+		return expected.nullable ? `${bare}.nullable()` : bare;
+	}
 
 	if (!bare.replace(/\s/g, '').startsWith(`field.${expected.type}`)) {
 		return fieldSource(expected.type, expected.nullable);

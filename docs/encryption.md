@@ -1,6 +1,33 @@
 # Encryption
 
-Keys live in `KMS_ENCRYPTION_KEYRING`. Strata uses them for MFA secrets, for user email addresses if you turn that on, and for your own fields.
+Declare a column encrypted and use the model as before: it is stored as ciphertext and reads back as the value you wrote.
+
+## Declare
+
+```ts
+// src/models/Guest.ts
+import { defineModel, encrypted, field } from '@getstrata/framework/model';
+
+export class Guest extends defineModel({
+	table: 'guests',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		passport: encrypted({ lookup: 'passport_lookup' }),
+		note: encrypted().nullable(),
+	},
+}) {
+	static $fillable = ['name', 'passport', 'note'] as const;
+}
+```
+
+The migration makes `passport` and `note` `text` columns and `passport_lookup` a `string` of 64, unique or indexed as you need. `bun strata make:model Guest --fields=name:string,passport:encrypted:unique,note:encrypted?` writes both.
+
+`get`, `toJSON`, relations, observers and notifications give the plain value. `lookup` names a column that holds a keyed hash, which you neither declare nor fill. With it, `where({ passport })`, `whereIn`, and `unique` and `exists` rules work; the value must match exactly, so trim and lower-case before you write if that should not matter.
+
+To encrypt account email addresses, the same way, set `encryptEmail: true` in `src/config/auth.ts`. It is off unless you do, in every environment. `User.findByEmail(email)` and `where({ email })` then use `users.email_lookup`, and addresses are trimmed and lower-cased.
+
+## Keys
 
 ```sh
 openssl rand -hex 32   # run it once for each key
@@ -10,125 +37,46 @@ openssl rand -hex 32   # run it once for each key
 KMS_ENCRYPTION_KEYRING='{"version":2,"activeKeyId":"2027","encryptionKeys":{"2027":"<key>"},"lookupKey":"<other key>"}'
 ```
 
-In a file for `docker --env-file`, write the value without quotes.
+In a file for `docker --env-file`, write the value without quotes. A generated app has its own local keys in `.env`. MFA secrets are encrypted with the same keyring.
 
-Keep the keys in your secret store, not in the repository. `lookupKey` must differ from every encryption key, and **must never change**. Losing a key makes its data unreadable, so back the keyring up. A generated app has its own local keys in `.env`.
+Keep the keys in your secret store, not in the repository. `lookupKey` must differ from every encryption key, and **must never change**. Losing a key makes its data unreadable, so back the keyring up.
 
-## Encrypt your own field
+## Rotate
 
-```ts
-// src/commands/PassportDemo.ts
-import type { NamedCommand } from '@getstrata/framework/application';
-import { resolveFieldEncryptionKeyring } from '@getstrata/framework/migrations';
-import { ENVIRONMENT_TOKEN } from '@getstrata/framework/services';
+`bun strata encryption:rotate` finds every encrypted column of your models, the account email, the MFA secrets and the signing secrets of outbound webhooks. It writes them under the active key, encrypts column values that are still plain, fills empty lookup columns (so you can add `lookup` to a column that is already encrypted), and checks the result. It can run while the server does: it locks rows a batch at a time. A value it cannot rewrite is reported by table, column and row id, the rest are still rotated, and it exits with an error. Fix what it names and run it again.
 
-export default {
-	name: 'passport:demo',
-	description: 'Encrypt and read back a value',
-	async run({ services }) {
-		const keys = resolveFieldEncryptionKeyring(services.resolve(ENVIRONMENT_TOKEN));
-		if (!keys) throw new Error('Set KMS_ENCRYPTION_KEYRING.');
-		const stored = keys.keyring.encrypt('AB123456', 'passport');
-		console.log(keys.keyring.decrypt(stored, 'passport'));
-		console.log(keys.keyring.lookup('ab123456'));
-	},
-} satisfies NamedCommand;
-```
+To encrypt a column that already holds data, or to turn `encryptEmail` on with accounts in the database: stop the server, workers and commands, deploy the change (with the lookup column), run the command, and start again. A server does not start while `encryptEmail` and the stored addresses disagree. Pending workspace invitations stop working: invite again.
 
-`encrypt` returns `enc:v2:<key id>:...`; store it in a text column. The second argument is the purpose: you must use the same one to decrypt. To search by equality, store `lookup(value)` in a second column. It is a keyed hash of exactly what you pass, so trim and lower-case first.
-
-## Encrypt email addresses
-
-| `FEATURE_FIELD_ENCRYPTION`        | `users.email` | `users.email_lookup` |
-| --------------------------------- | ------------- | -------------------- |
-| `false`, or unset with no keyring | address       | address              |
-| `true`, or unset with a keyring   | encrypted     | keyed hash           |
-
-A generated app sets `false`. MFA secrets are always encrypted, whatever this says.
-
-To turn it on:
-
-1. Give every process the keyring, then stop the server, workers and commands.
-2. Set `FEATURE_FIELD_ENCRYPTION=true` and run `bun strata encryption:rotate`. It encrypts every address and checks the result.
-3. Start again.
-
-Pending workspace invitations stop working: invite again. Turning it off later is not supported; restore a backup made before step 2 instead.
-
-Registration, sign-in and the other account routes handle the encryption. In a command or seeder, create users with `accounts.create`. Your own writes to `users` must not put a plain address in `email`.
-
-Find an account with `User.findByEmail(email)`. With encryption on, a filter on `email` or
-`users.email` of the account model is refused, also through a relation, `whereHas`, or an `exists` or
-`unique` rule. A join from another model and your own SQL are not refused: they compare ciphertext
-and find nothing.
-
-## Rotate keys
+To change keys:
 
 1. Add the new key to `encryptionKeys`, keep the old ones, and deploy to every process. `activeKeyId` stays.
-2. Set `activeKeyId` to the new key and deploy.
-3. Run `bun strata encryption:rotate`. It rewrites account data. After a failure, run it again.
-4. Keep the old key for at least 7 days: pending invitations are not rewritten. Keep it as long as any backup needs it.
+2. Set `activeKeyId` to the new key, deploy to every process, and wait until the old ones have stopped.
+3. Run `bun strata encryption:rotate`.
+4. Keep the old key for at least 7 days after step 2: pending invitations are not rewritten. Keep it as long as any backup needs it. Run `encryption:rotate` once more right before you remove it.
 
-`encryption:rotate` does account fields only. Rewrite your own columns with a command, while nothing else writes them. It records progress in `strata_encryption_rotation`, which an app with accounts has. Without it, add a migration that exports `createFieldEncryptionRotationMigration("<name>")` from `@getstrata/framework/migrations`.
+With workspaces, the operations login needs rights on every table it rewrites, see [database roles](database-roles.md).
 
-```ts
-// src/commands/RotateContacts.ts
-import type { NamedCommand } from '@getstrata/framework/application';
-import { defineTable } from '@getstrata/framework/database';
-import {
-	resolveFieldEncryptionKeyring,
-	runFieldEncryptionRotationBatch,
-} from '@getstrata/framework/migrations';
-import { ENVIRONMENT_TOKEN } from '@getstrata/framework/services';
+## What cannot be done
 
-type Contact = { id: number; phone: string };
-const contacts = defineTable<Contact, 'id'>({
-	name: 'contacts',
-	primaryKey: 'id',
-	columns: ['id', 'phone'],
-});
-
-export default {
-	name: 'contacts:rotate',
-	description: 'Re-encrypt contacts',
-	async run({ app, services }) {
-		const keys = resolveFieldEncryptionKeyring(services.resolve(ENVIRONMENT_TOKEN));
-		if (!keys) throw new Error('Set KMS_ENCRYPTION_KEYRING.');
-		const invoke = app.operations ?? app.invoke;
-		const run = Date.now().toString(36);
-		for (const mode of ['rotate', 'audit'] as const) {
-			for (let done = false; !done;) {
-				const batch = await invoke(
-					{ kind: 'command', actor: { kind: 'system', policy: 'cli.contacts' } },
-					({ database }) =>
-						runFieldEncryptionRotationBatch({
-							session: database,
-							tenantId: null,
-							table: contacts,
-							runId: `contacts-${mode}-${run}`,
-							scopeId: 'contacts',
-							maintenanceMode: true,
-							source: keys.keyring,
-							target: keys.keyring,
-							fields: [{ column: 'phone', purpose: 'phone' }],
-							mode,
-							batchSize: 100,
-						}),
-				);
-				done = batch.completed;
-			}
-		}
-	},
-} satisfies NamedCommand;
-```
-
-A field may also have a `lookupColumn`, and `plaintext: "encrypt"` to encrypt values that are still plain. Batches take 1 to 500 rows. With workspaces, the operations login needs rights on your table and on `strata_encryption_rotation`, see [database roles](database-roles.md).
+- **Search and order.** Only equality, through `lookup`. `like`, ranges, `orderBy`, `groupBy`, aggregates, joins and full-text search on an encrypted column are refused.
+- **Tie a value to its row or workspace.** A value is bound to `table.column` only, and equal values have equal hashes, across workspaces too.
+- **SCIM's `user_name`** is stored in plain text, even when it is an email address.
+- **SQL of your own** reads and writes ciphertext. Go through the model, or `db.table(modelTable(Guest))`.
+- **Rename** a table or column and keep its values: each value is bound to `table.column`.
+- **Cache or publish a model.** The cache and the outbox refuse a model that has encrypted columns. What you take out of it, with `get` or `toJSON`, is plain: a route with `cache`, a stored idempotent response, a log line or an audit payload keeps whatever you put there.
+- **Turn `encryptEmail` off** once addresses are encrypted. Restore a backup made before you turned it on.
 
 ## What goes wrong
 
-| Message                                                            | Fix                                                              |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `Unable to decrypt encrypted field.`                               | The key id is missing from the keyring, or the purpose differs.  |
-| `Account encryption rotation batch failed.`                        | Run with `--verbose`, fix the cause, run again.                  |
-| `Encryption rotation batch failed; ... Reason: Unencrypted field.` | A value is still plain: add `plaintext: "encrypt"` to the field. |
-| Sign-in fails after turning encryption on                          | Rows were not rewritten: run `encryption:rotate`.                |
-| Production asks for a keyring                                      | MFA or encryption is on, or you use outbound webhooks.           |
+| Message                                                    | Fix                                                             |
+| ---------------------------------------------------------- | --------------------------------------------------------------- |
+| `... is encrypted: set KMS_ENCRYPTION_KEYRING.`            | Give this process the keyring.                                  |
+| `... of row 7 is not encrypted.`                           | Run `encryption:rotate`.                                        |
+| `Cannot decrypt ... of row 7`                              | The key id is missing from the keyring, or the value was moved. |
+| `encryptEmail is on, but users.email holds ... plaintext.` | Run `encryption:rotate`.                                        |
+| `users.email holds encrypted addresses, but ... is off.`   | Set `encryptEmail: true` again.                                 |
+| `users.email cannot be decrypted`                          | Put the removed key back in the keyring, then rotate.           |
+| `users.email_lookup does not match its address`            | Restore the `lookupKey` that wrote it.                          |
+| `Cannot read accounts at start`                            | Give the role the `SELECT` the message names.                   |
+| `Encryption rotation failed for:`                          | Fix each row or column it lists, run again.                     |
+| Production asks for a keyring                              | MFA or an encrypted column is on, or you use outbound webhooks. |

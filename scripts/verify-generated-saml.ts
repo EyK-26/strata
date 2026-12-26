@@ -12,7 +12,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../tests/helpers/samlFixture.ts';
 
-import { applicationSpecifier, loadGeneratedApp } from './generated-app.ts';
+import { applicationSpecifier, encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
 
 const tenancy = process.argv[2];
 
@@ -20,6 +20,8 @@ assert.ok(tenancy === 'rls');
 const material = await createSignedSamlResponse();
 
 const fixture = await createGeneratedSecurityApp(tenancy, ['--saml'], { sources: true });
+
+await encryptAccountEmails(fixture.app);
 
 const prefix = `saml_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -58,7 +60,6 @@ try {
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-saml-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-saml-pepper',
-		FEATURE_FIELD_ENCRYPTION: 'true',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',
@@ -246,13 +247,9 @@ try {
 
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
-	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('#core/crypto/fieldEncryption')
-	)) as typeof import('#core/crypto/fieldEncryption');
-
 	const { accounts } = await loadGeneratedApp(fixture.app);
 
-	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+	const accountEmails = accounts.bindEmails(process.env);
 
 	const binding = enterpriseIdentityBinding(
 		1,
@@ -404,15 +401,21 @@ try {
 
 			assert.ok(jit);
 			assert.equal(jit.get('id'), newUser.id);
-			assert.match(jit.get('email'), /^enc:v2:/, 'JIT provisioning encrypts the email.');
+			assert.equal(jit.get('email'), 'new.saml@example.test');
 			const persisted = await users.find(userId);
 
 			assert.ok(persisted);
-			assert.match(
-				persisted.get('email'),
-				/^enc:v2:/,
-				'The existing account retains its encrypted email.',
-			);
+			const stored = await selected.execute<{ email: string }>({
+				text: 'SELECT email FROM users WHERE id IN ($1, $2)',
+				params: [newUser.id, userId],
+			});
+
+			assert.equal(stored.length, 2);
+
+			for (const row of stored) {
+				assert.match(row.email, /^enc:v2:/, 'Both accounts hold an encrypted email.');
+			}
+
 			persisted.set('mfa_enabled', true);
 			await persisted.save();
 		};

@@ -189,10 +189,10 @@ export const accountCommands = {
 	async provisionInitialAdmin(admin, environment) {
 		calls.push({ admin, frozen: Object.isFrozen(environment) });
 	},
-	async rotateEncryption() {
-		return rotated.shift();
-	},
 };
+export async function rotateEncryption() {
+	return rotated.shift();
+}
 export { calls };
 `,
 		);
@@ -221,8 +221,8 @@ export { calls };
 		await run(commands, 'encryption:rotate');
 		expect(output.logs).toEqual([
 			'Initial admin provisioned. Complete email verification and MFA through the application.',
-			'Nothing to rotate: no account field is encrypted.',
-			'Encryption rotation complete: 3 user(s) rewritten, audit passed.',
+			'Nothing to rotate: nothing is encrypted.',
+			'Encryption rotation complete: 3 value(s) rewritten, audit passed.',
 		]);
 
 		// Its own root: a module is loaded once per path.
@@ -232,10 +232,7 @@ export { calls };
 
 		await mkdir(other);
 
-		await writeFile(
-			rotationOnly,
-			'export const accountCommands = { tenantRequired: false, rotateEncryption: async () => 0 };',
-		);
+		await writeFile(rotationOnly, 'export const accountCommands = { tenantRequired: false };');
 		// Refused before the password is read: the input is never consumed.
 		const unread: AsyncIterable<Uint8Array> = {
 			[Symbol.asyncIterator]() {

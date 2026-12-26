@@ -250,7 +250,6 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		'src/db/migrations/0001_framework.ts',
 		'src/db/migrations/0002_account_schema.ts',
 		'src/models/User.ts',
-		'src/db/migrations/0003_encryption_rotation.ts',
 	];
 
 	if (decisions.serverViews) {

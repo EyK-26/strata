@@ -67,7 +67,6 @@ const env = {
 	MIGRATION_DATABASE_URL: '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	TOKEN_HASH_PEPPER: crypto.randomUUID(),
-	FEATURE_FIELD_ENCRYPTION: 'false',
 	KMS_ENCRYPTION_KEYRING: JSON.stringify({
 		version: 2,
 		activeKeyId: 'fixture',

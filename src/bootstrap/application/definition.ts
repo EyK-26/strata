@@ -252,9 +252,11 @@ function compose(app: ApplicationDefinition, root: string) {
 		/** `bootApplication` for this root. */
 		boot: bootOf((options) => composed.boot({ ...defaults, ...options })),
 		checkEnvironment: composed.checkEnvironment,
+		checkModelKeys: composed.checkModelKeys,
 		inspectRoutes: composed.inspectRoutes,
 		migrations: composed.migrations,
 		accountCommands: composed.accountCommands,
+		rotateEncryption: composed.rotateEncryption,
 		loadModules: composed.loadModules,
 	});
 }

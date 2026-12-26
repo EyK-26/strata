@@ -39,17 +39,16 @@ type DatabaseDefinition = Readonly<{
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];
 	/** How the account model stores and finds email addresses. */
 	accountEmails?: AccountEmails;
+	/** The keyring of the encrypted columns; read when a model declares one. */
+	fieldKeys?: () => import('../crypto/fieldEncryption').FieldEncryptionKeyring | undefined;
 }>;
 
 interface AccountEmails {
 	readonly model: import('./modelAuthoring').AnyModelClass;
-	/** Read when a query needs it: the keys may only be wanted then. */
-	readonly rule: () => Readonly<{
-		/** `email` holds ciphertext, so no query may filter on it. */
-		sealed: boolean;
-		/** The predicate that finds an account by this address. */
-		where: (email: string) => Readonly<{ email?: string; email_lookup?: string }>;
-	}>;
+	/** `email` is an encrypted column whose lookup is `email_lookup`. */
+	readonly encrypted: boolean;
+	/** The predicate that finds an account by this address. */
+	readonly where: (email: string) => Readonly<{ email?: string; email_lookup?: string }>;
 }
 
 type TransactionCharacteristics = Readonly<{

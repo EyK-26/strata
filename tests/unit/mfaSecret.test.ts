@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
+import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
 describe('mfaSecret', () => {
@@ -21,21 +21,17 @@ describe('mfaSecret', () => {
 		}
 	});
 
-	test('always encrypts MFA even when email encryption is disabled', () => {
-		for (const FEATURE_FIELD_ENCRYPTION of ['false', undefined]) {
-			const env = { KMS_ENCRYPTION_KEYRING: encryptionKeyring(), FEATURE_FIELD_ENCRYPTION };
+	test('an MFA secret is not readable as an account address', () => {
+		const env = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
-			const codec = createMfaSecretCodec(env);
+		const codec = createMfaSecretCodec(env);
 
-			const stored = codec.protectMfaSecret('JBSWY3DPEHPK3PXP');
+		const stored = codec.protectMfaSecret('JBSWY3DPEHPK3PXP');
 
-			expect(stored.startsWith('enc:v2:test:')).toBe(true);
-			expect(codec.revealMfaSecret(stored)).toBe('JBSWY3DPEHPK3PXP');
-			expect(() => createFieldEncryptionCodec(env).revealEmail(stored)).toThrow(
-				'Unable to decrypt',
-			);
-			expect(() => codec.revealMfaSecret('plain-secret')).toThrow('must be encrypted');
-			expect(() => codec.revealMfaSecret('enc:v1:unsupported')).toThrow('Unable to decrypt');
-		}
+		expect(stored.startsWith('enc:v2:test:')).toBe(true);
+		expect(codec.revealMfaSecret(stored)).toBe('JBSWY3DPEHPK3PXP');
+		expect(() => emailCipher(env).revealEmail(stored)).toThrow('Cannot decrypt');
+		expect(() => codec.revealMfaSecret('plain-secret')).toThrow('must be encrypted');
+		expect(() => codec.revealMfaSecret('enc:v1:unsupported')).toThrow('Unable to decrypt');
 	});
 });

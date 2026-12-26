@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createAccountStateMigration } from '#core/auth/accountStateMigration';
-import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
 import type { MigrationDatabase } from '#core/database/migrations/types';
 import { Schema, type SchemaBuilder } from '#core/database/schema/index';
 
@@ -54,10 +53,6 @@ const ACCOUNT_STATE_SQL = [
 	'ALTER TABLE "sessions"\nADD COLUMN IF NOT EXISTS "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
 ];
 
-const ROTATION_SQL = [
-	'CREATE TABLE "strata_encryption_rotation" (\n  "run_id" VARCHAR(64) PRIMARY KEY,\n  "tenant_id" BIGINT NULL,\n  "definition_hash" VARCHAR(64) NOT NULL,\n  "probe" TEXT NOT NULL,\n  "lookup_probe" VARCHAR(64) NOT NULL,\n  "cursor_id" TEXT NULL,\n  "claim_token" VARCHAR(36) NOT NULL,\n  "completed" BOOLEAN NOT NULL DEFAULT FALSE\n)',
-];
-
 describe('PostgreSQL without a driver argument', () => {
 	test('Schema.run, Schema.builder and createSchemaBuilder compile the same SQL', async () => {
 		const { db, statements } = recordingDatabase();
@@ -89,19 +84,6 @@ describe('PostgreSQL without a driver argument', () => {
 
 		await createAccountStateMigration('0006_account_state').up(usersOnly.db);
 		expect(usersOnly.statements).toEqual(ACCOUNT_STATE_SQL.slice(0, 2));
-
-		const rotation = recordingDatabase();
-
-		await createFieldEncryptionRotationMigration('0014_encryption_rotation').up(rotation.db);
-		expect(rotation.statements).toEqual(ROTATION_SQL);
-
-		const scoped = recordingDatabase();
-
-		await createFieldEncryptionRotationMigration('0014_encryption_rotation', { rls: true }).up(
-			scoped.db,
-		);
-		expect(scoped.statements.slice(0, 1)).toEqual(ROTATION_SQL);
-		expect(scoped.statements).toHaveLength(2);
 	});
 
 	test('the outbox factory enables row-level security only when asked', async () => {
@@ -139,11 +121,6 @@ describe('PostgreSQL without a driver argument', () => {
 		for (const options of invalid) {
 			expect(() => createAccountStateMigration('0006_account_state', options as never)).toThrow(
 				'createAccountStateMigration(name, options) takes an options object with boolean "sessions".',
-			);
-			expect(() =>
-				createFieldEncryptionRotationMigration('0014_encryption_rotation', options as never),
-			).toThrow(
-				'createFieldEncryptionRotationMigration(name, options) takes an options object with boolean "rls".',
 			);
 			expect(() => createOutboxMigration('0005_outbox', options as never)).toThrow(
 				'createOutboxMigration(name, options) takes an options object with boolean "rls".',

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import type { SelectedSession } from '#core/contracts/persistence';
 import { createServiceToken } from '#core/contracts/token';
-import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
+import { resolveFieldEncryptionKeyring, webhookPurpose } from '#core/crypto/fieldEncryption';
 import { BadRequestError, NotFoundError } from '#core/errors/http';
 import { Job, type JobContext, type QueueDispatcher } from '#core/queue/index';
 import { isProductionEnv } from '#core/runtime/appEnv';
@@ -150,7 +150,7 @@ export class OutboundWebhooks {
 
 		const tenantId = this.#tenantId();
 
-		const secret = keyring.encrypt(signingSecret, `webhook-${tenantId ?? 'app'}`);
+		const secret = keyring.encrypt(signingSecret, webhookPurpose(tenantId));
 
 		const [subscription] = await database.execute<Subscription>({
 			text: `INSERT INTO webhooks(url, events, secret${tenantId === null ? '' : ', tenant_id'})
@@ -345,7 +345,7 @@ export class OutboundWebhooks {
 		let secret: string;
 
 		try {
-			secret = this.#requireKeyring().decrypt(encryptedSecret, `webhook-${tenantId ?? 'app'}`);
+			secret = this.#requireKeyring().decrypt(encryptedSecret, webhookPurpose(tenantId));
 		} catch {
 			return { status: null, outcome: 'secret_unavailable' };
 		}

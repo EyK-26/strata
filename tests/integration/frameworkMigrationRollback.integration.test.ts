@@ -8,7 +8,6 @@ import { SQL } from 'bun';
 
 import { composeMigrationCommands } from '#bootstrap/migrationCommands';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
-import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { Schema } from '#core/database/schema/index';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
@@ -82,19 +81,17 @@ for (const [tenancy, options] of [
 
 	const accounts = createAccountSchemaMigration('0002', options);
 
-	const rotation = createFieldEncryptionRotationMigration('0003', { rls });
-
 	test(`empty framework tables roll back with ${tenancy}`, () =>
 		withConnection(async (sql) => {
-			await up(sql, [framework, accounts, rotation]);
-			await down(sql, [framework, accounts, rotation]);
+			await up(sql, [framework, accounts]);
+			await down(sql, [framework, accounts]);
 
 			expect(await tables(sql)).toEqual([]);
 		}));
 
 	test(`rows stop the rollback that would delete them with ${tenancy}`, () =>
 		withConnection(async (sql) => {
-			await up(sql, [framework, accounts, rotation]);
+			await up(sql, [framework, accounts]);
 			const before = await tables(sql);
 
 			if (rls) {
@@ -109,12 +106,6 @@ for (const [tenancy, options] of [
 				);
 			}
 
-			await sql.unsafe(
-				`INSERT INTO strata_encryption_rotation
-					(run_id, definition_hash, probe, lookup_probe, claim_token)
-					VALUES ('r', 'h', 'p', 'l', 't')`,
-			);
-			await expect(rotation.down(sql)).rejects.toThrow('while it contains data');
 			expect(await tables(sql)).toEqual(before);
 		}));
 }
@@ -181,11 +172,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 					'core/database/migrations/frameworkSchema',
 				],
 				['0002_accounts', 'createAccountSchemaMigration', 'bootstrap/auth/accountSchema'],
-				[
-					'0003_rotation',
-					'createFieldEncryptionRotationMigration',
-					'core/crypto/fieldEncryptionRotation',
-				],
 			] as const;
 
 			try {
@@ -212,9 +198,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				const report = { log() {} };
 
-				expect(await commands.migrate(environment, report)).toBe(3);
-				expect(await commands.rollback(environment, report)).toBe(3);
-				expect(await commands.migrate(environment, report)).toBe(3);
+				expect(await commands.migrate(environment, report)).toBe(2);
+				expect(await commands.rollback(environment, report)).toBe(2);
+				expect(await commands.migrate(environment, report)).toBe(2);
 			} finally {
 				await rm(directory, { recursive: true, force: true });
 			}

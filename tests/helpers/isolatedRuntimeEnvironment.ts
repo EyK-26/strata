@@ -19,6 +19,5 @@ export function isolatedRuntimeEnvironment(databaseUrl: string) {
 		MIGRATION_DATABASE_URL: databaseUrl,
 		// What the generated .env sets: MFA needs a keyring, and field encryption stays off.
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		FEATURE_FIELD_ENCRYPTION: 'false',
 	};
 }

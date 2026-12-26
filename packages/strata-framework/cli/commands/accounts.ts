@@ -94,14 +94,14 @@ async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<vo
 }
 
 async function encryptionRotateCommand(app: StrataAppConfig): Promise<void> {
-	const changed = await (
-		await applicationAccounts(app)
-	).rotateEncryption(Object.freeze({ ...process.env }));
+	const { rotateEncryption } = await loadApplication(app);
+
+	const changed = await rotateEncryption(Object.freeze({ ...process.env }));
 
 	console.log(
 		changed === undefined
-			? 'Nothing to rotate: no account field is encrypted.'
-			: `Encryption rotation complete: ${changed} user(s) rewritten, audit passed.`,
+			? 'Nothing to rotate: nothing is encrypted.'
+			: `Encryption rotation complete: ${changed} value(s) rewritten, audit passed.`,
 	);
 }
 

@@ -59,6 +59,27 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 
 	const transformed = await transformWrite(binding, 'upsert', values);
 
+	const cipher = binding.table.cipher;
+
+	// The stored value conflicts by its lookup, which an update also keeps in step.
+	const lookupOf = (column: keyof TEntity & string) => {
+		const lookup = cipher?.columns.get(column)?.lookup;
+
+		return binding.table.columns.filter((name) => name === lookup);
+	};
+
+	if (cipher) {
+		for (const column of conflictColumns) {
+			if (lookupOf(column).length === 0) {
+				cipher.refuse(column, 'upsert on');
+			}
+		}
+
+		conflictColumns = conflictColumns.map((column) => lookupOf(column)[0] ?? column);
+
+		updateColumns &&= updateColumns.flatMap((column) => [column, ...lookupOf(column)]);
+	}
+
 	for (const column of Reflect.ownKeys(transformed)) {
 		if (typeof column !== 'string' || !declared.has(column)) {
 			throw new TypeError(
@@ -85,7 +106,8 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 				!insertOnlyColumns.includes(column) &&
 				Object.hasOwn(transformed, column) &&
 				transformed[column] !== undefined &&
-				(!Object.hasOwn(values, column) || !isDeepStrictEqual(values[column], transformed[column]))
+				(!Object.hasOwn(values, column) ||
+					(!cipher?.columns.has(column) && !isDeepStrictEqual(values[column], transformed[column])))
 			) {
 				throw new TypeError(
 					`transformWrite added or changed ${column} in the upsert. Include it in updateColumns or omit the list.`,
@@ -122,6 +144,8 @@ export async function incrementRowById<
 
 	assertDeclaredColumns(binding.table, extra, 'Increment values');
 	assertWriteData(extra);
+	binding.table.cipher?.refuse(column, 'increment');
+	extra = binding.table.cipher?.seal(extra) ?? extra;
 
 	return await withDatabaseErrorHandling(async () => {
 		const statement = buildIncrementQuery(dialect, binding.table, id, column, amount, extra, scope);
@@ -172,7 +196,9 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 
 	const { dialect, table, session } = binding;
 
-	const hasTransform = Boolean(getBindingPorts(binding).hooks?.transformWrite);
+	const hasTransform = Boolean(
+		getBindingPorts(binding).hooks?.transformWrite || binding.table.cipher,
+	);
 
 	for (const row of rows) {
 		assertDeclaredColumns(table, row, 'insertMany values');
@@ -228,9 +254,13 @@ export async function updateRowsWhereReturning<
 		columns,
 	);
 
-	return withDatabaseErrorHandling(async () => [
-		...(await binding.session.execute<Pick<TEntity, K>>(statement)),
-	]);
+	return withDatabaseErrorHandling(async () => {
+		const rows = [...(await binding.session.execute<Pick<TEntity, K>>(statement))];
+
+		const cipher = binding.table.cipher;
+
+		return cipher ? rows.map((row) => cipher.open(row)) : rows;
+	});
 }
 
 function transformChanges<TEntity extends object, PrimaryKey extends keyof TEntity & string>(

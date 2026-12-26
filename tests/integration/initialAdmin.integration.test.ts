@@ -153,7 +153,6 @@ console.log("fixture.provisioned");`,
 					// The app enables MFA, so production requires the keyring. Emails stay plaintext,
 					// as the generated .env.example chooses; a keyring alone would encrypt them.
 					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-					FEATURE_FIELD_ENCRYPTION: 'false',
 					DATABASE_URL: runtimeUrl,
 					APP_DATABASE_URL: runtimeUrl,
 					...(operationsUrl ? { OPERATIONS_DATABASE_URL: operationsUrl } : {}),

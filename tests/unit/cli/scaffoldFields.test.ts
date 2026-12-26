@@ -1360,3 +1360,37 @@ test('a default may hold parentheses in pairs', () => {
 		undefined,
 	]);
 });
+
+test('an encrypted field is a text column, with its keyed hash for unique and index', async () => {
+	const fields = parseFields('passport:encrypted:unique,note:encrypted?');
+
+	expect(migrationColumns(fields, true)).toEqual([
+		'table.text("passport");',
+		'table.string("passport_lookup", 64);',
+		'table.text("note").nullable();',
+		'table.unique(["tenant_id", "passport_lookup"]);',
+	]);
+	for (const [value, message] of [
+		['passport:encrypted=x', 'takes no default'],
+		['passport:encrypted:unique,passport_lookup:string', 'declared twice'],
+		[`${'a'.repeat(60)}:encrypted:index`, '63-character limit'],
+	] as const) {
+		expect(() => parseFields(value)).toThrow(message);
+	}
+
+	await workspace(async (read) => {
+		await makeModelCommand('Guest', '--fields=passport:encrypted:index,note:encrypted?');
+		const model = await read('src/models/Guest.ts');
+
+		expect(model).toContain('import { defineModel, encrypted, field }');
+		expect(model).toContain('passport: encrypted({ lookup: "passport_lookup" }),');
+		expect(model).toContain('note: encrypted().nullable(),');
+	}, false);
+});
+
+test('a module with an encrypted field caches no response', async () => {
+	await workspace(async (read) => {
+		await makeModuleCommand('Guest', '--fields=passport:encrypted');
+		expect(await read('src/modules/guest/routes.ts')).not.toContain('cache:');
+	}, false);
+});

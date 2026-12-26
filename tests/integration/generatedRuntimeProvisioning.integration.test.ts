@@ -325,7 +325,7 @@ try {
 
 					expect(exit).not.toBe(0);
 					expect(stderr).toContain(
-						'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
+						'Set KMS_ENCRYPTION_KEYRING when encryptEmail, outbound webhooks, or MFA is enabled.',
 					);
 
 					const runtime = new SQL(postgresUrlOptions(url.href));

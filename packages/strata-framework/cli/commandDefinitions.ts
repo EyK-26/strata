@@ -748,7 +748,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'encryption:rotate',
-		description: 'Re-encrypt stored account fields under the active KMS key',
+		description: 'Re-encrypt every encrypted column under the active KMS key',
 		examples: ['bun strata encryption:rotate'],
 		notes: 'Reruns skip rows that already use the active key.',
 		guide: 'encryption.md',

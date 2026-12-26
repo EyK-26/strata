@@ -1,7 +1,14 @@
 /** What each declared field contributes to the generated files. */
 import type { ModelFieldType } from '#core/database/model';
 
-import { type ColumnType, DECIMAL, FIELD_TYPES, type FieldSpec, isClientSet } from './fields.ts';
+import {
+	type ColumnType,
+	DECIMAL,
+	FIELD_TYPES,
+	type FieldSpec,
+	isClientSet,
+	lookupColumn,
+} from './fields.ts';
 import { escapeUnprintable, tsString } from './literals.ts';
 
 /** A column of a model's `fields` block. */
@@ -9,13 +16,32 @@ interface ModelEntry {
 	readonly name: string;
 	readonly type: ModelFieldType;
 	readonly nullable: boolean;
+	/** Set for an encrypted column; `lookup` names the column equality filters use. */
+	readonly encrypted?: { readonly lookup?: string };
 }
 
-function modelEntry({ name, type, nullable }: FieldSpec): ModelEntry {
-	return { name, type: FIELD_TYPES[type], nullable };
+function modelEntry({ name, type, nullable, unique, index }: FieldSpec): ModelEntry {
+	return {
+		name,
+		type: FIELD_TYPES[type],
+		nullable,
+		...(type === 'encrypted'
+			? { encrypted: unique || index ? { lookup: lookupColumn(name) } : {} }
+			: {}),
+	};
 }
 
-function fieldSource(type: ModelFieldType, nullable: boolean): string {
+function fieldSource(
+	type: ModelFieldType,
+	nullable: boolean,
+	encrypted?: ModelEntry['encrypted'],
+): string {
+	if (encrypted) {
+		const options = encrypted.lookup ? `{ lookup: ${tsString(encrypted.lookup)} }` : '';
+
+		return `encrypted(${options})${nullable ? '.nullable()' : ''}`;
+	}
+
 	const source = `field.${type}()`;
 
 	return nullable ? `field.nullable(${source})` : source;
@@ -80,6 +106,10 @@ function columnCall(spec: FieldSpec): string {
 
 	if (type === 'enum') {
 		return `table.enum("${name}", [${enumValues(spec)}])`;
+	}
+
+	if (type === 'encrypted') {
+		return `table.text("${name}")`;
 	}
 
 	return `table.${type === 'bigint' ? 'bigInteger' : type}("${name}")`;
@@ -170,10 +200,17 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 			}
 		}
 
+		// Ciphertext differs on every write: a constraint or index goes on its keyed hash.
+		const constrained = spec.type === 'encrypted' ? lookupColumn(name) : name;
+
+		if (spec.type === 'encrypted' && (spec.unique || spec.index)) {
+			columns.push(`table.string("${constrained}", 64)${nullable ? '.nullable()' : ''};`);
+		}
+
 		if (spec.unique) {
-			constraints.push(`table.unique(${tenantScoped(name)});`);
+			constraints.push(`table.unique(${tenantScoped(constrained)});`);
 		} else if (spec.index) {
-			constraints.push(`table.index(${tenantScoped(name)});`);
+			constraints.push(`table.index(${tenantScoped(constrained)});`);
 		}
 	}
 
@@ -207,6 +244,7 @@ function factoryValue(spec: FieldSpec, className: string): string {
 	switch (type) {
 		case 'string':
 		case 'text':
+		case 'encrypted':
 			return unique
 				? 'crypto.randomUUID()'
 				: JSON.stringify(
@@ -259,6 +297,7 @@ function typeRules(spec: FieldSpec): string[] {
 
 	switch (type) {
 		case 'string':
+		case 'encrypted':
 			return ['rule.string()', `rule.maxLength(${length ?? 255})`];
 		case 'text':
 			return ['rule.string()'];
@@ -423,6 +462,7 @@ function presenterField(spec: FieldSpec): { entry: string; dates: boolean } {
 	const schema = {
 		string: '{ type: "string" }',
 		text: '{ type: "string" }',
+		encrypted: '{ type: "string" }',
 		integer: '{ type: "integer" }',
 		bigint: '{ type: "string" }',
 		enum: `{ type: "string", enum: [${enumValues(spec)}] }`,
@@ -508,6 +548,9 @@ function testValue(spec: FieldSpec): { create: string; update: string } {
 				: ['"2026-01-02T03:04:05.000Z"', '"2026-03-04T05:06:07.000Z"'],
 			json: ['{ source: "test" }', '{ source: "update" }'],
 			binary: ['null', 'null'],
+			encrypted: unique
+				? ['crypto.randomUUID()', 'crypto.randomUUID()']
+				: ['"Example"', '"Renamed"'],
 		} satisfies Record<ColumnType, readonly [string, string]>
 	)[type];
 

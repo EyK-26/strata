@@ -50,7 +50,8 @@ function renderModel(options: ModelSourceOptions): string {
 
 	const fields = [
 		...options.entries.map(
-			({ name, type, nullable }) => `    ${name}: ${fieldSource(type, nullable)},`,
+			({ name, type, nullable, encrypted }) =>
+				`    ${name}: ${fieldSource(type, nullable, encrypted)},`,
 		),
 		...(options.comments ?? []).map((comment) => `    // ${comment}`),
 	];
@@ -72,7 +73,11 @@ function renderModel(options: ModelSourceOptions): string {
 		)
 		.join('');
 
-	return `import { defineModel, field } from "@getstrata/framework/model";
+	const helpers = options.entries.some((entry) => entry.encrypted)
+		? 'defineModel, encrypted, field'
+		: 'defineModel, field';
+
+	return `import { ${helpers} } from "@getstrata/framework/model";
 ${imports.map((line) => `${line}\n`).join('')}
 export class ${options.className} extends defineModel({
   table: ${tsString(options.table)},${options.key === 'id' ? '' : `\n  primaryKey: ${tsString(options.key)},`}

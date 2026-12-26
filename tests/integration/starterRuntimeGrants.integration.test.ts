@@ -74,7 +74,6 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	framework_migrations: 'SELECT | framework_migrations_application_order_seq:',
 	initial_admin_provisioning: ' | ',
 	sessions: 'SELECT,INSERT,UPDATE,DELETE | ',
-	strata_encryption_rotation: ' | ',
 	strata_outbox_delivery: 'SELECT,INSERT | ',
 	strata_outbox_event: 'SELECT,INSERT | ',
 	stripe_customer: 'SELECT,INSERT | ',

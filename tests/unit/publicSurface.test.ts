@@ -51,11 +51,11 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	migrations: {
 		values:
-			'createAccountSchemaMigration createAccountStateMigration createBillingSchemaMigration createFieldEncryptionRotationMigration createFrameworkSchemaMigration createJobFlowMigration createScimSchemaMigration createWebhooksSchemaMigration resolveFieldEncryptionKeyring runFieldEncryptionRotationBatch',
+			'createAccountSchemaMigration createAccountStateMigration createBillingSchemaMigration createFrameworkSchemaMigration createJobFlowMigration createScimSchemaMigration createWebhooksSchemaMigration',
 		types: 'PostgresRuntimeGrants',
 	},
 	model: {
-		values: 'createFactory defineAccountModel defineModel escapeLike field ModelQuery op',
+		values: 'createFactory defineAccountModel defineModel encrypted escapeLike field ModelQuery op',
 		types: 'ClassModelKey ModelAttributes',
 	},
 	queue: {

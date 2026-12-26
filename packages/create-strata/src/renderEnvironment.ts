@@ -149,7 +149,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	lines.push(
-		'FEATURE_FIELD_ENCRYPTION=false',
 		'# Keep lookupKey stable when rotating activeKeyId and retain old encryptionKeys for reads.',
 		'# The CLI creates private per-app keys in .env. Supply separate production keys.',
 		'KMS_ENCRYPTION_KEYRING=',

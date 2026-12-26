@@ -37,7 +37,6 @@ export const accountCommands = {
 	async resetMfa(email, environment) {
 		calls.push(['reset', email, Object.isFrozen(environment)]);
 	},
-	async rotateEncryption() {},
 };
 `,
 		async (root, application) => {
@@ -80,26 +79,21 @@ export const accountCommands = {
 	));
 
 test('unavailable account operations refuse explicitly', () =>
-	withinApplication(
-		'export const accountCommands = { tenantRequired: false, async rotateEncryption() {} };',
-		async (root) => {
-			const output = captureConsole();
+	withinApplication('export const accountCommands = { tenantRequired: false };', async (root) => {
+		const output = captureConsole();
 
-			try {
-				const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
+		try {
+			const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
 
-				expect(await run('workspace:create', 'north-shop')).toBe(1);
-				expect(output.errors.at(-1)).toBe(
-					'This application does not configure workspace accounts.',
-				);
-				expect(await run('auth:reset-mfa', 'operator@example.test')).toBe(1);
-				expect(output.errors.at(-1)).toBe('This application does not configure MFA recovery.');
-				expect(output.logs).toEqual([]);
-			} finally {
-				output.restore();
-			}
-		},
-	));
+			expect(await run('workspace:create', 'north-shop')).toBe(1);
+			expect(output.errors.at(-1)).toBe('This application does not configure workspace accounts.');
+			expect(await run('auth:reset-mfa', 'operator@example.test')).toBe(1);
+			expect(output.errors.at(-1)).toBe('This application does not configure MFA recovery.');
+			expect(output.logs).toEqual([]);
+		} finally {
+			output.restore();
+		}
+	}));
 
 test('local MFA provisioning checks the environment before reading stdin', () =>
 	withinApplication(
@@ -112,7 +106,6 @@ export const accountCommands = {
 		calls.push({ email, tenantId, localMfa, appEnv: environment.APP_ENV, frozen: Object.isFrozen(environment) });
 		return { otpauth: 'otpauth://totp/Fixture' };
 	},
-	async rotateEncryption() {},
 };
 `,
 		async (root, application) => {

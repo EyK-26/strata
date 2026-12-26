@@ -14,10 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assertProductionSecrets } from '#bootstrap/secretsGuard';
-import {
-	createFieldEncryptionCodec,
-	resolveFieldEncryptionKeyring,
-} from '#core/crypto/fieldEncryption';
+import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
@@ -249,7 +246,6 @@ describe('starter tenancy and private environment contract', () => {
 
 		expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
 		expect(resolveFieldEncryptionKeyring(env)?.version).toBe(2);
-		expect(env.FEATURE_FIELD_ENCRYPTION).toBe('false');
 		expect(example).toContain('\nKMS_ENCRYPTION_KEYRING=\n');
 		expect(env.CSRF_SECRET).toBeUndefined();
 		expect(env.SIGNED_URL_SECRET).toBeUndefined();
@@ -303,7 +299,6 @@ describe('starter tenancy and private environment contract', () => {
 			expect(encryptionKey).not.toBe(otherConfig.encryptionKeys.local);
 			expect(lookupKey).not.toBe(otherConfig.lookupKey);
 			expect(config.version).toBe(2);
-			expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
 			const secrets = createMfaSecretCodec(env);
 
 			expect(secrets.revealMfaSecret(secrets.protectMfaSecret('secret'))).toBe('secret');

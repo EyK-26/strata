@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
 import { hashPassword } from '#core/auth/password';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createBunSqlPool } from '#core/database/bunSql';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 
@@ -257,7 +256,7 @@ try {
 		return { acquired, inflight, pending, waitMs };
 	};
 	const hash = await hashPassword(credentials.password);
-	const { emailColumns } = accountsOf(application).accounts.bindEmails(createFieldEncryptionCodec(environment));
+	const { storedEmailColumns: emailColumns } = accountsOf(application).accounts.bindEmails(environment);
 	if (shop) await db`INSERT INTO tenant(slug) VALUES ('other')`;
 	for (const id of [1, 2]) {
 		const { email, email_lookup } = emailColumns(

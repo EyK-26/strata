@@ -2,6 +2,7 @@ export { createFactory } from '#core/database/factory';
 export {
 	defineAccountModel,
 	defineModel,
+	encrypted,
 	escapeLike,
 	field,
 	ModelQuery,

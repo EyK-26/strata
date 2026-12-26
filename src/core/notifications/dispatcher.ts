@@ -16,8 +16,6 @@ class NotificationDispatcher {
 		private readonly mailer: MailSender,
 		databaseStore: DatabaseNotificationStore | null = null,
 		channels: NotificationChannels = {},
-		/** The address behind the stored form of a user record's email. */
-		private readonly revealEmail: (stored: string) => string = (stored) => stored,
 	) {
 		if (!mailer || typeof mailer.send !== 'function') {
 			throw new TypeError('Notification channel "mail" requires a mail sender.');
@@ -127,7 +125,7 @@ class NotificationDispatcher {
 			);
 		}
 
-		return this.revealEmail(email);
+		return email;
 	}
 
 	private async sendDatabase(

@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
 import {
 	accountProvider,
@@ -12,7 +12,6 @@ import { OidcProvider } from '#core/auth/oauth/oidcProvider';
 import { hashPassword } from '#core/auth/password';
 import { hashApiToken } from '#core/auth/tokenHash';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import {
 	createCsrfTokenCookie,
 	resolveCsrfTokenForRequest,
@@ -28,6 +27,7 @@ import type {
 	MetadataFactory,
 	PersistenceInvocation,
 } from '../../src/bootstrap/persistenceContracts';
+import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
@@ -166,7 +166,7 @@ test('account service selection wires SCIM discovery with the configured applica
 	});
 });
 
-function fixture(rls = true, emailLookup = false) {
+function fixture(rls = true, emailLookup = false, encryptEmail = false) {
 	const model = class User {};
 
 	const tokenModel = class ApiToken {};
@@ -177,6 +177,7 @@ function fixture(rls = true, emailLookup = false) {
 		oneTimeTokenModel: class AuthOneTimeToken {} as never,
 		rls,
 		emailLookup,
+		encryptEmail,
 	});
 
 	const scopes: unknown[] = [];
@@ -273,7 +274,7 @@ function fixture(rls = true, emailLookup = false) {
 test('administrators require both assurance factors, and password checks cannot bypass enrollment', async () => {
 	const { ports, accounts, account, child, writes } = fixture(false);
 
-	const plaintext = accounts.bindAccounts(createFieldEncryptionCodec({}), secret);
+	const plaintext = accounts.bindAccounts({}, secret);
 
 	const directory = plaintext.directory(ports);
 
@@ -327,58 +328,48 @@ test('administrators require both assurance factors, and password checks cannot 
 	}
 });
 
-test('bound account emails store ciphertext beside a lookup and never leave it encrypted', async () => {
-	const codec = createFieldEncryptionCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() });
+test('encrypted account emails are written as plaintext to the model and sealed for SQL', async () => {
+	const environment = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
-	expect(() => fixture(true, false).accounts.bindEmails(codec)).toThrow(
-		'Field encryption needs the users.email_lookup column.',
+	const cipher = emailCipher(environment);
+
+	expect(() => fixture(true, false, true)).toThrow('encryptEmail needs the users.email_lookup');
+	expect(() => fixture(true, true, true).accounts.bindEmails({})).toThrow(
+		'users.email is encrypted: set KMS_ENCRYPTION_KEYRING.',
 	);
 
-	const { ports, accounts, account, scopes } = fixture(true, true);
+	const { ports, accounts, account, scopes } = fixture(true, true, true);
 
-	const emailLookupForQuery = mock(codec.emailLookupForQuery);
+	const emails = accounts.bindAccounts(environment, secret);
 
-	const emails = accounts.bindAccounts({ ...codec, emailLookupForQuery }, secret);
+	// The model layer encrypts what it is given.
+	expect(emails.emailColumns(' P@Example.test ')).toEqual({ email: 'p@example.test' });
 
-	const stored = emails.emailColumns(' P@Example.test ');
+	const stored = emails.storedEmailColumns(' P@Example.test ');
 
-	const lookup = codec.emailLookupForQuery('p@example.test');
+	const lookup = cipher.emailLookupForQuery('p@example.test');
 
 	expect(stored.email.startsWith('enc:v2:')).toBe(true);
 	expect(stored.email_lookup).toBe(lookup);
 	expect(emails.emailWhere('P@example.test ')).toEqual({ email_lookup: lookup });
 	expect(emails.emailIdentifier('P@example.test')).toBe(lookup);
 	expect(emails.revealEmail(stored.email)).toBe('p@example.test');
-	Object.assign(account, stored);
 
-	emailLookupForQuery.mockClear();
+	Object.assign(account, { email_lookup: lookup });
 	const found = await emails.directory(ports).findByEmail(' P@EXAMPLE.test');
 
-	expect(found?.email).toBe('p@example.test');
-	expect(emailLookupForQuery.mock.calls).toEqual([[' P@EXAMPLE.test']]);
+	expect(found?.email).toBe(String(account.email));
 	expect(scopes).toContainEqual({ kind: 'identifier', identifier: lookup });
-	await emails.runWithLockedAuthUser(ports, 7, async (user) => {
-		expect(user?.email).toBe('p@example.test');
-	});
-	// Bound without the keyring, the directory refuses ciphertext instead of returning it as an address.
-	await expect(
-		accounts
-			.bindAccounts(createFieldEncryptionCodec({}), secret)
-			.directory(ports)
-			.findByIdOrThrow(7),
-	).rejects.toThrow('Encrypted fields require KMS_ENCRYPTION_KEYRING.');
 });
 
 test('plaintext account emails are stored normalized, with or without a lookup column', () => {
-	const plaintext = createFieldEncryptionCodec({});
-
-	const withoutLookup = fixture(false, false).accounts.bindEmails(plaintext);
+	const withoutLookup = fixture(false, false).accounts.bindEmails({});
 
 	expect(withoutLookup.emailColumns(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
 	expect(withoutLookup.emailWhere(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
 	expect(withoutLookup.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
 
-	const withLookup = fixture(false, true).accounts.bindEmails(plaintext);
+	const withLookup = fixture(false, true).accounts.bindEmails({});
 
 	expect(withLookup.emailColumns(' A@Example.TEST ')).toEqual({
 		email: 'a@example.test',
@@ -390,11 +381,7 @@ test('plaintext account emails are stored normalized, with or without a lookup c
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
 	const { ports, accounts, account, token, writes, scopes } = fixture();
 
-	const codec = createFieldEncryptionCodec({});
-
-	const revealEmail = mock(codec.revealEmail);
-
-	const directory = accounts.bindAccounts({ ...codec, revealEmail }, secret).directory(ports);
+	const directory = accounts.bindAccounts({}, secret).directory(ports);
 
 	expect(await directory.resolveUserFromToken('opaque')).toMatchObject({
 		id: 7,
@@ -402,7 +389,6 @@ test('opaque tokens select the hash and account separately and compare the prior
 		abilities: ['read'],
 		tokenId: 3,
 	});
-	expect(revealEmail.mock.calls).toEqual([['p@example.test']]);
 	expect(scopes).toEqual(
 		[token.token_hash, 7].map((identifier) => ({ kind: 'identifier', identifier })),
 	);
@@ -425,8 +411,6 @@ test('opaque tokens select the hash and account separately and compare the prior
 test('an empty token, or any token of an application without API tokens, reads nothing', async () => {
 	const { ports, accounts, scopes } = fixture();
 
-	const codec = createFieldEncryptionCodec({});
-
 	const sessionOnly = defineAccountDirectory({
 		model: class User {} as never,
 		oneTimeTokenModel: class AuthOneTimeToken {} as never,
@@ -435,7 +419,7 @@ test('an empty token, or any token of an application without API tokens, reads n
 	});
 
 	const resolve = (selected: typeof accounts | typeof sessionOnly, value: string) =>
-		selected.bindAccounts(codec, secret).directory(ports).resolveUserFromToken(value);
+		selected.bindAccounts({}, secret).directory(ports).resolveUserFromToken(value);
 
 	expect(await resolve(accounts, '')).toBeNull();
 	expect(await resolve(sessionOnly, 'opaque')).toBeNull();
@@ -695,14 +679,12 @@ test('an account directory requires its one-time token model at definition', () 
 test('the account store requires the token pepper for every directory it builds', () => {
 	const { accounts } = fixture(false);
 
-	const codec = createFieldEncryptionCodec({});
-
 	// Each input class the former `tokenPepper ?? ''` default accepted is now refused at composition.
 	for (const pepper of [undefined, null, '', '   ', 42]) {
-		expect(() => accounts.bindAccounts(codec, pepper as never)).toThrow('TOKEN_HASH_PEPPER');
+		expect(() => accounts.bindAccounts({}, pepper as never)).toThrow('TOKEN_HASH_PEPPER');
 	}
 
-	expect(typeof accounts.bindAccounts(codec, secret).directory).toBe('function');
+	expect(typeof accounts.bindAccounts({}, secret).directory).toBe('function');
 });
 
 test('selected guards shape the account services type: present members need no assertion', () => {

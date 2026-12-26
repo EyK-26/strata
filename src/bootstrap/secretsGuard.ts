@@ -754,15 +754,13 @@ function assertProductionSecrets(
 		keyringInvalid.length > 0
 			? []
 			: [
-					(checked) => {
+					() => {
 						if (
-							(envFlagEnabled(checked.FEATURE_FIELD_ENCRYPTION) ||
-								controls.webhooks ||
-								controls.accounts?.mfa) &&
+							(controls.accounts?.encryptEmail || controls.webhooks || controls.accounts?.mfa) &&
 							!encryption
 						) {
 							throw new Error(
-								'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
+								'Set KMS_ENCRYPTION_KEYRING when encryptEmail, outbound webhooks, or MFA is enabled.',
 							);
 						}
 					},

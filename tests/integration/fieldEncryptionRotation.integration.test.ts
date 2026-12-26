@@ -1,1000 +1,550 @@
-import { expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+/** `encryption:rotate` on PostgreSQL: every encrypted column, live writers and failures. */
+import { expect, test } from 'bun:test';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
+import type { ExecutionPersistence } from '#core/contracts/persistence';
 import {
-	createFieldEncryptionCodec,
 	createFieldEncryptionKeyring,
+	MFA_PURPOSE,
+	resolveFieldEncryptionKeyring,
+	webhookPurpose,
 } from '#core/crypto/fieldEncryption';
-import {
-	createFieldEncryptionRotationMigration,
-	type FieldEncryptionRotationOptions,
-	runFieldEncryptionRotationBatch,
-} from '#core/crypto/fieldEncryptionRotation';
-import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
-import { op } from '#core/database/model';
-import { Schema } from '#core/database/schema/index';
-import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, encrypted, field } from '#core/database/model';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
-import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { withBoundDatabase } from '../helpers/boundTableHarness';
+import type { AccountCommandApp } from '../../src/bootstrap/accountCommands';
+import { assertStoredEmailForm } from '../../src/bootstrap/application/storedEmailForm';
+import { rotateEncryption } from '../../src/bootstrap/encryptionRotation';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
-import {
-	createNativePersistenceApplication,
-	sessionSql,
-} from '../helpers/nativePersistenceApplication';
 
-type Row = {
-	id: number;
-	email: string | null;
-	lookup: string | null;
-	mfa: string | null;
-	deleted_at: string | null;
-};
+const keys = { old: '11'.repeat(32), new: '22'.repeat(32) };
 
-const table = defineTable<Row, 'id'>({
-	name: 'rotation_accounts',
-	primaryKey: 'id',
-	columns: ['id', 'email', 'lookup', 'mfa', 'deleted_at'],
-	softDeletes: true,
-});
+const lookupKey = '33'.repeat(32);
 
-const accounts = (database: DatabaseSession | TransactionSession) => database.table(table);
-
-const allAccounts = defineTable<Row, 'id'>({ ...table, softDeletes: false });
-
-const old = Buffer.alloc(32, 11),
-	next = Buffer.alloc(32, 22),
-	lookup = Buffer.alloc(32, 33);
-
-const source = createFieldEncryptionKeyring({
-	activeKeyId: 'old',
-	encryptionKeys: { old },
-	lookupKey: Buffer.alloc(32, 44),
-});
-
-const target = createFieldEncryptionKeyring({
-	activeKeyId: 'next',
-	encryptionKeys: { next },
-	lookupKey: lookup,
-});
-
-const failure = 'Encryption rotation batch failed; resume using its persisted checkpoint.';
-
-async function fixture(
-	run: (
-		query: () => ReturnType<typeof accounts>,
-		db: ReturnType<typeof sessionSql>,
-		options: FieldEncryptionRotationOptions<Row, 'id'>,
-	) => Promise<void>,
-) {
-	await withIsolatedPostgres(async (isolated) => {
-		await withBoundDatabase(
-			{
-				definition: {
-					default: 'test',
-					connections: { test: isolatedConnection(isolated) },
-				},
-			},
-			async (database) => {
-				const db = sessionSql(database);
-
-				await createFieldEncryptionRotationMigration('rotation').up(db);
-				await Schema.run(db, (schema) => {
-					schema.create(table.name, (t) => {
-						t.id();
-						t.text('email').nullable();
-						t.string('lookup', 64).nullable().unique();
-						t.text('mfa').nullable();
-						t.timestamp('deleted_at').nullable();
-					});
-				});
-				const query = () => accounts(database);
-
-				for (let id = 1; id <= 4; id++) {
-					const email = `user${id}@example.test`;
-
-					await query().create({
-						id,
-						email: source.encrypt(email, 'email'),
-						lookup: source.lookup(email),
-						mfa: id === 1 ? null : source.encrypt('JBSWY3DPEHPK3PXP', 'mfa'),
-						deleted_at: id === 4 ? '2020-01-01T00:00:00Z' : null,
-					});
-				}
-
-				const options: FieldEncryptionRotationOptions<Row, 'id'> = {
-					session: database,
-					tenantId: null,
-					table,
-					runId: 'rotate',
-					scopeId: 'global',
-					maintenanceMode: true,
-					source,
-					target,
-					fields: [
-						{ column: 'email', purpose: 'email', lookupColumn: 'lookup' },
-						{ column: 'mfa', purpose: 'mfa' },
-					],
-					batchSize: 2,
-				};
-
-				await run(query, db, options);
-			},
-		);
-	}, 'b2_rotation');
+function environment(activeKeyId: 'old' | 'new') {
+	return {
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId,
+			encryptionKeys: keys,
+			lookupKey,
+		}),
+	};
 }
 
-test('bounded committed batches resume, preserve nulls/soft-deleted accounts and migrate lookup keys', async () => {
-	await fixture(async (query, db, options) => {
-		const backup = await query().withTrashed().orderBy({ column: 'id' }).get();
+const old = createFieldEncryptionKeyring({
+	activeKeyId: 'old',
+	encryptionKeys: { old: Buffer.from(keys.old, 'hex') },
+	lookupKey: Buffer.from(lookupKey, 'hex'),
+});
 
-		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
-			processed: 2,
-			changed: 2,
-			completed: false,
-		});
-		expect(
-			(
-				await db.unsafe<{ cursor_id: string }>('SELECT cursor_id FROM strata_encryption_rotation')
-			)[0]?.cursor_id,
-		).toBe('2');
-		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
-			processed: 2,
-			changed: 2,
-			completed: true,
-		});
-		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
-			processed: 0,
-			changed: 0,
-			completed: true,
-		});
-		for (const row of await query().withTrashed().get()) {
-			expect(target.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
-			expect(row.lookup).toBe(target.lookup(`user${row.id}@example.test`));
+/** Holds the new key only, as a deployment does after the old key is removed. */
+const current = createFieldEncryptionKeyring({
+	activeKeyId: 'new',
+	encryptionKeys: { new: Buffer.from(keys.new, 'hex') },
+	lookupKey: Buffer.from(lookupKey, 'hex'),
+});
 
-			if (row.mfa !== null) {
-				expect(target.decrypt(row.mfa, 'mfa')).toBe('JBSWY3DPEHPK3PXP');
-			}
+class Customer extends defineModel({
+	table: 'customers',
+	fields: {
+		id: field.number(),
+		passport: encrypted({ lookup: 'passport_lookup' }).nullable(),
+	},
+}) {}
 
-			expect(
-				(
-					await query()
-						.where({ lookup: target.lookup(`user${row.id}@example.test`) })
-						.withTrashed()
-						.first()
-				)?.id,
-			).toBe(row.id);
+/** A `bigint` key. */
+class Parcel extends defineModel({
+	table: 'parcels',
+	fields: { id: field.number(), address: encrypted() },
+}) {}
+
+/** A `uuid` key. */
+class Note extends defineModel({
+	table: 'notes',
+	fields: { id: field.string(), body: encrypted() },
+}) {}
+
+/** A key that is unique within a workspace only. */
+class Ticket extends defineModel({
+	table: 'tickets',
+	fields: { id: field.number(), body: encrypted() },
+}) {}
+
+type Models = NonNullable<Parameters<typeof createDatabaseBindings>[0]['models']>;
+
+interface Rotation {
+	readonly models?: Models;
+	readonly mfa?: boolean;
+	readonly webhooks?: boolean;
+	readonly rls?: boolean;
+	readonly given?: Readonly<Record<string, string>>;
+	/** Connect as this role instead of the administrator. */
+	readonly url?: string;
+}
+
+async function withDatabase(
+	work: (
+		sql: SQL,
+		rotate: (options?: Rotation) => Promise<number | undefined>,
+		url: string,
+	) => Promise<void>,
+) {
+	await withIsolatedPostgres(async (database) => {
+		const sql = new SQL(database.url);
+
+		async function rotate({
+			models = [Customer, Parcel, Note],
+			mfa = false,
+			webhooks = false,
+			rls = false,
+			given = environment('new'),
+			url = database.url,
+		}: Rotation = {}) {
+			const app = createApplication({
+				providers: [],
+				services: createDatabaseBindings({
+					default: 'main',
+					models,
+					connections: { main: { ...isolatedConnection(database), url } },
+					fieldKeys: () => resolveFieldEncryptionKeyring(environment('new'))?.keyring,
+				}),
+			});
+
+			const invoke: AccountCommandApp['invoke'] = (context, run) =>
+				app.run(context, (scope) =>
+					run({ database: scope.resolve(DATABASE_SESSION_TOKEN) } as ExecutionPersistence),
+				);
+
+			return await rotateEncryption({
+				environment: given,
+				rls,
+				mfa,
+				webhooks,
+				boot: async (): Promise<AccountCommandApp> => {
+					await app.start();
+
+					return {
+						invoke,
+						operations: invoke,
+						context: {
+							async dispose() {
+								await app.stop();
+							},
+						},
+					};
+				},
+			});
 		}
-
-		expect(
-			await runFieldEncryptionRotationBatch({
-				...options,
-				runId: 'audit',
-				mode: 'audit',
-				source: target,
-			}),
-		).toEqual({ processed: 2, changed: 0, completed: false });
-		expect(
-			(
-				await runFieldEncryptionRotationBatch({
-					...options,
-					runId: 'audit',
-					mode: 'audit',
-					source: target,
-				})
-			).completed,
-		).toBe(true);
-		// Backups still need the retained historical key; no live audit proves backup retirement.
-		for (const row of backup) {
-			expect(source.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
-			expect(() => target.decrypt(row.email ?? '', 'email')).toThrow();
-		}
-
-		const names = ['KMS_ENCRYPTION_KEYRING', 'FEATURE_FIELD_ENCRYPTION'];
-
-		const previous = names.map((name) => process.env[name]);
 
 		try {
-			process.env.FEATURE_FIELD_ENCRYPTION = 'true';
-			process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify({
-				activeKeyId: 'next',
-				encryptionKeys: { next: next.toString('hex') },
-				lookupKey: lookup.toString('hex'),
-				version: 2,
-			});
-			for (const row of await query().withTrashed().get()) {
-				expect(createFieldEncryptionCodec(process.env).revealEmail(row.email ?? '')).toBe(
-					`user${row.id}@example.test`,
-				);
-				expect(row.lookup).toBe(
-					createFieldEncryptionCodec(process.env).emailLookupForQuery(`USER${row.id}@example.test`),
-				);
-				expect(revealMfaSecret(row.mfa, createMfaSecretCodec(process.env))).toBe(
-					row.mfa === null ? null : 'JBSWY3DPEHPK3PXP',
-				);
-			}
+			await sql.unsafe(
+				'CREATE TABLE customers (id SERIAL PRIMARY KEY, passport TEXT, passport_lookup TEXT UNIQUE)',
+			);
+			await sql.unsafe('CREATE TABLE parcels (id BIGSERIAL PRIMARY KEY, address TEXT NOT NULL)');
+			await sql.unsafe(
+				'CREATE TABLE notes (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), body TEXT NOT NULL)',
+			);
+			await work(sql, rotate, database.url);
 		} finally {
-			names.forEach((name, index) => {
-				if (previous[index] === undefined) {
-					delete process.env[name];
-				} else {
-					process.env[name] = previous[index];
-				}
-			});
+			await sql.close();
 		}
-		// A separate maintenance run can reverse both ciphertext and lookup domains.
-		const rollback = {
-			...options,
-			runId: 'rollback',
-			source: target,
-			target: source,
-			batchSize: 5,
-		};
+	}, 'rotation');
+}
 
-		expect(await runFieldEncryptionRotationBatch(rollback)).toEqual({
-			processed: 4,
-			changed: 4,
-			completed: true,
-		});
-		expect(
-			await runFieldEncryptionRotationBatch({
-				...rollback,
-				runId: 'rollback_audit',
-				mode: 'audit',
-				source,
-			}),
-		).toEqual({ processed: 4, changed: 0, completed: true });
-		for (const row of await query().withTrashed().get()) {
-			expect(row.email?.startsWith('enc:v2:old:')).toBe(true);
-			expect(source.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
-			expect(row.lookup).toBe(source.lookup(`user${row.id}@example.test`));
+async function addCustomer(sql: SQL, passport: string) {
+	await sql`INSERT INTO customers (passport, passport_lookup)
+		VALUES (${old.encrypt(passport, 'customers.passport')}, ${old.lookup(passport, 'customers.passport')})`;
+}
+
+test('every key type is rotated in batches, and a rerun rewrites nothing', async () => {
+	await withDatabase(async (sql, rotate) => {
+		// More than one batch for each kind of key.
+		for (let index = 0; index < 101; index++) {
+			await addCustomer(sql, `P-${index}`);
+			await sql`INSERT INTO parcels (address) VALUES (${old.encrypt(`Street ${index}`, 'parcels.address')})`;
+			await sql`INSERT INTO notes (body) VALUES (${old.encrypt(`Note ${index}`, 'notes.body')})`;
 		}
-	});
-});
-test('decrypt errors, incompatible indexes and uniqueness collisions roll back rows and checkpoint together', async () => {
-	await fixture(async (query, db, options) => {
-		const before = await query().withTrashed().orderBy({ column: 'id' }).get();
 
-		await query().where({ id: 2 }).update({ mfa: 'enc:v1:broken' });
-		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-		expect((await query().where({ id: 1 }).first())?.email).toBe(before[0]?.email);
-		await query().where({ id: 2 }).update({ mfa: before[1]?.mfa });
-		// A conflicting new-domain hash must not be silently merged with another account.
-		await query()
-			.where({ id: 4 })
-			.withTrashed()
-			.update({ lookup: target.lookup('user1@example.test') });
-		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		expect((await query().where({ id: 1 }).first())?.email).toBe(before[0]?.email);
-		await query()
-			.where({ id: 4 })
-			.withTrashed()
-			.update({ lookup: source.lookup('user4@example.test') });
-		await runFieldEncryptionRotationBatch(options);
-		await query().where({ id: 3 }).update({ lookup: 'invalid-private' });
-		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		expect(
-			(
-				await db.unsafe<{ cursor_id: string }>('SELECT cursor_id FROM strata_encryption_rotation')
-			)[0]?.cursor_id,
-		).toBe('2');
-		await query()
-			.where({ id: 3 })
-			.update({ lookup: source.lookup('user3@example.test') });
-		expect((await runFieldEncryptionRotationBatch(options)).completed).toBe(true);
+		await sql`INSERT INTO customers (passport) VALUES (NULL)`;
+		await sql`INSERT INTO customers (passport) VALUES (${'  plain  '})`;
+
+		expect(await rotate()).toBe(304);
+		expect(await rotate()).toBe(0);
+
+		for (const [table, column] of [
+			['customers', 'passport'],
+			['parcels', 'address'],
+			['notes', 'body'],
+		] as const) {
+			const rows: { value: string | null }[] = await sql.unsafe(
+				`SELECT ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`,
+			);
+
+			for (const { value } of rows) {
+				current.decrypt(String(value), `${table}.${column}`);
+			}
+		}
+
+		const [plain] =
+			await sql`SELECT passport, passport_lookup FROM customers ORDER BY id DESC LIMIT 1`;
+
+		expect(current.decrypt(plain.passport, 'customers.passport')).toBe('  plain  ');
+		expect(plain.passport_lookup).toBe(current.lookup('  plain  ', 'customers.passport'));
 	});
 });
-test('audits fail closed on old ciphertext/lookup and checkpoint identities reject changed definitions or keys', async () => {
-	await fixture(async (query, db, options) => {
-		await expect(
-			runFieldEncryptionRotationBatch({
-				...options,
-				runId: 'audit',
-				mode: 'audit',
-				source: target,
-			}),
-		).rejects.toThrow(failure);
-		await runFieldEncryptionRotationBatch(options);
-		await expect(runFieldEncryptionRotationBatch({ ...options, scopeId: 'other' })).rejects.toThrow(
-			failure,
+
+test('MFA secrets and webhook signing secrets move to the new key with the columns', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await sql.unsafe('CREATE TABLE users (id SERIAL PRIMARY KEY, mfa_secret TEXT)');
+		await sql.unsafe(
+			'CREATE TABLE webhooks (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL, secret TEXT)',
 		);
-		const wrong = createFieldEncryptionKeyring({
-			activeKeyId: 'next',
-			encryptionKeys: { next: old },
-			lookupKey: lookup,
-		});
+		await sql`INSERT INTO users (mfa_secret) VALUES (${old.encrypt('JBSWY3DP', MFA_PURPOSE)}), (NULL)`;
+		await sql`INSERT INTO webhooks (tenant_id, secret) VALUES
+			(7, ${old.encrypt('signing-7', webhookPurpose(7))}),
+			(8, ${old.encrypt('signing-8', webhookPurpose(8))}),
+			(8, NULL)`;
 
-		await expect(runFieldEncryptionRotationBatch({ ...options, target: wrong })).rejects.toThrow(
-			failure,
-		);
-		const wrongLookup = createFieldEncryptionKeyring({
-			activeKeyId: 'next',
-			encryptionKeys: { next },
-			lookupKey: old,
-		});
+		expect(await rotate({ models: [], mfa: true, webhooks: true, rls: true })).toBe(3);
 
-		await expect(
-			runFieldEncryptionRotationBatch({ ...options, target: wrongLookup }),
-		).rejects.toThrow(failure);
-		await query()
-			.where({ id: 1 })
-			.update({ lookup: source.lookup('user1@example.test') });
-		await expect(
-			runFieldEncryptionRotationBatch({
-				...options,
-				runId: 'audit',
-				mode: 'audit',
-				source: target,
-			}),
-		).rejects.toThrow(failure);
-		// PostgreSQL boolean columns reject non-boolean completion states; test corrupt cursors.
-		await db.unsafe("UPDATE strata_encryption_rotation SET cursor_id='007',completed=FALSE");
-		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		await db.unsafe("UPDATE strata_encryption_rotation SET cursor_id='-1',completed=FALSE");
-		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
+		const [user] = await sql`SELECT mfa_secret FROM users ORDER BY id`;
+
+		expect(current.decrypt(user.mfa_secret, MFA_PURPOSE)).toBe('JBSWY3DP');
+
+		const hooks = await sql`SELECT tenant_id, secret FROM webhooks ORDER BY id`;
+
+		expect(current.decrypt(hooks[0].secret, webhookPurpose(7))).toBe('signing-7');
+		expect(current.decrypt(hooks[1].secret, webhookPurpose(8))).toBe('signing-8');
+		expect(hooks[2].secret).toBeNull();
 	});
 });
 
-test('audit rejects a historical ciphertext or lookup without advancing its checkpoint', async () => {
-	await fixture(async (query, db, options) => {
-		const audit = { ...options, runId: 'historical_audit', mode: 'audit' as const };
-
-		await expect(runFieldEncryptionRotationBatch(audit)).rejects.toThrow(failure);
-		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-
-		await runFieldEncryptionRotationBatch(options);
-		await runFieldEncryptionRotationBatch(options);
-		await query()
-			.where({ id: 1 })
-			.update({ lookup: source.lookup('user1@example.test') });
-		await expect(runFieldEncryptionRotationBatch(audit)).rejects.toThrow(failure);
-		expect(
-			await db.unsafe('SELECT run_id FROM strata_encryption_rotation WHERE run_id = $1', [
-				'historical_audit',
-			]),
-		).toEqual([]);
-		expect((await query().where({ id: 1 }).first())?.lookup).toBe(
-			source.lookup('user1@example.test'),
+test('an application with nothing encrypted needs nothing, and one with something a keyring', async () => {
+	await withDatabase(async (_sql, rotate) => {
+		expect(await rotate({ models: [], given: {} })).toBeUndefined();
+		await expect(rotate({ given: {} })).rejects.toThrow(
+			'encryption:rotate needs KMS_ENCRYPTION_KEYRING.',
 		);
 	});
 });
 
-test('rotation preserves a null encrypted field and its paired lookup', async () => {
-	await fixture(async (query, _db, options) => {
-		await query().where({ id: 1 }).update({ email: null, lookup: null });
-		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
-			processed: 2,
-			changed: 1,
-			completed: false,
-		});
-		expect(await query().where({ id: 1 }).first()).toMatchObject({ email: null, lookup: null });
-	});
-});
+test('a row a writer holds is waited for, and the written value is what gets rotated', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await addCustomer(sql, 'P-1');
+		await addCustomer(sql, 'P-2');
 
-test('cancellation and compare-and-swap failures never advance a durable checkpoint', async () => {
-	await fixture(async (query, db, options) => {
-		const controller = new AbortController();
+		const writer = await sql.reserve();
 
-		controller.abort();
-		await expect(
-			runFieldEncryptionRotationBatch({ ...options, signal: controller.signal }),
-		).rejects.toThrow(failure);
+		let rotation: Promise<number | undefined> | undefined;
 
-		const prototype = Object.getPrototypeOf(query()) as ReturnType<typeof accounts>;
+		try {
+			await writer.unsafe('BEGIN');
+			await writer`UPDATE customers SET passport = ${old.encrypt('P-9', 'customers.passport')},
+				passport_lookup = ${old.lookup('P-9', 'customers.passport')} WHERE id = 1`;
+			rotation = rotate();
 
-		const update = prototype.update;
+			const settled = rotation.then(
+				() => true,
+				() => true,
+			);
 
-		for (const phase of ['claim', 'record', 'finish', 'stored']) {
-			const spy = spyOn(prototype, 'update').mockImplementation(async function (
-				this: ReturnType<typeof accounts>,
-				changes,
-			) {
-				const name = this.getTable().name;
+			// Until the rotation waits for the writer's row lock, or ends without waiting.
+			for (;;) {
+				const [{ waiting }] = await sql`SELECT count(*)::int AS waiting FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'`;
 
-				if (phase === 'stored' && name === table.name) {
-					return update.call(this, { ...changes, email: 'truncated' });
+				if (waiting > 0 || (await Promise.race([settled, Bun.sleep(10).then(() => false)]))) {
+					break;
 				}
+			}
 
-				if (
-					(phase === 'claim' &&
-						name === 'strata_encryption_rotation' &&
-						'claim_token' in changes) ||
-					(phase === 'record' && name === table.name) ||
-					(phase === 'finish' && name === 'strata_encryption_rotation' && 'completed' in changes)
-				) {
-					return 0;
-				}
+			await writer.unsafe('COMMIT');
+		} finally {
+			writer.release();
+		}
 
-				return update.call(this, changes);
-			});
+		expect(await rotation).toBe(2);
+
+		const rows = await sql`SELECT passport FROM customers ORDER BY id`;
+
+		expect(
+			rows.map((row: { passport: string }) => current.decrypt(row.passport, 'customers.passport')),
+		).toEqual(['P-9', 'P-2']);
+	});
+});
+
+async function failureOf(rotation: Promise<unknown>): Promise<Error> {
+	try {
+		await rotation;
+	} catch (error) {
+		if (error instanceof Error) {
+			return error;
+		}
+	}
+
+	throw new Error('The rotation did not fail.');
+}
+
+test('a bad row or table is reported without its value, and everything else is rotated', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await sql.unsafe('CREATE TABLE users (id SERIAL PRIMARY KEY, mfa_secret TEXT)');
+		await addCustomer(sql, 'P-1');
+		// Under a key the keyring does not hold, a lookup of another value, and no lookup value.
+		await sql`INSERT INTO customers (passport) VALUES ('enc:v2:gone:AAAA')`;
+		await sql`INSERT INTO customers (passport, passport_lookup)
+			VALUES (${old.encrypt('P-3', 'customers.passport')}, 'another')`;
+		await sql`INSERT INTO customers (passport, passport_lookup) VALUES (NULL, 'left')`;
+		// Two plaintext rows that normalise to one unique lookup.
+		await sql`INSERT INTO customers (passport) VALUES ('P-5'), ('P-5')`;
+		await addCustomer(sql, 'P-7');
+		await sql`INSERT INTO users (mfa_secret) VALUES ('NEVERENCRYPTED')`;
+		await sql`INSERT INTO notes (body) VALUES (${old.encrypt('kept', 'notes.body')})`;
+		await sql.unsafe('DROP TABLE parcels');
+
+		const error = await failureOf(rotate({ mfa: true }));
+
+		expect(error.message.split('\n').slice(1, -1).sort()).toEqual([
+			'  customers.passport row 2: cannot be decrypted with the keyring',
+			'  customers.passport row 3: has a lookup that does not match its value: was lookupKey changed?',
+			'  customers.passport row 4: has a lookup but no value',
+			'  customers.passport row 6: could not be read or written',
+			'  parcels.address: could not be read or written',
+			'  users.mfa_secret row 1: is not encrypted',
+		]);
+		expect(error.message).not.toContain('P-3');
+		expect(error.message).not.toContain('NEVERENCRYPTED');
+		expect(error.cause).toBeInstanceOf(Error);
+
+		const rows = await sql`SELECT id, passport FROM customers WHERE id IN (1, 5, 7) ORDER BY id`;
+
+		expect(
+			rows.map((row: { passport: string }) => current.decrypt(row.passport, 'customers.passport')),
+		).toEqual(['P-1', 'P-5', 'P-7']);
+
+		const [note] = await sql`SELECT body FROM notes`;
+
+		expect(current.decrypt(note.body, 'notes.body')).toBe('kept');
+	});
+});
+
+test('the audit reports a value left under another key, and a row a policy holds back', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await addCustomer(sql, 'P-1');
+		await addCustomer(sql, 'P-2');
+
+		const stale = old.encrypt('P-1', 'customers.passport');
+
+		// A writer still on the old key, writing behind the cursor.
+		await sql.unsafe(`CREATE FUNCTION stale_write() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF NEW.id = 2 THEN UPDATE customers SET passport = '${stale}' WHERE id = 1; END IF;
+				RETURN NEW;
+			END $$`);
+		await sql.unsafe(
+			'CREATE TRIGGER stale_write AFTER UPDATE ON customers FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION stale_write()',
+		);
+
+		expect((await failureOf(rotate())).message).toContain(
+			'  customers.passport row 1: is not under the active key',
+		);
+
+		await sql.unsafe(`CREATE OR REPLACE FUNCTION stale_write() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RETURN NULL; END $$`);
+		await sql.unsafe('DROP TRIGGER stale_write ON customers');
+		await sql.unsafe(
+			'CREATE TRIGGER stale_write BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION stale_write()',
+		);
+
+		expect((await failureOf(rotate())).message).toContain(
+			'  customers.passport row 1: was not updated',
+		);
+	});
+});
+
+/** The statements of a `docs/database-roles.md` table row, for the operations login. */
+async function documentedGrants(row: string): Promise<string[]> {
+	const page = await readFile(resolve(import.meta.dir, '../../docs/database-roles.md'), 'utf8');
+
+	const line = page.split('\n').find((candidate) => candidate.startsWith(`| ${row}`));
+
+	return [...(line?.split('|')[2] ?? '').matchAll(/`([^`]+ ON [^`]+)`|`([A-Z, ]+)` on each/g)].map(
+		([, grant, each]) => grant ?? `${each} ON customers, parcels, notes`,
+	);
+}
+
+test('the documented operations grants are enough to rotate and to start', async () => {
+	await withDatabase(async (sql, rotate, url) => {
+		const role = `rotation_operations_${crypto.randomUUID().replaceAll('-', '')}`;
+
+		await sql.unsafe(
+			'CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT, email_lookup TEXT, mfa_secret TEXT, password TEXT)',
+		);
+		await sql.unsafe(
+			'CREATE TABLE webhooks (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL, secret TEXT)',
+		);
+		await sql`INSERT INTO users (email, email_lookup, mfa_secret) VALUES (
+			${old.encrypt('a@example.test', 'users.email')},
+			${old.lookup('a@example.test', 'users.email')},
+			${old.encrypt('JBSWY3DP', MFA_PURPOSE)})`;
+		await sql`INSERT INTO webhooks (tenant_id, secret) VALUES (7, ${old.encrypt('s', webhookPurpose(7))})`;
+		await addCustomer(sql, 'P-1');
+		await sql`INSERT INTO parcels (address) VALUES (${old.encrypt('Street', 'parcels.address')})`;
+		await sql`INSERT INTO notes (body) VALUES (${old.encrypt('Note', 'notes.body')})`;
+		await sql.unsafe(`CREATE ROLE ${role} LOGIN PASSWORD 'operations' NOSUPERUSER BYPASSRLS`);
+
+		try {
+			const grants = [
+				...(await documentedGrants('The server and workers, with `encryptEmail`')),
+				...(await documentedGrants('[Encryption rotation]')),
+			];
+
+			expect(grants).toHaveLength(4);
+			await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${role}`);
+
+			for (const grant of grants) {
+				await sql.unsafe(`GRANT ${grant} TO ${role}`);
+			}
+
+			const restricted = new URL(url);
+
+			restricted.username = role;
+			restricted.password = 'operations';
+
+			class Account extends defineModel({
+				table: 'users',
+				fields: { id: field.number(), email: encrypted({ lookup: 'email_lookup' }) },
+			}) {}
+
+			expect(
+				await rotate({
+					models: [Account, Customer, Parcel, Note],
+					mfa: true,
+					webhooks: true,
+					rls: true,
+					url: restricted.href,
+				}),
+			).toBe(6);
+
+			const operations = new SQL(restricted.href);
 
 			try {
-				await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-			} finally {
-				spy.mockRestore();
-			}
-			expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-			expect((await query().where({ id: 1 }).first())?.email?.startsWith('enc:v2:old:')).toBe(true);
-		}
-
-		const cancel = new AbortController();
-
-		const spy = spyOn(prototype, 'update').mockImplementation(async function (
-			this: ReturnType<typeof accounts>,
-			changes,
-		) {
-			const result = await update.call(this, changes);
-
-			if (this.getTable().name === table.name) {
-				cancel.abort();
-			}
-
-			return result;
-		});
-
-		try {
-			await expect(
-				runFieldEncryptionRotationBatch({ ...options, signal: cancel.signal }),
-			).rejects.toThrow(failure);
-		} finally {
-			spy.mockRestore();
-		}
-		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-	});
-});
-test('option, schema, plaintext and identity validation fails closed', async () => {
-	await fixture(async (query, _db, options) => {
-		for (const invalid of [
-			{ maintenanceMode: false },
-			{ runId: '' },
-			{ scopeId: 'bad:scope' },
-			{ batchSize: 0 },
-			{ mode: 'wrong' },
-			{ fields: [] },
-			{ fields: Array.from({ length: 17 }, () => ({ column: 'email', purpose: 'email' })) },
-			{ fields: [{ column: 'id', purpose: 'email' }] },
-			{ fields: [{ column: 'unknown', purpose: 'email' }] },
-			{ fields: [{ column: 'email', purpose: 'bad:purpose' }] },
-			{ fields: [{ column: 'email', purpose: 'mfa', lookupColumn: 'lookup' }] },
-			{
-				fields: [
-					{ column: 'email', purpose: 'email' },
-					{ column: 'email', purpose: 'email' },
-				],
-			},
-		]) {
-			await expect(
-				runFieldEncryptionRotationBatch({
-					...options,
-					...invalid,
-				} as FieldEncryptionRotationOptions<Row, 'id'>),
-			).rejects.toThrow('Invalid encryption rotation');
-		}
-
-		const missingTable = defineTable<Row, 'id'>({ ...table, name: 'missing_rotation_accounts' });
-
-		await expect(
-			runFieldEncryptionRotationBatch({ ...options, table: missingTable }),
-		).rejects.toThrow(failure);
-		for (const mutation of [{ email: 'plaintext' }, { email: 12 }, { email: null }]) {
-			await query()
-				.where({ id: 1 })
-				.update(mutation as Partial<Row>);
-			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		}
-	});
-});
-
-test('Schema string primary keys reject null and generated integer keys keep auto increment', async () => {
-	await fixture(async (query, db, options) => {
-		await expect(
-			db.unsafe(
-				"INSERT INTO strata_encryption_rotation(run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES(NULL,'x','x','x','x',FALSE)",
-			),
-		).rejects.toThrow();
-		await options.session
-			.table(allAccounts)
-			.where({ id: op({ gt: 0 }) })
-			.delete();
-		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
-			processed: 0,
-			changed: 0,
-			completed: true,
-		});
-		await query().create({ id: -1, email: null, lookup: null, mfa: null, deleted_at: null });
-		await expect(
-			runFieldEncryptionRotationBatch({ ...options, runId: 'negative' }),
-		).rejects.toThrow(failure);
-	});
-});
-
-test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints and roll back outer failures', async () => {
-	const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
-
-	const admin = process.env.MIGRATION_DATABASE_URL;
-
-	if (!url || !admin) {
-		throw new Error('RLS qualification fixture required');
-	}
-
-	const { SQL } = await import('bun');
-
-	const owner = new SQL(postgresUrlOptions(admin));
-
-	const schema = `rotate_${crypto.randomUUID().replaceAll('-', '')}`;
-
-	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
-
-	try {
-		await owner.unsafe(`CREATE SCHEMA ${schema}; GRANT USAGE ON SCHEMA ${schema} TO strata_app`);
-		await owner.begin(async (tx) => {
-			await tx.unsafe(`SET LOCAL search_path TO ${schema}`);
-			const { RLS_HELPER_SQL } = await import('#core/tenant/enableTenantRls');
-
-			await tx.unsafe(RLS_HELPER_SQL);
-			await createFieldEncryptionRotationMigration('rotation', { rls: true }).up(
-				tx as unknown as import('../helpers/databaseConnection').DatabaseConnection,
-			);
-			await tx.unsafe(
-				`CREATE TABLE rotation_accounts(id INTEGER NOT NULL,tenant_id INTEGER NOT NULL,email TEXT,lookup TEXT,mfa TEXT,deleted_at TIMESTAMPTZ,PRIMARY KEY(id,tenant_id),UNIQUE(tenant_id,lookup)); ALTER TABLE rotation_accounts ENABLE ROW LEVEL SECURITY; ALTER TABLE rotation_accounts FORCE ROW LEVEL SECURITY; CREATE POLICY scope ON rotation_accounts USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer);GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA ${schema} TO strata_app`,
-			);
-			for (const tenant of [1, 2]) {
-				for (let id = 1; id <= 4; id++) {
-					const email = `t${tenant}-${id}@example.test`;
-
-					await tx.unsafe('INSERT INTO rotation_accounts VALUES($1,$2,$3,$4,$5,NULL)', [
-						id,
-						tenant,
-						source.encrypt(email, 'email'),
-						source.lookup(email),
-						source.encrypt('secret', 'mfa'),
-					]);
-				}
-			}
-		});
-		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: { test: { url, max: 3 } },
-		});
-		const [role] = await native.run((database) =>
-			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
-				text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-				params: [],
-			}),
-		);
-
-		if (!role) {
-			throw new Error('Restricted runtime role not found.');
-		}
-
-		expect(role.rolsuper || role.rolbypassrls).toBe(false);
-		const base: Omit<
-			FieldEncryptionRotationOptions<Row, 'id'>,
-			'session' | 'tenantId' | 'table'
-		> = {
-			runId: 'tenant1',
-			scopeId: 'scoped',
-			maintenanceMode: true,
-			source,
-			target,
-			fields: [
-				{ column: 'email', purpose: 'email', lookupColumn: 'lookup' },
-				{ column: 'mfa', purpose: 'mfa' },
-			],
-			batchSize: 2,
-		};
-
-		const scope = <T>(
-			tenant: number,
-			run: (
-				options: FieldEncryptionRotationOptions<Row, 'id'>,
-				query: () => ReturnType<typeof accounts>,
-			) => Promise<T>,
-		) => {
-			if (!native) {
-				throw Error('Native application unavailable.');
-			}
-
-			return native.tenant(tenant, async (transaction) => {
-				await transaction.execute({ text: `SET LOCAL search_path TO ${schema}`, params: [] });
-
-				return run({ ...base, session: transaction, tenantId: tenant, table }, () =>
-					accounts(transaction),
-				);
-			});
-		};
-
-		await expect(
-			scope(1, async (options, _repo) => {
-				await runFieldEncryptionRotationBatch(options);
-				throw new Error('outer failure');
-			}),
-		).rejects.toThrow('outer failure');
-		const [checkpoint] = await owner.unsafe(
-			`SELECT count(*)::integer AS n FROM ${schema}.strata_encryption_rotation`,
-		);
-
-		expect(checkpoint.n).toBe(0);
-		const results = await Promise.all([
-			scope(1, (options, _repo) => runFieldEncryptionRotationBatch(options)),
-			scope(1, (options, _repo) => runFieldEncryptionRotationBatch(options)),
-		]);
-
-		expect(results.reduce((sum, row) => sum + row.changed, 0)).toBe(4);
-		expect(results.some((row) => row.completed)).toBe(true);
-		await scope(2, async (options, query) => {
-			expect((await query().where({ id: 1 }).first())?.email?.startsWith('enc:v2:old:')).toBe(true);
-			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		});
-		await scope(1, async (_options, query) => {
-			for (const row of await query().withTrashed().get()) {
-				expect(target.decrypt(row.email ?? '', 'email')).toBe(`t1-${row.id}@example.test`);
-			}
-		});
-	} finally {
-		await native?.close();
-		await owner.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-		await owner.close();
-	}
-});
-
-test('Postgres maintenance batches resume and serialize across three processes', async () => {
-	const admin = process.env.MIGRATION_DATABASE_URL;
-
-	if (!admin) {
-		throw new Error('Postgres qualification fixture required');
-	}
-
-	const { SQL } = await import('bun');
-
-	const { resolve } = await import('node:path');
-
-	const root = new SQL(postgresUrlOptions(admin));
-
-	const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-consumer-'));
-
-	const consumerTsconfig = join(consumerDirectory, 'tsconfig.json');
-
-	await writeFile(consumerTsconfig, JSON.stringify({ compilerOptions: {} }));
-	const database = `rotate_${crypto.randomUUID().replaceAll('-', '')}`;
-
-	const url = new URL(admin);
-
-	url.pathname = `/${database}`;
-	let db: InstanceType<typeof SQL> | undefined;
-
-	try {
-		await root.unsafe(`CREATE DATABASE ${database}`);
-		db = new SQL(postgresUrlOptions(url.toString()));
-		await createFieldEncryptionRotationMigration('rotation').up(db);
-		await Schema.run(db, (schema) => {
-			schema.create(table.name, (t) => {
-				t.id();
-				t.text('email').nullable();
-				t.string('lookup', 64).nullable().unique();
-				t.text('mfa').nullable();
-				t.text('deleted_at').nullable();
-			});
-		});
-		await withBoundDatabase(
-			{
-				definition: {
-					default: 'test',
-					connections: { test: { url: url.toString() } },
-				},
-			},
-			async (selected) => {
-				const query = () => accounts(selected);
-
-				for (let id = 1; id <= 4; id++) {
-					const email = `user${id}@example.test`;
-
-					await query().create({
-						id,
-						email: source.encrypt(email, 'email'),
-						lookup: source.lookup(email),
-						mfa: null,
-						deleted_at: null,
-					});
-				}
-
-				const options: FieldEncryptionRotationOptions<Row, 'id'> = {
-					session: selected,
-					tenantId: null,
-					table,
-					runId: 'pgsql',
-					scopeId: 'global',
-					maintenanceMode: true,
-					source,
-					target,
-					fields: [{ column: 'email', purpose: 'email', lookupColumn: 'lookup' }],
-					batchSize: 1,
-				};
-
-				expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
-				// A runner that loses the checkpoint claim fails closed and reruns from the
-				// persisted checkpoint; every successful batch must still advance it exactly once.
-				const program = `import{defineTable}from ${JSON.stringify(resolve('src/core/database/table.ts'))};import{createApplication}from ${JSON.stringify(resolve('src/core/runtime/application.ts'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('src/core/database/bindings.ts'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('src/core/database/tokens.ts'))};import{runFieldEncryptionRotationBatch as shared}from ${JSON.stringify(resolve('src/core/crypto/fieldEncryptionRotation.ts'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('src/core/crypto/fieldEncryption.ts'))};const table=defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{url:process.env.ROTATION_DATABASE_URL}}})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,table,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
-
-				const actors = await Promise.all(
-					Array.from({ length: 3 }, async () => {
-						const actor = Bun.spawn(
-							[
-								process.execPath,
-								'--no-env-file',
-								'--config=/dev/null',
-								`--tsconfig-override=${consumerTsconfig}`,
-								'-e',
-								program,
-							],
-							{
-								cwd: consumerDirectory,
-								env: { PATH: process.env.PATH, ROTATION_DATABASE_URL: url.toString() },
-								stdout: 'pipe',
-								stderr: 'pipe',
+				await assertStoredEmailForm(
+					(async (_context: unknown, work: (ports: { database: unknown }) => Promise<unknown>) =>
+						await work({
+							database: {
+								execute: async ({ text }: { text: string }) => await operations.unsafe(text),
 							},
-						);
-
-						const [body, errors, exit] = await Promise.all([
-							new Response(actor.stdout).text(),
-							new Response(actor.stderr).text(),
-							actor.exited,
-						]);
-
-						return { body, errors, exit };
-					}),
+						})) as never,
+					current,
+					{ debug() {}, info() {}, warn() {}, error() {} },
 				);
-
-				const results = actors.map(({ body, errors, exit }) => {
-					expect(exit, errors).toBe(0);
-
-					return JSON.parse(body);
-				});
-
-				expect(results.reduce((sum, row) => sum + row.changed, 0)).toBe(3);
-				expect(results.filter((row) => row.completed).length).toBe(1);
-				const audit = await runFieldEncryptionRotationBatch({
-					...options,
-					runId: 'pgsql_audit',
-					mode: 'audit',
-					batchSize: 5,
-				});
-
-				expect(audit).toEqual({ processed: 4, changed: 0, completed: true });
-			},
-		);
-	} finally {
-		await db?.close();
-		await root.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
-		await root.close();
-		await rm(consumerDirectory, { recursive: true, force: true });
-	}
-});
-
-test('explicit development fresh reset drops populated checkpoints while rollback remains protected', () =>
-	withIsolatedPostgres(async (isolated) => {
-		const { freshDatabase, migrateDatabase, rollbackDatabase } =
-			await import('#core/database/migrations/runner');
-
-		const db = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
-
-		const migration = createFieldEncryptionRotationMigration('rotation');
-
-		const count = async () =>
-			(
-				await db.unsafe<{ n: number }[]>(
-					'SELECT COUNT(*)::int AS n FROM strata_encryption_rotation',
-				)
-			)[0]?.n;
-
-		try {
-			await migrateDatabase(db, [migration]);
-			await db.unsafe(
-				'INSERT INTO strata_encryption_rotation (run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES ($1,$2,$3,$4,$5,$6)',
-				['fixture', 'hash', 'probe', 'lookup', 'claim', false],
-			);
-			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('while it contains data');
-			expect(await count()).toBe(1);
-			await freshDatabase(db, [migration]);
-			expect(await count()).toBe(0);
-			await migration.down(db, { operation: 'fresh' });
-			const [dropped] = await db.unsafe<{ name: string | null }[]>(
-				"SELECT to_regclass('strata_encryption_rotation') AS name",
-			);
-
-			expect(dropped?.name).toBeNull();
-			await freshDatabase(db, [migration]);
-			expect(await count()).toBe(0);
-		} finally {
-			await db.close();
-		}
-	}, 'b2_rotation_fresh'));
-
-test('Postgres encryption-key rotation preserves account lookups and MFA', async () => {
-	await fixture(async (query, _db, options) => {
-		const lookupKey = Buffer.alloc(32, 44);
-
-		const rotated = createFieldEncryptionKeyring({
-			activeKeyId: 'next',
-			encryptionKeys: { old, next },
-			lookupKey,
-		});
-
-		const before = await query().withTrashed().orderBy({ column: 'id' }).get();
-
-		const result = await runFieldEncryptionRotationBatch({
-			...options,
-			runId: 'pinned_lookup',
-			target: rotated,
-			batchSize: 5,
-		});
-
-		expect(result).toEqual({ processed: 4, changed: 4, completed: true });
-		const after = await query().withTrashed().orderBy({ column: 'id' }).get();
-
-		expect(after.map((row) => row.lookup)).toEqual(before.map((row) => row.lookup));
-		for (const row of after) {
-			const email = `user${row.id}@example.test`;
-
-			expect(row.email?.startsWith('enc:v2:next:')).toBe(true);
-			expect(rotated.decrypt(row.email ?? '', 'email')).toBe(email);
-			expect(
-				(
-					await query()
-						.where({ lookup: source.lookup(email) })
-						.withTrashed()
-						.first()
-				)?.id,
-			).toBe(row.id);
-
-			if (row.mfa) {
-				expect(rotated.decrypt(row.mfa, 'mfa')).toBe('JBSWY3DPEHPK3PXP');
+			} finally {
+				await operations.close();
 			}
-		}
-
-		// Retaining the old key permits unchanged rows/backups to be read after switching writers.
-		for (const row of before) {
-			expect(rotated.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
-		}
-	});
-});
-
-test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false default', () =>
-	withIsolatedPostgres(async (fixture) => {
-		const database = new SQL(postgresUrlOptions(fixture.url));
-
-		try {
-			await createFieldEncryptionRotationMigration('boolean-contract').up(database);
-			const [column] = await database.unsafe(
-				"SELECT a.atttypid::regtype::text AS type,a.attnotnull AS required FROM pg_attribute a WHERE a.attrelid='strata_encryption_rotation'::regclass AND a.attname='completed'",
-			);
-
-			expect(column).toEqual({ type: 'boolean', required: true });
-			const [initial] = await database.unsafe(
-				"INSERT INTO strata_encryption_rotation(run_id,definition_hash,probe,lookup_probe,claim_token) VALUES('primitive','hash','probe','lookup','claim') RETURNING completed",
-			);
-
-			expect(initial).toEqual({ completed: false });
-			expect(typeof initial.completed).toBe('boolean');
-			await expect(
-				database.unsafe(
-					"UPDATE strata_encryption_rotation SET completed=NULL WHERE run_id='primitive'",
-				),
-			).rejects.toMatchObject({ errno: '23502' });
-			const [finished] = await database.unsafe(
-				"UPDATE strata_encryption_rotation SET completed=TRUE WHERE run_id='primitive' RETURNING completed",
-			);
-
-			expect(finished).toEqual({ completed: true });
-			expect(typeof finished.completed).toBe('boolean');
 		} finally {
-			await database.close();
+			await sql.unsafe(`DROP OWNED BY ${role}`);
+			await sql.unsafe(`DROP ROLE ${role}`);
 		}
-	}, 'rotation_boolean'));
-
-test('plaintext values are encrypted only for a field that opts in, and audits still refuse plaintext', async () => {
-	await fixture(async (query, _db, options) => {
-		// Rows written before email encryption was turned on: no lookup, the normalized address,
-		// or an address in another case that the codec normalizes.
-		await query().where({ id: 1 }).update({ email: 'user1@example.test', lookup: null });
-		await query()
-			.where({ id: 2 })
-			.update({ email: 'User2@Example.test', lookup: 'user2@example.test' });
-		const strict = options.fields.map((field) => ({ ...field }));
-
-		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(
-			`${failure} Reason: Unencrypted field.`,
-		);
-		const encrypt = {
-			...options,
-			runId: 'encrypt_plaintext',
-			fields: strict.map((field) =>
-				field.column === 'email' ? { ...field, plaintext: 'encrypt' as const } : field,
-			),
-		};
-
-		await expect(
-			runFieldEncryptionRotationBatch({
-				...encrypt,
-				runId: 'plaintext_audit',
-				mode: 'audit',
-				source: target,
-			}),
-		).rejects.toThrow(`${failure} Reason: Unencrypted field.`);
-		while (!(await runFieldEncryptionRotationBatch(encrypt)).completed) {
-			// Each committed batch advances the checkpoint.
-		}
-
-		for (const row of await query().withTrashed().get()) {
-			expect(row.email?.startsWith('enc:v2:next:')).toBe(true);
-			expect(target.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
-			expect(row.lookup).toBe(target.lookup(`user${row.id}@example.test`));
-		}
-
-		expect(
-			(
-				await runFieldEncryptionRotationBatch({
-					...encrypt,
-					runId: 'encrypted_audit',
-					mode: 'audit',
-					source: target,
-					batchSize: 10,
-				})
-			).completed,
-		).toBe(true);
 	});
 });
 
-test('a plaintext row with a foreign lookup or an unknown plaintext policy is refused', async () => {
-	await fixture(async (query, db, options) => {
-		await query().where({ id: 1 }).update({ email: 'user1@example.test', lookup: 'other' });
-		const fields = options.fields.map((field) =>
-			field.column === 'email' ? { ...field, plaintext: 'encrypt' as const } : field,
+test('a key column that repeats is refused before anything in it is rewritten', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await sql.unsafe(
+			'CREATE TABLE tickets (tenant_id INTEGER, id INTEGER, body TEXT, PRIMARY KEY (tenant_id, id))',
+		);
+		// Neither a partial index nor one over two columns makes the key name one row.
+		await sql.unsafe('CREATE UNIQUE INDEX ON tickets (id) WHERE tenant_id = 1');
+
+		const stored = old.encrypt('text', 'tickets.body');
+
+		await sql`INSERT INTO tickets (tenant_id, id, body)
+			SELECT 1, id, ${stored} FROM generate_series(1, 100) AS id`;
+		await sql`INSERT INTO tickets (tenant_id, id, body) VALUES (2, 100, ${stored})`;
+		await addCustomer(sql, 'P-1');
+
+		expect((await failureOf(rotate({ models: [Ticket, Customer] }))).message).toContain(
+			'  tickets.body: the key column id needs a single-column unique, non-partial index',
 		);
 
-		await expect(runFieldEncryptionRotationBatch({ ...options, fields })).rejects.toThrow(
-			`${failure} Reason: Incompatible lookup.`,
-		);
-		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-		expect((await query().where({ id: 1 }).first())?.email).toBe('user1@example.test');
-		await expect(
-			runFieldEncryptionRotationBatch({
-				...options,
-				fields: [{ column: 'email', purpose: 'email', plaintext: 'keep' as 'encrypt' }],
-			}),
-		).rejects.toThrow('Invalid encryption rotation fields.');
-		// Opting in to plaintext covers text values only, never another column type.
-		await expect(
-			runFieldEncryptionRotationBatch({
-				...options,
-				runId: 'non_text',
-				batchSize: 4,
-				fields: [{ column: 'deleted_at', purpose: 'mfa', plaintext: 'encrypt' }],
-			}),
-		).rejects.toThrow(`${failure} Reason: Unencrypted field.`);
+		const [{ untouched }] =
+			await sql`SELECT count(*)::int AS untouched FROM tickets WHERE body = ${stored}`;
+
+		expect(untouched).toBe(101);
+
+		const [customer] = await sql`SELECT passport FROM customers`;
+
+		expect(current.decrypt(customer.passport, 'customers.passport')).toBe('P-1');
 	});
 });
 
-test('a failed batch keeps the underlying error as its cause', async () => {
-	await fixture(async (_query, _db, options) => {
-		const missingTable = defineTable<Row, 'id'>({ ...table, name: 'missing_rotation_accounts' });
+test('a lookup added to an encrypted column is filled', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await sql`INSERT INTO customers (passport) VALUES
+			(${old.encrypt('P-1', 'customers.passport')}),
+			(${current.encrypt('P-2', 'customers.passport')})`;
 
-		const failed = await runFieldEncryptionRotationBatch({
-			...options,
-			table: missingTable,
-		}).catch((error: unknown) => error);
+		expect(await rotate()).toBe(2);
 
-		expect(failed).toBeInstanceOf(Error);
-		expect((failed as Error).message).toBe(failure);
-		expect((failed as Error).cause).toMatchObject({
-			code: 'DATABASE_OPERATION_FAILED',
-			cause: { errno: '42P01' },
-		});
+		const rows = await sql`SELECT passport_lookup FROM customers ORDER BY id`;
+
+		expect(rows.map((row: { passport_lookup: string }) => row.passport_lookup)).toEqual([
+			current.lookup('P-1', 'customers.passport'),
+			current.lookup('P-2', 'customers.passport'),
+		]);
+	});
+});
+
+test('a batch PostgreSQL aborts for a conflict runs again and is counted once', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await addCustomer(sql, 'P-1');
+		await addCustomer(sql, 'P-2');
+		// A sequence keeps its value through a rollback, so only the first write of row 2 fails.
+		await sql.unsafe('CREATE SEQUENCE writes');
+		await sql.unsafe(`CREATE FUNCTION conflict_once() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF NEW.id = 2 AND nextval('writes') = 1 THEN
+					RAISE EXCEPTION 'conflict' USING ERRCODE = 'serialization_failure';
+				END IF;
+				RETURN NEW;
+			END $$`);
+		await sql.unsafe(
+			'CREATE TRIGGER conflict_once BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION conflict_once()',
+		);
+
+		expect(await rotate()).toBe(2);
+	});
+});
+
+test('a column names its first failed rows and counts the others', async () => {
+	await withDatabase(async (sql, rotate) => {
+		await sql`INSERT INTO customers (passport)
+			SELECT 'enc:v2:gone:AAAA' FROM generate_series(1, 23)`;
+
+		const stale = old.encrypt('text', 'notes.body');
+
+		await sql`INSERT INTO notes (body) SELECT ${stale} FROM generate_series(1, 25)`;
+		// Every write is followed by one that puts the old value back.
+		await sql.unsafe(`CREATE FUNCTION stale_write() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN NEW.body := '${stale}'; RETURN NEW; END $$`);
+		await sql.unsafe(
+			'CREATE TRIGGER stale_write BEFORE UPDATE ON notes FOR EACH ROW EXECUTE FUNCTION stale_write()',
+		);
+
+		const lines = (await failureOf(rotate())).message.split('\n').slice(1, -1);
+
+		const of = (column: string) => lines.filter((line) => line.startsWith(`  ${column}`));
+
+		expect(of('customers.passport')).toHaveLength(21);
+		expect(of('customers.passport').at(-1)).toBe('  customers.passport: and 3 more');
+		expect(of('notes.body')).toHaveLength(21);
+		expect(of('notes.body')[0]).toEndWith(': is not under the active key');
+		expect(of('notes.body').at(-1)).toBe('  notes.body: and 5 more');
 	});
 });

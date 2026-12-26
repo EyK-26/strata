@@ -40,7 +40,7 @@ Secrets are private random values of at least 32 characters; `openssl rand -hex 
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `SESSION_SECRET`                                                | Cookie sign-in and React pages.                                                                                    |
 | `SIGNED_URL_SECRET`, `TOKEN_HASH_PEPPER`                        | Accounts.                                                                                                          |
-| `KMS_ENCRYPTION_KEYRING`                                        | MFA (on unless `mfa: false`), field encryption, outbound webhooks.                                                 |
+| `KMS_ENCRYPTION_KEYRING`                                        | MFA (on unless `mfa: false`), encrypted columns, outbound webhooks.                                                |
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS`                                 | API tokens (the `api` guard).                                                                                      |
 | `METRICS_TOKEN`                                                 | Required to read `/metrics`, see [observability](observability.md).                                                |
 | `QUEUE_DRIVER`, `CACHE_DRIVER`, `MAIL_DRIVER`, `STORAGE_DRIVER` | Always choose them. `local` storage needs a persistent disk; `array` and `sync` do not share state between copies. |

@@ -236,10 +236,7 @@ try {
 	// contact address, then bind the exact issuer, client and provider subject.
 	const { enterpriseIdentityBinding } = await import('#bootstrap/auth/accounts');
 	const { accounts } = accountsOf((await import(resolve(appDir, 'src/app.ts'))).default);
-	const { createFieldEncryptionCodec } = await import('#core/crypto/fieldEncryption');
-	const lookup = accounts
-		.bindEmails(createFieldEncryptionCodec({ ...process.env }))
-		.emailColumns(email).email_lookup;
+	const lookup = accounts.bindEmails({ ...process.env }).emailColumns(email).email_lookup;
 	const database = new Bun.SQL(required(process.env.DATABASE_URL));
 	try {
 		const verified = await database`UPDATE users SET email_verified_at = now()

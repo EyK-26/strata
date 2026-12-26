@@ -4,67 +4,6 @@ const IV_LENGTH = 12;
 
 const TAG_LENGTH = 16;
 
-interface FieldEncryptionCodec {
-	isFieldEncryptionEnabled(): boolean;
-	protectEmail(email: string): { storedEmail: string; emailLookup: string };
-	revealEmail(storedEmail: string): string;
-	emailLookupForQuery(email: string): string;
-}
-
-/** Resolve and copy key material at owner construction, never during a request. */
-function createFieldEncryptionCodec(
-	env: Readonly<Record<string, string | undefined>>,
-): FieldEncryptionCodec {
-	const configured = resolveFieldEncryptionKeyring(env);
-
-	const enabled =
-		env.FEATURE_FIELD_ENCRYPTION === 'false'
-			? false
-			: env.FEATURE_FIELD_ENCRYPTION === 'true'
-				? true
-				: Boolean(configured);
-
-	if (enabled && !configured) {
-		throw new Error('Field encryption requires KMS_ENCRYPTION_KEYRING.');
-	}
-
-	return Object.freeze({
-		isFieldEncryptionEnabled: () => enabled,
-		protectEmail(email: string) {
-			const normalized = normalizeEmail(email);
-
-			if (configured && enabled) {
-				return {
-					storedEmail: configured.encrypt(normalized, 'email'),
-					emailLookup: configured.keyring.lookup(normalized),
-				};
-			}
-
-			return { storedEmail: normalized, emailLookup: normalized };
-		},
-		revealEmail(storedEmail: string) {
-			if (configured && storedEmail.startsWith('enc:')) {
-				return configured.keyring.decrypt(storedEmail, 'email');
-			}
-
-			if (storedEmail.startsWith('enc:')) {
-				throw new Error('Encrypted fields require KMS_ENCRYPTION_KEYRING.');
-			}
-
-			return storedEmail;
-		},
-		emailLookupForQuery(email: string) {
-			const normalized = normalizeEmail(email);
-
-			if (configured && enabled) {
-				return configured.keyring.lookup(normalized);
-			}
-
-			return normalized;
-		},
-	});
-}
-
 function hashLookupValue(normalizedValue: string, key: Buffer): string {
 	return createHmac('sha256', key).update(normalizedValue).digest('hex');
 }
@@ -73,8 +12,17 @@ function normalizeEmail(email: string): string {
 	return email.trim().toLowerCase();
 }
 
-export type { FieldEncryptionCodec };
-export { createFieldEncryptionCodec, hashLookupValue, normalizeEmail };
+/**
+ * The keyring purposes of values outside declared model columns, whose purpose is `table.column`.
+ * Whatever is encrypted under one is listed in core/database/encryptedStores for key rotation.
+ */
+const MFA_PURPOSE = 'mfa';
+
+function webhookPurpose(tenantId: unknown): string {
+	return `webhook-${tenantId ?? 'app'}`;
+}
+
+export { hashLookupValue, MFA_PURPOSE, normalizeEmail, webhookPurpose };
 
 interface FieldEncryptionKeyringOptions {
 	/** Public stable identifiers; never reuse an ID for different key material. */
@@ -88,8 +36,8 @@ interface FieldEncryptionKeyring {
 	readonly activeKeyId: string;
 	encrypt(plaintext: string, purpose: string): string;
 	decrypt(ciphertext: string, purpose: string): string;
-	/** Input must already be normalized using the application's existing lookup contract. */
-	lookup(normalizedValue: string): string;
+	/** A keyed hash for one purpose. The input must already be normalized. */
+	lookup(normalizedValue: string, purpose: string): string;
 }
 
 /** Authenticated encryption with purpose separation and independently pinned lookup material. */
@@ -97,6 +45,9 @@ function createFieldEncryptionKeyring(
 	options: FieldEncryptionKeyringOptions,
 ): FieldEncryptionKeyring {
 	const identifier = /^[A-Za-z0-9_-]{1,64}$/;
+
+	// A purpose can be `table.column`.
+	const purposeName = /^[A-Za-z0-9_.-]{1,128}$/;
 
 	const copyKey = (value: Uint8Array): Buffer => {
 		if (!(value instanceof Uint8Array) || value.byteLength !== 32) {
@@ -137,7 +88,7 @@ function createFieldEncryptionKeyring(
 	}
 
 	const associatedData = (id: string, purpose: string): Buffer => {
-		if (!identifier.test(purpose)) {
+		if (!purposeName.test(purpose)) {
 			throw new TypeError('Invalid field encryption purpose.');
 		}
 
@@ -206,8 +157,12 @@ function createFieldEncryptionKeyring(
 				throw new Error('Unable to decrypt encrypted field.');
 			}
 		},
-		lookup(normalizedValue: string): string {
-			return hashLookupValue(normalizedValue, lookup);
+		lookup(normalizedValue: string, purpose: string): string {
+			if (!purposeName.test(purpose)) {
+				throw new TypeError('Invalid field encryption purpose.');
+			}
+
+			return hashLookupValue(`${purpose}\0${normalizedValue}`, lookup);
 		},
 	});
 }

@@ -33,10 +33,11 @@ import {
 	type ServiceToken,
 	serviceTokenName,
 } from '#core/contracts/token';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import { isModelClass, modelTable } from '#core/database/model';
+import { modelEncryptedColumns } from '#core/database/modelAuthoring';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '#core/database/session';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
@@ -79,12 +80,7 @@ import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { resolveTenant } from '#core/tenant/resolveTenant';
 import type { TenantContext } from '#core/tenant/tenantContext';
 
-import {
-	createWorkspace,
-	provisionInitialAdmin,
-	resetAccountMfa,
-	rotateAccountEncryption,
-} from '../accountCommands';
+import { createWorkspace, provisionInitialAdmin, resetAccountMfa } from '../accountCommands';
 import type { InitialAdminInput } from '../accountCommands';
 import {
 	BILLING_TOKEN,
@@ -138,6 +134,7 @@ import {
 	type RegisteredDeclarations,
 	snapshotRegistered,
 } from '../discovery';
+import { rotateEncryption } from '../encryptionRotation';
 import { frameworkEnvSchema } from '../env';
 import { LISTENER_SERVICES_TOKEN } from '../eventBusToken';
 import { createHealthProbeBindings, HEALTH_PROBES_TOKEN, type HealthProbeRuntime } from '../health';
@@ -207,6 +204,7 @@ import {
 	createApplicationProviders,
 	createApplicationServices,
 } from './services';
+import { assertStoredEmailForm } from './storedEmailForm';
 
 export interface BootstrapOptions {
 	/** Enable test tools, and replace drivers, in an explicitly selected test database. */
@@ -503,7 +501,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> extends Applic
 		readonly apiTokenScheme?: string;
 		/**
 		 * The account directory of the users table. With it, `defineApplication` returns the
-		 * `accountCommands` behind `strata auth:provision-admin` and `strata encryption:rotate`.
+		 * `accountCommands` behind `strata auth:provision-admin`.
 		 */
 		readonly accounts?: AccountDirectoryDefinition;
 		/**
@@ -658,7 +656,7 @@ function values<T>(found: readonly Found<T>[]): T[] {
 	return found.map(({ value }) => value);
 }
 
-/** What `findByEmail` and the refusal of `where({ email })` know about this application. */
+/** What `findByEmail` and the encrypted `users.email` column know about this application. */
 function accountEmails(
 	accounts: AccountDirectoryDefinition | undefined,
 	environment: Readonly<Record<string, string | undefined>>,
@@ -667,23 +665,15 @@ function accountEmails(
 		return undefined;
 	}
 
-	const read = () => {
-		const codec = createFieldEncryptionCodec(environment);
-
-		return Object.freeze({
-			sealed: codec.isFieldEncryptionEnabled(),
-			where: accounts.bindEmails(codec).emailWhere,
-		});
-	};
-
-	let rule: ReturnType<typeof read> | undefined;
+	let emails: ReturnType<AccountDirectoryDefinition['bindEmails']> | undefined;
 
 	return {
 		model: accounts.models.user,
-		rule: () => {
-			rule ??= read();
+		encrypted: accounts.encryptEmail,
+		where: (email) => {
+			emails ??= accounts.bindEmails(environment);
 
-			return rule;
+			return emails.emailWhere(email);
 		},
 	};
 }
@@ -712,20 +702,12 @@ async function warnWithoutWorkspace(operations: PersistenceInvocation, logger: L
 function notifications(
 	mail: MailSender,
 	settings: ApplicationSettings['notifications'],
-	environment: Readonly<Record<string, string | undefined>>,
 	sent: ((recipient: Notifiable, notification: Notification) => void) | undefined,
 ): Notifications {
-	let codec: ReturnType<typeof createFieldEncryptionCodec> | undefined;
-
 	const dispatcher = new NotificationDispatcher(
 		mail,
 		settings?.database ?? null,
 		settings?.channels,
-		(stored) => {
-			codec ??= createFieldEncryptionCodec(environment);
-
-			return codec.revealEmail(stored);
-		},
 	);
 
 	return Object.freeze({
@@ -1523,7 +1505,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							service(NOTIFICATIONS_TOKEN, {
 								dependencies: [MAIL_TOKEN],
 								create: (mail) =>
-									notifications(mail, definition.notifications, env, options.testing?.notified),
+									notifications(mail, definition.notifications, options.testing?.notified),
 							}),
 							...createApplicationServices(env, run, definition.root, {
 								operations: isolated && operations,
@@ -1599,6 +1581,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								preparation: [outbox.token],
 								models: registeredModels,
 								accountEmails: accountEmails(definition.auth.accounts, env),
+								fieldKeys: () => resolveFieldEncryptionKeyring(env)?.keyring,
 								modelEffects: [
 									...catalog.flatMap((declaration) => declaration.modelEffects),
 									...(options.persistence?.modelEffects ?? []),
@@ -1620,6 +1603,20 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {
+			const accounts = definition.auth.accounts;
+
+			// Under RLS only the operations role reads accounts across workspaces.
+			const readsAccounts = isolated ? operations : definition.tenancy === 'rls' ? undefined : run;
+
+			// A command boot converts the stored form, so it is not refused.
+			if (accounts && readsAccounts && (options.mode ?? 'command') !== 'command') {
+				await assertStoredEmailForm(
+					readsAccounts,
+					accounts.encryptEmail ? resolveFieldEncryptionKeyring(env)?.keyring : undefined,
+					logger,
+				);
+			}
+
 			const queue = context.container.resolve(QUEUE_TOKEN);
 
 			// The framework binds its replayer; a provider that replaces the queue may rebind it.
@@ -1755,6 +1752,31 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 	}
 
 	/**
+	 * The part of `checkEnvironment` that needs the model files: a boot refuses a model with
+	 * encrypted columns when the keyring is missing.
+	 */
+	async function checkModelKeys(environment: Readonly<Record<string, string | undefined>>) {
+		const resolved = resolveBootEnvironment(definition, environment);
+
+		if (resolveFieldEncryptionKeyring(resolved.env)) {
+			return;
+		}
+
+		const options = { environment };
+
+		const encrypted = composeModuleModels(
+			await loadModels(options),
+			await loadModules(options),
+		).find((model) => (isModelClass(model) ? modelEncryptedColumns(model) : model.table.encrypted));
+
+		if (encrypted) {
+			throw bootRefusal(
+				`Set KMS_ENCRYPTION_KEYRING: the ${String(Reflect.get(encrypted, 'name'))} model declares encrypted columns.`,
+			);
+		}
+	}
+
+	/**
 	 * Give `work` the models this application registers and a connection of the runtime role,
 	 * without booting: no provider registers or boots, and no queue, cache, Redis or server starts.
 	 * Module files are imported for the models they declare. The connection closes on every path.
@@ -1833,17 +1855,28 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							resetAccountMfa(accountCommandOptions(accounts, environment), email),
 					}
 				: {}),
-			rotateEncryption: (environment: Readonly<Record<string, string | undefined>>) =>
-				rotateAccountEncryption(accountCommandOptions(accounts, environment)),
 		});
 
 	return Object.freeze({
 		boot,
 		loadModules,
 		checkEnvironment,
+		checkModelKeys,
 		inspectRoutes,
 		migrations: Object.freeze({ ...migrations, readModels }),
 		accountCommands,
+		/** `strata encryption:rotate`: every encrypted column of the registered models. */
+		rotateEncryption: (environment: Readonly<Record<string, string | undefined>>) => {
+			const snapshot = resolveBootEnvironment(definition, environment);
+
+			return rotateEncryption({
+				environment: snapshot.env,
+				boot: () => start({ migrate: false, mode: 'command' }, { environment: snapshot }),
+				rls: definition.tenancy === 'rls',
+				mfa: accounts?.schema.mfa === true,
+				webhooks: definition.webhooks === true,
+			});
+		},
 		/** The account directory, for seeds and scripts that write accounts. */
 		accounts: definition.auth.accounts,
 	});
@@ -1855,7 +1888,7 @@ export interface RegisteredModels {
 	execute<Row>(query: { text: string; params: unknown[] }): Promise<readonly Row[]>;
 }
 
-/** What `strata auth:provision-admin` and `strata encryption:rotate` run. */
+/** What `strata auth:provision-admin` and the other account commands run. */
 export interface AccountCommands {
 	/** Tenancy applications provision the first admin into an existing tenant. */
 	readonly tenantRequired: boolean;
@@ -1873,10 +1906,6 @@ export interface AccountCommands {
 		email: string,
 		environment: Readonly<Record<string, string | undefined>>,
 	) => Promise<void>;
-	/** Returns how many accounts were rewritten, or undefined when nothing is encrypted. */
-	rotateEncryption(
-		environment: Readonly<Record<string, string | undefined>>,
-	): Promise<number | undefined>;
 }
 
 export type { MigrationCommands };

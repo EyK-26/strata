@@ -121,6 +121,11 @@ describe('published secrets:check', () => {
 					throw new Error('Production startup blocked: refused by the application.');
 				}
 			},
+			async checkModelKeys(environment: Readonly<Record<string, string | undefined>>) {
+				if (environment.REFUSE_MODELS) {
+					throw new Error('Set KMS_ENCRYPTION_KEYRING: refused by the application.');
+				}
+			},
 		} as unknown as ComposedApplication);
 
 		const application = { root: '/app', application: '/app/src/app.ts' };
@@ -138,6 +143,9 @@ describe('published secrets:check', () => {
 			await expect(
 				secretsCheckCommand({ ...withoutMail, REFUSE: '1' }, application),
 			).rejects.toThrow('refused by the application');
+			await expect(
+				secretsCheckCommand({ ...withoutMail, REFUSE_MODELS: '1' }, application),
+			).rejects.toThrow('KMS_ENCRYPTION_KEYRING');
 			await expect(secretsCheckCommand(withoutMail)).rejects.toThrow('MAIL_DRIVER');
 		} finally {
 			loaded.mockRestore();
@@ -145,7 +153,7 @@ describe('published secrets:check', () => {
 			output.restore();
 		}
 
-		expect(seen).toHaveLength(2);
+		expect(seen).toHaveLength(3);
 		expect(Object.isFrozen(seen[0])).toBe(true);
 		expect(seen[0]?.MAIL_DRIVER).toBeUndefined();
 		expect(output.logs).toEqual([

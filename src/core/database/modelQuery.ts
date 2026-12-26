@@ -1198,6 +1198,8 @@ class ModelQuery<
 			);
 		}
 
+		getBindingPorts(statics.binding).ciphers.get(exists.target.name)?.refuse(column, 'aggregate');
+
 		const qualified = qualifyColumn(statics.binding.dialect, exists.target.name, column);
 
 		this.#query.withSubqueryAggregate(

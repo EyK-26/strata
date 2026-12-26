@@ -427,22 +427,28 @@ class BelongsToManyRelationQuery<
 	}
 
 	private async insertPivotRows(connection: Session, list: readonly unknown[]): Promise<void> {
-		const dialect = relationBinding(this.parent).dialect;
+		const binding = relationBinding(this.parent);
+
+		const dialect = binding.dialect;
 
 		const parentId = this.parent.get(this.relation.parentKey);
 
-		const extraKeys = Object.keys(this.pivotValues);
+		const { pivotTable, foreignPivotKey, relatedPivotKey } = this.relation;
 
-		const extraColumns =
-			extraKeys.length > 0
-				? `, ${extraKeys.map((key) => quoteIdentifier(dialect, key)).join(', ')}`
-				: '';
+		const cipher = getBindingPorts(binding).ciphers.get(pivotTable);
 
-		const extraValues = extraKeys.map((key) => this.pivotValues[key]);
+		cipher?.refuse(String(foreignPivotKey), 'relate on');
+		cipher?.refuse(String(relatedPivotKey), 'relate on');
 
-		for (const value of extraValues) {
-			assertExactParameter(value, 'Pivot value');
-		}
+		// Each row is sealed on its own, so equal values do not share a ciphertext.
+		const rows = list.map((id) => ({
+			id,
+			extra: cipher ? cipher.seal(this.pivotValues) : this.pivotValues,
+		}));
+
+		const extraKeys = Object.keys(rows[0]?.extra ?? {});
+
+		const extraColumns = extraKeys.map((key) => `, ${quoteIdentifier(dialect, key)}`).join('');
 
 		const width = 2 + extraKeys.length;
 
@@ -452,33 +458,29 @@ class BelongsToManyRelationQuery<
 			throw new RangeError('Pivot data exceeds the PostgreSQL parameter limit.');
 		}
 
-		if (list.length > batchSize) {
-			for (let offset = 0; offset < list.length; offset += batchSize) {
-				await this.insertPivotRows(connection, list.slice(offset, offset + batchSize));
-			}
+		for (let offset = 0; offset < rows.length; offset += batchSize) {
+			const params: unknown[] = [];
 
-			return;
-		}
+			const tuples = rows.slice(offset, offset + batchSize).map(({ id, extra }) => {
+				const values = extraKeys.map((key) => extra[key]);
 
-		const tuples = list.map((_, row) => {
-			const slots = Array.from({ length: width }, (__, column) =>
-				dialect.placeholder(row * width + column + 1),
+				for (const value of values) {
+					assertExactParameter(value, 'Pivot value');
+				}
+
+				const slots = [parentId, id, ...values].map((value) =>
+					dialect.placeholder(params.push(value)),
+				);
+
+				return `(${slots.join(', ')})`;
+			});
+
+			await executeRows(
+				connection,
+				`INSERT INTO ${quoteIdentifier(dialect, pivotTable)} (${quoteIdentifier(dialect, String(foreignPivotKey))}, ${quoteIdentifier(dialect, String(relatedPivotKey))}${extraColumns}) VALUES ${tuples.join(', ')}`,
+				params,
 			);
-
-			return `(${slots.join(', ')})`;
-		});
-
-		const params: unknown[] = [];
-
-		for (const id of list) {
-			params.push(parentId, id, ...extraValues);
 		}
-
-		await executeRows(
-			connection,
-			`INSERT INTO ${quoteIdentifier(dialect, this.relation.pivotTable)} (${quoteIdentifier(dialect, String(this.relation.foreignPivotKey))}, ${quoteIdentifier(dialect, String(this.relation.relatedPivotKey))}${extraColumns}) VALUES ${tuples.join(', ')}`,
-			params,
-		);
 	}
 
 	private async deletePivotRows(connection: Session, list: readonly unknown[]): Promise<void> {

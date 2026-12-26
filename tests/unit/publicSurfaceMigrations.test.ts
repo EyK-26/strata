@@ -28,11 +28,6 @@ const FEATURES: ReadonlyArray<readonly [feature: string, factory: Factory, table
 		'stripe_customer stripe_webhook_event subscription',
 	],
 	['webhooks', migrations.createWebhooksSchemaMigration, 'webhook_deliveries webhooks'],
-	[
-		'field encryption rotation',
-		migrations.createFieldEncryptionRotationMigration,
-		'strata_encryption_rotation',
-	],
 ];
 
 async function createdBy(factory: Factory): Promise<ReadonlySet<string>> {

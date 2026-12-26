@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 
 import { hashPassword } from '#core/auth/password';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { modelTable } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
 import type { AuthEvents } from '#core/security/securityEvents';
@@ -76,20 +75,22 @@ async function insertAccount(
 
 	const values: Record<string, unknown> = {
 		name: account.name ?? 'Test User',
-		...accounts.bindEmails(createFieldEncryptionCodec(environment)).emailColumns(account.email),
+		...accounts.bindEmails(environment).emailColumns(account.email),
 		password: account.passwordHash ?? (await hashPassword(account.password)),
 		email_verified_at: account.verified ? db.dialect.timestampValue(new Date()) : null,
 		...(accounts.schema.tenantColumn ? { tenant_id: tenantId } : {}),
 		...account.attributes,
 	};
 
-	const columns = Object.keys(values);
+	const stored = accounts.bindEmails(environment).storedColumns(values);
+
+	const columns = Object.keys(stored);
 
 	const [row] = await db.execute<{ id: number }>({
 		text: `INSERT INTO users (${columns.join(', ')}) VALUES (${columns
 			.map((_, index) => `$${index + 1}`)
 			.join(', ')}) RETURNING id`,
-		params: Object.values(values),
+		params: Object.values(stored),
 	});
 
 	assert(row, 'Account creation returned no row.');
@@ -142,7 +143,7 @@ async function linkIdentity(
 		subject,
 	);
 
-	const { emailWhere } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+	const { emailWhere } = accounts.bindEmails(environment);
 
 	const user = await db.model(accounts.models.user).where(emailWhere(email)).first();
 
@@ -230,9 +231,7 @@ function createSeedAccounts(
 		},
 
 		async create(account: NewAccount): Promise<{ readonly id: number; readonly created: boolean }> {
-			const { emailWhere } = storage.accounts.bindEmails(
-				createFieldEncryptionCodec(storage.environment),
-			);
+			const { emailWhere } = storage.accounts.bindEmails(storage.environment);
 
 			const existing = await db
 				.model(storage.accounts.models.user)

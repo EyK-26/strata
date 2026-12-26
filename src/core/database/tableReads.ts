@@ -204,11 +204,33 @@ export async function findAllRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(binding: TableBinding<TEntity, PrimaryKey>, options: QueryOptions<TEntity>): Promise<TEntity[]> {
+	// An undecryptable value is reported by its row id, so a projection reads the key too.
+	const addedKey =
+		binding.table.cipher &&
+		options.select?.some(
+			(item) => 'column' in item && binding.table.cipher?.columns.has(item.column),
+		) &&
+		!options.select.some((item) => 'column' in item && item.column === binding.table.primaryKey) &&
+		!options.groupBy
+			? binding.table.primaryKey
+			: undefined;
+
+	const read: typeof options =
+		addedKey === undefined
+			? options
+			: {
+					...options,
+					select: [
+						...(options.select ?? []),
+						{ kind: 'column', table: binding.table.name, column: addedKey },
+					],
+				};
+
 	return await withDatabaseErrorHandling(async () => {
 		assertLockSession(binding, options);
 
 		// Relation loaders carry the per-owner window as optional symbol metadata.
-		const windowed: RelationWindowOptions<TEntity> = options;
+		const windowed: RelationWindowOptions<TEntity> = read;
 
 		const { whereNodes, [RELATION_WINDOW]: relationWindow, ...queryOptions } = windowed;
 
@@ -253,7 +275,13 @@ export async function findAllRows<
 					}
 				}
 
-				return hydrateRow(binding, row, relationWindow?.ownerAlias);
+				const hydrated = hydrateRow(binding, row, relationWindow?.ownerAlias);
+
+				if (addedKey !== undefined) {
+					Reflect.deleteProperty(hydrated, addedKey);
+				}
+
+				return hydrated;
 			}),
 		);
 	});

@@ -93,8 +93,10 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 
 `JSON.stringify(article)` includes appended and loaded relation values and leaves out hidden columns. For a stable public response, return a [resource](routing.md) with explicit fields. Decimal and bigint columns are read as strings: declare them `field.string()`.
 
+A field declared `encrypted()` in place of `field.string()` is [stored as ciphertext](encryption.md).
+
 Find an account by its address with `User.findByEmail(email)`. It works whether or not addresses
-are [encrypted](encryption.md#encrypt-email-addresses), and returns `null` when no account has the
+are [encrypted](encryption.md), and returns `null` when no account has the
 address, for an account outside the current workspace, and for a value that is not a string.
 
 ## Factories and seeders

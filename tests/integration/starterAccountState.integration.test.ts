@@ -16,7 +16,6 @@ import type {
 	ScopedPolicy,
 	SelectedSession,
 } from '#core/contracts/persistence';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { Model } from '#core/database/model';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
@@ -169,10 +168,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 async function accountEmails(app: string) {
 	const { accounts } = await loadGeneratedApp(app);
 
-	return accounts.bindAccounts(
-		createFieldEncryptionCodec(process.env),
-		resolveTokenPepper(process.env),
-	) as {
+	return accounts.bindAccounts(process.env, resolveTokenPepper(process.env)) as {
 		emailColumns(email: string): { email: string; email_lookup?: string };
 		emailWhere(email: string): Record<string, string>;
 		revealEmail(stored: string): string;

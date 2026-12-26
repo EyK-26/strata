@@ -264,6 +264,7 @@ function definition(rls: boolean) {
 		auth: defineAuth({
 			model: rls ? User : Plain,
 			guards: ['session', 'api'],
+			encryptEmail: rls,
 			// An application with workspace grants admits only members to a workspace.
 			...(rls ? { workspaceGrants: { owner: [], admin: [], member: ['greetings:read'] } } : {}),
 		}),
@@ -540,24 +541,10 @@ function accountsByEmail(
 				expect(await Account.findByEmail(value as never)).toBeNull();
 			}
 
-			const filtered = () => [
-				Account.where({ email: user.email }).first(),
-				Account.where({ 'users.email': user.email } as never).first(),
-				Account.query().where({ id: user.id }).orWhere({ email: user.email }).count(),
-				Account.query()
-					.where((query) => query.where({ email: user.email }))
-					.first(),
-				Account.query().whereIn('email', [user.email]).get(),
-				Account.where({ email: user.email }).update({ name: 'Moved' }),
-			];
-
-			if (sealed) {
-				for (const query of filtered()) {
-					await expect(query).rejects.toThrow('Use findByEmail(email) on the account model.');
-				}
-			} else {
-				expect((await Account.where({ email: user.email }).first())?.id).toBe(user.id);
-			}
+			// Equality on the address works on the account model, encrypted or not.
+			expect((await Account.where({ email: user.email }).first())?.id).toBe(user.id);
+			expect((await Account.query().whereIn('email', [user.email]).get()).length).toBe(1);
+			expect(await Account.where({ email: user.email }).update({ name: 'Moved' })).toBe(1);
 		});
 	});
 }
@@ -1344,7 +1331,7 @@ describe('an application without tenancy', () => {
 	const app = useApplication({
 		app: definition(false),
 		root: database.root,
-		environment: { ...database.environment, FEATURE_FIELD_ENCRYPTION: 'false' },
+		environment: database.environment,
 	});
 
 	afterAll(database.drop);

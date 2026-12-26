@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { accountsOf, bootApplication, buildApplication } from "#bootstrap/application";
 import definition from "./src/app.ts";
 import { hashPassword } from "#core/auth/password";
-import { createFieldEncryptionCodec } from "#core/crypto/fieldEncryption";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
 const { accounts } = accountsOf(definition);
@@ -70,9 +69,9 @@ try {
     const [second]=await execute<{id:number}>(db,"INSERT INTO tenant(slug) VALUES ('beta') RETURNING id");
     assert.equal(second?.id,2);
     // Account emails are stored through the app's codec, beside the lookup sign-in matches.
-    const emails=accounts.bindEmails(createFieldEncryptionCodec(process.env));
+    const emails=accounts.bindEmails(process.env);
     for(const [id,tenant] of [[1,1],[2,1],[3,1],[4,2]]){
-      const stored=emails.emailColumns(`actor${id}@example.test`);
+      const stored=emails.storedEmailColumns(`actor${id}@example.test`);
       await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,tenant_id,email_verified_at) VALUES(?,?,?,?,?,FALSE,?,NOW())",[id,"Actor "+id,stored.email,stored.email_lookup,password,tenant]);
       await execute(db,"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(?,?,'member','active')",[tenant,id]);
     }

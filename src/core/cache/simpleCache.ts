@@ -1,3 +1,5 @@
+import { assertStorable } from '../runtime/storedValues';
+
 import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags, invalidationTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
 import { withCacheLock } from './lock';
@@ -265,6 +267,8 @@ class SimpleCache {
 
 			return;
 		}
+
+		assertStorable(value, 'the cache');
 
 		// An older loader may still return its value to its own caller, but not publish it.
 		this.inflight.delete(key);

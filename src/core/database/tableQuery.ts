@@ -6,6 +6,7 @@ import type {
 } from '../pagination/index.ts';
 
 import type { TableBinding } from './definitions.ts';
+import { orderedColumns } from './encryptedColumns.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { getBindingPorts, ormTerminalRun } from './ormInternal';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
@@ -81,7 +82,7 @@ import type {
 	ScalarAggregateValue,
 	UpdateValues,
 } from './types.ts';
-import { filtersColumn, WhereBuilder, type WhereNode } from './whereBuilder.ts';
+import { filteredColumns, WhereBuilder, type WhereNode } from './whereBuilder.ts';
 
 // A runtime array or a tuple slot containing a union does not guarantee every possible key.
 type IncludesColumn<C, K> = [C] extends [readonly [infer First, ...infer Rest]]
@@ -1564,7 +1565,9 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	private buildOptions(): QueryOptions<TEntity> & {
 		whereNodes?: WhereNode<TEntity>[];
 	} {
-		this.assertSearchable();
+		if (this.queryOptions.joins) {
+			this.assertJoinedColumnsUnread();
+		}
 
 		if (this.protectedWhere.length === 0) {
 			return {
@@ -1581,26 +1584,44 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		};
 	}
 
-	/** An encrypted address matches no predicate: say so instead of finding nothing. */
-	private assertSearchable(): void {
-		const emails = getBindingPorts(this.#binding).emails;
+	/**
+	 * The statement builders check this table's encrypted columns. A join can also name those
+	 * of another table, whose rows are not opened here and whose filters are not rewritten.
+	 */
+	private assertJoinedColumnsUnread(): void {
+		const joined = (this.queryOptions.joins ?? []).map((join) => join.table);
 
-		if (!emails) {
-			return;
-		}
+		for (const name of joined) {
+			const cipher = getBindingPorts(this.#binding).ciphers.get(name);
 
-		const { name } = this.#binding.table;
+			if (!cipher || name === this.#binding.table.name) {
+				continue;
+			}
 
-		if (
-			filtersColumn(
-				[{ kind: 'and', where: this.whereClause ?? {} }, ...this.whereNodes],
-				['email', `${name}.email`],
-			) &&
-			emails().sealed
-		) {
-			throw new TypeError(
-				'Account emails are encrypted, so no query can filter on "email". Use findByEmail(email) on the account model.',
-			);
+			const references = [
+				...filteredColumns([
+					{ kind: 'and', where: this.whereClause ?? {} },
+					...this.whereNodes,
+					{ kind: 'and', where: this.queryOptions.having ?? {} },
+				]),
+				...orderedColumns(this.queryOptions.orderBy),
+				...[this.queryOptions.groupBy ?? []].flat(),
+				...(this.queryOptions.joins ?? []).flatMap((join) =>
+					join.on.flatMap(({ left, right }) => [
+						`${left.table}.${left.column}`,
+						`${right.table}.${right.column}`,
+					]),
+				),
+				...(this.queryOptions.select ?? []).flatMap((item) =>
+					'column' in item ? [`${item.table}.${item.column}`] : [],
+				),
+			];
+
+			for (const reference of references) {
+				if (reference.startsWith(`${name}.`)) {
+					cipher.refuse(reference, 'reach through a join');
+				}
+			}
 		}
 	}
 

@@ -30,4 +30,4 @@ async function runTransactionAttempts<T>(run: () => Promise<T>, attempts: number
 	}
 }
 
-export { runTransactionAttempts };
+export { isTransactionConflict, runTransactionAttempts };

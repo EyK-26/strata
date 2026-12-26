@@ -7,6 +7,7 @@ import type {
 	ModelState,
 } from './definitions';
 import { defineModel as defineDefinition } from './definitions';
+import type { EncryptedColumn, EncryptedColumns } from './encryptedColumns';
 import type { CastType } from './modelAttributes';
 import { currentModelSession, getBindingPorts } from './ormInternal';
 import { Model, modelStatics } from './ormRuntime';
@@ -37,12 +38,14 @@ interface ModelField<T> {
 	readonly cast?: CastType;
 	readonly type: ModelFieldType;
 	readonly isNullable: boolean;
+	/** Set by {@link encrypted}: the column holds ciphertext. */
+	readonly encrypted?: EncryptedColumn;
 	nullable(): ModelField<T | null>;
 }
 
 function modelField<T>(
 	type: ModelFieldType,
-	options: { cast?: CastType; isNullable?: boolean } = {},
+	options: { cast?: CastType; isNullable?: boolean; encrypted?: EncryptedColumn } = {},
 ): ModelField<T> {
 	return Object.freeze({
 		[fieldBrand]: undefined,
@@ -73,6 +76,23 @@ const field = Object.freeze({
 	json: <T = unknown>() => modelField<T>('json', { cast: 'json' }),
 	binary: () => modelField<Uint8Array>('binary'),
 });
+
+/**
+ * A string column stored encrypted and read back as plaintext. `lookup` names a column that
+ * holds a keyed hash of the value: equality filters, `unique` and `exists` rules use it. It
+ * belongs to the field, so `fields` does not declare it.
+ */
+function encrypted(options: { readonly lookup?: string } = {}): ModelField<string> {
+	const unknown = Object.keys(options).filter((key) => key !== 'lookup');
+
+	if (unknown.length > 0) {
+		throw new TypeError(`Unknown encrypted() option: ${unknown.join(', ')}.`);
+	}
+
+	return modelField<string>('string', {
+		encrypted: Object.freeze(options.lookup === undefined ? {} : { lookup: options.lookup }),
+	});
+}
 
 type ModelFields = Readonly<Record<string, ModelField<unknown>>>;
 
@@ -198,6 +218,8 @@ function defineAuthoredModel<
 
 	const declared: Record<string, ModelColumn> = Object.create(null);
 
+	const sealed: Record<string, EncryptedColumn> = {};
+
 	for (const [name, value] of Object.entries(fields)) {
 		if (!name || !isModelField(value)) {
 			throw new TypeError('Expected a typed model field.');
@@ -210,6 +232,20 @@ function defineAuthoredModel<
 		}
 
 		declared[name] = Object.freeze({ type: value.type, nullable: value.isNullable });
+
+		if (value.encrypted) {
+			sealed[name] = value.encrypted;
+		}
+	}
+
+	for (const [name, { lookup }] of Object.entries(sealed)) {
+		if (lookup !== undefined && !columns.includes(lookup)) {
+			columns.push(lookup);
+			declared[lookup] = Object.freeze({
+				type: 'string',
+				nullable: declared[name]?.nullable ?? false,
+			});
+		}
 	}
 
 	const primaryKey = values.primaryKey ?? 'id';
@@ -224,6 +260,7 @@ function defineAuthoredModel<
 		columns,
 		defaultOrderBy: values.defaultOrderBy,
 		softDeletes: values.softDeletes,
+		...(Object.keys(sealed).length > 0 ? { encrypted: sealed } : {}),
 	} as TableDefinition<Record<string, unknown>, string>);
 
 	const name = values.name;
@@ -352,10 +389,16 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		}
 	}
 
-	if (declaration.secret.length > 0) {
+	// A lookup hash is no more for a response than the columns of `secret`.
+	const secret = [
+		...declaration.secret,
+		...Object.values(declaration.table.encrypted ?? {}).flatMap(({ lookup }) => lookup ?? []),
+	];
+
+	if (secret.length > 0) {
 		const hidden = Array.isArray(attributes.hidden) ? attributes.hidden : [];
 
-		attributes.hidden = Object.freeze([...new Set([...declaration.secret, ...hidden])]);
+		attributes.hidden = Object.freeze([...new Set([...secret, ...hidden])]);
 	}
 
 	return defineDefinition({
@@ -380,6 +423,11 @@ function modelTable<C extends AnyModelClass>(
 	}
 
 	return declaration.table as Readonly<TableDefinition<ClassModelRow<C>, ClassModelKey<C>>>;
+}
+
+/** The `encrypted()` fields of a model class, if it is one. */
+function modelEncryptedColumns(model: AnyModelClass): EncryptedColumns | undefined {
+	return declarationFor(model)?.table.encrypted;
 }
 
 /** The declared columns of a class model, for tools that compare them with the database. */
@@ -461,7 +509,7 @@ async function findAccountByEmail(account: AnyModelClass, email: string) {
 		return null;
 	}
 
-	return facade.query().where(emails().where(email)).first();
+	return facade.query().where(emails(email)).first();
 }
 
 /** `fields` are the columns the application added to `users`. */
@@ -515,9 +563,11 @@ export {
 	createClassModelDefinition,
 	defineAccountModel,
 	defineAuthoredModel,
+	encrypted,
 	field,
 	isModelClass,
 	modelColumns,
+	modelEncryptedColumns,
 	modelFieldKind,
 	modelTable,
 };

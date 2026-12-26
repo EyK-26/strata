@@ -32,7 +32,6 @@ const env = {
 	),
 	APP_ENV: 'local',
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-	FEATURE_FIELD_ENCRYPTION: 'false',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',

@@ -17,7 +17,7 @@ for (const profile of [...starterJourneyProfiles, ...guardRegressionProfiles]) {
 			{
 				cwd: join(import.meta.dir, '../..'),
 				// Exercise the encrypted journey even on a host using the stock starter default.
-				env: { ...process.env, FEATURE_FIELD_ENCRYPTION: 'false' },
+				env: { ...process.env },
 				stdout: 'inherit',
 				stderr: 'inherit',
 				timeout: 180000,
