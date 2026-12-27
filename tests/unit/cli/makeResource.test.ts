@@ -245,7 +245,7 @@ test('resource scaffold keeps trusted RLS fields out of requests, mass assignmen
 		const [migration] = await readdir('src/db/migrations');
 
 		expect(await readFile(`src/db/migrations/${migration}`, 'utf8')).toContain(
-			'schema.enableTenantRls("products")',
+			'schema.createTenantTable("products",',
 		);
 		const model = await readFile('src/models/Product.ts', 'utf8');
 
@@ -281,10 +281,10 @@ test('--allow=owner writes a policy of the owner and lists their records', () =>
 			'--allow=owner',
 		);
 		expect(await readFile('src/policies/NotePolicy.ts', 'utf8')).toContain(
-			'resource.get("user_id") === Number(user.id)',
+			'resource.get("user_id") === user.id',
 		);
 		expect(await readFile('src/http/controllers/NoteController.ts', 'utf8')).toContain(
-			'.where({ user_id: Number(user.id) })',
+			'.where({ user_id: user.id })',
 		);
 	}));
 
@@ -654,6 +654,43 @@ export default defineRoutes({});
 		expect(generated).toContain('["api.reviews.index", { store }]');
 		expect(generated).toContain('store_id: 2_147_483_647,');
 		expect(generated).toContain('{ store: 2_147_483_647 }');
+	}));
+
+test('the test of a nested resource acts as the account that owns the parent', () =>
+	workspace(async () => {
+		await writeSourceTsconfig('tsconfig.json');
+		await mkdir('src/models', { recursive: true });
+		await writeFile(
+			'src/models/User.ts',
+			'import { defineAccountModel } from "@getstrata/framework/model";\n\nexport class User extends defineAccountModel() {}\n',
+		);
+		const owned = ['--crud', '--fields=title:string,user:belongsTo', '--allow=owner'];
+
+		await makeResourceCommand('Post', ...owned);
+		await makeResourceCommand('Comment', '--crud', '--parent=Post', '--fields=body:text');
+		await makeResourceCommand('Vote', ...owned, '--parent=Post');
+		const comment = await readFile('tests/feature/CommentResource.test.ts', 'utf8');
+
+		expect(comment).toContain('const signedIn = await app.user({ role: "admin" });');
+		expect(comment).toContain('createPostFactory(signedIn.id)');
+		expect(comment).toContain('return { values, changes, post: post1, signedIn };');
+		expect(comment).toContain('const client = app.actingAs(signedIn);');
+		const vote = await readFile('tests/feature/VoteResource.test.ts', 'utf8');
+
+		expect(vote).toContain('const signedIn = await app.user({ role: "admin" });');
+		expect(vote).toContain('expect([200, 404]).toContain(listed.status);');
+		expect(vote).toContain('import { expect, test } from "bun:test";');
+
+		await makeResourceCommand('Draft', '--crud', '--fields=user:belongsTo:User?,title:string');
+		await makeResourceCommand('Note', '--crud', '--parent=Draft', '--fields=body:text');
+		expect(await readFile('tests/feature/NoteResource.test.ts', 'utf8')).toContain(
+			'user_id: signedIn.id',
+		);
+		await rm('src/db/factories/DraftFactory.ts');
+		await makeResourceCommand('Remark', '--crud', '--parent=Draft', '--fields=body:text');
+		expect(await readFile('tests/feature/RemarkResource.test.ts', 'utf8')).toContain(
+			'user_id: signedIn.id',
+		);
 	}));
 
 test('--parent finds the policy of a grouped model beside its model folder', () =>

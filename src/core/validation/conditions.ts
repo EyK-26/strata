@@ -24,7 +24,7 @@ function blank(value: unknown) {
 }
 
 function conditional(condition: Condition): ValidationRule {
-	return (field, value, payload) =>
+	return (value, field, payload) =>
 		condition(payload) && blank(value) ? `"${field}" is required.` : undefined;
 }
 
@@ -43,28 +43,28 @@ export function requiredWith(other: string, ...others: string[]) {
 }
 
 export function prohibitedIf(other: string, expected: unknown): ValidationRule {
-	return (field, value, payload) =>
+	return (value, field, payload) =>
 		sibling(payload, other) === expected && value !== undefined
 			? `"${field}" is prohibited.`
 			: undefined;
 }
 
 export function same(other: string): ValidationRule {
-	return (field, value, payload) =>
+	return (value, field, payload) =>
 		value !== undefined && value !== sibling(payload, other)
 			? `"${field}" must match "${other}".`
 			: undefined;
 }
 
 export function different(other: string): ValidationRule {
-	return (field, value, payload) =>
+	return (value, field, payload) =>
 		value !== undefined && value === sibling(payload, other)
 			? `"${field}" must differ from "${other}".`
 			: undefined;
 }
 
 export function distinct(key?: string): ValidationRule {
-	return (field, value) => {
+	return (value, field) => {
 		if (value === undefined) {
 			return;
 		}
@@ -107,7 +107,7 @@ function isoDay(value: unknown): value is string {
 }
 
 function compareDate(direction: 'before' | 'after', other: string): ValidationRule {
-	return (field, value, payload) => {
+	return (value, field, payload) => {
 		if (value === undefined) {
 			return;
 		}
@@ -148,7 +148,7 @@ export function multipleOf(step: number): ValidationRule {
 
 	const divisor = scaled(step);
 
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (value === undefined) {
 			return;
 		}

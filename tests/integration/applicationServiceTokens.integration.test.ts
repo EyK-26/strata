@@ -349,7 +349,8 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 
 /** The services a controller reads by name are the registered ones. */
 function sameGetters(actual: Resolved | undefined, expected: Resolved) {
-	for (const name of ['cache', 'events', 'logger', 'mail', 'storage', 'queue', 'outbox', 'url']) {
+	// `url` and `signedUrl` are made at each read.
+	for (const name of ['cache', 'events', 'logger', 'mail', 'storage', 'queue', 'outbox']) {
 		expect({ name, same: actual?.[name] === expected[name] }).toEqual({ name, same: true });
 	}
 }

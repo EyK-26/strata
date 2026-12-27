@@ -15,6 +15,10 @@ const ACCOUNT_FORMS = {
 	'auth.mfaChallenge': '/login/mfa',
 	'auth.confirmPassword': '/confirm-password',
 	'auth.mfa': '/account/mfa',
+	'auth.changeName': '/account',
+	'auth.changeEmail': '/account/email',
+	'auth.changePassword': '/account/password',
+	'auth.members': '/members',
 } as const;
 
 /** The path and query an account form posts to, when the request is for that page. */

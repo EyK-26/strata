@@ -109,7 +109,7 @@ export function createAccountCredentials(
 				| { readonly status: 'confirmed'; readonly setCookie: string }
 				| { readonly status: 'issued'; readonly confirmation: string; readonly expiresAt: Date }
 			> {
-				return identity.withAccount(ports, Number(user.id), async (record, child) => {
+				return identity.withAccount(ports, user.id, async (record, child) => {
 					if (!record?.is_active || record.auth_version !== user.authVersion) {
 						return { status: 'changed' } as const;
 					}
@@ -131,7 +131,7 @@ export function createAccountCredentials(
 					await deferAuthEffect(child, refund);
 
 					const proof = [
-						Number(user.id),
+						user.id,
 						record.auth_version,
 						config.passwordConfirmation,
 						request,
@@ -172,7 +172,7 @@ export function createAccountCredentials(
 						}[];
 				  }
 			> {
-				const userId = Number(user.id);
+				const userId = user.id;
 
 				const { email } = await accounts.directory(ports).findByIdOrThrow(userId);
 
@@ -259,7 +259,7 @@ export function createAccountCredentials(
 
 				const tokenId = user.tokenId;
 
-				const userId = Number(user.id);
+				const userId = user.id;
 
 				await identity.runAuthWrite(ports, userId, async (child) => {
 					await child.database

@@ -210,7 +210,7 @@ test("${name}", async () => {
   ValidationRule as RuleHandler,
 } from "@getstrata/framework/validation";
 
-export const ${name}: RuleHandler = (field, value) => {
+export const ${name}: RuleHandler = (value, field) => {
   return typeof value === "string" && value.trim() !== "" ? undefined : field + " must contain text.";
 };
 `,

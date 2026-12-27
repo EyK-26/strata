@@ -16,19 +16,19 @@ export default defineAuth({
 });
 ```
 
-| Setting                            | Default       | When on                                              |
-| ---------------------------------- | ------------- | ---------------------------------------------------- |
-| `model`                            | required      | Your users model.                                    |
-| `guards`                           | `['session']` | `session` for browsers, `api` for tokens.            |
-| `registration`                     | `false`       | Anyone may register; otherwise those routes are 404. |
-| `emailVerification`                | `true`        | Verification routes and `auth: 'verified'`.          |
-| `mfa`                              | `true`        | Authenticator codes. Needs `KMS_ENCRYPTION_KEYRING`. |
-| `passkeys`                         | `false`       | [Passkeys](passkeys.md).                             |
-| `github`, `oidc`, `saml`           | `false`       | [Single sign-on](single-sign-on.md).                 |
-| `scim`                             | `false`       | [SCIM](scim.md).                                     |
-| `encryptEmail`                     | `false`       | [Encrypted](encryption.md) account addresses.        |
-| `workspaceGrants`, `roleAbilities` |               | [Abilities](authorization.md#abilities).             |
-| `apiTokenScheme`                   | `Bearer`      | The `Authorization` scheme of API tokens.            |
+| Setting                  | Default       | When on                                              |
+| ------------------------ | ------------- | ---------------------------------------------------- |
+| `model`                  | required      | Your users model.                                    |
+| `guards`                 | `['session']` | `session` for browsers, `api` for tokens.            |
+| `registration`           | `false`       | Anyone may register; otherwise those routes are 404. |
+| `emailVerification`      | `true`        | Verification routes and `auth: 'verified'`.          |
+| `mfa`                    | `true`        | Authenticator codes. Needs `KMS_ENCRYPTION_KEYRING`. |
+| `passkeys`               | `false`       | [Passkeys](passkeys.md).                             |
+| `github`, `oidc`, `saml` | `false`       | [Single sign-on](single-sign-on.md).                 |
+| `scim`                   | `false`       | [SCIM](scim.md).                                     |
+| `encryptEmail`           | `false`       | [Encrypted](encryption.md) account addresses.        |
+| `workspaceGrants`        |               | [Abilities](authorization.md#abilities).             |
+| `apiTokenScheme`         | `Bearer`      | The `Authorization` scheme of API tokens.            |
 
 `registration`, `github`, `oidc`, `saml` and `scim` also accept a function of the environment.
 `bun strata install <name>` switches a capability on and adds what it needs. So registration is
@@ -37,9 +37,14 @@ workspaces, an [invitation link](workspace-members.md#invite-members) registers 
 
 ## Browser accounts
 
-A React app serves `/login`, `/register`, `/forgot-password`, `/login/mfa`, `/account/mfa`,
-`/email/verify` and `/confirm-password`. The layout's sign-out button posts to `auth.logout`.
+A React app serves `/login`, `/register`, `/forgot-password`, `/login/mfa`, `/account`,
+`/account/mfa`, `/email/verify` and `/confirm-password`. The layout's sign-out button posts to
+`auth.logout`.
 `bun run db:seed` creates a local member, `demo@example.com` / `StrataDemo!ChangeMe`.
+
+On `/account` a signed-in account changes its name, email and password; the last two ask for the
+present password. An account that only signs in through a provider has none, and sees no such
+forms.
 
 A page that needs sign-in brings the visitor back afterwards. A link does too:
 `/login?redirect=/checkout`, with a path of your application.
@@ -65,10 +70,31 @@ sign-out. A client with a bearer token needs neither.
 | `POST /api/v1/auth/forgot-password`                   | `{ email }`                                                                |
 | `POST /api/v1/auth/reset-password` + the link's query | `{ password }`                                                             |
 | `POST /api/v1/auth/verify-email` + the link's query   |                                                                            |
+| `PATCH /api/v1/auth/name`                             | `{ name }`                                                                 |
 | `PATCH /api/v1/auth/password`                         | `{ current_password, password }`                                           |
 | `PATCH /api/v1/auth/email`                            | `{ current_password, email }`                                              |
 
 In an API-only app, `POST /api/v1/auth/login` issues the token.
+
+Its verification and reset mails link to those `POST` addresses. Redirect them to pages of your own:
+
+```ts
+// src/routes/api.ts
+import { defineRoutes, get } from '@getstrata/framework/routes';
+
+export default defineRoutes({
+	verifyEmailPage: get('/auth/verify-email', ({ request }) =>
+		Response.redirect(`https://app.example/verify${new URL(request.url).search}`),
+	),
+	resetPasswordPage: get('/auth/reset-password', ({ request }) =>
+		Response.redirect(`https://app.example/reset${new URL(request.url).search}`),
+	),
+});
+```
+
+The page sends the same query with its `POST` to the host the link had, so with workspaces on
+subdomains pass `new URL(request.url).host` along too; verification also needs the account's token.
+List a page on another origin in `CORS_ALLOWED_ORIGINS`.
 
 ## API tokens
 

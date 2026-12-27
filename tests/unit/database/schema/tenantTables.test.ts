@@ -3,16 +3,23 @@ import { expect, test } from 'bun:test';
 import { Schema } from '#core/database/schema/index';
 import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
 
-test('enableTenantRls publishes the table under the tenant isolation policy', () => {
-	expect(Schema.builder().enableTenantRls('projects').toSql()).toEqual([
-		enableTenantRlsSql('projects'),
-	]);
-	expect(enableTenantRlsSql('projects')).toContain(
-		'ALTER TABLE projects FORCE ROW LEVEL SECURITY;',
+test('createTenantTable defaults an integer tenant column to the current workspace', () => {
+	const [create] = Schema.builder()
+		.createTenantTable('projects', (table) => {
+			table.id();
+		})
+		.toSql();
+
+	expect(create).toContain(
+		'"tenant_id" INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES "tenant"("id")',
 	);
-	expect(() => Schema.builder().enableTenantRls('projects; DROP TABLE users')).toThrow(
-		'Invalid SQL identifier',
-	);
+	expect(create).toContain('UNIQUE ("tenant_id", "id")');
+	expect(create).toContain(enableTenantRlsSql('projects'));
+	expect(() =>
+		Schema.builder().createTenantTable('projects; DROP TABLE users', (table) => {
+			table.id();
+		}),
+	).toThrow('Invalid SQL identifier');
 });
 
 test('dropIfEmpty checks for rows with row security off before dropping, except on fresh', () => {
@@ -35,24 +42,19 @@ test('dropIfEmpty checks for rows with row security off before dropping, except 
 });
 
 test('createTenantTable pairs tenant ownership and custom foreign keys under forced RLS', () => {
-	const schema = Schema.builder().createTenantTable(
-		'projects',
-		(table) => {
-			table.bigId();
-			table.foreignId('customer_id').constrainedToTenant('customers', 'workspace_id', 'tenant_id');
-		},
-		'workspace_id',
-	);
+	const schema = Schema.builder().createTenantTable('projects', (table) => {
+		table.bigId();
+		table.foreignId('customer_id').constrainedToTenant('customers', 'tenant_id', 'account_id');
+	});
 
 	const [create, ...rest] = schema.toSql();
 
-	expect(create).toContain('"workspace_id" BIGINT NOT NULL REFERENCES "tenant"("id")');
-	expect(create).toContain('UNIQUE ("workspace_id", "id")');
+	expect(create).toContain('UNIQUE ("tenant_id", "id")');
 	expect(create).toContain(
-		'FOREIGN KEY ("workspace_id", "customer_id") REFERENCES "customers"("tenant_id", "id")',
+		'FOREIGN KEY ("tenant_id", "customer_id") REFERENCES "customers"("account_id", "id")',
 	);
 	expect(create).toContain('ALTER TABLE projects FORCE ROW LEVEL SECURITY;');
-	expect(create).toContain('"workspace_id" = app_current_tenant_id()');
+	expect(create).toContain('tenant_id = app_current_tenant_id()');
 	expect(rest).toEqual([]);
 });
 

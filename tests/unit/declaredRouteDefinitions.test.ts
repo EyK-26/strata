@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { LINKS_TOKEN } from '#bootstrap/applicationTokens';
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
@@ -7,7 +8,7 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '#bootstrap/config';
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
-import { createModuleServices } from '#bootstrap/moduleServices';
+import { applicationUrl, createModuleServices } from '#bootstrap/moduleServices';
 import { compileRoutePlan } from '#bootstrap/routeCompiler';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import {
@@ -26,7 +27,7 @@ import {
 	type RouteTree,
 	view,
 } from '#bootstrap/routes';
-import { Policy, PolicyGate, recordPolicy } from '#core/auth/policy';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import { EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN } from '#core/contracts/serviceTokens';
 import { defineModel, field } from '#core/database/model';
 import { defineJsonResource } from '#core/http/resources';
@@ -83,6 +84,19 @@ function dependencies() {
 	});
 
 	return created;
+}
+
+/** With what `services.url` makes its links absolute with. */
+function linkedDependencies() {
+	const shared = dependencies();
+
+	shared.container.set(LINKS_TOKEN, {
+		secret: 'link-signing-secret',
+		appUrl: 'http://app.test',
+		linkMethod: () => undefined,
+	});
+
+	return shared;
 }
 
 const api = (modules: readonly AppModule[], shared = dependencies()) =>
@@ -436,16 +450,6 @@ describe('route definitions', () => {
 			() => unchecked({ a: get('/a', run, { ability: ' ' }) }),
 			'an ability is a non-empty string.',
 		],
-		[
-			'record policy without a record',
-			() =>
-				unchecked({
-					a: post('/a', run, {
-						policy: recordPolicy(UpdatePolicy, 'update'),
-					}),
-				}),
-			'a recordPolicy() check needs the model',
-		],
 		['handler as an asset', () => unchecked({ a: asset('/a', any(run)) }), 'an asset is a file'],
 		[
 			'method map as an asset',
@@ -544,7 +548,7 @@ describe('route definitions', () => {
 
 		const shared = dependencies();
 
-		const url = createModuleServices(shared).url;
+		const url = applicationUrl(shared.container);
 
 		expect(() => url('api.root')).toThrow('Unknown route "api.root".');
 		api(
@@ -600,7 +604,7 @@ describe('route definitions', () => {
 			],
 			shared,
 		);
-		const url = createModuleServices(shared).url;
+		const url = applicationUrl(shared.container);
 
 		expect(url('api.workNotes')).toBe('/api/v1/work-notes');
 		expect(url('api.workNote')).toBe('/api/v1/work-note');
@@ -698,29 +702,12 @@ describe('route definitions', () => {
 				unchecked({
 					a: get('/a/:id', run, {
 						model: Task,
-						policy: { resource: 't', action: any<'view'>('archive') },
-					}),
-				}),
-			),
-		).toThrow('view, update, delete or a recordPolicy()');
-		expect(
-			boot(
-				unchecked({
-					a: get('/a/:id', run, {
-						model: Task,
 						key: 'done',
 						policy: { resource: 'tasks', action: 'view' as const },
 					}),
 				}),
 			),
 		).toThrow('must be a declared string or number field');
-		expect(
-			boot(
-				unchecked({
-					a: get('/a', run, { policy: { resource: 'tasks', action: 'view' as const } }),
-				}),
-			),
-		).toThrow('Route "api.a":');
 		expect(() =>
 			web([{ name: 'application', webRoutes: defineRoutes({ a: get('/a', run, { cache: {} }) }) }]),
 		).toThrow('output and cache apply to API routes');
@@ -742,7 +729,7 @@ describe('route definitions', () => {
 		expect(() => api(modules, shared)).not.toThrow();
 		expect(() => web(modules, shared)).not.toThrow();
 
-		const { url } = createModuleServices(shared);
+		const url = applicationUrl(shared.container);
 
 		expect(url('api.index')).toBe('/api/v1/index');
 		expect(url('index')).toBe('/index');
@@ -762,26 +749,112 @@ describe('route definitions', () => {
 		expect(() => unchecked(Object(new Date()))).toThrow('routes are a plain object');
 	});
 
-	test('binds a record by a checked record policy', () => {
+	test('refuses a policy action that does not fit whether the route binds a record', () => {
+		for (const action of ['view', 'update', 'delete']) {
+			expect(() =>
+				unchecked({ a: post('/a', run, { policy: { resource: 'tasks', action } }) }),
+			).toThrow(`the "${action}" policy action decides for one record; declare "model".`);
+		}
+
+		for (const action of ['viewAny', 'create']) {
+			expect(() =>
+				unchecked({
+					a: get('/a/:id', run, { model: Task, policy: { resource: 'tasks', action } }),
+				}),
+			).toThrow(`the "${action}" policy action decides without a record; remove "model".`);
+		}
+	});
+
+	test('refuses at start a policy resource or method that does not exist', () => {
 		class Tasks extends Policy {
 			static resource = 'tasks';
 
-			override update() {
+			readonly label = 'not an action';
+
+			publish(_user: unknown, _record: unknown) {
+				return true;
+			}
+
+			export(_user: unknown) {
+				return true;
+			}
+
+			override viewAny(_user: unknown, _filter?: unknown) {
 				return true;
 			}
 		}
 
+		const gate = new PolicyGate({ tasks: new Tasks() });
+
+		const boot = (resource: string, action: string, model?: typeof Task) => () => {
+			const shared = dependencies();
+
+			shared.container.set(CORE_POLICY_GATE_TOKEN, gate);
+			shared.container.set(CORE_POLICY_REGISTRY_TOKEN, gate);
+
+			return api(
+				[
+					{
+						name: 'application',
+						routes: defineRoutes({
+							a: get('/a/:id', run, {
+								policy: { resource, action },
+								...(model ? { model } : {}),
+							}),
+						}),
+					},
+				],
+				shared,
+			);
+		};
+
+		for (const model of [undefined, Task]) {
+			expect(boot('nowhere', 'export', model)).toThrow('No policy is registered as "nowhere"');
+
+			for (const action of ['archive', 'label', 'constructor', 'toString', '__proto__']) {
+				expect(boot('tasks', action, model)).toThrow(`has no method "${action}".`);
+			}
+		}
+
+		// A method with a record parameter is given one by the model the route binds.
+		expect(boot('tasks', 'publish')).toThrow(
+			'Route "api.a": the "publish" policy action decides for one record, and this route binds none: declare "model", or put "/:id" into the path of a resource\'s own route.',
+		);
+		expect(boot('tasks', 'publish', Task)).not.toThrow();
+		expect(boot('tasks', 'export')).not.toThrow();
+		expect(boot('tasks', 'viewAny')).not.toThrow();
+	});
+
+	test('a group admits identity tokens to its routes', () => {
+		const routes = defineRoutes({
+			account: group({ auth: 'verified', token: 'identity' }, { me: get('/me', run) }),
+		});
+
+		expect(getRouteInventory(api([{ name: 'application', routes }]))[0]?.middleware).toContain(
+			'token:identity',
+		);
+		expect(() =>
+			defineRoutes({
+				closed: group(
+					{ token: 'identity' },
+					{ t: resource('/t', Tasks, { model: Task, abilities: false }) },
+				),
+			}),
+		).toThrow('the group would let API tokens into a resource that refuses them.');
+	});
+
+	test('binds a record by any method of its policy', () => {
 		const routes = defineRoutes({
 			a: post('/a/:slug', run, {
 				model: Task,
 				key: 'slug',
-				policy: recordPolicy(Tasks, 'update'),
+				policy: { resource: 'tasks', action: 'publish' },
 			}),
 		});
 
 		expect(getRouteInventory(api([{ name: 'application', routes }]))[0]).toMatchObject({
 			path: '/api/v1/a/:slug',
-			model: { parameter: 'slug', action: 'update', keyType: 'string' },
+			model: { parameter: 'slug', action: 'publish', keyType: 'string' },
 		});
 	});
 
@@ -949,6 +1022,37 @@ describe('route definitions', () => {
 			'would let API tokens into a resource that refuses them',
 		],
 		[
+			'token admission of an extra route on a resource that refuses tokens',
+			() =>
+				unchecked({
+					t: resource('/t', Tasks, {
+						model: Task,
+						abilities: false,
+						routes: { a: any(get('/a', 'index', { token: 'identity' })) },
+					}),
+				}),
+			'would let API tokens into a resource that refuses them',
+		],
+		[
+			'extra collection route named after a record action',
+			() =>
+				unchecked({
+					t: resource('/t', Tasks, { model: Task, routes: { view: any(get('/a', 'index')) } }),
+				}),
+			'which a collection path lacks; choose another key or path.',
+		],
+		[
+			'extra member route named after a collection action',
+			() =>
+				unchecked({
+					t: resource('/t', Tasks, {
+						model: Task,
+						routes: { viewAny: any(get('/:id/a', 'index')) },
+					}),
+				}),
+			'which a member path has; choose another key or path.',
+		],
+		[
 			'group token ability around a resource',
 			() =>
 				unchecked({
@@ -1037,8 +1141,8 @@ describe('route definitions', () => {
 		expect(boot(nested({ model: Task, column: 'id', policy: 'tasks' }))).not.toThrow();
 	});
 
-	test('knows every name before it builds a controller, on both surfaces', () => {
-		const seen: string[] = [];
+	test('knows every name before it builds a controller, on both surfaces', async () => {
+		const seen: Promise<string>[] = [];
 
 		class Linker {
 			constructor({ url }: ModuleServices) {
@@ -1063,9 +1167,13 @@ describe('route definitions', () => {
 			{ name: 'application', webRoutes: defineRoutes({ later: get('/later', run) }) },
 		];
 
-		buildApplicationRoutes(dependencies(), modules, { frontend: 'react' });
+		buildApplicationRoutes(linkedDependencies(), modules, { frontend: 'react' });
 
-		expect(seen).toEqual(['/later', '/api/v1/reports', '/api/v1/first']);
+		expect(await Promise.all(seen)).toEqual([
+			'http://app.test/later',
+			'http://app.test/api/v1/reports',
+			'http://app.test/api/v1/first',
+		]);
 	});
 
 	test('fails the boot on a policy action that no method decides', async () => {
@@ -1131,8 +1239,8 @@ describe('route definitions', () => {
 		).toEqual({ 't.show': true, 't.latest': undefined });
 	});
 
-	test('lets a controller of one module link to a web route of a later one', () => {
-		const seen: string[] = [];
+	test('lets a controller of one module link to a web route of a later one', async () => {
+		const seen: Promise<string>[] = [];
 
 		class Linker {
 			constructor({ url }: ModuleServices) {
@@ -1143,12 +1251,15 @@ describe('route definitions', () => {
 			}
 		}
 
-		web([
-			{ name: 'alpha', webRoutes: defineRoutes({ a: get('/a', [Linker, 'show']) }) },
-			{ name: 'zeta', webRoutes: defineRoutes({ later: get('/later', run) }) },
-		]);
+		web(
+			[
+				{ name: 'alpha', webRoutes: defineRoutes({ a: get('/a', [Linker, 'show']) }) },
+				{ name: 'zeta', webRoutes: defineRoutes({ later: get('/later', run) }) },
+			],
+			linkedDependencies(),
+		);
 
-		expect(seen).toEqual(['/later']);
+		expect(await Promise.all(seen)).toEqual(['http://app.test/later']);
 	});
 });
 

@@ -76,7 +76,9 @@ export function tenantSchemaFailure(
 			(unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`,
 		);
 
-	return new Error(`PostgreSQL tenant schema validation failed: ${listed}. See the tenancy guide.`);
+	return new Error(
+		`PostgreSQL tenant schema validation failed: ${listed}. See docs/workspaces.md.`,
+	);
 }
 
 /** Migration grants and local operations provisioning share the schema command's connection. */

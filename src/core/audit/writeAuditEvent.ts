@@ -84,14 +84,7 @@ async function writeAuditEvent(
 
 	const request = currentRequestMeta();
 
-	const actorId = user?.id;
-
-	const userId =
-		context.userId === undefined
-			? identifier(
-					typeof actorId === 'string' && /^[1-9]\d*$/.test(actorId) ? Number(actorId) : actorId,
-				)
-			: identifier(context.userId);
+	const userId = identifier(context.userId === undefined ? user?.id : context.userId);
 
 	const tenantId = identifier(
 		context.tenantId === undefined ? currentTenant()?.id : context.tenantId,

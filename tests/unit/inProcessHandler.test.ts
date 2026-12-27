@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
 
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { defineRoutes, post } from '#bootstrap/routes';
 import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
+
+import { createMockDependencies } from './testHelpers';
 
 const environment = { APP_ENV: 'test', APP_DEBUG: 'false' };
 
@@ -72,5 +78,40 @@ test('transports an in-process request cannot serve fail explicitly', async () =
 	});
 
 	await expect(handle(new Request('http://test.local/native'))).rejects.toThrow('native server');
+	await handle.drain();
+});
+
+test("a route's own body limit holds in process as on the server, above the default", async () => {
+	const limit = 2 * 1024 * 1024;
+
+	const app = buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+		modules: [
+			{
+				name: 'application',
+				routes: defineRoutes({
+					large: post('/large', async ({ request }) => ({ size: (await request.text()).length }), {
+						request: { maxBodyBytes: limit },
+						csrf: 'exempt',
+					}),
+				}),
+			},
+		],
+	});
+
+	const handle = createInProcessHandler({ routes: app, environment });
+
+	const upload = (size: number) =>
+		handle(
+			new Request('http://test.local/api/v1/large', { method: 'POST', body: 'a'.repeat(size) }),
+		);
+
+	for (const [size, status] of [
+		[limit - 1, 200],
+		[limit, 200],
+		[limit + 1, 413],
+	] as const) {
+		expect((await upload(size)).status).toBe(status);
+	}
+
 	await handle.drain();
 });

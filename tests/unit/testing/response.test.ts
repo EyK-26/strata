@@ -99,6 +99,15 @@ describe('TestResponse', () => {
 		expect(() => refused.assertInvalid('name', 'note')).toThrow('"name" and "note"');
 		expect(() => response('{}', { status: 422 }).assertInvalid('name')).toThrow('"name"');
 		expect(() => response('{}', { status: 200 }).assertInvalid('name')).toThrow('got 200');
+
+		const page = response('<html>', {
+			status: 422,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		});
+
+		expect(() => page.assertInvalid('name')).toThrow(
+			'send a web form as FormData or URLSearchParams',
+		);
 	});
 
 	test('redirects, headers and cookies', () => {

@@ -494,7 +494,6 @@ function accountPageData(capabilities: AccountCapabilityFlags | undefined) {
 	return {
 		registrationEnabled: capabilities?.registration === true,
 		passkeysEnabled: capabilities?.passkeys === true,
-		mfaAvailable: capabilities?.mfa === true,
 	};
 }
 

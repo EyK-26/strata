@@ -70,7 +70,6 @@ function tokenPolicies(): string[] {
 	return [
 		'CREATE INDEX idx_api_tokens_tenant_id ON api_tokens(tenant_id,user_id)',
 		'CREATE INDEX idx_api_tokens_identifier ON api_tokens((user_id::text))',
-		"COMMENT ON CONSTRAINT api_tokens_user_id_fkey ON api_tokens IS 'strata:cross-domain'",
 		`CREATE POLICY token_owner ON api_tokens
     USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
     WITH CHECK (user_id::text = app_bypass_identifier())`,
@@ -222,6 +221,38 @@ function createWorkspaceFunction(): string[] {
 	];
 }
 
+/**
+ * The members of the current workspace with their accounts. Row-level security shows an account
+ * of another home workspace only to a query that names it, so this names each member in turn,
+ * inside the server: the caller sends one statement, and identity queries are unchanged.
+ */
+function workspaceMembersFunction(): string[] {
+	const signature = 'strata_workspace_members()';
+
+	return [
+		`CREATE FUNCTION ${signature}
+    RETURNS TABLE (user_id integer, name text, email text, role text, status text, active boolean)
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  DECLARE
+    membership record;
+    scope_identifier text := COALESCE(current_setting('app.bypass_identifier', true), '');
+  BEGIN
+    FOR membership IN
+      SELECT m.user_id, m.role, m.status FROM workspace_memberships m
+      WHERE m.tenant_id = app_current_tenant_id()
+    LOOP
+      PERFORM set_config('app.bypass_identifier', membership.user_id::text, true);
+      RETURN QUERY SELECT u.id, u.name, u.email, membership.role, membership.status, u.is_active
+        FROM users u WHERE u.id = membership.user_id;
+    END LOOP;
+    PERFORM set_config('app.bypass_identifier', scope_identifier, true);
+  END
+  $$`,
+		// The runtime grants give it back to the runtime role alone.
+		`REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC`,
+	];
+}
+
 function workspaceStatements(): string[] {
 	return [
 		'CREATE INDEX idx_users_identifier ON users((id::text))',
@@ -236,7 +267,6 @@ function workspaceStatements(): string[] {
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'suspended')),
     PRIMARY KEY (tenant_id, user_id)
   )`,
-		"COMMENT ON CONSTRAINT workspace_memberships_user_id_fkey ON workspace_memberships IS 'strata:cross-domain'",
 		'CREATE INDEX workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
 		'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
 		'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
@@ -254,6 +284,7 @@ function workspaceStatements(): string[] {
 		...workspaceInvitationSql(),
 		...tokenPolicies(),
 		...createWorkspaceFunction(),
+		...workspaceMembersFunction(),
 	];
 }
 
@@ -349,7 +380,6 @@ function workspaceInvitationSql(): string[] {
     removed_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (tenant_id, user_id)
   )`,
-		"COMMENT ON CONSTRAINT workspace_removals_user_id_fkey ON workspace_removals IS 'strata:cross-domain'",
 		...['workspace_invitations', 'workspace_removals'].flatMap((table) => [
 			`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
 			`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
@@ -441,6 +471,7 @@ export function createAccountSchemaMigration(
 				'DROP FUNCTION IF EXISTS strata_touch_updated_at()',
 				'DROP FUNCTION IF EXISTS strata_credential_home_tenant()',
 				'DROP FUNCTION IF EXISTS strata_create_workspace(text, integer)',
+				'DROP FUNCTION IF EXISTS strata_workspace_members()',
 			];
 
 			if (context?.operation === 'fresh') {

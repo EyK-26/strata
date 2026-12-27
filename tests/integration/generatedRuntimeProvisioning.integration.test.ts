@@ -167,6 +167,14 @@ for (const [frontend, auth, tenancy] of [
 				const migrations = await loadMigrationsFromDirectory(join(app, 'src/db/migrations'));
 
 				await migrateDatabase(owner, migrations);
+
+				// A note belongs to a workspace that exists.
+				if (tenancy === 'rls') {
+					await owner.unsafe(
+						"INSERT INTO tenant (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
+					);
+				}
+
 				await owner.unsafe(
 					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
 					['private tenant one', 'private tenant two'],

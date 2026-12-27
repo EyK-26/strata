@@ -30,7 +30,8 @@ interface NewAccount {
 
 interface Membership {
 	readonly tenantId: number;
-	readonly role: string;
+	/** `null` for an account that is no member. */
+	readonly role: string | null;
 }
 
 interface AccountStorage {
@@ -58,7 +59,7 @@ interface IdentityLink {
 	readonly subject: string;
 }
 
-/** Insert the account, and its membership when the application has workspaces. */
+/** Insert the account, and the membership its role names when the application has workspaces. */
 async function insertAccount(
 	db: TransactionSession,
 	{ accounts, environment }: AccountStorage,
@@ -95,7 +96,7 @@ async function insertAccount(
 
 	assert(row, 'Account creation returned no row.');
 
-	if (accounts.rls) {
+	if (accounts.rls && role !== null) {
 		const [membership] = await db.execute<{ user_id: number }>({
 			text: "INSERT INTO workspace_memberships (role, tenant_id, user_id, status) VALUES ($1, $2, $3, 'active') RETURNING user_id",
 			params: [role, tenantId, row.id],

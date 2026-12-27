@@ -547,6 +547,43 @@ describe('related target model scopes', () => {
 			expect(await Parent.query().whereHas('rejected').get()).toEqual([]);
 		});
 	});
+	test('a group filters by relations under their scopes, nested in the order written', async () => {
+		await withModels(async ({ Parent }) => {
+			const ids = async (query: ReturnType<typeof Parent.query>) =>
+				(await query.orderBy({ id: 'asc' })).map((row) => row.id);
+
+			// Child 4 is outside its scope, so parent 3 matches by its own id only.
+			expect(
+				await ids(
+					Parent.query()
+						.where({ id: op({ in: [1, 3, 4] }) })
+						.where((group) =>
+							group
+								.where({ id: 3 })
+								.orWhere((other) =>
+									other.whereHas('children', (child) => child.where({ id: op({ in: [1, 4] }) })),
+								),
+						),
+				),
+			).toEqual([1, 3]);
+			expect(
+				await ids(
+					Parent.query()
+						.where((group) =>
+							group.whereDoesntHave('children').whereNotNull('child_id').whereNotIn('id', [4]),
+						)
+						.orWhere((group) => group.where((inner) => inner.has('children').whereIn('id', [2]))),
+				),
+			).toEqual([2, 3]);
+			expect(await ids(Parent.query().where((group) => group.doesntHave('children')))).toEqual([
+				3, 4,
+			]);
+			// An empty group filters nothing.
+			expect(await ids(Parent.query().where(() => {}))).toEqual([1, 2, 3, 4]);
+			expect(() => Parent.query().where(async () => {})).toThrow('synchronous');
+		});
+	});
+
 	test('morph-to batches each type and excludes hidden or unknown targets', async () => {
 		await withModels(async ({ Image, trace }) => {
 			expect(await (await Image.findOrFail(6)).imageable().get()).toBeNull();

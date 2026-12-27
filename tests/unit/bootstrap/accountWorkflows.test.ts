@@ -751,7 +751,7 @@ test('mail admission precedes reset lookup and binds verification to current acc
 
 	const email = 'user@example.test';
 
-	const actor = { id: '7', authVersion: 3 };
+	const actor = { id: 7, authVersion: 3 };
 
 	const refusal = new Response(null, { status: 429 });
 

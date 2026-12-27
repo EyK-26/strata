@@ -123,16 +123,6 @@ function defaultCall({ default: value }: FieldSpec): string {
 	return `.default(${typeof value === 'string' ? tsString(value) : String(value)})`;
 }
 
-/** The options of a `foreignKey` call: one that crosses tenants, one that clears on delete. */
-function keyOptions(crossing: boolean, clears: boolean): string {
-	const options = [
-		...(crossing ? ['acrossTenants: true'] : []),
-		...(clears ? ['onDelete: "set null"'] : []),
-	];
-
-	return options.length ? `, { ${options.join(', ')} }` : '';
-}
-
 /**
  * The schema builder lines that add `fields` to `table`. With `tenant`, unique constraints,
  * indexes and references are scoped to `tenant_id`, so one workspace can neither collide with
@@ -166,13 +156,8 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 		} else {
 			const scoped = tenant ? related.tenantColumn : undefined;
 
-			// An account's `tenant_id` is its home workspace: members of others are referenced too.
-			const crossing = tenant && related.accountDirectory;
-
 			const conventional =
-				!crossing &&
-				related.key === 'id' &&
-				(related.column === 'integer' || related.column === 'bigint');
+				related.key === 'id' && (related.column === 'integer' || related.column === 'bigint');
 
 			if (conventional) {
 				const size = related.column === 'integer' ? ', "integer"' : '';
@@ -194,7 +179,7 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 				columns.push(`${columnCall(spec)}${nullability};`);
 				constraints.push(
 					scoped === undefined
-						? `table.foreignKey(["${name}"], "${related.table}", ["${related.key}"]${keyOptions(crossing, onDelete !== '')});`
+						? `table.foreignKey(["${name}"], "${related.table}", ["${related.key}"]${onDelete ? ', { onDelete: "set null" }' : ''});`
 						: `table.foreignKey(["tenant_id", "${name}"], "${related.table}", ["${scoped}", "${related.key}"]);`,
 				);
 			}
@@ -219,6 +204,8 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 
 const RANDOM_INTEGER = 'Math.floor(Math.random() * 1_000_000_000)';
 
+const RANDOM_DAY = `new Date(${RANDOM_INTEGER} * 1_000).toISOString().slice(0, 10)`;
+
 /** A valid value for a factory or a seeder; distinct on every call for a unique column. */
 function factoryValue(spec: FieldSpec, className: string): string {
 	const { name, type, nullable, unique, default: value } = spec;
@@ -232,6 +219,10 @@ function factoryValue(spec: FieldSpec, className: string): string {
 		// JSON is a TypeScript literal once nothing in it can reorder or break a line.
 		if (type === 'json') {
 			return escapeUnprintable(value);
+		}
+
+		if (type === 'date' || type === 'timestamp') {
+			return `new Date(${tsString(value)})`;
 		}
 
 		return tsString(type === 'decimal' ? paddedDecimal(value, spec) : value);
@@ -264,14 +255,11 @@ function factoryValue(spec: FieldSpec, className: string): string {
 			return 'true';
 		case 'uuid':
 			return 'crypto.randomUUID()';
+		// A `date` reads as midnight UTC.
 		case 'date':
-			return unique
-				? `new Date(${RANDOM_INTEGER} * 1_000).toISOString().slice(0, 10)`
-				: 'new Date().toISOString().slice(0, 10)';
+			return `new Date(${unique ? RANDOM_DAY : 'new Date().toISOString().slice(0, 10)'})`;
 		case 'timestamp':
-			return unique
-				? `new Date(${RANDOM_INTEGER} * 1_000).toISOString()`
-				: 'new Date().toISOString()';
+			return unique ? `new Date(${RANDOM_INTEGER} * 1_000)` : 'new Date()';
 		case 'json':
 			return '{}';
 		case 'binary':
@@ -289,7 +277,7 @@ const isRequestField = (spec: FieldSpec) => isExposed(spec) && isClientSet(spec)
 function ownerEntry(fields: readonly FieldSpec[]): string | undefined {
 	const owner = fields.find((spec) => spec.owner);
 
-	return owner && `${owner.name}: Number(user.id)`;
+	return owner && `${owner.name}: user.id`;
 }
 
 function typeRules(spec: FieldSpec): string[] {
@@ -521,8 +509,13 @@ function testValue(spec: FieldSpec): { create: string; update: string } {
 
 	const { type, unique, nullable } = spec;
 
-	// A unique column needs a new value on every run.
-	const distinct = factoryValue({ ...spec, nullable: false }, '');
+	// A unique column needs a new value on every run; a date travels as text.
+	const distinct =
+		type === 'date'
+			? RANDOM_DAY
+			: type === 'timestamp'
+				? `new Date(${RANDOM_INTEGER} * 1_000).toISOString()`
+				: factoryValue({ ...spec, nullable: false }, '');
 
 	const [first = '', second = first] = (spec.values ?? []).map(tsString);
 

@@ -363,7 +363,6 @@ export const migrations = {
 		return [
 			[{ name: 'first', status: 'up' }, { name: 'second', status: 'pending' }, { name: 'third', status: 'pending' }],
 			[{ name: 'first', status: 'up' }],
-			[{ name: 'first', status: 'changed' }],
 		][calls++];
 	},
 };
@@ -381,10 +380,7 @@ export { calls };
 		expect(migrations.calls).toBe(0);
 		await migrateCommand(app, ['--pretend']);
 		await migrateCommand(app, ['--pretend']);
-		await expect(migrateCommand(app, ['--pretend'])).rejects.toThrow(
-			'Applied migrations have changed. Run migrate:status to see the affected files.',
-		);
-		expect(migrations.calls).toBe(3);
+		expect(migrations.calls).toBe(2);
 		expect(output.logs).toEqual(['second\nthird', 'No pending migrations.']);
 	} finally {
 		output.restore();
@@ -431,7 +427,7 @@ test('schema commands preserve status and rollback operands and refuse unsafe re
 		await writeFile(
 			join(root, 'app.ts'),
 			`const calls = [];
-let rows = [{ name: 'first', status: 'changed', batch: 1 }];
+let rows = [{ name: 'first', status: 'pending', batch: 1 }];
 export function resolveHistory() { rows[0].status = 'up'; }
 export { calls };
 export const migrations = {
@@ -465,7 +461,7 @@ export const migrations = {
 		expect(output.errors.at(-1)).toBe(
 			'Migration status is incomplete. Resolve the reported migration entries.',
 		);
-		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"changed","batch":1}]');
+		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"pending","batch":1}]');
 		resolveHistory();
 		expect(await run('migrate:status', '--json', '--check')).toBe(0);
 		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"up","batch":1}]');

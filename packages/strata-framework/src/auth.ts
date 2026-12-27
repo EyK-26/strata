@@ -5,5 +5,5 @@ export { isGlobalAdmin } from '#core/auth/accessControl';
 export { currentAuthUser } from '#core/auth/authContext';
 export type { AuthUser } from '#core/auth/authContext';
 export { isWorkspaceAdmin } from '#core/auth/membershipContext';
-export { Policy, recordPolicy, routePolicy } from '#core/auth/policy';
+export { Policy } from '#core/auth/policy';
 export { resourceAbilities } from '#core/http/resources';

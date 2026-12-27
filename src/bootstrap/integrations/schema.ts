@@ -104,14 +104,10 @@ export function createWebhooksSchemaMigration(
 		name,
 		async up(db) {
 			await Schema.run(db, (schema) => {
-				schema.create('webhooks', (table) => {
+				const create = rls ? 'createTenantTable' : 'create';
+
+				schema[create]('webhooks', (table) => {
 					table.id();
-
-					if (rls) {
-						table.foreignId('tenant_id', 'integer').constrained('tenant');
-						table.unique(['tenant_id', 'id']);
-					}
-
 					table.text('url');
 					table.text('events');
 					table.text('secret').nullable();
@@ -121,12 +117,8 @@ export function createWebhooksSchemaMigration(
 						'secret IS NOT NULL',
 					);
 				});
-				schema.create('webhook_deliveries', (table) => {
+				schema[create]('webhook_deliveries', (table) => {
 					table.bigId();
-
-					if (rls) {
-						table.integer('tenant_id');
-					}
 
 					const webhook = table.foreignId('webhook_id', 'integer');
 
@@ -151,11 +143,6 @@ export function createWebhooksSchemaMigration(
 						"outcome IN ('delivered', 'removed')",
 					);
 				});
-
-				if (rls) {
-					schema.enableTenantRls('webhooks');
-					schema.enableTenantRls('webhook_deliveries');
-				}
 			});
 		},
 		async down(db, context) {

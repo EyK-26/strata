@@ -598,7 +598,7 @@ test('application view data renders established users and leaves provider select
 
 		for (const user of [
 			null,
-			{ id: '7', isActive: true, authVersion: 0 },
+			{ id: 7, isActive: true, authVersion: 0 },
 			{
 				id: 9,
 				name: 'Ada',
@@ -633,7 +633,7 @@ test('application view data renders established users and leaves provider select
 			expect(data.user).toEqual(
 				user
 					? {
-							id: Number(user.id),
+							id: user.id,
 							name: 'name' in user ? user.name : '',
 							email: 'email' in user ? user.email : '',
 							// A signed-in account that holds no role is shown with none.

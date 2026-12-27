@@ -18,6 +18,7 @@ import { URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { type Context, defineRoutes, get, post, resource, view } from '../../src/bootstrap/routes';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { runWithTenant } from '../../src/core/tenant/tenantContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '../../src/core/view/tokens';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
@@ -190,8 +191,8 @@ export default function Page({ name }: { name: string }) {
 
 const LinkJob = defineJob({
 	name: 'declared-routes.link',
-	handle: (_payload: object, _context, { url }) => {
-		linked.push(url('dashboard'));
+	handle: async (_payload: object, _context, { url }) => {
+		linked.push(await url('dashboard'));
 	},
 });
 
@@ -627,8 +628,10 @@ test(
 							expect(link).toBe('/api/v1/projects/1');
 							expect(booted.context.container.resolve(URL_TOKEN)('dashboard')).toBe('/dashboard');
 							linked.length = 0;
-							await booted.queue.dispatch(new LinkJob(), {});
-							expect(linked).toEqual(['/dashboard']);
+							await runWithTenant({ id: 1, slug: 'default' }, () =>
+								booted.queue.dispatch(new LinkJob(), {}),
+							);
+							expect(linked).toEqual(['http://localhost/dashboard']);
 							const mail = await booted.context.container
 								.resolve(CORE_VIEW_RENDERER_TOKEN)
 								.render('mail', { name: 'ada' });

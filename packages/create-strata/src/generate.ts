@@ -31,6 +31,7 @@ import {
 	renderGitignore,
 	renderPackageJson,
 	renderPostgresAppRoleInitSql,
+	renderPrettierIgnore,
 	renderReadme,
 } from './renderEnv.ts';
 import { renderHttpFiles } from './renderHttp.ts';
@@ -102,6 +103,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, 'AGENTS.md'), renderAgentInstructions(projectName, plan));
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
+	writeText(join(targetDir, '.prettierignore'), renderPrettierIgnore());
 	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, { ...options, plan }));
 	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan));
 

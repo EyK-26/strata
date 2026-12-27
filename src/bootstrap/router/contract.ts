@@ -7,7 +7,7 @@ import type { RouteOptions } from './types';
 
 type Documented = Pick<
 	RouteOptions,
-	'input' | 'output' | 'pagination' | 'status' | 'summary' | 'openApi'
+	'input' | 'query' | 'output' | 'pagination' | 'status' | 'summary' | 'openApi'
 >;
 
 /** The operation the declaration implies; `openApi` overrides any part of it. */
@@ -16,7 +16,7 @@ function operationContract(
 	summary: string,
 	rowEtag = false,
 ): HttpRouteContract {
-	const { input, output, pagination, status = 200, openApi } = options;
+	const { input, query, output, pagination, status = 200, openApi } = options;
 
 	const derived: {
 		-readonly [Key in keyof HttpRouteContract]: HttpRouteContract[Key];
@@ -24,6 +24,10 @@ function operationContract(
 
 	if (input?.schema !== undefined && openApi?.requestBody === undefined) {
 		derived.body = input;
+	}
+
+	if (query?.schema !== undefined) {
+		derived.query = query;
 	}
 
 	if (pagination) {

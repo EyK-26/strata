@@ -125,7 +125,8 @@ function diagnosePostgres(node: unknown, context: FailureContext): FailureDiagno
 		};
 	}
 
-	if (sqlState === '42P01' || sqlState === '42703') {
+	// A migration that names a missing table or column is wrong itself: applying it again cannot help.
+	if ((sqlState === '42P01' || sqlState === '42703') && !/^migrate(:|$)/.test(context.command)) {
 		return {
 			reason: `The database schema is behind the application: ${detail}.`,
 			fix: 'Apply the migrations with `bun strata migrate`.',

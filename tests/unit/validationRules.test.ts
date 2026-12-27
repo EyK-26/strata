@@ -117,30 +117,30 @@ describe('validateObject', () => {
 			const length = Array.from(input.trim()).length;
 
 			for (const limit of [0, 1, 2, 3, 5, 120, 2048]) {
-				expect(rule.minLength(limit)('field', input, {}) === undefined).toBe(length >= limit);
-				expect(rule.maxLength(limit)('field', input, {}) === undefined).toBe(length <= limit);
+				expect(rule.minLength(limit)(input, 'field', {}) === undefined).toBe(length >= limit);
+				expect(rule.maxLength(limit)(input, 'field', {}) === undefined).toBe(length <= limit);
 			}
 		}
 	});
 
 	test('validates optional, string, length, integer range, and positive integer rules', () => {
-		expect(rule.optional()('name', 'value', {})).toBeUndefined();
+		expect(rule.optional()('value', 'name', {})).toBeUndefined();
 
-		expect(rule.string()('name', 42, {})).toBe('"name" must be a string.');
+		expect(rule.string()(42, 'name', {})).toBe('"name" must be a string.');
 		// PostgreSQL text cannot store U+0000: a 422 here instead of a 500 from the database.
-		expect(rule.string()('name', 'a\0b', {})).toBe('"name" must not contain a NUL character.');
+		expect(rule.string()('a\0b', 'name', {})).toBe('"name" must not contain a NUL character.');
 		expect(() =>
 			validateObject({ name: 'a\u0000b' }, { name: [rule.required(), rule.string()] }),
 		).toThrow(ValidationError);
-		expect(rule.maxLength(3)('name', 'abcd', {})).toContain('at most 3');
-		expect(rule.maxLength(3)('name', 42, {})).toBeUndefined();
-		expect(rule.minLength(3)('name', 42, {})).toBeUndefined();
-		expect(rule.email()('email', null, {})).toBeUndefined();
-		expect(rule.integer({ minimum: 1 })('count', 0, {})).toContain('positive integer');
-		expect(rule.integer({ minimum: 1 })('count', '', {})).toBeUndefined();
-		expect(rule.integer({ minimum: 1, maximum: 5 })('count', 9, {})).toContain('between 1 and 5');
-		expect(rule.integer({ minimum: 1, maximum: 5 })('count', '', {})).toBeUndefined();
-		expect(rule.pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
+		expect(rule.maxLength(3)('abcd', 'name', {})).toContain('at most 3');
+		expect(rule.maxLength(3)(42, 'name', {})).toBeUndefined();
+		expect(rule.minLength(3)(42, 'name', {})).toBeUndefined();
+		expect(rule.email()(null, 'email', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })(0, 'count', {})).toContain('positive integer');
+		expect(rule.integer({ minimum: 1 })('', 'count', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1, maximum: 5 })(9, 'count', {})).toContain('between 1 and 5');
+		expect(rule.integer({ minimum: 1, maximum: 5 })('', 'count', {})).toBeUndefined();
+		expect(rule.pattern(/^[a-z]+$/)(42, 'slug', {})).toBeUndefined();
 
 		expect(() =>
 			validateObject(null, {
@@ -198,7 +198,7 @@ describe('complete safe integer validation', () => {
 			}
 
 			for (const value of [undefined, null, '']) {
-				expect(check('quantity', value, {})).toBeUndefined();
+				expect(check(value, 'quantity', {})).toBeUndefined();
 			}
 
 			expect(() =>
@@ -206,19 +206,19 @@ describe('complete safe integer validation', () => {
 			).toThrow(ValidationError);
 		}
 
-		expect(rule.integer()('n', Number.MAX_SAFE_INTEGER, {})).toBeUndefined();
-		expect(rule.integer()('n', Number.MIN_SAFE_INTEGER, {})).toBeUndefined();
-		expect(rule.integer()('n', '-02', {})).toBeUndefined();
-		expect(rule.integer({ minimum: 1 })('n', '0', {})).toBe('"n" must be a positive integer.');
-		expect(rule.integer({ minimum: 0, maximum: 10 })('n', 0, {})).toBeUndefined();
-		expect(rule.integer({ minimum: 0, maximum: 10 })('n', 10, {})).toBeUndefined();
-		expect(rule.integer({ minimum: 0, maximum: 10 })('n', 11, {})).toBe(
+		expect(rule.integer()(Number.MAX_SAFE_INTEGER, 'n', {})).toBeUndefined();
+		expect(rule.integer()(Number.MIN_SAFE_INTEGER, 'n', {})).toBeUndefined();
+		expect(rule.integer()('-02', 'n', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })('0', 'n', {})).toBe('"n" must be a positive integer.');
+		expect(rule.integer({ minimum: 0, maximum: 10 })(0, 'n', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 0, maximum: 10 })(10, 'n', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 0, maximum: 10 })(11, 'n', {})).toBe(
 			'"n" must be an integer between 0 and 10.',
 		);
 	});
 	test('says which single bound an integer broke, and describes it', () => {
-		expect(rule.integer({ maximum: 5 })('n', 6, {})).toBe('"n" must be an integer of at most 5.');
-		expect(rule.integer({ minimum: -5 })('n', -6, {})).toBe(
+		expect(rule.integer({ maximum: 5 })(6, 'n', {})).toBe('"n" must be an integer of at most 5.');
+		expect(rule.integer({ minimum: -5 })(-6, 'n', {})).toBe(
 			'"n" must be an integer of at least -5.',
 		);
 		expect(rule.integer({ maximum: 5 }).schema).toEqual({
@@ -295,10 +295,7 @@ describe('typed normalization', () => {
 			validateObject(
 				{ custom: ' value ' },
 				{
-					custom: [
-						rule.required(),
-						(_field, value) => (value === ' value ' ? undefined : 'invalid'),
-					],
+					custom: [rule.required(), (value) => (value === ' value ' ? undefined : 'invalid')],
 				},
 			),
 		).toEqual({ custom: 'value' });
@@ -398,10 +395,10 @@ test('validation infers and normalizes nested form values, defaults and labels',
 		});
 	}
 
-	expect(rule.message(rule.minLength(1), 'Please enter a title.')('title', '', {})).toBe(
+	expect(rule.message(rule.minLength(1), 'Please enter a title.')('', 'title', {})).toBe(
 		'Please enter a title.',
 	);
-	expect(rule.string()('title', '\ud800', {})).toBe('"title" must be well-formed Unicode.');
+	expect(rule.string()('\ud800', 'title', {})).toBe('"title" must be well-formed Unicode.');
 });
 
 test('typed form inputs preserve normalization and reject malformed values', () => {
@@ -414,14 +411,14 @@ test('typed form inputs preserve normalization and reject malformed values', () 
 
 	expect(result).toEqual({ enabled: true, tags: ['one', 'two'] });
 	expect(result.tags).not.toBe(tags);
-	expect(rule.enum(['active'])('status', null, {})).toBeUndefined();
+	expect(rule.enum(['active'])(null, 'status', {})).toBeUndefined();
 	expect(() => rule.optional().default(null)).toThrow('An optional field default must be present.');
-	expect(rule.pattern(/^post$/i)('slug', 'POST', {})).toBeUndefined();
+	expect(rule.pattern(/^post$/i)('POST', 'slug', {})).toBeUndefined();
 	expect(rule.pattern(/^post$/i)).not.toHaveProperty('schema');
-	expect(rule.url()('address', 'https://example.test/\0', {})).toContain('absolute HTTP(S) URL');
-	expect(rule.date()('when', '2025-1-3', {})).toContain('valid ISO date');
-	expect(rule.array()('items', 'one,two', {})).toContain('must be an array');
-	expect(rule.number({ allowNumericStrings: false })('amount', '2', {})).toContain('finite number');
+	expect(rule.url()('https://example.test/\0', 'address', {})).toContain('absolute HTTP(S) URL');
+	expect(rule.date()('2025-1-3', 'when', {})).toContain('valid ISO date');
+	expect(rule.array()('one,two', 'items', {})).toContain('must be an array');
+	expect(rule.number({ allowNumericStrings: false })('2', 'amount', {})).toContain('finite number');
 });
 
 test('nested fields propagate unexpected application rule failures', () => {
@@ -442,7 +439,7 @@ test('custom normalized rules and explicit error overrides keep their contracts'
 	const calls: unknown[] = [];
 
 	const item = Object.assign(
-		(_label: string, value: unknown) => {
+		(value: unknown) => {
 			calls.push(value);
 
 			return value === 'wrong' ? 'wrong item' : undefined;
@@ -608,7 +605,7 @@ test('a bigint rule takes a signed 64-bit integer as text, whole', () => {
 	const bigint = rule.bigint();
 
 	for (const value of ['0', '-1', '9223372036854775807', '-9223372036854775808']) {
-		expect(bigint('id', value, {})).toBeUndefined();
+		expect(bigint(value, 'id', {})).toBeUndefined();
 		expect(bigint.normalize(` ${value} `)).toBe(value);
 	}
 
@@ -622,10 +619,24 @@ test('a bigint rule takes a signed 64-bit integer as text, whole', () => {
 		'x',
 		5,
 	]) {
-		expect(bigint('id', value, {})).toBe('"id" must be a 64-bit integer in a string.');
+		expect(bigint(value, 'id', {})).toBe('"id" must be a 64-bit integer in a string.');
 	}
 
 	// A key is positive.
-	expect(rule.bigint(1n)('id', '0', {})).toBeDefined();
-	expect(rule.bigint(1n)('id', '1', {})).toBeUndefined();
+	expect(rule.bigint(1n)('0', 'id', {})).toBeDefined();
+	expect(rule.bigint(1n)('1', 'id', {})).toBeUndefined();
+});
+
+test('a rule of your own that takes one argument receives the value', () => {
+	const seen: unknown[] = [];
+
+	const check = (value: unknown) => {
+		seen.push(value);
+
+		return value === 'taken' ? 'Taken.' : undefined;
+	};
+
+	expect(validateObject({ name: 'taken2' }, { name: [check] })).toEqual({ name: 'taken2' });
+	expect(() => validateObject({ name: 'taken' }, { name: [check] })).toThrow();
+	expect(seen).toEqual(['taken2', 'taken']);
 });

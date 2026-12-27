@@ -1,4 +1,3 @@
-import { resolveUserId } from '../auth/accessControl';
 import { currentAuthUser } from '../auth/authContext';
 import {
 	hasFreshPasswordConfirmation,
@@ -31,9 +30,7 @@ function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOpti
 			return Response.redirect('/login', 302);
 		}
 
-		const userId = resolveUserId(user);
-
-		if (hasFreshPasswordConfirmation(request, userId, user.authVersion, options)) {
+		if (hasFreshPasswordConfirmation(request, user.id, user.authVersion, options)) {
 			return await next();
 		}
 

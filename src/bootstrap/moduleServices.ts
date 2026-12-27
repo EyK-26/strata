@@ -11,15 +11,15 @@ import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 
 import {
 	BILLING_TOKEN,
+	LINKS_TOKEN,
 	OUTBOX_TOKEN,
-	SIGNED_LINKS_TOKEN,
 	URL_TOKEN,
 	WORKSPACES_TOKEN,
 } from './applicationTokens';
 import type { AppDependencies, ModuleServices } from './contracts';
 import { routeUrls } from './router/registry';
 import type { UrlFor } from './router/types';
-import { signedUrls } from './signedLinks';
+import { absoluteUrls, signedUrls } from './signedLinks';
 
 /** One unit of database work under the application's access rules. */
 export const APPLICATION_INVOKE =
@@ -70,10 +70,10 @@ export function servicesOver(
 			return resolve(OUTBOX_TOKEN);
 		},
 		get url() {
-			return local.url();
+			return absoluteUrls({ url: local.url() }, resolve(LINKS_TOKEN));
 		},
 		get signedUrl() {
-			return signedUrls({ url: local.url() }, resolve(SIGNED_LINKS_TOKEN));
+			return signedUrls({ url: local.url() }, resolve(LINKS_TOKEN));
 		},
 		get workspaces() {
 			return resolve(WORKSPACES_TOKEN);

@@ -262,7 +262,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 							allowTenantDevHeaders: true,
 							metadata: () => ({
 								authenticate: (request) => auth.authenticate(request),
-								memberships: async (user) => [{ organization_id: Number(user.id), role: 'member' }],
+								memberships: async (user) => [{ organization_id: user.id, role: 'member' }],
 								workspaceAbilities: () => [],
 								tenant: async (id) => ({ ...defaultTestTenant, id }),
 							}),

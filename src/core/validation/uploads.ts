@@ -59,7 +59,7 @@ export function fileRule(policy: FilePolicy): FileValidationRule {
 
 	const { types, maxBytes = DEFAULT_MAX_UPLOAD_BYTES } = policy;
 
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (value === undefined || value === null) {
 			return undefined;
 		}

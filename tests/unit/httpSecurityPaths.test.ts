@@ -17,6 +17,8 @@ beforeEach(() => {
 		previous[key] = process.env[key];
 	}
 
+	// The tests sign with SESSION_SECRET; a key of its own exported by the shell would win.
+	delete process.env.SIGNED_URL_SECRET;
 	process.env.SESSION_SECRET = 'signed-url-test-secret-value-32-chars';
 	process.env.APP_URL = 'https://app.example.com';
 });

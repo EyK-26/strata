@@ -62,16 +62,13 @@ test('a composite dispatches in order and stops at the first guard that answers'
 
 	const fallback = guard(
 		'fallback',
-		authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'basic'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 1 }, 'basic'),
 	);
 
 	const auth = new AuthManager(
 		new CompositeGuard([
 			guard('first', absentAuth),
-			guard(
-				'second',
-				authenticatedAuth({ isActive: true, authVersion: 0, id: 'second' }, 'bearer'),
-			),
+			guard('second', authenticatedAuth({ isActive: true, authVersion: 0, id: 2 }, 'bearer')),
 			fallback,
 		]),
 	);
@@ -79,7 +76,7 @@ test('a composite dispatches in order and stops at the first guard that answers'
 	expect(await auth.resolve(request('sIgNaTuRe proof'))).toEqual({
 		isActive: true,
 		authVersion: 0,
-		id: 'second',
+		id: 2,
 	});
 	expect(seen).toEqual(['first', 'second']);
 	seen.length = 0;
@@ -88,7 +85,7 @@ test('a composite dispatches in order and stops at the first guard that answers'
 	);
 
 	expect(await absent.resolveWithSource(request('Signature proof'))).toEqual({
-		user: { isActive: true, authVersion: 0, id: 'fallback' },
+		user: { isActive: true, authVersion: 0, id: 1 },
 		credentialSource: 'basic',
 	});
 	expect(seen).toEqual(['first', 'second', 'fallback']);
@@ -104,7 +101,7 @@ test('explicit credentials cannot select absence guards, even under reserved nam
 				authenticate: () => {
 					fallback++;
 
-					return authenticatedAuth({ isActive: true, authVersion: 0, id: 'browser' }, 'session');
+					return authenticatedAuth({ isActive: true, authVersion: 0, id: 3 }, 'session');
 				},
 			},
 		]),
@@ -122,7 +119,7 @@ test('explicit credentials cannot select absence guards, even under reserved nam
 	}
 
 	expect(fallback).toBe(0);
-	expect(await auth.resolve(request())).toEqual({ isActive: true, authVersion: 0, id: 'browser' });
+	expect(await auth.resolve(request())).toEqual({ isActive: true, authVersion: 0, id: 3 });
 	expect(fallback).toBe(1);
 	const empty = new CompositeGuard([]);
 
@@ -136,15 +133,14 @@ test('scheme snapshots validate and copy what a guard declares', async () => {
 
 	const auth = new AuthManager({
 		schemes,
-		authenticate: () =>
-			authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'guest'),
+		authenticate: () => authenticatedAuth({ isActive: true, authVersion: 0, id: 4 }, 'guest'),
 	});
 
 	schemes.splice(0, schemes.length, 'changed');
 	expect(await auth.resolve(request('X_Company+Proof proof'))).toEqual({
 		isActive: true,
 		authVersion: 0,
-		id: 'custom',
+		id: 4,
 	});
 	expect(await auth.resolve(request('changed proof'))).toBeNull();
 
@@ -156,8 +152,7 @@ test('scheme snapshots validate and copy what a guard declares', async () => {
 
 	const never = new AuthManager({
 		schemes: [],
-		authenticate: () =>
-			authenticatedAuth({ isActive: true, authVersion: 0, id: 'unselected' }, 'session'),
+		authenticate: () => authenticatedAuth({ isActive: true, authVersion: 0, id: 5 }, 'session'),
 	});
 
 	expect(await never.resolve(request())).toBeNull();
@@ -182,12 +177,11 @@ test('nested composites and aliases share work only within one attempt', async (
 	const outer = new CompositeGuard(children);
 
 	children.push(
-		new ApiTokenGuard({ token: 'late', user: { isActive: true, authVersion: 0, id: 'late' } }),
+		new ApiTokenGuard({ token: 'late', user: { isActive: true, authVersion: 0, id: 6 } }),
 	);
 	const success = {
 		schemes: ['custom'],
-		authenticate: () =>
-			authenticatedAuth({ isActive: true, authVersion: 0, id: 'accepted' }, 'bearer'),
+		authenticate: () => authenticatedAuth({ isActive: true, authVersion: 0, id: 7 }, 'bearer'),
 	};
 
 	const auth = new AuthManager(new CompositeGuard([outer, expensive, success]));
@@ -195,7 +189,7 @@ test('nested composites and aliases share work only within one attempt', async (
 	expect(await auth.resolve(request('Custom proof'))).toEqual({
 		isActive: true,
 		authVersion: 0,
-		id: 'accepted',
+		id: 7,
 	});
 	expect(calls).toBe(1);
 	expect(await inner.authenticate(request('Custom proof'))).toBe(absentAuth);
@@ -226,7 +220,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 			authenticate: () => {
 				child++;
 
-				return authenticatedAuth({ isActive: true, authVersion: 0, id: 'must-not-run' }, null);
+				return authenticatedAuth({ isActive: true, authVersion: 0, id: 8 }, null);
 			},
 		},
 	]);
@@ -236,7 +230,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 	for (const terminal of [
 		invalidAuth('bearer'),
 		failure,
-		authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'guest'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 4 }, 'guest'),
 	]) {
 		let later = 0;
 
@@ -248,7 +242,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 					authenticate: () => {
 						later++;
 
-						return authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'session');
+						return authenticatedAuth({ isActive: true, authVersion: 0, id: 1 }, 'session');
 					},
 				},
 			]),

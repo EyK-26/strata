@@ -27,6 +27,7 @@ import {
 	readFormState,
 	recordFormFailure,
 	recordSubmittedForm,
+	refusedFormErrors,
 } from '#core/http/formState';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { WebFormRequest } from '#core/http/webFormRequest';
@@ -37,6 +38,7 @@ import { rule } from '#core/validation/rules';
 import { ViewRenderer } from '#core/view/index';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
+import { createClient } from '../../src/bootstrap/testing/client';
 import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
@@ -395,6 +397,31 @@ test('a unique violation is a refusal of the field, for a form and for JSON', as
 
 	// The same column of another table is not the field that was sent.
 	expect((await post('/elsewhere')).status).toBe(409);
+});
+
+test('the test client reads the errors of a form that was sent back', async () => {
+	const { handle } = application();
+
+	const client = createClient(
+		() => ({
+			origin: 'https://example.test',
+			apiPrefix: '/api/v1',
+			csrf: csrfTokenOptionsFromEnvironment(process.env),
+			url: (name) => name,
+			dispatch: handle,
+			formErrors: (cookies) => refusedFormErrors(cookies, flash),
+			mark: () => 0,
+			errorsSince: async () => [],
+		}),
+		'guest',
+		async () => undefined,
+	);
+
+	// No page was read: the form is sent back to the home page, as for a browser there.
+	const refused = await client.calls.post('/profile', new URLSearchParams());
+
+	refused.assertStatus(303).assertInvalid('name');
+	expect(() => refused.assertInvalid('photo')).toThrow('an error for "photo"');
 });
 
 describe('a form that follows redirects itself', () => {

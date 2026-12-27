@@ -1,7 +1,7 @@
 import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
 import { defineJob } from '#bootstrap/jobs';
 import { defineDurableListener, defineEventListener } from '#bootstrap/listeners';
-import type { UrlFor } from '#bootstrap/routes';
+import type { AbsoluteUrlFor } from '#bootstrap/routes';
 /** Compiled by check; intentionally not executed. */
 import type { AppDependencies } from '#core/contracts/di';
 import { service, valueService } from '#core/contracts/services';
@@ -62,7 +62,7 @@ export function handlerServicesContracts(queue: QueueDispatcher) {
 			const label: string = services.resolve(role).name;
 
 			// The names it takes are those of the application that compiles this.
-			const url: UrlFor = services.url;
+			const url: AbsoluteUrlFor = services.url;
 
 			const address: string = payload.address;
 

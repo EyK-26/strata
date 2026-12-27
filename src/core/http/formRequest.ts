@@ -153,14 +153,21 @@ class SchemaFormRequest<TSchema extends ValidationSchema> extends FormRequest<
 }
 
 abstract class QueryFormRequest<TOutput> {
+	/** What the query may hold, as OpenAPI documents it; rules-based subclasses derive it. */
+	static readonly schema: OpenApiSchema | undefined;
+
 	/**
 	 * A query class over `schema`. Query values are text, like those of a form; a field that was
 	 * not sent stays absent.
 	 */
 	static rules<const TSchema extends ValidationSchema>(
 		schema: TSchema,
-	): new () => SchemaQueryRequest<TSchema> {
+	): (new () => SchemaQueryRequest<TSchema>) & { readonly schema: OpenApiSchema } {
 		return class extends SchemaQueryRequest<TSchema> {
+			static override get schema(): OpenApiSchema {
+				return validationObjectSchema(schema);
+			}
+
 			constructor() {
 				super(schema);
 			}

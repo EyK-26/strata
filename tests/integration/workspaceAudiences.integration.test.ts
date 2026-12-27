@@ -10,7 +10,7 @@ import { SQL } from 'bun';
 
 import type { AuthUser } from '#core/auth/authContext';
 import { isWorkspaceAdmin } from '#core/auth/membershipContext';
-import { Policy, routePolicy } from '#core/auth/policy';
+import { Policy } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/model';
 import { rule } from '#core/validation/rules';
 
@@ -147,11 +147,11 @@ const api = defineRoutes({
 	cachedAccount: get('/cached-account', answer, { auth: 'account', cache: {} }),
 	policed: get('/policed', answer, {
 		auth: 'account',
-		policy: routePolicy(ProjectPolicy, 'members'),
+		policy: { resource: 'projects', action: 'members' },
 	}),
 	admins: get('/admins', answer, {
 		auth: 'required',
-		policy: routePolicy(ProjectPolicy, 'admins'),
+		policy: { resource: 'projects', action: 'admins' },
 	}),
 	record: get('/records/:id', answer, {
 		auth: 'required',
@@ -470,7 +470,7 @@ async function boot() {
 			mine: get('/mine', () => view(Home, {}), { auth: 'account' }),
 			admin: get('/admin', () => view(Home, {}), {
 				auth: 'required',
-				policy: routePolicy(ProjectPolicy, 'admins'),
+				policy: { resource: 'projects', action: 'admins' },
 			}),
 			shown: get('/shown/:id', () => view(Home, {}), {
 				auth: 'required',
@@ -711,11 +711,18 @@ describe('who a request is on a workspace host', () => {
 		const { read, tokens, fixture } = site;
 
 		// Tokens reach only the routes that admit them, and never another workspace.
-		for (const path of ['/open', '/account', '/cached-account']) {
+		for (const path of ['/account', '/cached-account']) {
 			for (const bearer of Object.values(tokens)) {
 				expect((await read(path, bearer)).body?.error).toBe(
 					'This route does not accept API tokens.',
 				);
+			}
+		}
+
+		// An open route does not read the token: whoever sends one is a guest there.
+		for (const path of ['/open', '/cached-open']) {
+			for (const bearer of Object.values(tokens)) {
+				expect((await read(path, bearer)).body).toEqual(asGuest);
 			}
 		}
 

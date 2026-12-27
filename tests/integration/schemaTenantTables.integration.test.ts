@@ -17,13 +17,10 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 const projects = defineMigration({
 	name: 'create_projects',
 	up(schema) {
-		schema.create('projects', (table) => {
+		schema.createTenantTable('projects', (table) => {
 			table.id();
-			table.foreignId('tenant_id', 'integer').constrained('tenant');
 			table.string('name', 120);
-			table.unique(['tenant_id', 'id'], 'projects_tenant_id_id_idx');
 		});
-		schema.enableTenantRls('projects');
 	},
 	down(schema, _db, context) {
 		schema.dropIfEmpty('projects', context);
@@ -47,11 +44,9 @@ const tags = defineMigration({
 const labels = defineMigration({
 	name: 'create_labels',
 	up(schema) {
-		schema.create('labels', (table) => {
+		schema.createTenantTable('labels', (table) => {
 			table.id();
-			table.foreignId('tenant_id', 'integer').constrained('tenant');
 		});
-		schema.enableTenantRls('labels');
 	},
 	async down(schema, db) {
 		// A plain read under FORCE ROW LEVEL SECURITY: it fails if row security stayed off.

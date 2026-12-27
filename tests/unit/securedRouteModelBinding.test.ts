@@ -246,15 +246,17 @@ test('rejects invalid model ports and unchecked actions before resolving data', 
 			{} as RouteModelBindingPorts,
 		),
 	).toThrow('Secured model binding requires explicit auth, authorization and ETag policy.');
-	expect(() =>
-		securedBindRouteModel(
-			'id',
-			resolve,
-			{ resource: 'widget', action: 'publish' } as never,
-			handle,
-			bootstrapPolicyGate(),
-		),
-	).toThrow('Custom model authorization actions must come from recordPolicy().');
+	for (const action of ['viewAny', 'create', '', 1]) {
+		expect(() =>
+			securedBindRouteModel(
+				'id',
+				resolve,
+				{ resource: 'widget', action: action as string },
+				handle,
+				bootstrapPolicyGate(),
+			),
+		).toThrow('A bound model checks an action that decides for one record.');
+	}
 });
 
 test('model bindings conceal malformed numeric IDs on browser routes and report validation on API routes', async () => {

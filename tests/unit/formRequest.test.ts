@@ -78,7 +78,7 @@ test('nested form validation evaluates each applicable leaf callback once per re
 			rule.required(),
 			rule.string(),
 			rule.maxLength(20),
-			(_field, value) => {
+			(value) => {
 				calls.push(value);
 
 				return value === 'UNKNOWN' ? 'Select an available SKU.' : undefined;

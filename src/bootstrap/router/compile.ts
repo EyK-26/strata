@@ -7,12 +7,7 @@
 import { createHash } from 'node:crypto';
 
 import { currentCredentialSource } from '#core/auth/authContext';
-import {
-	type CheckedRecordPolicy,
-	isCheckedRecordPolicy,
-	isCheckedRoutePolicy,
-	type RoutePolicy,
-} from '#core/auth/policy';
+import type { RoutePolicy } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import {
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
@@ -344,14 +339,7 @@ function forEnhancedForm(request: Request, response: Response): Response {
 	return new Response(null, { status: 204, headers });
 }
 
-const RECORD_ACTIONS = ['view', 'update', 'delete'] as const;
-
-/** `recordPolicy()` pairs a check with a model; the binding verifies the mark at runtime. */
-function isRecordPolicy(policy: object): policy is CheckedRecordPolicy<object> {
-	return isCheckedRecordPolicy(policy);
-}
-
-function recordAuthorization(options: RouteOptions): RouteModelAuthorization<object> {
+function recordAuthorization(options: RouteOptions): RouteModelAuthorization {
 	const { policy, conceal, etag, requireIfMatch } = options;
 
 	const settings = { conceal, etag, requireIfMatch };
@@ -360,24 +348,10 @@ function recordAuthorization(options: RouteOptions): RouteModelAuthorization<obj
 		return { open: true, action: 'view', ...settings };
 	}
 
-	if (policy && isRecordPolicy(policy)) {
-		return { ...policy, ...settings };
-	}
+	// A declaration with a model and no policy is refused; without an action so is the binding.
+	const { resource, action }: RoutePolicy = Object(policy);
 
-	const action = RECORD_ACTIONS.find((known) => known === policy?.action);
-
-	if (!policy || !action) {
-		throw new TypeError('A bound model checks view, update, delete or a recordPolicy() action.');
-	}
-
-	return { resource: policy.resource, action, ...settings };
-}
-
-/** The policy of a route that binds no record; the kernel refuses a record action. */
-function isRoutePolicy(
-	policy: Exclude<NonNullable<RouteOptions['policy']>, false>,
-): policy is RoutePolicy {
-	return !isCheckedRecordPolicy(policy) || isCheckedRoutePolicy(policy);
+	return { resource, action, ...settings };
 }
 
 /** Find a record of `model` by a declared scalar column, in the request's database scope. */
@@ -545,22 +519,23 @@ function policyProblem(
 	{ container }: AppDependencies,
 	resource: string,
 	action: string,
+	withoutRecord?: boolean,
 ): string | undefined {
 	return container.has(CORE_POLICY_REGISTRY_TOKEN)
-		? container.resolve(CORE_POLICY_REGISTRY_TOKEN).problem(resource, action)
+		? container.resolve(CORE_POLICY_REGISTRY_TOKEN).problem(resource, action, withoutRecord)
 		: undefined;
 }
 
 /** A check no policy can decide denies everyone: a misspelled name fails here instead. */
 function assertPolicies(dependencies: AppDependencies, { options, parent }: RoutePlanEntry) {
-	const checks = [
-		...(options.policy ? [[options.policy.resource, options.policy.action] as const] : []),
-		...(parent ? [[parent.policy, 'view'] as const] : []),
+	const { policy, model } = options;
+
+	const problems = [
+		policy && policyProblem(dependencies, policy.resource, policy.action, !model),
+		parent && policyProblem(dependencies, parent.policy, 'view'),
 	];
 
-	for (const [resource, action] of checks) {
-		const problem = policyProblem(dependencies, resource, action);
-
+	for (const problem of problems) {
 		if (problem) {
 			throw new TypeError(problem);
 		}
@@ -641,7 +616,7 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 			routeSummary(entry.name),
 			rowEtag,
 		),
-		...(policy && !model && isRoutePolicy(policy) ? { policy } : {}),
+		...(policy && !model ? { policy } : {}),
 	};
 
 	const route = model

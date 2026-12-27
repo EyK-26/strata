@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import type { AuthUser } from '#core/auth/authContext';
 import { authenticateProof } from '#core/auth/authOutcome';
 import {
 	absentAuth,
@@ -9,6 +10,7 @@ import {
 	CompositeGuard,
 	GuestGuard,
 	invalidAuth,
+	validatedAuthOutcome,
 } from '#core/auth/guard';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { AuthAccountNotFoundError } from '#core/contracts/authUserDirectory';
@@ -30,14 +32,14 @@ const request = (authorization?: string) =>
 test('guards distinguish absent, invalid and authenticated proof with provenance', async () => {
 	const token = new ApiTokenGuard({
 		token: 'valid',
-		user: { isActive: true, authVersion: 0, id: 'actor' },
+		user: { isActive: true, authVersion: 0, id: 1 },
 	});
 
 	expect(token.authenticate(request())).toEqual(absentAuth);
 	expect(token.authenticate(request('Bearer'))).toEqual(invalidAuth('bearer'));
 	expect(token.authenticate(request('Bearer invalid'))).toEqual(invalidAuth('bearer'));
 	expect(token.authenticate(request('Bearer valid'))).toEqual(
-		authenticatedAuth({ isActive: true, authVersion: 0, id: 'actor' }, 'bearer'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 1 }, 'bearer'),
 	);
 	const auth = new AuthManager(
 		new GuestGuard(guestGuardOptions({ APP_ENV: 'local', AUTH_DEV_HEADERS: 'true' })),
@@ -45,13 +47,55 @@ test('guards distinguish absent, invalid and authenticated proof with provenance
 
 	const invalid = request('Unknown proof');
 
-	invalid.headers.set('x-authenticated-user-id', 'guest-admin');
+	invalid.headers.set('x-authenticated-user-id', '9');
 	expect(await auth.authenticate(invalid)).toEqual(invalidAuth(null));
 	for (const header of ['', '   ']) {
 		const empty = request(header);
 
-		empty.headers.set('x-authenticated-user-id', 'guest-admin');
+		empty.headers.set('x-authenticated-user-id', '9');
 		expect(await auth.authenticate(empty)).toEqual(invalidAuth(null));
+	}
+});
+
+test('only a positive safe integer identifies an account, wherever the identity enters', async () => {
+	const guard = new GuestGuard(guestGuardOptions({ APP_ENV: 'local', AUTH_DEV_HEADERS: 'true' }));
+
+	for (const id of [
+		undefined,
+		null,
+		'',
+		'1',
+		'external-actor',
+		0,
+		-1,
+		1.5,
+		Number.NaN,
+		Number.POSITIVE_INFINITY,
+		Number.MAX_SAFE_INTEGER + 1,
+	]) {
+		const user = { isActive: true, authVersion: 0, id } as AuthUser;
+
+		expect(authenticatedAuth(user, 'session')).toEqual(invalidAuth('session'));
+		expect(() =>
+			validatedAuthOutcome({ status: 'authenticated', user, credentialSource: 'session' }),
+		).toThrow('Invalid authentication outcome.');
+	}
+
+	for (const header of [
+		'0',
+		'01',
+		'-1',
+		'+1',
+		'1.0',
+		'1e2',
+		'0x10',
+		'external-actor',
+		'9007199254740992',
+	]) {
+		const proof = request();
+
+		proof.headers.set('x-authenticated-user-id', header);
+		expect(await guard.authenticate(proof)).toEqual(invalidAuth('guest'));
 	}
 });
 
@@ -68,7 +112,7 @@ test('composite stops on invalid/error outcomes and never consults a weaker guar
 				authenticate: () => {
 					later++;
 
-					return authenticatedAuth({ isActive: true, authVersion: 0, id: 'weaker' }, 'guest');
+					return authenticatedAuth({ isActive: true, authVersion: 0, id: 2 }, 'guest');
 				},
 			},
 		]);
@@ -166,14 +210,14 @@ test('malformed supplied browser cookies cannot downgrade to a development princ
 		'strata_session',
 	]) {
 		const proof = new Request('http://example.test/', {
-			headers: { cookie, 'x-authenticated-user-id': 'weaker' },
+			headers: { cookie, 'x-authenticated-user-id': '2' },
 		});
 
 		expect(await auth.authenticate(proof)).toEqual(invalidAuth('session'));
 	}
 
 	const unrelated = new Request('http://example.test/', {
-		headers: { cookie: 'theme=dark', 'x-authenticated-user-id': 'weaker' },
+		headers: { cookie: 'theme=dark', 'x-authenticated-user-id': '2' },
 	});
 
 	expect((await auth.authenticate(unrelated)).status).toBe('authenticated');

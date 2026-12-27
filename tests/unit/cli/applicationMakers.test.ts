@@ -137,8 +137,8 @@ test('generated HTTP components preserve the response and expose only selected f
 		);
 		expect(OrderResource({ id: 7, privateData: 'hidden' })).toEqual({ id: 7 });
 		expect(new InvalidOrderException().status).toBe(400);
-		expect(ReferenceRule('ref', ' ', {})).toContain('ref');
-		expect(ReferenceRule('ref', 'SKU', {})).toBeUndefined();
+		expect(ReferenceRule(' ', 'ref', {})).toContain('ref');
+		expect(ReferenceRule('SKU', 'ref', {})).toBeUndefined();
 	});
 });
 

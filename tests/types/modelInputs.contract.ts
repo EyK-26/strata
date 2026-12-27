@@ -1,5 +1,5 @@
 import type { BoundModel } from '#core/database/definitions';
-import { Model, op } from '#core/database/model';
+import { defineModel, field, Model, op } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 /** Compiled against source and packed public declarations; never executed. */
 import type { TableQuery } from '#core/database/tableQuery';
@@ -73,7 +73,7 @@ export async function modelInputContracts(
 		.where((builder) =>
 			builder
 				.where({ title: op({ ilike: '%book%' }) })
-				.orWhereGroup((nested) => nested.where({ price: op({ in: [1, 2] }) })),
+				.orWhere((nested) => nested.where({ price: op({ in: [1, 2] }) })),
 		)
 		.get();
 	await products
@@ -154,8 +154,12 @@ export async function modelInputContracts(
 	// @ts-expect-error In operators follow the field type.
 	await products.query().where({ active: op({ in: [1] }) });
 	await products.query().where((builder) =>
-		// @ts-expect-error Nested builders keep their typed filter.
-		builder.whereGroup((nested) => nested.where({ price: '10' })),
+		// @ts-expect-error Nested groups keep their typed filter.
+		builder.where((nested) => nested.where({ price: '10' })),
+	);
+	await products.query().where((group) =>
+		// @ts-expect-error A group only filters.
+		group.limit(1),
 	);
 	// @ts-expect-error In helper values follow the selected field.
 	products.query().whereIn('price', ['10']);
@@ -236,4 +240,26 @@ export async function tableSelectionContracts(query: TableQuery<Row, 'id'>) {
 	page.data[0]?.title;
 
 	return [entity, (await onlyIds.first())?.id, page.data[0]?.id];
+}
+
+class Note extends defineModel({
+	table: 'notes',
+	fields: { id: field.number(), book_id: field.number(), sent_at: field.timestamp() },
+}) {}
+
+class Book extends defineModel({ table: 'books', fields: { id: field.number() } }) {
+	notes() {
+		return this.hasMany(Note, 'book_id');
+	}
+}
+
+/** Writes through a relation take what the model's own `create` takes. */
+export async function relationInputContracts(book: Book): Promise<void> {
+	const sent_at = '2026-01-01T00:00:00Z';
+
+	await book.notes().create({ sent_at });
+	await book.notes().createMany([{ sent_at }]);
+	await book.notes().save({ sent_at });
+	// @ts-expect-error A number is not a date.
+	await book.notes().create({ sent_at: 1 });
 }

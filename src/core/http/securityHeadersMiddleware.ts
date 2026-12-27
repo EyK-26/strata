@@ -51,7 +51,7 @@ function applyBrowserCachePolicy(
 		!/\b(private|no-store)\b/i.test(headers.get('Cache-Control') ?? '');
 
 	// HTML for a signed-in visitor may name them, so the route's own header does not apply.
-	if ((html && presentation.user) || shared || (unset && presentation.signInRequired)) {
+	if ((html && presentation.user) || shared || (unset && presentation.privateResponse)) {
 		headers.set('Cache-Control', 'private, no-store');
 	}
 }
@@ -158,7 +158,7 @@ function createSecurityHeadersMiddleware(
 					headers.append('Set-Cookie', cookie);
 				}
 
-				if (!plain || cookie || presentation.signInRequired) {
+				if (!plain || cookie || presentation.privateResponse) {
 					applyBrowserCachePolicy(headers, presentation);
 				}
 

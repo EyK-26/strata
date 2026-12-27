@@ -36,9 +36,7 @@ function renderRlsModuleScaffold(
 
 	const ownerColumn = allow === 'owner' ? column : undefined;
 
-	const index = `${table}_tenant_id_id_idx`;
-
-	if (index.length > 63) {
+	if (table.length > 63) {
 		throw new Error('The RLS module name is too long for PostgreSQL identifiers.');
 	}
 
@@ -81,7 +79,7 @@ ${policyActions(true, collection, ownerColumn ? moduleName : undefined, { allow,
 		key: 'id',
 		keyType: 'serial',
 		fields,
-		tenantKey: index,
+		tenant: true,
 	});
 
 	return {

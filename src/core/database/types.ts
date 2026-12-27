@@ -40,8 +40,13 @@ type QueryFilterValue = DatabaseScalar | QueryExpression;
 type QueryWhere<TEntity> = Partial<Record<keyof TEntity & string, QueryFilterValue>> &
 	Partial<Record<string, QueryFilterValue>>;
 
+/** What may be written or compared: a `Date` column takes a date string as well. */
+type ModelInput<T> = T | (Extract<T, Date> extends never ? never : string);
+
 /** Ordinary model filters constrain keys and operators to their declared scalar values. */
-type ModelFilterScalar<T> = unknown extends T ? DatabaseScalar : Extract<T, DatabaseScalar>;
+type ModelFilterScalar<T> = unknown extends T
+	? DatabaseScalar
+	: Extract<ModelInput<T>, DatabaseScalar>;
 
 type ModelFilterOperator<T> = unknown extends T
 	? QueryOperator
@@ -69,7 +74,7 @@ type ModelWhere<TEntity> = string extends keyof TEntity
 		};
 
 /** Omission stays legal: DB defaults, generated columns and fillable/timestamp policy are runtime concerns. */
-type ModelWriteValues<TEntity> = Partial<TEntity>;
+type ModelWriteValues<TEntity> = { [K in keyof TEntity]?: ModelInput<TEntity[K]> };
 
 /** Direct scalar equality values that can also be assigned to a missing model. */
 type MatchAttributes<TEntity> = {
@@ -154,6 +159,7 @@ export type {
 	TextSearchQuery,
 	ModelMatch,
 	ModelWhere,
+	ModelInput,
 	ModelWriteValues,
 	MutationValues,
 	NumericAggregateValue,

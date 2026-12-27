@@ -1,6 +1,6 @@
 import type { AuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
-import { type CheckedRecordPolicy, isCheckedRecordPolicy } from '../auth/policy';
+import { COLLECTION_POLICY_ACTIONS } from '../auth/policy';
 import { Model } from '../database/model';
 import { isLockedModel, withLockedModel } from '../database/modelPersistence';
 import type { TransactionSession } from '../database/session';
@@ -23,9 +23,8 @@ import { currentRequestMeta } from './requestMetaContext';
 import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
-type RouteModelAuthorization<Model = unknown> = (
-	| { resource: string; action: 'view' | 'update' | 'delete' }
-	| CheckedRecordPolicy<Model>
+type RouteModelAuthorization = (
+	| { resource: string; action: string }
 	/** A read any visitor of the route may make of any row: no policy is asked. */
 	| { open: true; action: 'view' }
 ) & {
@@ -149,7 +148,7 @@ function isReboundModel<M extends object>(original: M, rebound: object): rebound
 async function authorizeBoundModel(
 	request: Request,
 	model: unknown,
-	authorization: RouteModelAuthorization<never>,
+	authorization: RouteModelAuthorization,
 	ports: RouteModelBindingPorts,
 ) {
 	if ('open' in authorization) {
@@ -177,7 +176,7 @@ function securedBindRouteModel<
 >(
 	param: TParam,
 	resolver: BoundLookup<number, RouteRequest<TParams>, TModel>,
-	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	authorization: RouteModelAuthorization,
 	handler: BoundHandler<RouteRequest<TParams>, TModel>,
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
@@ -197,7 +196,7 @@ function securedBindRouteModelByKey<
 >(
 	param: TParam,
 	resolver: BoundLookup<string, RouteRequest<TParams>, TModel>,
-	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	authorization: RouteModelAuthorization,
 	handler: BoundHandler<RouteRequest<TParams>, TModel>,
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
@@ -217,14 +216,13 @@ function securedBindRouteModelByKey<
 	);
 }
 
-function prepareModelAuthorization<TModel>(
-	authorization: RouteModelAuthorization<TModel>,
-): RouteModelAuthorization<TModel> {
-	if (
-		!isCheckedRecordPolicy(authorization) &&
-		!['view', 'update', 'delete'].includes(authorization.action)
-	) {
-		throw new TypeError('Custom model authorization actions must come from recordPolicy().');
+function prepareModelAuthorization(
+	authorization: RouteModelAuthorization,
+): RouteModelAuthorization {
+	const { action } = authorization;
+
+	if (typeof action !== 'string' || !action || COLLECTION_POLICY_ACTIONS.has(action)) {
+		throw new TypeError('A bound model checks an action that decides for one record.');
 	}
 
 	return Object.freeze({ ...authorization, conceal: authorization.conceal !== false });
@@ -232,7 +230,7 @@ function prepareModelAuthorization<TModel>(
 
 function bindResolvedModel<TRequest extends Request, TModel>(
 	resolver: (request: TRequest, database?: TransactionSession) => Promise<TModel>,
-	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	authorization: RouteModelAuthorization,
 	handler: BoundHandler<TRequest, TModel>,
 	ports: RouteModelBindingPorts,
 ) {

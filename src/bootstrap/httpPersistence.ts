@@ -223,6 +223,12 @@ async function identifyTogether(
 	}
 }
 
+/**
+ * What a route does with a token: `admit` it, `refuse` the request, or serve the caller as
+ * no user because the route asks nothing about who is calling.
+ */
+export type RouteTokens = 'admit' | 'refuse' | 'ignore';
+
 export function createHttpPersistence(
 	invoke: PersistenceInvocation,
 	options: HttpPersistenceOptions,
@@ -301,7 +307,7 @@ export function createHttpPersistence(
 		verifiedTenant?: VerifiedTenantResolver<T>,
 		route: {
 			readonly audience?: RouteAudience;
-			readonly admitApiTokens?: boolean;
+			readonly tokens?: RouteTokens;
 			readonly guestRedirect?: GuestRedirect;
 			readonly signInRequired?: boolean;
 		} = {},
@@ -315,7 +321,7 @@ export function createHttpPersistence(
 		}
 
 		if (presentation) {
-			presentation.signInRequired = route.signInRequired === true;
+			presentation.privateResponse = route.signInRequired === true;
 		}
 
 		const routeTemplate = meta.routeTemplate ?? '';
@@ -423,11 +429,25 @@ export function createHttpPersistence(
 					let auth = together?.auth ?? snapshotAuth(outcome);
 
 					if (
-						route.admitApiTokens === false &&
+						route.tokens !== undefined &&
+						route.tokens !== 'admit' &&
 						auth.user &&
 						isTokenCredential(auth.user, auth.credentialSource)
 					) {
-						throw new ForbiddenError('This route does not accept API tokens.');
+						if (route.tokens === 'refuse') {
+							throw new ForbiddenError('This route does not accept API tokens.');
+						}
+
+						// A browser never adds a bearer token on its own, so the caller still needs no
+						// CSRF token. The response is not for a shared cache, as for any credential.
+						auth = Object.freeze({
+							user: null,
+							credentialSource: auth.credentialSource === 'bearer' ? 'bearer' : null,
+						});
+
+						if (presentation) {
+							presentation.privateResponse = true;
+						}
 					}
 
 					const workspace = options.tenancy === 'rls';

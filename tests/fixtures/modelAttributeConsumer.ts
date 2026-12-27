@@ -19,8 +19,9 @@ for (const cast of ['date', 'datetime'] as const) {
 	assert.equal(hydrateValue(date, cast), date);
 	assert.equal(dehydrateValue(date, cast), date);
 	assert.deepEqual(hydrateValue(date.toISOString(), cast), date);
-	assert.deepEqual(dehydrateValue(date.toISOString(), cast), date);
 }
+assert.deepEqual(dehydrateValue(date.toISOString(), 'datetime'), date);
+assert.deepEqual(dehydrateValue('2026-01-02', 'date'), new Date('2026-01-02T00:00:00Z'));
 const data = { count: 2 };
 assert.equal(hydrateValue(data, 'json'), data);
 assert.equal(hydrateValue(JSON.stringify(data), 'json'), JSON.stringify(data));

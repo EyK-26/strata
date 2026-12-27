@@ -600,8 +600,11 @@ function assertPublicAppUrl(env: Record<string, string | undefined>): void {
 		url.username ||
 		url.password
 	) {
+		// A value with a user name or password is described, never printed.
+		const shown = raw.includes('@') ? 'an address with a user name or password' : `"${raw}"`;
+
 		throw new Error(
-			'Production startup blocked: set APP_URL to the public origin of this app (for example https://app.example.com). Signed links and redirects are built from it.',
+			`Production startup blocked: APP_URL is ${shown}; set APP_URL to the public origin of this app (for example https://app.example.com). localhost and IP loopback addresses are refused; http://app.localhost:PORT works for a trial of the production build. Signed links and redirects are built from it.`,
 		);
 	}
 

@@ -335,8 +335,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 
 			if (
 				scaffold.exitCode !== 0 ||
-				!migration.includes('schema.enableTenantRls("module_scaffold_product")') ||
-				!migration.includes('.defaultRaw("app_current_tenant_id()")')
+				!migration.includes('schema.createTenantTable("module_scaffold_product"')
 			) {
 				failures.push(
 					`${testCase.name}: inferred tenant CRUD requires one scoped migration and a tenant default\n${scaffold.output}`,

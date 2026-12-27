@@ -68,7 +68,7 @@ export function createAccountProfile(
 		password: string,
 		work: (record: AccountRecord, selected: AccountRequestPorts) => Promise<T>,
 	): Promise<T | Refused | { readonly status: 'unconfirmed' }> {
-		return identity.withAccount(ports, Number(user.id), async (record, child) => {
+		return identity.withAccount(ports, user.id, async (record, child) => {
 			if (!record?.is_active || record.auth_version !== user.authVersion) {
 				throw new ConflictError('Account changed. Sign in again.');
 			}
@@ -229,6 +229,23 @@ export function createAccountProfile(
 			return options.outcome === 'detailed'
 				? { status: 'created', id, ...issued }
 				: { status: 'accepted' };
+		},
+
+		/** Changes the account's name, which ends nothing: it is not a credential. */
+		async changeName(
+			ports: AccountRequestPorts,
+			user: AccountPrincipal,
+			input: { readonly name: string },
+		) {
+			return identity.withAccount(ports, user.id, async (record, child) => {
+				if (!record?.is_active || record.auth_version !== user.authVersion) {
+					throw new ConflictError('Account changed. Sign in again.');
+				}
+
+				const account = await child.database.model(User).findOrFail(record.id);
+
+				await account.set('name', input.name).save();
+			});
 		},
 
 		/**

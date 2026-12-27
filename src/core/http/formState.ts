@@ -286,6 +286,20 @@ function open(value: string, options: FlashSessionOptions): Sealed | undefined {
 	}
 }
 
+/** The errors a redirect carries back to its form, read from the cookies it sets. */
+function refusedFormErrors(
+	setCookies: readonly string[],
+	options: FlashSessionOptions,
+): FormState['errors'] | undefined {
+	const prefix = `${browserCookieName(`${options.cookieName}_form`, options.production)}=`;
+
+	const header = setCookies.find((cookie) => cookie.startsWith(prefix));
+
+	const [value = ''] = header?.slice(prefix.length).split(';') ?? [];
+
+	return open(value, options)?.errors;
+}
+
 /** The cookie within its size, without the longest values that do not fit; errors always stay. */
 function fittedCookie(sealed: Sealed, options: FlashSessionOptions): string | undefined {
 	const old = { ...sealed.old };
@@ -394,5 +408,6 @@ export {
 	readFormState,
 	recordFormFailure,
 	recordSubmittedForm,
+	refusedFormErrors,
 	sourcePage,
 };

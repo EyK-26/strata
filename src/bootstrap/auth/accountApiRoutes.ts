@@ -176,6 +176,19 @@ export function accountApiRoutes(
 				},
 			}),
 		},
+		'/api/v1/auth/name': {
+			PATCH: kernel.route(controller.changeName, {
+				auth: 'required',
+				identity: true,
+				token: 'identity',
+				openApi: {
+					summary: 'Change the account name',
+					body: controller.requestContracts.changeName,
+					resource: accountOkResponse,
+					responses: { 409: { description: 'Account changed' } },
+				},
+			}),
+		},
 		'/api/v1/auth/email': { PATCH: changeCredential('Email') },
 		'/api/v1/auth/password': { PATCH: changeCredential('Password') },
 		'/api/v1/auth/register': {

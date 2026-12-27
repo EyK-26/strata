@@ -11,6 +11,8 @@ import { CACHE_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import { service, type ServiceDeclaration, valueService } from '#core/contracts/services';
 import type { TransactionSession } from '#core/database/session';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
+import { refusedFormErrors } from '#core/http/formState';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { apiPrefix } from '#core/runtime/appKeyPrefix';
 import { StorageManager } from '#core/storage/storage';
@@ -298,6 +300,11 @@ export async function startTestApplication(options: UseApplicationOptions) {
 		apiPrefix: apiPrefix(resolved),
 		url: (name, params) => String(Reflect.apply(booted.url, undefined, [name, params])),
 		dispatch,
+		// Only an application with web forms has the settings, so they are read for such a cookie.
+		formErrors: (cookies) =>
+			cookies.some((cookie) => cookie.includes('_form='))
+				? refusedFormErrors(cookies, flashSessionOptionsFromEnvironment(resolved))
+				: undefined,
 		mark: () => lines.length,
 		async errorsSince(mark) {
 			// The log is delivered after the response.

@@ -170,6 +170,8 @@ interface ParentFixture {
 	readonly values: readonly (readonly [string, string])[];
 	/** Parents of the parent, by the column that references them, in the factory's order. */
 	readonly parents: readonly (readonly [string, ParentFixture])[];
+	/** Its `user_id` may be null, so a record made from the required columns has no owner. */
+	readonly optionalOwner: boolean;
 }
 
 /** `src/models/<group>/Name.ts` has its factory in `src/db/factories/<group>/NameFactory.ts`. */
@@ -253,7 +255,7 @@ async function parentFixtures(
 	): Promise<ParentFixture> => {
 		// The test signs in as a user it creates: that one serves.
 		if (related.accountDirectory) {
-			return { related, values: [], parents: [] };
+			return { related, values: [], parents: [], optionalOwner: false };
 		}
 
 		const parent = async (column: string, className: string) =>
@@ -265,6 +267,14 @@ async function parentFixtures(
 				),
 			] as const;
 
+		const source = sources.find(
+			({ file, className }) => file === related.file && className === related.className,
+		);
+
+		const columns = source ? modelColumns(source.model) : {};
+
+		const optionalOwner = columns.user_id?.nullable === true;
+
 		const factory = await generatedFactory(related, root);
 
 		if (factory) {
@@ -272,14 +282,8 @@ async function parentFixtures(
 				factory.parents.map(([column, className]) => parent(column, className)),
 			);
 
-			return { related, factory, values: [], parents };
+			return { related, factory, values: [], parents, optionalOwner };
 		}
-
-		const source = sources.find(
-			({ file, className }) => file === related.file && className === related.className,
-		);
-
-		const columns = source ? Object.entries(modelColumns(source.model)) : [];
 
 		const named = source ? await declaredParents(source.file) : new Map<string, string>();
 
@@ -289,7 +293,7 @@ async function parentFixtures(
 
 		const { definition = '' } = await tableDeclaration(related.table, related.key, root);
 
-		for (const [name, { type, nullable }] of columns) {
+		for (const [name, { type, nullable }] of Object.entries(columns)) {
 			const generated =
 				// The database assigns numeric keys.
 				(name === related.key && (related.column === 'integer' || related.column === 'bigint')) ||
@@ -308,7 +312,7 @@ async function parentFixtures(
 			}
 		}
 
-		return { related, values, parents };
+		return { related, values, parents, optionalOwner };
 	};
 
 	return Promise.all(

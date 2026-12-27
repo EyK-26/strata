@@ -32,7 +32,7 @@ test('a GuestGuard reports the guest credential source', () =>
 			new Request('https://app.example.test/', { headers }),
 		);
 
-		expect(resolved.user?.id).toBe('42');
+		expect(resolved.user?.id).toBe(42);
 		expect(resolved.credentialSource).toBe('guest');
 		headers.set('authorization', 'Bearer explicit-proof');
 		expect(await auth.resolve(new Request('https://app.example.test/', { headers }))).toBeNull();

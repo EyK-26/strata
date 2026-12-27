@@ -95,13 +95,13 @@ describe('coverage gap helpers', () => {
 	});
 
 	test('covers validation rule branches and query null equality', () => {
-		expect(rule.string()('name', 1, {})).toContain('must be a string');
-		expect(rule.maxLength(2)('name', 'abc', {})).toContain('at most 2');
-		expect(rule.integer()('count', 'x', {})).toContain('must be an integer');
-		expect(rule.integer({ minimum: 1, maximum: 3 })('count', 9, {})).toContain('between 1 and 3');
-		expect(rule.integer({ minimum: 1, maximum: 3 })('count', '', {})).toBeUndefined();
-		expect(rule.integer({ minimum: 1 })('count', '', {})).toBeUndefined();
-		expect(rule.pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
+		expect(rule.string()(1, 'name', {})).toContain('must be a string');
+		expect(rule.maxLength(2)('abc', 'name', {})).toContain('at most 2');
+		expect(rule.integer()('x', 'count', {})).toContain('must be an integer');
+		expect(rule.integer({ minimum: 1, maximum: 3 })(9, 'count', {})).toContain('between 1 and 3');
+		expect(rule.integer({ minimum: 1, maximum: 3 })('', 'count', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })('', 'count', {})).toBeUndefined();
+		expect(rule.pattern(/^[a-z]+$/)(42, 'slug', {})).toBeUndefined();
 
 		const { clause: nullClause } = buildWhereClause(postgresDialect, 'task', {
 			status: op({ eq: null }),
@@ -213,16 +213,16 @@ describe('coverage gap helpers', () => {
 		expect(new DefaultPolicy().view(null, {})).toBe(false);
 		expect(new DefaultPolicy().update(null, {})).toBe(false);
 
-		expect(rule.enum(['a'])('field', 1, {})).toContain('must be one of');
-		expect(rule.enum(['a'])('field', 'a', {})).toBeUndefined();
-		expect(rule.email()('field', 1, {})).toContain('valid email');
-		expect(rule.email()('field', undefined, {})).toBeUndefined();
-		expect(rule.integer()('field', '', {})).toBeUndefined();
-		expect(rule.string()('name', null, {})).toBeUndefined();
-		expect(rule.minLength(2)('name', 1, {})).toBeUndefined();
-		expect(rule.maxLength(2)('name', 1, {})).toBeUndefined();
-		expect(rule.integer({ minimum: 1, maximum: 3 })('count', 2, {})).toBeUndefined();
-		expect(rule.integer({ minimum: 1 })('count', 3, {})).toBeUndefined();
+		expect(rule.enum(['a'])(1, 'field', {})).toContain('must be one of');
+		expect(rule.enum(['a'])('a', 'field', {})).toBeUndefined();
+		expect(rule.email()(1, 'field', {})).toContain('valid email');
+		expect(rule.email()(undefined, 'field', {})).toBeUndefined();
+		expect(rule.integer()('', 'field', {})).toBeUndefined();
+		expect(rule.string()(null, 'name', {})).toBeUndefined();
+		expect(rule.minLength(2)(1, 'name', {})).toBeUndefined();
+		expect(rule.maxLength(2)(1, 'name', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1, maximum: 3 })(2, 'count', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })(3, 'count', {})).toBeUndefined();
 
 		expect(validateObject({ amount: 42, other: 1 }, { amount: [rule.optional()] })).toEqual({
 			amount: 42,

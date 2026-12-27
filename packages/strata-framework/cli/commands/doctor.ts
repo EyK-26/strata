@@ -163,12 +163,12 @@ async function migrationsCheck(project: StrataAppConfig, env: EnvRecord): Promis
 		);
 	}
 
-	// Pending or changed files also fail the schema check; a record without its file does not.
+	// Pending files also fail the schema check; a record without its file does not.
 	return outstanding === 0
 		? ok('migrations')
 		: warning(
 				'migrations',
-				`${outstanding} migration(s) are pending, changed or missing.`,
+				`${outstanding} migration(s) are pending or missing.`,
 				'Run `bun strata migrate:status`, then `bun strata migrate`.',
 			);
 }

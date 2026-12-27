@@ -13,8 +13,8 @@ interface TableMigration {
 	/** The declared columns, after the key and the tenant. */
 	readonly fields?: readonly FieldSpec[];
 	readonly timestamps?: boolean;
-	/** RLS: the name of the unique (tenant_id, key) constraint that child tables reference. */
-	readonly tenantKey?: string;
+	/** RLS: the rows belong to a workspace. */
+	readonly tenant?: boolean;
 }
 
 function defineMigrationSource(name: string, up: string, down: string): string {
@@ -35,7 +35,7 @@ ${down}
  * while the table holds rows; `migrate:fresh` drops it.
  */
 function renderTableMigration(migration: TableMigration): string {
-	const { table, key, tenantKey } = migration;
+	const { table, key, tenant = false } = migration;
 
 	const columns = [
 		migration.keyType === 'text'
@@ -43,20 +43,14 @@ function renderTableMigration(migration: TableMigration): string {
 			: key === 'id'
 				? 'table.id();'
 				: `table.id("${key}");`,
-		...(tenantKey
-			? [
-					'table.foreignId("tenant_id", "integer").defaultRaw("app_current_tenant_id()").constrained("tenant");',
-				]
-			: []),
-		...migrationColumns(migration.fields ?? [], tenantKey !== undefined),
+		...migrationColumns(migration.fields ?? [], tenant),
 		...(migration.timestamps ? ['table.timestamps();'] : []),
-		...(tenantKey
+		...(tenant
 			? [
 					'// Foreign keys bypass row-level security. A child table references this one within',
 					key === 'id' && migration.keyType === 'serial'
-						? `// its tenant: table.foreignId("${foreignKeyFromTable(table)}", "integer").constrainedToTenant("${table}").`
-						: `// its tenant: declare a foreign key on ["tenant_id", "${foreignKeyFromTable(table)}"] targeting ["tenant_id", "${key}"].`,
-					`table.unique(["tenant_id", "${key}"], "${tenantKey}");`,
+						? `// its workspace: table.foreignId("${foreignKeyFromTable(table)}", "integer").constrainedToTenant("${table}").`
+						: `// its workspace: declare a foreign key on ["tenant_id", "${foreignKeyFromTable(table)}"] targeting ["tenant_id", "${key}"].`,
 				]
 			: []),
 	];
@@ -64,9 +58,9 @@ function renderTableMigration(migration: TableMigration): string {
 	return defineMigrationSource(
 		migration.name,
 		`  up(schema) {
-    schema.create("${table}", (table) => {
+    schema.${tenant ? 'createTenantTable' : 'create'}("${table}", (table) => {
 ${columns.map((line) => `      ${line}`).join('\n')}
-    });${tenantKey ? `\n    schema.enableTenantRls("${table}");` : ''}
+    });
   },`,
 		`  down(schema, _db, context) {
     // Refuses while ${table} holds rows; migrate:fresh drops it.

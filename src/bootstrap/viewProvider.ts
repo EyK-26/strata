@@ -58,7 +58,7 @@ function displayedUser(request: Request | undefined) {
 	}
 
 	return {
-		id: Number(user.id),
+		id: user.id,
 		name: user.name ?? '',
 		email: user.email ?? '',
 		role: user.role,

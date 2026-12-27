@@ -245,7 +245,7 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		const rls = renderRlsModuleScaffold(options, '0001_fixture');
 
 		expect(rls.files.get('routes.ts')).toContain(`resource("/${collection}"`);
-		expect(rls.migration).toContain('.defaultRaw("app_current_tenant_id()")');
+		expect(rls.migration).toContain('schema.createTenantTable(');
 		expect(rls.files.get(`http/controllers/${moduleName}Controller.ts`)).not.toContain('tenant_id');
 		expect(rls.files.get('routes.ts')).toContain('defineRoutes({');
 		expect(rls.files.get('index.ts')).toContain(`models: [${moduleName}],`);

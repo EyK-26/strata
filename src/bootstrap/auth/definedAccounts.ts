@@ -50,7 +50,7 @@ export function composeDefinedAccounts(
 		readonly frontend: FrontendMode;
 	},
 ) {
-	const { model, roleAbilities, apiTokenScheme, ...selection } = definition;
+	const { model, apiTokenScheme, ...selection } = definition;
 
 	const { guards } = selection;
 
@@ -114,7 +114,6 @@ export function composeDefinedAccounts(
 	return Object.freeze({
 		auth: {
 			...provider,
-			...(roleAbilities ? { roleAbilities } : {}),
 			...(apiTokenScheme ? { apiTokenScheme } : {}),
 			scimSchema: scimSelected && !rls,
 			// Provisioning an administrator needs both forms of assurance to complete it.

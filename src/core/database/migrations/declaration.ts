@@ -14,6 +14,32 @@ export interface MigrationDeclaration {
 	) => void | Promise<void>;
 }
 
+/** The callback's database: the statements collected so far run before its own. */
+function inWrittenOrder(schema: SchemaBuilder, db: MigrationDatabase): MigrationDatabase {
+	const { begin, dialect } = db;
+
+	return {
+		...(dialect ? { dialect } : {}),
+		async unsafe<T = unknown>(query: string, params?: readonly unknown[]) {
+			await schema.execute(db);
+
+			return params === undefined ? db.unsafe<T>(query) : db.unsafe<T>(query, params);
+		},
+		...(begin
+			? {
+					async begin(work: (transaction: MigrationDatabase) => Promise<void>) {
+						await schema.execute(db);
+
+						return begin.call(db, async (transaction) => {
+							await work(inWrittenOrder(schema, transaction));
+							await schema.execute(transaction);
+						});
+					},
+				}
+			: {}),
+	};
+}
+
 /** The runner owns the database; declarations describe only schema changes. */
 function defineMigration(declaration: MigrationDeclaration): Migration {
 	const { name, up, down, transactional } = declaration;
@@ -33,9 +59,10 @@ function defineMigration(declaration: MigrationDeclaration): Migration {
 	return Object.freeze({
 		name,
 		...(transactional === undefined ? {} : { transactional }),
-		up: async (db: MigrationDatabase) => Schema.run(db, (schema) => up(schema, db)),
+		up: async (db: MigrationDatabase) =>
+			Schema.run(db, (schema) => up(schema, inWrittenOrder(schema, db))),
 		down: async (db: MigrationDatabase, context?: MigrationDownContext) =>
-			Schema.run(db, (schema) => down(schema, db, context)),
+			Schema.run(db, (schema) => down(schema, inWrittenOrder(schema, db), context)),
 	});
 }
 

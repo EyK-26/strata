@@ -58,7 +58,7 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 	test('builds nested where groups from WhereBuilder', () => {
 		const builder = new WhereBuilder<Article>();
 
-		builder.where({ status: 'published' }).whereGroup((group) => {
+		builder.where({ status: 'published' }).where((group) => {
 			group
 				.where({ title: op({ ilike: '%query%' }) })
 				.orWhere({ title: op({ ilike: '%builder%' }) });

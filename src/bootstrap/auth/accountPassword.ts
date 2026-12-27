@@ -10,9 +10,9 @@ export const MAX_PASSWORD_PROOF_CODE_POINTS = 1024;
 function passwordRule(
 	required: boolean,
 	schema: NonNullable<ValidationRule['schema']>,
-	check: (field: string, value: string) => string | undefined,
+	check: (value: string, field: string) => string | undefined,
 ) {
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (value === undefined || value === null) {
 			return required ? `"${field}" is required.` : undefined;
 		}
@@ -33,7 +33,7 @@ function passwordRule(
 			return `"${field}" must be well-formed Unicode.`;
 		}
 
-		return check(field, value);
+		return check(value, field);
 	};
 
 	return Object.assign(rule, {
@@ -45,7 +45,7 @@ function passwordRule(
 
 const proofSchema = { minLength: 1, maxLength: MAX_PASSWORD_PROOF_CODE_POINTS };
 
-function checkProof(field: string, value: string): string | undefined {
+function checkProof(value: string, field: string): string | undefined {
 	if (
 		value.length > MAX_PASSWORD_PROOF_CODE_POINTS &&
 		(value.length > 2 * MAX_PASSWORD_PROOF_CODE_POINTS ||
@@ -72,7 +72,7 @@ export const newPasswordRule = Object.assign(
 			pattern: '\\S',
 			description: `Use a password with at least ${MIN_NEW_PASSWORD_CODE_POINTS} Unicode code points, at most ${MAX_NEW_PASSWORD_BYTES} UTF-8 bytes, and at least one non-whitespace character.`,
 		},
-		(_field, value) => {
+		(value) => {
 			if (Buffer.byteLength(value, 'utf8') > MAX_NEW_PASSWORD_BYTES) {
 				return 'Use a shorter password.';
 			}
@@ -88,11 +88,11 @@ export const newPasswordRule = Object.assign(
 );
 
 export function isNewPassword(value: unknown): value is string {
-	return newPasswordRule('password', value, {}) === undefined;
+	return newPasswordRule(value, 'password', {}) === undefined;
 }
 
 export function assertNewPassword(value: string): void {
-	const error = newPasswordRule('password', value, {});
+	const error = newPasswordRule(value, 'password', {});
 
 	if (error !== undefined) {
 		throw new ValidationError('The given data was invalid.', { password: [error] });
@@ -100,5 +100,5 @@ export function assertNewPassword(value: string): void {
 }
 
 export function isPasswordProof(value: unknown): value is string {
-	return passwordProofRule('password', value, {}) === undefined;
+	return passwordProofRule(value, 'password', {}) === undefined;
 }

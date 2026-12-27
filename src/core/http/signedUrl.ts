@@ -59,6 +59,21 @@ interface SignedUrlBinding {
 /** Query keys a link's own parts, and form posts, use. */
 const RESERVED_QUERY_KEYS = new Set(['signature', 'expires', '_method']);
 
+/** The query of a link: every value is a string or a finite number. */
+function queryParameters(query: Readonly<Record<string, string | number>>): URLSearchParams {
+	const params = new URLSearchParams();
+
+	for (const [key, value] of Object.entries(query)) {
+		if (typeof value === 'number' ? !Number.isFinite(value) : typeof value !== 'string') {
+			throw new Error(`URL query "${key}" needs a string or a finite number.`);
+		}
+
+		params.set(key, String(value));
+	}
+
+	return params;
+}
+
 function signCanonicalPayload(
 	path: string,
 	query: string,
@@ -81,19 +96,13 @@ function buildSignedSearchParams(
 	secret: string,
 	binding: SignedUrlBinding,
 ): URLSearchParams {
-	const params = new URLSearchParams();
+	const reserved = Object.keys(query).find((key) => RESERVED_QUERY_KEYS.has(key));
 
-	for (const [key, value] of Object.entries(query)) {
-		if (RESERVED_QUERY_KEYS.has(key)) {
-			throw new Error(`A signed URL sets "${key}" itself; leave it out of the query.`);
-		}
-
-		if (typeof value === 'number' ? !Number.isFinite(value) : typeof value !== 'string') {
-			throw new Error(`Signed URL query "${key}" needs a string or a finite number.`);
-		}
-
-		params.set(key, String(value));
+	if (reserved !== undefined) {
+		throw new Error(`A signed URL sets "${reserved}" itself; leave it out of the query.`);
 	}
+
+	const params = queryParameters(query);
 
 	params.set('expires', String(expiresAt));
 
@@ -247,5 +256,6 @@ export {
 	assertValidSignature,
 	createValidateSignatureMiddleware,
 	hasValidSignature,
+	queryParameters,
 	temporarySignedUrl,
 };

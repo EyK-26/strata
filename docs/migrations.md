@@ -56,18 +56,20 @@ Columns are `NOT NULL` unless you add `.nullable()`. Also: `.default(value)`, `.
 
 Table calls: `primary(columns)`, `unique(columns, name?)`, `index(columns, options?)`, `partialIndex(columns, where)`, `ginIndex(column)`, `foreignKey(columns, table, references)`, `dropColumn`, `dropIndex`. Raw SQL strings are your code: never put input in them.
 
+`schema.raw(sql)` adds a statement the builder lacks: `schema.raw('CREATE INDEX products_name_lower ON products (lower(name))')`. The second argument of `up` and `down` reads and writes rows. Both run in the order written.
+
 For a table that belongs to a workspace, use `schema.createTenantTable`, see [workspaces](workspaces.md#add-a-workspace-table).
 
 ## Commands
 
-| Command                | Does                                                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `bun strata migrate`   | Applies pending files. `--pretend` prints the SQL, `--seed` seeds afterwards, `--test` uses the test database. |
-| `migrate:status`       | Lists applied, pending, changed and missing files. `--check` exits 1 unless all are applied; `--json`.         |
-| `migrate:rollback`     | Undoes the last batch, or `--step n`. Needs `--force` outside local, development and test.                     |
-| `migrate:fresh --seed` | Drops everything and migrates. Local, development and test only.                                               |
+| Command                | Does                                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `bun strata migrate`   | Applies pending files. `--pretend` lists their names, `--seed` seeds afterwards, `--test` uses the test database. |
+| `migrate:status`       | Lists applied, pending and missing files. `--check` exits 1 unless all are applied; `--json`.                     |
+| `migrate:rollback`     | Undoes the last batch, or `--step n`. Needs `--force` outside local, development and test.                        |
+| `migrate:fresh --seed` | Drops everything and migrates. Local, development and test only.                                                  |
 
-A batch runs in one transaction. For `CREATE INDEX CONCURRENTLY`, set `transactional: false` on the migration. Never edit an applied file: add a new one.
+A batch runs in one transaction. For `CREATE INDEX CONCURRENTLY`, set `transactional: false` on the migration. An applied migration is not run again when its file changes: add a new one.
 
 ## Seed
 
@@ -92,7 +94,7 @@ export default async function ProductSeeder(_context: SeedContext) {
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `Cannot roll back products while it contains data.`   | Generated `down` methods refuse to drop a table that has rows. Delete the rows, or write a new migration. |
 | `Implement the migration up step before applying it.` | Fill in `up` and `down`.                                                                                  |
-| A changed or missing file in `migrate:status`         | Restore the applied file and add a new migration.                                                         |
+| A missing file in `migrate:status`                    | Restore the applied file.                                                                                 |
 | `migrate` names a login and cannot connect            | Check `DATABASE_URL` and `MIGRATION_DATABASE_URL`, see [database roles](database-roles.md).               |
 
 `strata start` does not migrate in production. Run `bun strata migrate` as a deployment step, see [deployment](deployment.md).

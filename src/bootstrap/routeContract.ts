@@ -4,6 +4,7 @@ import { DEFAULT_PER_PAGE, MAX_PER_PAGE } from '#core/http/pagination';
 import { paginatedResourceSchema } from '#core/http/resources';
 import type {
 	OpenApiOperation,
+	OpenApiParameter,
 	OpenApiSchema,
 	RegisteredRoute,
 	RouteCredentials,
@@ -16,6 +17,8 @@ import type { HttpPersistenceOptions } from './persistenceContracts';
 interface HttpRouteContract extends OpenApiOperation {
 	/** Reuse the same class that validates the incoming JSON. */
 	readonly body?: Pick<FormRequestClass, 'schema'>;
+	/** Reuse the same class that validates the query. */
+	readonly query?: Readonly<{ schema?: OpenApiSchema }>;
 	/** Set to false when the handler accepts an absent JSON body. */
 	readonly bodyRequired?: boolean;
 	/** Narrow the kernel's credential alternatives when the handler requires a specific source. */
@@ -121,9 +124,51 @@ function recordModelRouteContract<T extends object>(handler: T, model: RouteMode
 	return Object.defineProperty(handler, modelContractKey, { value: Object.freeze({ ...model }) });
 }
 
+const PAGINATION_PARAMETERS: readonly OpenApiParameter[] = [
+	{
+		name: 'page',
+		in: 'query',
+		schema: { type: 'integer', minimum: 1, default: 1, maximum: Number.MAX_SAFE_INTEGER },
+	},
+	{
+		name: 'per_page',
+		in: 'query',
+		schema: { type: 'integer', minimum: 1, default: DEFAULT_PER_PAGE, maximum: MAX_PER_PAGE },
+	},
+];
+
+/** One query parameter per field of a query class's object schema. */
+function queryClassParameters(schema: OpenApiSchema | undefined): OpenApiParameter[] {
+	const { properties, required: names } = Object(schema);
+
+	const required = new Set<unknown>(names);
+
+	return Object.entries(Object(properties)).map(([name, property]) => ({
+		name,
+		in: 'query',
+		...(required.has(name) ? { required: true } : {}),
+		schema: queryValueSchema(property),
+	}));
+}
+
+/**
+ * A query holds text: it cannot carry `null`, and a field whose rules name no type is a string.
+ * The constraints of its rules are read as one schema.
+ */
+function queryValueSchema(schema: unknown): OpenApiSchema {
+	const { anyOf, allOf = [], ...own } = Object(schema);
+
+	if (Array.isArray(anyOf)) {
+		return queryValueSchema(anyOf.find((branch) => branch.type !== 'null'));
+	}
+
+	return Object.assign({ type: 'string' }, ...allOf, own);
+}
+
 function recordRouteContract(
 	handler: object,
-	middleware: readonly string[],
+	/** An opaque token identifies its user here. */
+	admitsTokens: boolean,
 	http: HttpPersistenceOptions | undefined,
 	declared: HttpRouteContract | undefined,
 	inherited: unknown,
@@ -132,8 +177,17 @@ function recordRouteContract(
 ): void {
 	const previous = readRouteContract(inherited);
 
-	const { body, bodyRequired, credentialSources, pagination, resource, status, etag, ...metadata } =
-		declared ?? {};
+	const {
+		body,
+		bodyRequired,
+		query,
+		credentialSources,
+		pagination,
+		resource,
+		status,
+		etag,
+		...metadata
+	} = declared ?? {};
 
 	const openApi: OpenApiOperation = { ...previous?.openApi, ...metadata };
 
@@ -163,22 +217,29 @@ function recordRouteContract(
 		throw new TypeError('OpenAPI bodyRequired requires a body declaration.');
 	}
 
-	if (pagination) {
-		openApi.parameters = [
-			{
-				name: 'page',
-				in: 'query',
-				schema: { type: 'integer', minimum: 1, default: 1, maximum: Number.MAX_SAFE_INTEGER },
-			},
-			{
-				name: 'per_page',
-				in: 'query',
-				schema: { type: 'integer', minimum: 1, default: DEFAULT_PER_PAGE, maximum: MAX_PER_PAGE },
-			},
+	// Of two parameters with one name the author's wins, then the query class's.
+	const parameters = new Map(
+		[
+			...(pagination ? PAGINATION_PARAMETERS : []),
+			...queryClassParameters(query?.schema),
 			...(openApi.parameters ?? []),
-		];
+		].map((entry) => [`${entry.in} ${entry.name}`, entry]),
+	);
+
+	if (parameters.size) {
+		openApi.parameters = [...parameters.values()];
+	}
+
+	if (pagination) {
 		openApi.responses = {
 			'400': { description: 'Invalid pagination query' },
+			...openApi.responses,
+		};
+	}
+
+	if (query) {
+		openApi.responses = {
+			'422': { description: 'Request validation failed' },
 			...openApi.responses,
 		};
 	}
@@ -223,10 +284,7 @@ function recordRouteContract(
 		credentialSources === undefined || credentialSources.includes(source);
 
 	const credentials: RouteCredentials = {
-		bearer:
-			accepts('bearer') &&
-			!middleware.includes('token:denied') &&
-			http?.features?.tokenEnabled !== false,
+		bearer: accepts('bearer') && admitsTokens && http?.features?.tokenEnabled !== false,
 		basic: accepts('basic') && http?.features?.basicEnabled,
 		sessionCookies:
 			!accepts('session') || http?.features?.sessionEnabled === false || !cookie

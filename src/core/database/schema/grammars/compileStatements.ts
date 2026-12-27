@@ -5,22 +5,6 @@ import type { ColumnDefinition } from '../columnDefinition.ts';
 
 import { compileColumnType } from './grammar.ts';
 
-/** A key marked in the catalog needs a name the comment can use. */
-function crossDomainName(table: string, key: Blueprint['foreignKeys'][number]): string {
-	return key.name ?? `${table}_${key.columns.join('_')}_fkey`;
-}
-
-function compileCrossDomainComments(blueprint: Blueprint): string[] {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
-	return blueprint.foreignKeys
-		.filter((key) => key.acrossTenants)
-		.map(
-			(key) =>
-				`COMMENT ON CONSTRAINT ${quoteIdentifier(crossDomainName(blueprint.table, key))} ON ${quoteIdentifier(blueprint.table)} IS 'strata:cross-domain'`,
-		);
-}
-
 function compileTableConstraints(blueprint: Blueprint): string[] {
 	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
@@ -59,11 +43,9 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 		...(primary ? [`PRIMARY KEY (${columns(primary)})`] : []),
 		...tenantKeys,
 		...blueprint.foreignKeys.map((key) => {
-			const name = key.acrossTenants ? crossDomainName(blueprint.table, key) : key.name;
-
 			const deletion = key.onDelete ? ` ON DELETE ${key.onDelete.toUpperCase()}` : '';
 
-			return `${named(name)}FOREIGN KEY (${columns(key.columns)}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns(key.referencesColumns)})${deletion}`;
+			return `${named(key.name)}FOREIGN KEY (${columns(key.columns)}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns(key.referencesColumns)})${deletion}`;
 		}),
 		...blueprint.checks.map((check) => `${named(check.name)}CHECK (${check.expression})`),
 	];
@@ -88,10 +70,7 @@ function compileCreateTable(blueprint: Blueprint): string[] {
 
 	parts.push(...compileTableConstraints(blueprint));
 
-	const statements = [
-		`CREATE TABLE ${table} (\n  ${parts.join(',\n  ')}\n)`,
-		...compileCrossDomainComments(blueprint),
-	];
+	const statements = [`CREATE TABLE ${table} (\n  ${parts.join(',\n  ')}\n)`];
 
 	for (const index of blueprint.indexes) {
 		if (index.kind === 'unique' && index.columns.length === 1) {
@@ -129,8 +108,6 @@ function compileAlterTable(blueprint: Blueprint): string[] {
 	for (const constraint of compileTableConstraints(blueprint)) {
 		statements.push(`ALTER TABLE ${table} ADD ${constraint}`);
 	}
-
-	statements.push(...compileCrossDomainComments(blueprint));
 
 	for (const columnName of blueprint.droppedColumns) {
 		statements.push(`ALTER TABLE ${table} DROP COLUMN IF EXISTS ${quoteIdentifier(columnName)}`);

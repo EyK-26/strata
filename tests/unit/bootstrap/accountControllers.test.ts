@@ -2,7 +2,8 @@ import { expect, spyOn, test } from 'bun:test';
 
 import { AccountApiController } from '#bootstrap/auth/accountApiController';
 import type { createAccountInvitations } from '#bootstrap/auth/accountInvitations';
-import { type AccountViews, AccountWebController } from '#bootstrap/auth/accountWebController';
+import type { AccountViews } from '#bootstrap/auth/accountPageController';
+import { AccountWebController } from '#bootstrap/auth/accountWebController';
 import * as parsers from '#bootstrap/auth/accountWorkflows';
 import type { AccountFlows } from '#bootstrap/auth/accounts';
 import { createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';

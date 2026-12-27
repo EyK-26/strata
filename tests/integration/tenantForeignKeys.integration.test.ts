@@ -3,7 +3,11 @@ import { expect } from 'bun:test';
 import type { SQL } from 'bun';
 
 import { Schema } from '#core/database/schema/index';
-import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
+import {
+	enableTenantRlsSql,
+	postgresTenantSchemaProblemsSql,
+	RLS_HELPER_SQL,
+} from '#core/tenant/enableTenantRls';
 
 import { postgresAdminTest } from '../helpers/infrastructure';
 import {
@@ -87,6 +91,36 @@ postgresAdminTest(
 			expect(await admin.unsafe('SELECT tenant_id, task_id FROM fk_comments')).toEqual([
 				{ tenant_id: 2, task_id: 1 },
 			]);
+		});
+	},
+	30_000,
+);
+
+postgresAdminTest(
+	'a workspace table may key to users as it is, and to another workspace table only in pairs',
+	async () => {
+		await withPostgresProvisioningFixture(async ({ admin }) => {
+			await admin.unsafe(RLS_HELPER_SQL);
+			await admin.unsafe('CREATE TABLE tenant (id SERIAL PRIMARY KEY)');
+			await Schema.run(admin, (schema) => {
+				schema.createTenantTable('users', (table) => {
+					table.id();
+				});
+				schema.createTenantTable('fk_projects', (table) => {
+					table.id();
+					table.foreignId('owner_id', 'integer').constrained('users');
+				});
+				schema.createTenantTable('fk_notes', (table) => {
+					table.id();
+					table.foreignId('project_id', 'integer').constrained('fk_projects');
+				});
+			});
+
+			const problems = await admin.unsafe<{ name: string }[]>(
+				postgresTenantSchemaProblemsSql({ unisolatedTables: { exempt: ['tenant'] } }),
+			);
+
+			expect(problems.map(({ name }) => name)).toEqual(['fk_notes.fk_notes_project_id_fkey']);
 		});
 	},
 	30_000,

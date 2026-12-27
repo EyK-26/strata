@@ -42,16 +42,16 @@ class RuleFailure {
 type ValueResult<T> = T | undefined | RuleFailure;
 
 type RuleEvaluator<T> = (
-	field: string,
 	value: unknown,
+	field: string,
 	payload: Record<string, unknown>,
 ) => ValueResult<T>;
 
 type BuiltinEvaluator = RuleEvaluator<unknown> & { readonly rank: number };
 
 type ValidationRule = ((
-	field: string,
 	value: unknown,
+	field: string,
 	payload: Record<string, unknown>,
 ) => string | undefined) & {
 	readonly schema?: RuleSchema;
@@ -123,7 +123,7 @@ function nullable(): Nullable {
  * column, which `required()` would refuse as empty.
  */
 function present(): RequiredValidationRule {
-	const rule: ValidationRule = (field, value) =>
+	const rule: ValidationRule = (value, field) =>
 		value === undefined || value === null ? `"${field}" is required.` : undefined;
 
 	return Object.assign(rule, { required: true as const });
@@ -149,31 +149,55 @@ function isStorableInstant(text: string): boolean {
 	return year >= 1 && year <= 9999;
 }
 
-/** ISO 8601 with a time zone: without one, the instant depends on the database session. */
+type DateForm = Readonly<{
+	description: string;
+	parse: (value: unknown) => string | undefined;
+}>;
+
+/** What `date()` accepts. A model takes the same strings for its `date` fields. */
+const ISO_DATE: DateForm = {
+	description: 'a valid ISO date (YYYY-MM-DD)',
+	parse(value) {
+		const text = normalizedString(value);
+
+		if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+			return undefined;
+		}
+
+		const date = new Date(`${text}T00:00:00Z`);
+
+		return Number.isFinite(date.getTime()) && isCalendarDay(date, text) ? text : undefined;
+	},
+};
+
+/** ISO 8601 with a time zone: without one, the instant depends on where it is read. */
+const ISO_DATE_TIME: DateForm = {
+	description: 'an ISO 8601 date and time with a time zone',
+	parse(value) {
+		const text = normalizedString(value);
+
+		const match =
+			text &&
+			/^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.exec(
+				text,
+			);
+
+		const day = match && new Date(`${match[1]}T00:00:00Z`);
+
+		return day &&
+			Number.isFinite(day.getTime()) &&
+			isCalendarDay(day, match[1] ?? '') &&
+			isStorableInstant(text)
+			? text
+			: undefined;
+	},
+};
+
 function dateTimeRule(): ValueValidationRule<string, 'string'> {
-	return parsedRule(
-		'string',
-		'an ISO 8601 date and time with a time zone',
-		(value) => {
-			const text = normalizedString(value);
-
-			const match =
-				text &&
-				/^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.exec(
-					text,
-				);
-
-			const day = match && new Date(`${match[1]}T00:00:00Z`);
-
-			return day &&
-				Number.isFinite(day.getTime()) &&
-				isCalendarDay(day, match[1] ?? '') &&
-				isStorableInstant(text)
-				? text
-				: undefined;
-		},
-		{ type: 'string', format: 'date-time' },
-	);
+	return parsedRule('string', ISO_DATE_TIME.description, ISO_DATE_TIME.parse, {
+		type: 'string',
+		format: 'date-time',
+	});
 }
 
 function sometimes(): Sometimes {
@@ -237,14 +261,14 @@ function valueRule<TValue, TKind extends ValueKind>(
 	evaluate: RuleEvaluator<TValue>,
 	schema: RuleSchema = { type: valueKind },
 ): ValueValidationRule<TValue, TKind> {
-	const rule: ValidationRule = (field, value, payload) => {
-		const result = evaluate(field, value, payload);
+	const rule: ValidationRule = (value, field, payload) => {
+		const result = evaluate(value, field, payload);
 
 		return result instanceof RuleFailure ? result.message : undefined;
 	};
 
 	const normalize = (value: unknown): TValue | undefined => {
-		const result = evaluate('value', value, {});
+		const result = evaluate(value, 'value', {});
 
 		return result instanceof RuleFailure ? undefined : result;
 	};
@@ -262,7 +286,7 @@ function normalizedString(value: unknown): string | undefined {
 }
 
 function required(): RequiredValidationRule {
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (
 			value === undefined ||
 			value === null ||
@@ -279,7 +303,7 @@ function required(): RequiredValidationRule {
 }
 
 function stringRule(): ValueValidationRule<string, 'string'> {
-	return valueRule('string', (field, value) => {
+	return valueRule('string', (value, field) => {
 		if (value === undefined || value === null) {
 			return undefined;
 		}
@@ -322,7 +346,7 @@ function compareTrimmedLength(value: string, limit: number): number {
 }
 
 function minLength(minimum: number): ValidationRule {
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
@@ -338,7 +362,7 @@ function minLength(minimum: number): ValidationRule {
 }
 
 function maxLength(maximum: number): ValidationRule {
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
@@ -356,7 +380,7 @@ function maxLength(maximum: number): ValidationRule {
 function pattern(expression: RegExp): ValidationRule {
 	const matcher = new RegExp(expression);
 
-	const rule: ValidationRule = (field, value) => {
+	const rule: ValidationRule = (value, field) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
@@ -385,7 +409,7 @@ function enumRule<const TValue extends string>(
 
 	return valueRule(
 		'enum',
-		(field, value) => {
+		(value, field) => {
 			if (value === undefined || value === null) {
 				return undefined;
 			}
@@ -445,7 +469,7 @@ function parsedRule<T, K extends ValueKind>(
 ): ValueValidationRule<T, K> {
 	return valueRule(
 		kind,
-		(field, value) => {
+		(value, field) => {
 			if (isMissing(value)) {
 				return undefined;
 			}
@@ -513,22 +537,10 @@ function urlRule(): ValueValidationRule<string, 'string'> {
 }
 
 function dateRule(): ValueValidationRule<string, 'string'> {
-	return parsedRule(
-		'string',
-		'a valid ISO date (YYYY-MM-DD)',
-		(value) => {
-			const text = normalizedString(value);
-
-			if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-				return undefined;
-			}
-
-			const date = new Date(`${text}T00:00:00Z`);
-
-			return Number.isFinite(date.getTime()) && isCalendarDay(date, text) ? text : undefined;
-		},
-		{ type: 'string', format: 'date' },
-	);
+	return parsedRule('string', ISO_DATE.description, ISO_DATE.parse, {
+		type: 'string',
+		format: 'date',
+	});
 }
 
 function arrayRule(): ValueValidationRule<unknown[], 'array'>;
@@ -560,9 +572,9 @@ function arrayRule(
 				let result: unknown;
 
 				if (evaluate) {
-					result = evaluate(label, child, {});
+					result = evaluate(child, label, {});
 				} else {
-					const error = item(label, child, {});
+					const error = item(child, label, {});
 
 					result = error === undefined ? item.normalize(child) : new RuleFailure(error);
 				}
@@ -684,7 +696,7 @@ function bigintString(minimum = -(2n ** 63n)): ValueValidationRule<string, 'stri
 function emailRule(): ValueValidationRule<string, 'string'> {
 	return valueRule(
 		'string',
-		(field, value) => {
+		(value, field) => {
 			if (value === undefined || value === null) {
 				return undefined;
 			}
@@ -700,7 +712,7 @@ function emailRule(): ValueValidationRule<string, 'string'> {
 }
 
 function confirmed(fieldName: string): ValidationRule {
-	return (field, value, payload) => {
+	return (value, field, payload) => {
 		const confirmationKey = `${fieldName}_confirmation`;
 
 		const confirmation = payload[confirmationKey];
@@ -807,7 +819,7 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 			const evaluate = evaluator(rule);
 
 			if (evaluate) {
-				const result = evaluate(label, rawValue, payload);
+				const result = evaluate(rawValue, label, payload);
 
 				if (result instanceof RuleFailure) {
 					failure = result;
@@ -823,7 +835,7 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 				continue;
 			}
 
-			const error = rule(label, rawValue, payload);
+			const error = rule(rawValue, label, payload);
 
 			if (error !== undefined) {
 				failure = new RuleFailure(error);
@@ -1005,4 +1017,5 @@ export type {
 	ValidationSchema,
 	ValueValidationRule,
 };
+export { ISO_DATE, ISO_DATE_TIME };
 export { exists, rule, unique, validateDatabaseRules, validateObject, validationObjectSchema };

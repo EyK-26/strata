@@ -43,17 +43,19 @@ export function filteredColumns<TEntity extends object>(
 	});
 }
 
+/** Conditions from a callback are one parenthesised group. */
+type WhereGroup<TEntity extends object, TWhere extends QueryWhere<TEntity>> = (
+	builder: WhereBuilder<TEntity, TWhere>,
+) => void;
+
 class WhereBuilder<
 	TEntity extends object,
 	TWhere extends QueryWhere<TEntity> = QueryWhere<TEntity>,
 > {
 	readonly nodes: WhereNode<TEntity>[] = [];
 
-	where(where: TWhere): this {
-		assertDefinedWhere(where);
-		this.nodes.push({ kind: 'and', where });
-
-		return this;
+	where(input: TWhere | WhereGroup<TEntity, TWhere>): this {
+		return this.push('and', input);
 	}
 
 	whereFullText(
@@ -82,32 +84,24 @@ class WhereBuilder<
 		return this;
 	}
 
-	orWhere(where: TWhere): this {
-		assertDefinedWhere(where);
-		this.nodes.push({ kind: 'or', where });
-
-		return this;
+	orWhere(input: TWhere | WhereGroup<TEntity, TWhere>): this {
+		return this.push('or', input);
 	}
 
-	whereGroup(fn: (builder: WhereBuilder<TEntity, TWhere>) => void): this {
-		const nested = new WhereBuilder<TEntity, TWhere>();
+	private push(kind: 'and' | 'or', input: TWhere | WhereGroup<TEntity, TWhere>): this {
+		if (typeof input !== 'function') {
+			assertDefinedWhere(input);
+			this.nodes.push({ kind, where: input });
 
-		fn(nested);
-
-		if (nested.nodes.length > 0) {
-			this.nodes.push({ kind: 'and', group: nested.nodes });
+			return this;
 		}
 
-		return this;
-	}
-
-	orWhereGroup(fn: (builder: WhereBuilder<TEntity, TWhere>) => void): this {
 		const nested = new WhereBuilder<TEntity, TWhere>();
 
-		fn(nested);
+		input(nested);
 
 		if (nested.nodes.length > 0) {
-			this.nodes.push({ kind: 'or', group: nested.nodes });
+			this.nodes.push({ kind, group: nested.nodes });
 		}
 
 		return this;

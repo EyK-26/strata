@@ -284,7 +284,7 @@ test('a signed query sets no reserved key and no missing value', () => {
 	}
 
 	for (const value of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
-		expect(sign({ page: value })).toThrow('Signed URL query "page" needs');
+		expect(sign({ page: value })).toThrow('URL query "page" needs');
 	}
 
 	expect(sign({ page: 2, q: '' })).not.toThrow();

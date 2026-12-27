@@ -193,11 +193,19 @@ describe('the dev forwarder', () => {
 	test('a connection that breaks on one side is closed on the other', async () => {
 		const broken = await raw((socket) => socket.once('data', () => socket.resetAndDestroy()));
 
-		const closed = new Promise((resolve) => broken.once('end', resolve));
+		let failure = '';
+
+		broken.on('error', (error) => {
+			failure = String(Reflect.get(error, 'code'));
+		});
+
+		const closed = new Promise((resolve) => broken.once('close', resolve));
 
 		broken.resume();
 		broken.write('request');
 		await closed;
+		// A reset stays one, so a response broken off does not read as finished.
+		expect(failure).toBe('ECONNRESET');
 
 		const served = Promise.withResolvers<void>();
 

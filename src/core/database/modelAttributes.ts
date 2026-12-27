@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { hashPassword } from '../auth/password.ts';
+import { ISO_DATE, ISO_DATE_TIME } from '../validation/rules.ts';
 
 type CastType =
 	'date' | 'datetime' | 'json' | 'json-text' | 'bool' | 'boolean' | 'integer' | 'int' | 'hashed';
@@ -124,10 +125,30 @@ function hydrateValue(value: unknown, cast: CastType): unknown {
 	}
 }
 
+/**
+ * What the application assigns to a `date` or `timestamp` field: a `Date`, or a string in the
+ * form the validation rule of that name accepts. A value read from the database is hydrated.
+ */
+function assignedDate(value: unknown, cast: 'date' | 'datetime', field: string): unknown {
+	if (value === null || value === undefined || value instanceof Date) {
+		return value;
+	}
+
+	const form = cast === 'date' ? ISO_DATE : ISO_DATE_TIME;
+
+	const text = form.parse(value);
+
+	if (text === undefined) {
+		throw new TypeError(`"${field}" must be a Date or ${form.description}.`);
+	}
+
+	return new Date(text);
+}
+
 function dehydrateValue(value: unknown, cast: 'hashed'): Promise<unknown>;
-function dehydrateValue(value: unknown, cast: Exclude<CastType, 'hashed'>): unknown;
-function dehydrateValue(value: unknown, cast: CastType): unknown;
-function dehydrateValue(value: unknown, cast: CastType): unknown {
+function dehydrateValue(value: unknown, cast: Exclude<CastType, 'hashed'>, field?: string): unknown;
+function dehydrateValue(value: unknown, cast: CastType, field?: string): unknown;
+function dehydrateValue(value: unknown, cast: CastType, field: string = cast): unknown {
 	if (cast === 'hashed') {
 		return hashCastValue(value);
 	}
@@ -139,7 +160,7 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 	switch (cast) {
 		case 'date':
 		case 'datetime':
-			return value instanceof Date ? value : new Date(String(value));
+			return assignedDate(value, cast, field);
 		case 'json':
 			// Bun SQL encodes native JSON/JSONB parameters, including scalar strings.
 			return value;
@@ -154,6 +175,18 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 		default:
 			return value;
 	}
+}
+
+/** A date string becomes a `Date` when it is assigned, so a model reads one before it is saved. */
+function hydrateDates<T extends object>(values: T, casts: ModelCasts): T;
+function hydrateDates(values: object, casts: ModelCasts): LoadedAttributes {
+	return Object.fromEntries(
+		Object.entries(values).map(([key, value]) => {
+			const cast = casts[key];
+
+			return [key, cast === 'date' || cast === 'datetime' ? assignedDate(value, cast, key) : value];
+		}),
+	);
 }
 
 function filterMassAssignable<T extends object>(
@@ -246,7 +279,7 @@ function applyCasts(
 				continue;
 			}
 
-			result[key] = dehydrateValue(result[key], cast);
+			result[key] = dehydrateValue(result[key], cast, key);
 		}
 
 		await Promise.all(hashes);
@@ -305,6 +338,7 @@ export {
 	changedAttributes,
 	dehydrateValue,
 	filterMassAssignable,
+	hydrateDates,
 	hydrateValue,
 	snapshotAttributes,
 };

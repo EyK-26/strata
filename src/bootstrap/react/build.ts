@@ -189,7 +189,7 @@ function refusedImport(root: string, path: string, importer: string): string | u
 
 	return within(join(root, SOURCE), resolved) || resolved.includes(`${sep}node_modules${sep}`)
 		? undefined
-		: `It is outside ${SOURCE}: use "import type" for types.`;
+		: `It is outside ${SOURCE}: move it there, or use "import type" for a type.`;
 }
 
 function guard(root: string): import('bun').BunPlugin {

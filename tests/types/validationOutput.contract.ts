@@ -1,6 +1,11 @@
 import { FormRequest } from '#core/http/formRequest';
 import type { OpenApiSchema } from '#core/openapi/registeredRoute';
-import { rule, validateObject, type ValidationSchema } from '#core/validation/rules';
+import {
+	rule,
+	validateObject,
+	type ValidationRule,
+	type ValidationSchema,
+} from '#core/validation/rules';
 
 const schema = {
 	name: [rule.required(), rule.string()],
@@ -70,3 +75,13 @@ if (item) {
 const checkoutSchema: OpenApiSchema = StoreCheckout.schema;
 
 void checkoutSchema;
+
+// A rule of your own gets the value first, so one parameter is enough to check it.
+const custom: ValidationRule = (value) => {
+	// @ts-expect-error The first argument is the submitted value, not the field's name.
+	const text: string = value;
+
+	return text ? undefined : 'Required.';
+};
+
+void custom;

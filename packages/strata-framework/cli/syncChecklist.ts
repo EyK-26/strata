@@ -320,7 +320,7 @@ function addedChecklist(
 	}
 
 	// Pasted lines rarely land the way the project's formatter lays them out.
-	// Named files only: formatting the whole project would rewrite an applied migration.
+	// Named files only: the rest of the project is not this command's to format.
 	if (pasted.size) {
 		lines.push(`  Then run: bun fmt ${[...pasted].join(' ')}`);
 	}

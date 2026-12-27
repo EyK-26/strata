@@ -4,11 +4,7 @@
  * mistake fails here with the route's name.
  */
 
-import {
-	isCheckedRecordPolicy,
-	isCheckedRoutePolicy,
-	resourceActionPolicy,
-} from '#core/auth/policy';
+import { COLLECTION_POLICY_ACTIONS, RECORD_POLICY_ACTIONS } from '#core/auth/policy';
 import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/model';
 
 import { bootRefusal } from '../bootRefusal';
@@ -51,6 +47,7 @@ const ACCESS_KEYS = [
 	'auth',
 	'ability',
 	'tokenAbility',
+	'token',
 	'admin',
 	'signed',
 	'passwordConfirm',
@@ -66,7 +63,6 @@ const GROUP_KEYS: readonly string[] = [...ACCESS_KEYS.filter((key) => key !== 'c
 const EXTRA_KEYS: readonly string[] = [
 	...ACCESS_KEYS,
 	'home',
-	'token',
 	'verifiedTenant',
 	'input',
 	'query',
@@ -307,8 +303,16 @@ function checkRoute(name: string, methods: readonly string[], options: RouteOpti
 
 	const { policy } = options;
 
-	if (policy && !options.model && isCheckedRecordPolicy(policy) && !isCheckedRoutePolicy(policy)) {
-		refuse(name, 'a recordPolicy() check needs the model it is bound to.');
+	if (policy) {
+		const { action } = policy;
+
+		if (options.model && COLLECTION_POLICY_ACTIONS.has(action)) {
+			refuse(name, `the "${action}" policy action decides without a record; remove "model".`);
+		}
+
+		if (!options.model && RECORD_POLICY_ACTIONS.has(action)) {
+			refuse(name, `the "${action}" policy action decides for one record; declare "model".`);
+		}
 	}
 
 	if (options.model && policy === undefined) {
@@ -520,20 +524,29 @@ function resourceBuilder(
 			refuse(label, 'resource routes cannot relax CSRF or sign-in.');
 		}
 
-		if (abilities === false && (own.ability !== undefined || own.tokenAbility !== undefined)) {
-			refuse(label, 'an ability would let API tokens into a resource that refuses them.');
+		if (abilities === false && [own.ability, own.tokenAbility, own.token].some(Boolean)) {
+			refuse(label, 'the route would let API tokens into a resource that refuses them.');
 		}
 
 		const member = suffix === '/:id' || suffix.startsWith('/:id/');
 
 		const demanded = own.requireIfMatch ?? requireIfMatch;
 
+		// The path of an extra route decides whether it has a record, and its key names the action.
+		if ((member ? COLLECTION_POLICY_ACTIONS : RECORD_POLICY_ACTIONS).has(route.policy)) {
+			refuse(
+				label,
+				`the "${route.policy}" policy action decides ${member ? 'without' : 'for one'} record, ` +
+					`which a ${member ? 'member' : 'collection'} path ${member ? 'has' : 'lacks'}; choose another key or path.`,
+			);
+		}
+
 		const merged: RouteOptions = Object.freeze({
 			...route.defaults,
 			...own,
 			...access,
 			auth: access.auth ?? 'required',
-			policy: resourceActionPolicy(policy, route.policy),
+			policy: Object.freeze({ resource: policy, action: route.policy }),
 			...(member ? { model, key } : {}),
 			...(member && demanded !== undefined && methods.some((verb) => verb !== 'GET')
 				? { requireIfMatch: demanded }
@@ -631,8 +644,8 @@ function planResource(
 		refuse(name, 'a resource action derives its token ability; a group cannot replace it.');
 	}
 
-	if (group.ability !== undefined && options.abilities === false) {
-		refuse(name, 'a group ability would let API tokens into a resource that refuses them.');
+	if ((group.ability !== undefined || group.token !== undefined) && options.abilities === false) {
+		refuse(name, 'the group would let API tokens into a resource that refuses them.');
 	}
 
 	const build = resourceBuilder(name, declaration, joinRoutePath(prefix, declaration.path), shared);

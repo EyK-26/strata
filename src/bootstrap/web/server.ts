@@ -264,7 +264,6 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			routeTemplate: path,
 			formMethod,
 			scim,
-			transportBodyLimitEnforced: server !== undefined,
 			userAgent: request.headers.get('user-agent'),
 		},
 		async () => {

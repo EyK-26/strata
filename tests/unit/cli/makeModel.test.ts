@@ -219,7 +219,9 @@ test('make:model reads tenancy from the definition, however it is written', () =
 		await command('Invoice', '-m');
 		const [file] = await readdir(join(root, 'src/db/migrations'));
 
-		expect(await readFile(join(root, `src/db/migrations/${file}`), 'utf8')).toContain('tenant_id');
+		expect(await readFile(join(root, `src/db/migrations/${file}`), 'utf8')).toContain(
+			'schema.createTenantTable("invoices"',
+		);
 	}));
 
 test('make:model honors RLS for a bundled migration and excludes untrusted tenant assignment', () =>
@@ -229,12 +231,12 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		for (const option of [
 			'--primary-key=tenant_id',
 			'--table=MixedCase',
-			`--table=${'x'.repeat(50)}`,
+			`--table=${'x'.repeat(64)}`,
 		]) {
 			await expect(command('Invoice', '-m', option)).rejects.toThrow(/RLS|PostgreSQL/);
 		}
 
-		await expect(makeModuleCommand('x'.repeat(50), '--rls')).rejects.toThrow(
+		await expect(makeModuleCommand('x'.repeat(57), '--rls')).rejects.toThrow(
 			'too long for PostgreSQL identifiers',
 		);
 		expect((await readdir(join(root, 'src'))).sort()).toEqual(['app.ts', 'config']);
@@ -247,13 +249,11 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
 
+		expect(migration).toContain('schema.createTenantTable("invoices", (table) => {');
 		expect(migration).toContain('table.id();');
-		expect(migration).toMatch(
-			/table\s*\.foreignId\("tenant_id", "integer"\)\s*\.defaultRaw\("app_current_tenant_id\(\)"\)\s*\.constrained\("tenant"\);/,
-		);
-		// Unique, so a child table can hold a tenant-scoped composite foreign key to it.
-		expect(migration).toContain('table.unique(["tenant_id", "id"], "invoices_tenant_id_id_idx");');
-		expect(migration).toContain('schema.enableTenantRls("invoices");');
+		// The method adds the tenant column, its default and the unique key.
+		expect(migration).not.toContain('tenant_id");');
+		expect(migration).not.toContain('table.unique(');
 		expect(migration).toContain('schema.dropIfEmpty("invoices", context);');
 		const controller = await readFile(
 			join(root, 'src/http/controllers/InvoiceController.ts'),
@@ -495,10 +495,7 @@ test('make:module infers RLS for a React app and reserves the module_ prefix', (
 		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
 		const moduleSql = await readFile(join(root, `src/db/migrations/${moduleMigration}`), 'utf8');
 
-		expect(moduleSql).toContain('schema.create("module_tasks", (table) => {');
-		expect(moduleSql).toContain(
-			'table.unique(["tenant_id", "id"], "module_tasks_tenant_id_id_idx");',
-		);
+		expect(moduleSql).toContain('schema.createTenantTable("module_tasks", (table) => {');
 		expect(existsSync(join(root, 'src/modules/tasks/webRoutes.ts'))).toBe(true);
 
 		for (const args of [
@@ -698,9 +695,7 @@ test('standalone factories omit timestamps and scoped string keys generate compo
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
 
 		expect(migration).toContain('table.text("sku").primary();');
-		expect(migration).toContain(
-			'table.unique(["tenant_id", "sku"], "inventory_items_tenant_id_sku_idx");',
-		);
+		expect(migration).toContain('schema.createTenantTable("inventory_items", (table) => {');
 		expect(migration).toContain(
 			'declare a foreign key on ["tenant_id", "inventory_item_id"] targeting ["tenant_id", "sku"]',
 		);

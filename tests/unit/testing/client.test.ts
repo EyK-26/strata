@@ -9,6 +9,7 @@ function host(seen: Request[]): ClientHost {
 		csrf: { secret: 'a-csrf-secret-of-sufficient-length', cookieName: 'csrf', production: false },
 		url: (name, params) => `/named/${name}/${params?.id ?? ''}`,
 		mark: () => 0,
+		formErrors: () => undefined,
 		errorsSince: async () => ['Error: broken'],
 		async dispatch(request) {
 			seen.push(request);
@@ -65,11 +66,11 @@ describe('the test client', () => {
 		expect(seen.map((request) => request.headers.get('referer'))).toEqual([
 			null,
 			null,
-			null,
+			'http://test.local/',
 			null,
 			'http://test.local/things/create',
 			'x',
-			null,
+			'http://test.local/',
 		]);
 	});
 

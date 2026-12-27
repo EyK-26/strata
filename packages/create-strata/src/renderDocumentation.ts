@@ -4,6 +4,7 @@ import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import {
 	appDatabaseName,
 	GENERATED_POSTGRES_APP_ROLE,
+	operationsRoleName,
 	usesComposePostgres,
 } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
@@ -88,6 +89,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 			? ['| `GET` | `/api/v1/auth/csrf` | Issues the current browser CSRF token. |']
 			: []),
 		`| \`POST\` | \`/api/v1/auth/logout\` | ${plan.decisions.cookie ? 'Ends the browser session and rotates CSRF.' : 'Revokes the submitted opaque token.'}${plan.decisions.cookie && plan.decisions.token ? ' With an opaque token, revokes that token instead.' : ''} |`,
+		'| `PATCH` | `/api/v1/auth/name` | Submit `{ name }` to change your name. |',
 		'| `PATCH` | `/api/v1/auth/email` | Submit `{ current_password, email }` to change your email, which revokes credentials. Where addresses are verified, it changes once you open the link mailed to the new one, signed in. |',
 		'| `PATCH` | `/api/v1/auth/password` | Submit `{ current_password, password }` to update your password and revoke credentials. |',
 		...(plan.decisions.rls
@@ -287,6 +289,15 @@ ${decisions.rls ? 'bun strata workspace:create approved-slug   # prints the work
 Administrators verify their email and enroll MFA before using privileges. On a disposable local database, add \`--local-mfa\` to do both at once.`;
 }
 
+/** The database logins of the local Compose services, each with a development password. */
+function databaseRoles(projectName: string, rls: boolean): string {
+	const app = `\`${GENERATED_POSTGRES_APP_ROLE}\` (the app)`;
+
+	return rls
+		? `\`postgres\` (migrations), ${app} and \`${operationsRoleName(projectName)}\` (\`OPERATIONS_DATABASE_URL\`)`
+		: `\`postgres\` (migrations) and ${app}`;
+}
+
 function renderAccountsReadme(plan: StarterFeaturePlan): string {
 	const { layers, decisions } = plan;
 
@@ -299,7 +310,7 @@ function renderAccountsReadme(plan: StarterFeaturePlan): string {
 		: '';
 
 	const pages = decisions.htmlCookieAccounts
-		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\` and \`/account/mfa\`.${decisions.rls ? ' Invitation mails link to `/invitation`.' : ''}`
+		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\`, \`/account\` and \`/account/mfa\`.${decisions.rls ? ' Invitation mails link to `/invitation`, and owners and administrators manage members on `/members`.' : ''}`
 		: '';
 
 	return `## Accounts and sign-in
@@ -347,11 +358,17 @@ docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${imag
 ${
 	usesComposePostgres(plan)
 		? `
-With the local Compose services: \`docker compose --profile prod run --rm migrate\`, then \`docker compose --profile prod up -d app${decisions.redisQueue ? ' queue' : ''}\`. \`DATABASE_URL\` uses \`${GENERATED_POSTGRES_APP_ROLE}\`; repair roles on an existing volume with \`docker compose exec -T postgres psql -U postgres -d ${appDatabaseName(projectName)} < db/ensure-postgres-app-role.sql\`.
+With the local Compose services, production needs an \`APP_URL\` that is not localhost (\`http://app.localhost:3000\` works) and passwords of its own, since the development ones are refused:
+
+1. Change the password of each role, ${databaseRoles(projectName, decisions.rls)}, with \`docker compose exec postgres psql -U postgres -c "ALTER ROLE <role> PASSWORD '<password>'"\`${plan.services.docker.includes('redis') ? ", and Redis's with `REDIS_PASSWORD` in `.env`" : ''}.
+2. Put the new passwords in the URLs of \`.env\` too: development and tests use the same services.
+3. Run \`docker compose --profile prod run --rm migrate\`, then \`docker compose --profile prod up -d app${decisions.redisQueue ? ' queue' : ''}\`.
+
+\`DATABASE_URL\` uses \`${GENERATED_POSTGRES_APP_ROLE}\`; repair roles on an existing volume with \`docker compose exec -T postgres psql -U postgres -d ${appDatabaseName(projectName)} < db/ensure-postgres-app-role.sql\`.
 `
 		: ''
 }
-Workers run from the same image: ${decisions.redisQueue ? '`strata queue:work` and ' : ''}\`strata outbox:work\` for durable listeners. Configure HTTP readiness on \`/ready\` and HTTP liveness on \`/live\`; \`GET /ready\` and \`GET /health\` return 503 until all migrations in the deployed code are recorded with their current checksums. Worker containers have no HTTP probe by default. Choose a stop timeout longer than \`SHUTDOWN_TIMEOUT_MS\`.${plan.services.docker.includes('redis') ? ' Set `REDIS_PASSWORD` on the Compose service and use it in `REDIS_URL`.' : decisions.redis ? ' Supply `REDIS_URL` for an external Redis server reachable from the containers.' : ''} Behind a TLS-intercepting proxy, build with \`--secret id=proxy_ca,src=/path/to/proxy-ca.pem\`.
+Workers run from the same image: ${decisions.redisQueue ? '`strata queue:work` and ' : ''}\`strata outbox:work\` for durable listeners. Configure HTTP readiness on \`/ready\` and HTTP liveness on \`/live\`; \`GET /ready\` and \`GET /health\` return 503 until all migrations in the deployed code are recorded. Worker containers have no HTTP probe by default. Choose a stop timeout longer than \`SHUTDOWN_TIMEOUT_MS\`.${plan.services.docker.includes('redis') ? ' Set `REDIS_PASSWORD` on the Compose service and use it in `REDIS_URL`.' : decisions.redis ? ' Supply `REDIS_URL` for an external Redis server reachable from the containers.' : ''} Behind a TLS-intercepting proxy, build with \`--secret id=proxy_ca,src=/path/to/proxy-ca.pem\`.
 
 ## Production
 

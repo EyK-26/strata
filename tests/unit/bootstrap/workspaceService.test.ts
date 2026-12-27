@@ -14,6 +14,10 @@ const settings = {
 	appUrl: 'https://app.example.test:8443/start',
 	tenancy: { subdomains: true, resolveTenantId: async (): Promise<number | null> => null },
 	emailVerification: true,
+	storedColumns: () => ({
+		revealName: (stored: string) => stored,
+		revealEmail: (stored: string) => stored,
+	}),
 };
 
 /** Creates with the database function answering `id`. */
@@ -65,6 +69,18 @@ describe('services.workspaces', () => {
 		});
 
 		expect(created.url).toBeUndefined();
+	});
+
+	test('members() needs tenancy "rls", accounts and a workspace to run in', async () => {
+		await expect(createWorkspaceService({ ...settings, rls: false }).members()).rejects.toThrow(
+			'needs tenancy "rls"',
+		);
+		await expect(
+			createWorkspaceService({ ...settings, storedColumns: undefined }).members(),
+		).rejects.toThrow('needs accounts');
+		await expect(createWorkspaceService(settings).members()).rejects.toThrow(
+			'needs a workspace to run in',
+		);
 	});
 
 	test('each refusal has its own status', async () => {

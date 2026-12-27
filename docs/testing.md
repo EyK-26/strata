@@ -36,7 +36,8 @@ Tests use only `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` (with works
 `TEST_OPERATIONS_DATABASE_URL`). The database name must contain `test`, and the migration role
 needs `CREATEDB` and must own it. Each file works on its own copy, so `bun test --parallel`
 works, and every test starts from the migrated rows. Tests refuse a production or staging
-`APP_ENV`. `bun run db:fresh:test` rebuilds it.
+`APP_ENV`. `bun run db:fresh:test` rebuilds it, which an edit to an applied
+migration needs.
 
 `bun strata test` runs the same tests and takes file names, `-t <name>`, `--bail`, `--watch`,
 `--failed` (the files that failed last time) and `--coverage`.
@@ -64,7 +65,8 @@ service of Compose.
 ## Users and requests
 
 `await app.user()` creates a verified member with a password (`user.password`). Options: `role`
-(`'admin'` or `'owner'`, which also enrols MFA; `user.code()` gives a code), `verified`, `mfa`,
+(`'admin'` or `'owner'`, which also enrols MFA (`user.code()` gives a code), or `null` for an account
+that is no member of the workspace), `verified`, `mfa`,
 `workspace`, `email`, `name` and `attributes`.
 
 `app.actingAs(user)` is a signed-in client. `actingAs(user, { abilities: ['products:list'] })`
@@ -76,28 +78,28 @@ workspace's subdomain, and `app.visiting('acme')` is a guest there; it takes a s
 
 `app.get/post/put/patch/delete` send requests as a guest; a client has the same methods. CSRF is
 handled. A target is a path, a route name, or `['api.products.show', { id }]`. A plain object is
-sent as JSON, `FormData` and `URLSearchParams` as they are. `{ match: response }` sends `If-Match`
-with that response's `ETag`; `headers` sets anything else.
+sent as JSON, `FormData` and `URLSearchParams` as they are: send a web form as one of those.
+`{ match: response }` sends `If-Match` with that response's `ETag`; `headers` sets anything else.
 
 Each client keeps the cookies it is sent, so a guest's cart carries to the next request. A
 `cookie` header joins them and wins only for the names it holds: the client stays signed in.
 
 Options of one request: `headers`, `query` (`{ page: 2 }`) and `match`. To reach another
-workspace's host, send `headers: { host: 'acme.localhost:3000' }`. `app.schedule.run(date)` runs
+workspace's host, send `headers: { host: 'acme.test.local' }`. `app.schedule.run(date)` runs
 each due task once per minute: a second run at the same minute does nothing.
 
 ## Assertions
 
-| Assertion                                                                     | Checks                              |
-| ----------------------------------------------------------------------------- | ----------------------------------- |
-| `assertStatus`, `assertOk`, `assertCreated`, `assertNoContent`                | The status.                         |
-| `assertUnauthorized`, `assertForbidden`, `assertNotFound`                     | The refusal.                        |
-| `assertJson` (subset), `assertExactJson`, `assertJsonPath`, `assertJsonCount` | The body.                           |
-| `assertSee(text)`                                                             | The body holds the text.            |
-| `assertInvalid('name')`                                                       | A 422 for those fields.             |
-| `assertRedirect('/path?query')`                                               | The redirect target.                |
-| `assertHeader`, `assertCookie`                                                | Headers.                            |
-| `assertPage(Component, props)`                                                | That page with exactly those props. |
+| Assertion                                                                     | Checks                                    |
+| ----------------------------------------------------------------------------- | ----------------------------------------- |
+| `assertStatus`, `assertOk`, `assertCreated`, `assertNoContent`                | The status.                               |
+| `assertUnauthorized`, `assertForbidden`, `assertNotFound`                     | The refusal.                              |
+| `assertJson` (subset), `assertExactJson`, `assertJsonPath`, `assertJsonCount` | The body.                                 |
+| `assertSee(text)`                                                             | The body holds the text.                  |
+| `assertInvalid('name')`                                                       | The request was refused for those fields. |
+| `assertRedirect('/path?query')`                                               | The redirect target.                      |
+| `assertHeader`, `assertCookie`                                                | Headers.                                  |
+| `assertPage(Component, props)`                                                | That page with exactly those props.       |
 
 A response also has `status`, `headers`, `text` and `json`. A failed assertion shows the body and
 any server error.
@@ -140,6 +142,8 @@ Each test starts with them empty.
 | Outbox        | `await app.outbox.drain()` runs the due deliveries                             |
 | Schedule      | `await app.schedule.run(date)`                                                 |
 | Clock         | `app.travelTo(date)`, `app.travelBack()`; the database keeps real time         |
+
+Tokens expire too: call `actingAs` again after a long jump.
 
 A URL may end in `*`. Requests to `localhost` are not blocked. A request the application sends
 while booting fails the boot: replace that service.

@@ -210,7 +210,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const ownerColumn = allow === 'owner' ? fields.find((spec) => spec.owner)?.name : undefined;
 
 	/** The records a collection lists: with an owner policy, the signed-in user's own. */
-	const owned = ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : '';
+	const owned = ownerColumn ? `.where({ ${ownerColumn}: user.id })` : '';
 
 	const inForm = withWeb ? formFields(requested) : [];
 

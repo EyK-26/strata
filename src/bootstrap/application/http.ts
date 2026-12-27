@@ -91,7 +91,7 @@ function documentRoutes(
 		Object.entries(routes).map(([path, handler]) => {
 			const route = kernel.document(handler);
 
-			recordRouteContract(route, [], undefined, contracts[path], handler, false);
+			recordRouteContract(route, false, undefined, contracts[path], handler, false);
 
 			return [path, route];
 		}),

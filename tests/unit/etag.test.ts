@@ -73,21 +73,21 @@ describe('etagFromModel', () => {
 				const first = Model.hydrate({
 					id: 8,
 					name: 'draft',
-					updated_at: '2026-01-01T00:00:00Z',
+					updated_at: new Date('2026-01-01T00:00:00Z'),
 					metadata: { b: 9_007_199_254_740_992n, a: 1 },
 				});
 
 				const unchanged = Model.hydrate({
 					id: 8,
 					name: 'draft',
-					updated_at: '2026-01-01T00:00:00Z',
+					updated_at: new Date('2026-01-01T00:00:00Z'),
 					metadata: { a: 1, b: 9_007_199_254_740_992n },
 				});
 
 				const second = Model.hydrate({
 					id: 8,
 					name: 'published',
-					updated_at: '2026-01-02T00:00:00Z',
+					updated_at: new Date('2026-01-02T00:00:00Z'),
 					metadata: { a: 1, b: 9_007_199_254_740_992n },
 				});
 

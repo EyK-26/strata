@@ -50,7 +50,7 @@ const cases: readonly { migration: TableMigration; insert: string }[] = [
 			key: 'id',
 			keyType: 'serial',
 			fields: [NAME_FIELD],
-			tenantKey: 'module_tickets_tenant_id_id_idx',
+			tenant: true,
 		},
 		insert: "INSERT INTO module_tickets (tenant_id, name) VALUES (1, 'kept')",
 	},

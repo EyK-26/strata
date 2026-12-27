@@ -13,9 +13,12 @@ import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceCon
 
 import type { AccountPersistence } from './accountDirectory';
 import type { AccountFlows, PasswordLoginDenial } from './accountFlows';
-import { newPasswordRule, passwordProofRule } from './accountPassword';
+import { passwordProofRule } from './accountPassword';
 import {
 	accountRequestContracts,
+	parseAccountName,
+	parseChangeEmail,
+	parseChangePassword,
 	parseCredentialManagement,
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
@@ -83,24 +86,6 @@ const requiredText = [rule.required(), rule.string()] as const;
 
 const ConfirmPasswordRequest = FormRequest.rules({ password: passwordProof });
 
-const ChangeEmailBody = FormRequest.rules({
-	current_password: passwordProof,
-	email: requiredText,
-});
-
-class ChangeEmailRequest extends ChangeEmailBody {
-	static override get schema() {
-		return {
-			allOf: [ChangeEmailBody.schema ?? {}, { properties: { email: rule.email().schema } }],
-		};
-	}
-}
-
-const ChangePasswordRequest = FormRequest.rules({
-	current_password: passwordProof,
-	password: [newPasswordRule],
-});
-
 const enrollFields = { setupToken: requiredText, code: requiredText };
 
 const mfaActions = ['regenerate', 'disable'] as const;
@@ -154,6 +139,7 @@ interface AccountApiServices {
 }
 
 type AccountActionRequest =
+	| 'changeName'
 	| 'changeEmail'
 	| 'changePassword'
 	| 'confirmPassword'
@@ -180,8 +166,9 @@ export class AccountApiController {
 		const cookie = Boolean(authServices.csrf);
 
 		this.requests = Object.freeze({
-			changeEmail: ChangeEmailRequest,
-			changePassword: ChangePasswordRequest,
+			changeName: accountRequestContracts.changeName,
+			changeEmail: accountRequestContracts.changeEmail,
+			changePassword: accountRequestContracts.changePassword,
 			confirmPassword: ConfirmPasswordRequest,
 			credentials: cookie
 				? accountRequestContracts.credentialsCookie
@@ -212,7 +199,7 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const record = await authServices.accounts.directory(ports).findByIdOrThrow(Number(user.id));
+		const record = await authServices.accounts.directory(ports).findByIdOrThrow(user.id);
 
 		return privateJsonResponse(
 			this.accountProfile({ record, user, established: ports.established }),
@@ -421,12 +408,22 @@ export class AccountApiController {
 			: privateJsonResponse(accountOkResponse(true));
 	};
 
+	readonly changeName: BusinessRouteHandler = async (request, ports) => {
+		const user = await ports.auth.requireUser(request);
+
+		const input = await parseJsonBody(request, parseAccountName);
+
+		await this.authServices.workflows.changeName(ports, user, input);
+
+		return privateJsonResponse(accountOkResponse(true));
+	};
+
 	readonly changeEmail: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
 		const user = await ports.auth.requireUser(request);
 
-		const fields = await new this.requests.changeEmail().validate(request);
+		const fields = await parseJsonBody(request, parseChangeEmail);
 
 		const outcome = await authServices.workflows.changeEmail(ports, request, user, {
 			currentPassword: fields.current_password,
@@ -454,7 +451,7 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const fields = await new this.requests.changePassword().validate(request);
+		const fields = await parseJsonBody(request, parseChangePassword);
 
 		const outcome = await authServices.workflows.changePassword(ports, request, user, {
 			currentPassword: fields.current_password,

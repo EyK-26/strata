@@ -91,9 +91,7 @@ function migrationScaffold(
 ) {
 	const rls = tenancy === 'rls';
 
-	const index = `${table}_tenant_id_${key}_idx`;
-
-	if (table.length > 63 || key.length > 63 || (rls && index.length > 63)) {
+	if (table.length > 63 || key.length > 63) {
 		throw new Error('Migration identifiers must fit the PostgreSQL 63-byte limit.');
 	}
 
@@ -115,7 +113,7 @@ function migrationScaffold(
 			table,
 			key,
 			keyType: keyType === 'string' ? 'text' : 'serial',
-			...(rls ? { tenantKey: index } : {}),
+			tenant: rls,
 		}),
 		label: 'Migration',
 	};
@@ -316,9 +314,7 @@ function modelFactory(
 
 			return `${spec.name}: ${parameter}`;
 		}),
-		...(migration || fields
-			? ['created_at: new Date().toISOString()', 'updated_at: new Date().toISOString()']
-			: []),
+		...(migration || fields ? ['created_at: new Date()', 'updated_at: new Date()'] : []),
 	];
 
 	return factoryScaffold(classParts, undefined, {

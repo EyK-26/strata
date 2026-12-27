@@ -255,7 +255,7 @@ ${lines.join('\n')}
 
 export class ${controller} {
   async index({ request, page${ownerColumn ? ', user' : ''} }: Context) {
-    const { data, meta } = await ResourceModel.query()${ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : ''}.orderBy({ id: "asc" }).paginate(page);
+    const { data, meta } = await ResourceModel.query()${ownerColumn ? `.where({ ${ownerColumn}: user.id })` : ''}.orderBy({ id: "asc" }).paginate(page);
 
     // The links keep the rest of the query.
     const link = (number: number) => {

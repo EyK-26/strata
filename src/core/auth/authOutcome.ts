@@ -1,6 +1,6 @@
 import { AuthAccountNotFoundError } from '../contracts/authUserDirectory';
 
-import { isAuthUserActive } from './accountState';
+import { isAccountId, isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';
 
 /** Authentication is required, independent of the transport enforcing it. */
@@ -28,7 +28,7 @@ function invalidAuth(credentialSource: CredentialSource): AuthOutcome {
 }
 
 function authenticatedAuth(user: AuthUser, credentialSource: CredentialSource): AuthOutcome {
-	return isAuthUserActive(user)
+	return isAccountId(user.id) && isAuthUserActive(user)
 		? { status: 'authenticated', user, credentialSource }
 		: invalidAuth(credentialSource);
 }
@@ -88,12 +88,7 @@ function validatedAuthOutcome(input: unknown): AuthOutcome {
 	const user = 'user' in input ? input.user : undefined;
 
 	if (status === 'authenticated' && user && typeof user === 'object' && !Array.isArray(user)) {
-		const id = 'id' in user ? user.id : undefined;
-
-		if (
-			(typeof id === 'string' && id.trim().length > 0) ||
-			(typeof id === 'number' && Number.isSafeInteger(id))
-		) {
+		if ('id' in user && isAccountId(user.id)) {
 			// The identity is validated here and the account state by authenticatedAuth; other
 			// AuthUser metadata stays adapter-owned.
 			return authenticatedAuth(user as AuthUser, credentialSource);

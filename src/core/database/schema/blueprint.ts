@@ -24,8 +24,6 @@ export interface TableForeignKeyDefinition {
 	referencesColumns: string[];
 	name?: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
-	/** Between tables of different ownership: the tenant isolation check accepts it as written. */
-	acrossTenants?: boolean;
 }
 
 export interface TableCheckDefinition {
@@ -295,7 +293,6 @@ class Blueprint {
 		options: {
 			name?: string;
 			onDelete?: 'cascade' | 'set null' | 'restrict';
-			acrossTenants?: boolean;
 		} = {},
 	): void {
 		if (!columns.length || columns.length !== referencesColumns.length) {

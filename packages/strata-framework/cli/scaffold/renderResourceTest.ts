@@ -142,6 +142,17 @@ function renderParents(options: ResourceTestOptions) {
 	/** One member serves every reference to an account. */
 	let member: string | undefined;
 
+	// Whoever acts under a parent must be allowed to view it: an administrator who owns it is,
+	// whichever policy the parent was generated with.
+	const acting = options.nested !== undefined;
+
+	if (acting) {
+		member = 'signedIn.id';
+		statements.push(
+			`  const signedIn = await app.user({ role: "admin"${options.rls ? ', workspace' : ''} });`,
+		);
+	}
+
 	const create = ([column, fixture]: readonly [string, ParentFixture]): string => {
 		const { className, key } = fixture.related;
 
@@ -162,6 +173,9 @@ function renderParents(options: ResourceTestOptions) {
 
 		const parentIds = fixture.parents.map((parent) => [parent[0], create(parent)] as const);
 
+		const owner =
+			fixture.optionalOwner && column === options.nested?.column ? ['user_id: signedIn.id'] : [];
+
 		const variable = named();
 
 		let expression: string;
@@ -176,13 +190,14 @@ function renderParents(options: ResourceTestOptions) {
 				...parentIds.map(([, id]) => id),
 			];
 
-			expression = `create${className}Factory(${factoryArguments.join(', ')}).create()`;
+			expression = `create${className}Factory(${factoryArguments.join(', ')}).create(${owner.length ? `{ ${owner} }` : ''})`;
 		} else {
 			imports.add(`import { ${className} } from ${options.specifier(fixture.related.file)};`);
 
 			const values = [
 				...fixture.values.map(([name, value]) => `${name}: ${value}`),
 				...parentIds.map(([name, id]) => `${name}: ${id}`),
+				...owner,
 			];
 
 			expression = `${className}.create({}, {${values.length ? ` ${values.join(', ')} ` : ''}})`;
@@ -203,7 +218,7 @@ function renderParents(options: ResourceTestOptions) {
 		}
 	}
 
-	return { imports: [...imports], statements, ids };
+	return { imports: [...imports], statements, ids, acting };
 }
 
 /** `base` with `entries` in place of its own. */
@@ -217,7 +232,14 @@ const overriding = (base: string, entries: readonly (string | false | undefined)
 function renderResourceTest(options: ResourceTestOptions): string {
 	const { routes, table, model, rls, nested } = options;
 
+	const allow = options.allow ?? 'admins';
+
+	const role = allow === 'admins' ? '{ role: "admin" }' : '';
+
 	const parents = renderParents(options);
+
+	/** The acting account, where `input()` makes it. */
+	const account = parents.acting ? 'signedIn' : '';
 
 	const fields = options.fields.filter(isRequestField);
 
@@ -228,18 +250,15 @@ function renderResourceTest(options: ResourceTestOptions): string {
 
 	const owned = owner && `${owner.name}: signedIn.id`;
 
-	const allow = options.allow ?? 'admins';
-
 	const actor = allow === 'admins' ? 'admin' : 'member';
-
-	const role = allow === 'admins' ? '{ role: "admin" }' : '';
 
 	/** An allowed user's client, which with an owner knows both accounts. */
 	const writer = owner
-		? `  const signedIn = await app.user(${role});
-  const client = app.actingAs(signedIn);
+		? `${account ? '' : `  const signedIn = await app.user(${role});\n`}  const client = app.actingAs(signedIn);
   const stranger = (await app.user()).id;`
-		: `  const client = await ${actor}();`;
+		: account
+			? `  const client = app.actingAs(${account});`
+			: `  const client = await ${actor}();`;
 
 	// An edit form sends nothing for `null`, so it types a value where an API update clears one.
 	const entries = (name: 'create' | 'update' | 'edit') =>
@@ -286,7 +305,7 @@ ${object('create', '    ')}  };
   const changes = {
 ${object('update', '    ')}  };${declared('  ')}
 
-  return { values, changes${edits === 'edits' ? ', edits' : ''}${nested ? `, ${nested.param}: ${parent}` : ''} };
+  return { values, changes${edits === 'edits' ? ', edits' : ''}${nested ? `, ${nested.param}: ${parent}` : ''}${account ? `, ${account}` : ''} };
 }`
 		: `const values = {
 ${object('create', '  ')}};
@@ -343,7 +362,7 @@ ${object('update', '  ')}};${declared('')}`;
 	const invalid = wrong.length
 		? `
 test("invalid input is refused", async () => {
-${setUp(['values', param])}${writer}
+${setUp(['values', param, account])}${writer}
 ${
 	required.length
 		? `
@@ -386,7 +405,7 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 		: '';
 
 	const imports = [
-		'import { test } from "bun:test";',
+		`import { ${nested && allow === 'owner' ? 'expect, ' : ''}test } from "bun:test";`,
 		'import { useApplication } from "@getstrata/framework/testing";',
 		...parents.imports,
 		...(web ? [`import ${web.page.component.name} from ${web.page.component.from};`] : []),
@@ -426,7 +445,7 @@ ${owner ? '  const author = (await app.user({ workspace: other })).id;\n' : ''} 
 	const refusal = {
 		users: '',
 		admins: `test("a member is refused", async () => {
-${setUp(['values', 'changes', param])}  const member = app.actingAs(await app.user());
+${setUp(['values', 'changes', param, account])}  const member = app.actingAs(await app.user());
 
   (await member.get(${route('index')})).assertForbidden();
   (await member.post(${route('store')}, values)).assertForbidden();
@@ -442,12 +461,20 @@ ${stored}
 
 `,
 		owner: `test("another user neither lists nor reaches the record", async () => {
-${setUp(['values', 'changes', param])}${writer}
+${setUp(['values', 'changes', param, account])}${writer}
 
 ${stored}
   const other = await member();
 
-  (await other.get(${route('index')})).assertOk().assertJsonPath("data", []);
+  ${
+		nested
+			? `// The parent's policy may keep its list from them as well.
+  const listed = await other.get(${route('index')});
+
+  expect([200, 404]).toContain(listed.status);
+  expect(listed.json.data ?? []).toEqual([]);`
+			: `(await other.get(${route('index')})).assertOk().assertJsonPath("data", []);`
+	}
   (await other.get(${routeFor('show')})).assertNotFound();
   (await other.patch(${routeFor('update')}, changes, { match })).assertNotFound();
   (await other.delete(${routeFor('destroy')}, { match })).assertNotFound();
@@ -463,7 +490,7 @@ ${setUp(['values', param])}
 });
 
 ${refusal}test("${allow === 'admins' ? 'an administrator' : 'a signed-in user'} creates, reads, lists, updates and deletes", async () => {
-${setUp(['values', 'changes', param])}${writer}
+${setUp(['values', 'changes', param, account])}${writer}
 
   const created = (await client.post(${route('store')}, ${posted}))
     .assertCreated()

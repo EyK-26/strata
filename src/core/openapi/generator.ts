@@ -327,7 +327,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 				policy === 'verified' ||
 				policy === 'signed' ||
 				policy === 'admin' ||
-				(policy === 'token:denied' && needsAuthentication(middleware)) ||
+				policy === 'token:denied' ||
 				abilityOf(policy) !== undefined ||
 				policy.startsWith('policy:'),
 		)

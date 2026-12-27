@@ -34,6 +34,10 @@ export interface ClientHost {
 	readonly apiPrefix: string;
 	url(name: string, params?: Readonly<Record<string, string | number>>): string;
 	dispatch(request: Request): Promise<Response>;
+	/** The errors a redirect takes back to a refused form. */
+	formErrors(
+		setCookies: readonly string[],
+	): Readonly<Record<string, readonly string[]>> | undefined;
 	/** The errors logged since `mark()`. */
 	errorsSince(mark: number): Promise<readonly string[]>;
 	mark(): number;
@@ -138,7 +142,7 @@ export function createClient(
 
 	let signedIn: Promise<string | undefined> | undefined;
 
-	/** The last page this visitor read: what a browser names as the referer of a form it posts. */
+	/** The last page this visitor read: what a browser names as the referer of a write. */
 	let page: string | undefined;
 
 	/** Sign in on the first request, so a client can be made without awaiting. */
@@ -189,8 +193,9 @@ export function createClient(
 			headers.set('accept', api ? 'application/json' : 'text/html');
 		}
 
-		if (page && !SAFE_METHODS.has(method) && !headers.has('referer')) {
-			headers.set('referer', page);
+		// Before any page was read, the home page: a form is posted from somewhere.
+		if (!SAFE_METHODS.has(method) && !headers.has('referer')) {
+			headers.set('referer', page ?? `${url.origin}/`);
 		}
 
 		if (bearer && !headers.has('authorization')) {
@@ -265,6 +270,7 @@ export function createClient(
 			response,
 			bytes,
 			response.status >= 500 ? await app.errorsSince(mark) : [],
+			response.status === 303 ? app.formErrors(response.headers.getSetCookie()) : undefined,
 		);
 	};
 

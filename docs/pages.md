@@ -168,7 +168,8 @@ export default function Counter({ start }: { start: number }) {
 }
 ```
 
-A hydrated page's props must be plain JSON data, and it gets no layout data. The layout never
+A hydrated page imports values only from `resources/js`, `@getstrata/framework/react` and other
+installed packages; `import type` may name any file. Its props must be plain JSON data, and it gets no layout data. The layout never
 hydrates. `bun strata build` writes the browser scripts to `dist/pages`; a production server needs
 an up-to-date build, which the generated `Dockerfile` does.
 

@@ -153,14 +153,14 @@ test('explicit CSP directives preserve removal, nonce, and alias restrictions', 
 test('what sets a cookie or needs sign-in is private unless the response already says so', async () => {
 	const middleware = createSecurityHeadersMiddleware();
 
-	const cacheControl = async (headers: Record<string, string>, signInRequired = false) => {
+	const cacheControl = async (headers: Record<string, string>, privateResponse = false) => {
 		const request = new Request('https://app.test/');
 
 		const response = await middleware(request, async () => {
 			const { presentation } = currentRequestMeta();
 
 			if (presentation) {
-				presentation.signInRequired = signInRequired;
+				presentation.privateResponse = privateResponse;
 			}
 
 			return new Response('{}', {

@@ -1,3 +1,4 @@
+import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
@@ -150,15 +151,14 @@ interface ModuleAbilityGrants {
 
 /**
  * Collects the modules' ability grants. `derived` abilities, those of the application's own
- * `resource()` routes, reach members unless someone declares the name. Each ability has one owner: one the application already
- * grants to an account role (through `auth.roleAbilities` or the framework's catalog), or that
- * another module declares, is refused with both owners. Workspace grants need workspace roles:
+ * `resource()` routes, reach members unless someone declares the name. Each ability has one
+ * owner: one the framework already grants to an account role, or that another module declares,
+ * is refused. Workspace grants need workspace roles:
  * an application whose tenancy is `none` refuses them. Account services refuse a workspace grant
  * the application's own workspace grants already hold.
  */
 function composeModuleAbilities(
 	modules: readonly AppModule[],
-	application: RoleAbilities,
 	tenancy: 'none' | 'rls',
 	derived: readonly string[] = [],
 ): ModuleAbilityGrants {
@@ -172,7 +172,7 @@ function composeModuleAbilities(
 	const declaring = modules.filter((module) => module.abilities !== undefined);
 
 	if (declaring.length || derived.length) {
-		const granted = new Set(MODULE_ABILITY_ROLES.flatMap((role) => application(role)));
+		const granted = new Set(MODULE_ABILITY_ROLES.flatMap((role) => resolveAbilitiesForRole(role)));
 
 		const owners = new Map<string, string>();
 
@@ -194,7 +194,7 @@ function composeModuleAbilities(
 				for (const ability of declared ?? []) {
 					if (granted.has(ability)) {
 						throw new Error(
-							`Ability "${ability}" of module "${module.name}" is already granted by the application's role abilities; declare it in one place.`,
+							`Ability "${ability}" of module "${module.name}" is already granted by the framework; remove it from the module.`,
 						);
 					}
 
@@ -241,19 +241,16 @@ function composeModuleAbilities(
 	});
 }
 
-/** The application's role abilities and the modules' grants; the application's own without any. */
-function withModuleAbilities(
-	application: RoleAbilities,
-	grants: ModuleAbilityGrants,
-): RoleAbilities {
+/** The framework's role abilities and the modules' grants; the framework's own without any. */
+function withModuleAbilities(grants: ModuleAbilityGrants): RoleAbilities {
 	if (!grants.admin.length && !grants.member.length) {
-		return application;
+		return resolveAbilitiesForRole;
 	}
 
 	const administrators = Object.freeze([...grants.member, ...grants.admin]);
 
 	return (role) => [
-		...application(role),
+		...resolveAbilitiesForRole(role),
 		...(role === 'admin' ? administrators : role === 'member' ? grants.member : []),
 	];
 }

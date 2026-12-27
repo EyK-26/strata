@@ -7,7 +7,7 @@ import {
 } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
-import { Policy, PolicyGate, routePolicy } from '#core/auth/policy';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
@@ -111,7 +111,7 @@ describe('HttpKernel policy routes', () => {
 		const kernel = createHttpKernel(dependencies);
 
 		const handler = kernel.route(async () => Response.json({ ok: true }), {
-			policy: routePolicy(ProjectPolicy, 'archiveAll'),
+			policy: { resource: 'projects', action: 'archiveAll' },
 		});
 
 		const response = await handler(

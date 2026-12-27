@@ -69,16 +69,16 @@ import { Note } from '../../models/Note.ts';
 
 export class NoteController {
 	index({ user, page }: Context) {
-		return Note.query()
-			.where({ user_id: Number(user.id) })
-			.paginate(page);
+		return Note.query().where({ user_id: user.id }).paginate(page);
 	}
 }
 ```
 
 ## Your own actions
 
-A policy can have more methods. `recordPolicy` and `routePolicy` check the name against the class:
+A policy can have more methods, and a route names any of them. The name is checked against the
+class when the application starts. With `model`, the method gets the record as its second
+parameter; a method that declares one needs such a route:
 
 ```ts
 // src/policies/ReportPolicy.ts
@@ -93,15 +93,12 @@ export default class ReportPolicy extends Policy {
 
 ```ts
 // src/routes/api.ts
-import { routePolicy } from '@getstrata/framework/auth';
 import { defineRoutes, get } from '@getstrata/framework/routes';
-
-import ReportPolicy from '../policies/ReportPolicy.ts';
 
 export default defineRoutes({
 	report: get('/reports/export', () => ({ ok: true }), {
 		auth: 'required',
-		policy: routePolicy(ReportPolicy, 'export'),
+		policy: { resource: 'reports', action: 'export' },
 	}),
 });
 ```
@@ -121,8 +118,8 @@ browser session needs only the policy, unless the route has `ability`.
 | `admin: true`                        | Platform administrators only.     |
 
 `resource()` derives `products:list`, `:view`, `:create`, `:update` and `:delete` and members may
-ask a token for them. `abilities: false` on a resource refuses tokens. A route without any
-ability refuses every token.
+ask a token for them. `abilities: false` on a resource refuses tokens. A route with `auth` or a
+policy and no ability refuses every token. A route with neither serves a token caller as a guest.
 
 Give other abilities to members or administrators in a [module](application.md#modules):
 
@@ -138,6 +135,34 @@ export default {
 
 In a workspace application, `workspaceGrants` in `src/config/auth.ts` gives abilities to
 [workspace roles](workspace-members.md#authorize).
+
+## Staff in an application without workspaces
+
+A role is only `member` or `admin`. For another kind of account, add your own column to `users`
+(with [a migration](migrations.md)) and read it in the policy:
+
+```ts
+// src/models/User.ts
+import { defineAccountModel, field } from '@getstrata/framework/model';
+
+export class User extends defineAccountModel({ fields: { is_staff: field.boolean() } }) {}
+```
+
+```ts
+// src/policies/ProductPolicy.ts
+import { type AuthUser, Policy } from '@getstrata/framework/auth';
+
+import { User } from '../models/User.ts';
+
+export default class ProductPolicy extends Policy {
+	override async delete(user: AuthUser | null) {
+		return user !== null && (await User.find(user.id))?.get('is_staff') === true;
+	}
+}
+```
+
+Over a generated policy, change only `delete` and keep the other methods. Give the column a
+`default(false)` and set it from your own code: it is not fillable.
 
 ## Helpers
 

@@ -84,7 +84,7 @@ try {
 	);
 	assert.deepEqual(
 		inventory.find((route) => route.path === '/owned-web' && route.method === 'GET')?.middleware,
-		['global', 'web', 'csrf', 'token:denied', 'guest'],
+		['global', 'web', 'csrf', 'guest'],
 	);
 	assert.ok(inventory.some((route) => route.path === '/owned-page' && route.method === 'GET'));
 	server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
@@ -124,20 +124,20 @@ try {
 			{
 				method: 'GET',
 				path: '/contracts/shared',
-				middleware: ['global', 'api', 'csrf', 'token:denied', 'guest', 'throttle:api'],
+				middleware: ['global', 'api', 'csrf', 'guest', 'throttle:api'],
 				openApi: { summary: 'Read contract' },
 			},
 			{
 				method: 'POST',
 				path: '/contracts/shared',
-				middleware: ['global', 'api', 'csrf', 'token:denied', 'guest', 'throttle:api'],
+				middleware: ['global', 'api', 'csrf', 'guest', 'throttle:api'],
 				openApi: { summary: 'Write contract' },
 			},
 			{
 				method: 'HEAD',
 				implicitHead: true,
 				path: '/contracts/shared',
-				middleware: ['global', 'api', 'csrf', 'token:denied', 'guest', 'throttle:api'],
+				middleware: ['global', 'api', 'csrf', 'guest', 'throttle:api'],
 				openApi: { summary: 'Read contract' },
 			},
 		],

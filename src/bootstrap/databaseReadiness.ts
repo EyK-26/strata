@@ -19,29 +19,22 @@ import { assertRlsLiveDatabaseRole } from './secretsGuard';
 type Environment = Readonly<Record<string, string | undefined>>;
 
 /** Use a fixed migration inventory and one parameterized lookup on the runtime connection. */
-export function migrationInventoryCheck(
-	migrations: readonly Pick<Migration, 'name' | 'checksum'>[],
-) {
-	const expected = Object.freeze(migrations.map(({ name, checksum }) => ({ name, checksum })));
-
-	const names = expected.map(({ name }) => name);
+export function migrationInventoryCheck(migrations: readonly Pick<Migration, 'name'>[]) {
+	const names = Object.freeze(migrations.map(({ name }) => name));
 
 	return async (database: Pick<DatabaseSession, 'execute'>): Promise<boolean> => {
-		if (expected.length === 0) {
+		if (names.length === 0) {
 			return true;
 		}
 
-		const records = await database.execute<{ name: string; checksum: string | null }>({
-			text: 'SELECT name, checksum FROM public.framework_migrations WHERE name = ANY($1::text[])',
+		const records = await database.execute<{ name: string }>({
+			text: 'SELECT name FROM public.framework_migrations WHERE name = ANY($1::text[])',
 			params: [names],
 		});
 
-		const applied = new Map(records.map(({ name, checksum }) => [name, checksum]));
+		const applied = new Set(records.map(({ name }) => name));
 
-		return expected.every(
-			({ name, checksum }) =>
-				applied.has(name) && (checksum === undefined || applied.get(name) === checksum),
-		);
+		return names.every((name) => applied.has(name));
 	};
 }
 

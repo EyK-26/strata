@@ -642,6 +642,42 @@ describe('generated deploy files', () => {
 		expect(ignored.stdout.toString().trim().split('\n')).toEqual(cases.slice(0, 5));
 	});
 
+	test('generated formatting leaves the SDK alone and type-checking knows the newest library', async () => {
+		const app = generateFromArgs(await tempDir(), ['sdk-format', '--yes']);
+
+		await Bun.write(join(app, 'sdk/typescript/client.ts'), 'export const  a = {b:1}\n');
+		await Bun.write(join(app, 'src/unformatted.ts'), 'export const  a = {b:1}\n');
+		// A folder of the application that only shares the name is formatted.
+		await Bun.write(join(app, 'src/sdk/own.ts'), 'export const  a = {b:1}\n');
+
+		const listed = Bun.spawnSync([process.execPath, 'fmt', '--list-files'], { cwd: app });
+
+		expect(listed.stdout.toString()).toContain('unformatted.ts');
+		expect(listed.stdout.toString()).toContain('own.ts');
+		expect(listed.stdout.toString()).not.toContain('client.ts');
+
+		const config = await Bun.file(join(app, 'tsconfig.json')).json();
+
+		await Bun.write(
+			join(app, 'probe/newest.ts'),
+			'export const at = Temporal.Now.instant();\nexport const sorted = [2, 1].toSorted();\n',
+		);
+		await Bun.write(
+			join(app, 'probe/tsconfig.json'),
+			JSON.stringify({
+				compilerOptions: { ...config.compilerOptions, types: [] },
+				include: ['newest.ts'],
+			}),
+		);
+		const compiled = Bun.spawnSync(
+			[join(import.meta.dir, '../../../node_modules/.bin/tsc'), '-p', 'probe'],
+			{ cwd: app },
+		);
+
+		expect(compiled.stdout.toString()).toBe('');
+		expect(compiled.exitCode).toBe(0);
+	});
+
 	test('combined React app ships server pages without a client build or volume', async () => {
 		const root = await tempDir();
 
@@ -689,9 +725,7 @@ describe('generated deploy files', () => {
 		);
 		expect(readme).toContain('`TRUSTED_PROXIES` behind a proxy');
 		expect(readme).toContain('`CORS_ALLOWED_ORIGINS` for cross-origin browsers');
-		expect(readme).toContain(
-			'all migrations in the deployed code are recorded with their current checksums',
-		);
+		expect(readme).toContain('all migrations in the deployed code are recorded');
 		expect(readme).toContain('GET /ready` and `GET /health` return 503');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 

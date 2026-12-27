@@ -15,14 +15,13 @@ import {
 	view,
 } from '#bootstrap/routes';
 import type { AuthUser } from '#core/auth/authContext';
-import { Policy, recordPolicy } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/model';
 import { FormRequest } from '#core/http/formRequest';
 import type { PaginationQuery } from '#core/http/pagination';
 import { defineJsonResource } from '#core/http/resources';
 import { rule } from '#core/validation/rules';
 
-import type { UrlOf } from '../../src/bootstrap/router/types';
+import type { AbsoluteUrlOf, UrlOf } from '../../src/bootstrap/router/types';
 
 class Project extends defineModel({
 	table: 'projects',
@@ -111,12 +110,6 @@ export const misspelledResource = resource('/projects', ProjectController, {
 	// @ts-expect-error Misspelled resource option.
 	abilties: false,
 });
-
-class ProjectPolicy extends Policy {
-	override update(_user: AuthUser | null, _project: Project) {
-		return true;
-	}
-}
 
 function Home(_props: { name: string | undefined }) {
 	return null;
@@ -207,7 +200,7 @@ export const inlineRecord = match(
 
 		return record;
 	},
-	{ model: Project, policy: recordPolicy(ProjectPolicy, 'update') },
+	{ model: Project, policy: { resource: 'projects', action: 'archive' } },
 );
 
 const taskResource = defineJsonResource<Task>()({
@@ -220,10 +213,10 @@ export const fits = get('/projects/:id', () => 1, {
 	output: projectResource,
 });
 
-export const misfit = get('/projects/:id/x', () => 1, {
+// A route's own output follows what its handler returns, not the bound model.
+export const ownOutput = get('/projects/:id/owner', () => taskResource, {
 	model: Project,
 	policy: { resource: 'projects', action: 'view' },
-	// @ts-expect-error The resource of another model.
 	output: taskResource,
 });
 
@@ -340,6 +333,14 @@ url('home', { year: 1 });
 // @ts-expect-error This controller has no create form.
 url('projects.create');
 
+declare const link: AbsoluteUrlOf<{ web: typeof named; api: typeof nested }>;
+
+link('reports.show', { params: { year: 2026 }, query: { format: 'pdf' } });
+// @ts-expect-error no route has this name
+link('reports.nope');
+// @ts-expect-error the path takes a year
+link('reports.show');
+
 // Without a registry, names are plain strings.
 declare const anything: UrlOf<Record<never, never>>;
 
@@ -373,17 +374,11 @@ export const misspelledInput = resource('/projects', ProjectController, {
 	input: { ...options.input, stor: StoreProject },
 });
 
-// The output of an extra member route serializes the resource's model.
-export const misfitExtra = resource('/projects', ProjectController, {
-	...options,
-	// @ts-expect-error The resource of another model.
-	routes: { show2: post('/:id/again', 'show', { output: taskResource }) },
-});
-
+// An extra route's own output is independent of the resource's model.
 export const fittingExtra = resource('/projects', ProjectController, {
 	...options,
 	routes: {
-		again: post('/:id/again', 'show', { output: projectResource }),
+		again: post('/:id/again', 'show', { output: taskResource }),
 		count: get('/count', 'index', { output: taskResource }),
 	},
 });

@@ -19,27 +19,16 @@ import { defineMigration } from '@getstrata/framework/database';
 export default defineMigration({
 	name: '20270101000000_create_projects',
 	up(schema) {
-		schema.create('projects', (table) => {
+		schema.createTenantTable('projects', (table) => {
 			table.id();
-			table
-				.foreignId('tenant_id', 'integer')
-				.defaultRaw('app_current_tenant_id()')
-				.constrained('tenant');
 			table.string('name');
 			table.timestamps();
-			table.unique(['tenant_id', 'id']);
 		});
-		schema.enableTenantRls('projects');
-		schema.create('tasks', (table) => {
+		schema.createTenantTable('tasks', (table) => {
 			table.id();
-			table
-				.foreignId('tenant_id', 'integer')
-				.defaultRaw('app_current_tenant_id()')
-				.constrained('tenant');
 			table.foreignId('project_id', 'integer').constrainedToTenant('projects').cascadeOnDelete();
 			table.string('title');
 		});
-		schema.enableTenantRls('tasks');
 	},
 	down(schema, _database, context) {
 		schema.dropIfEmpty('tasks', context);
@@ -48,10 +37,10 @@ export default defineMigration({
 });
 ```
 
-Each rule matters:
+`createTenantTable` adds `tenant_id`, which defaults to the current workspace, a unique key on `tenant_id` and the primary key, and forced row-level security. A table without a policy gets no access for the application. What is yours to do:
 
-- `enableTenantRls` turns on forced row-level security. A table without a policy gets no access for the application.
-- `constrainedToTenant` puts `tenant_id` into the foreign key. PostgreSQL checks foreign keys without row-level security, so a plain key lets one workspace point at another's rows. The parent needs `unique(["tenant_id", "id"])`.
+- `constrainedToTenant` puts `tenant_id` into a foreign key between workspace tables. PostgreSQL checks foreign keys without row-level security, so a plain key lets one workspace point at another's rows.
+- A key to `users` is a plain `constrained('users')`: accounts belong to no workspace. Where a column names a member, validate it with [`activeWorkspaceMember()`](validation.md).
 - Never accept `tenant_id` from a request.
 
 You can then use models as usual. A query sees the current workspace only.
@@ -150,10 +139,10 @@ export const runtimeGrants: PostgresRuntimeGrants = {
 
 ## What goes wrong
 
-| Message                                                                                                               | Fix                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `new row violates row-level security policy`                                                                          | You wrote another workspace's id. Leave `tenant_id` to its default. The transaction is rolled back. |
-| `Tenant host not found.` (403)                                                                                        | Check the slug or what `publicHost` returns, or create workspace 1 with `workspace:create`.         |
-| `Active workspace role required.`, or `Your role in this workspace has the ability workspace:manage, which needs ...` | The user needs that role, a verified email and MFA.                                                 |
-| `migrate` rejects a table or view                                                                                     | The application could read it without a policy. Enable row-level security, or declare it `shared`.  |
-| A new table gives `permission denied`                                                                                 | Enable row-level security or declare a grant, then run `migrate`.                                   |
+| Message                                                                                                               | Fix                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new row violates row-level security policy`                                                                          | You wrote another workspace's id. Leave `tenant_id` to its default. The transaction is rolled back.                                                                             |
+| `Tenant host not found.` (403)                                                                                        | Check the slug or what `publicHost` returns, or create workspace 1 with `workspace:create`.                                                                                     |
+| `Active workspace role required.`, or `Your role in this workspace has the ability workspace:manage, which needs ...` | The user needs that role, a verified email and MFA.                                                                                                                             |
+| `migrate` rejects a table or view                                                                                     | The application could read it without a policy. Create it with `createTenantTable`, or declare it `shared`. A foreign key between workspace tables needs `constrainedToTenant`. |
+| A new table gives `permission denied`                                                                                 | Create it with `createTenantTable`, or declare a grant, then run `migrate`.                                                                                                     |

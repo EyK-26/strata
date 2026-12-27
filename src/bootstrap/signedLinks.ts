@@ -1,13 +1,13 @@
-/** `services.signedUrl()`: absolute, signed links to the routes declared `signed: true`. */
-import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
+/** `services.url()` and `services.signedUrl()`: absolute links to named routes. */
+import { absoluteTemporarySignedUrl, queryParameters } from '#core/http/signedUrl';
 import { currentTenant, currentWorkspaceHost } from '#core/tenant/tenantContext';
 
-import type { SignedUrlFor } from './router/types';
+import type { AbsoluteUrlFor, SignedUrlFor } from './router/types';
 import type { RouteValue } from './router/urls';
 import type { WorkspaceOrigin } from './workspaceOrigin';
 
 /** What the application signs links with and where they lead. */
-interface SignedLinks {
+interface LinkSettings {
 	/** The key `signed: true` routes check. */
 	readonly secret: string;
 	readonly appUrl: string;
@@ -23,7 +23,7 @@ interface RouteNames {
 }
 
 /** The workspace a link is made in, and the origin that serves it. */
-async function linkTarget({ appUrl, workspaceOrigin }: SignedLinks) {
+async function linkTarget({ appUrl, workspaceOrigin }: LinkSettings) {
 	if (!workspaceOrigin) {
 		return { workspace: undefined, origin: appUrl };
 	}
@@ -32,7 +32,7 @@ async function linkTarget({ appUrl, workspaceOrigin }: SignedLinks) {
 
 	if (!tenant) {
 		throw new Error(
-			'A signed link is made inside a workspace: use withWorkspace(id, ...) or a job with tenantScope "database".',
+			'A link is made inside a workspace: use withWorkspace(id, ...) or a job with tenantScope "database".',
 		);
 	}
 
@@ -41,8 +41,28 @@ async function linkTarget({ appUrl, workspaceOrigin }: SignedLinks) {
 	return { workspace: tenant.id, origin: origin.href };
 }
 
+/** Absolute links to the routes `url` names. */
+function absoluteUrls(routes: RouteNames, links: LinkSettings): AbsoluteUrlFor {
+	return async (
+		name: string,
+		options: Readonly<{
+			params?: Readonly<Record<string, RouteValue>>;
+			query?: Readonly<Record<string, RouteValue>>;
+		}> = {},
+	) => {
+		// `url` refuses a name that is not registered.
+		const path = routes.url(name, options.params);
+
+		const query = queryParameters(options.query ?? {});
+
+		const { origin } = await linkTarget(links);
+
+		return `${origin.replace(/\/$/, '')}${path}${query.size ? `?${query}` : ''}`;
+	};
+}
+
 /** Signed links to the routes `url` names. */
-function signedUrls(routes: RouteNames, links: SignedLinks): SignedUrlFor {
+function signedUrls(routes: RouteNames, links: LinkSettings): SignedUrlFor {
 	return async (
 		name: string,
 		options: Readonly<{
@@ -76,5 +96,5 @@ function signedUrls(routes: RouteNames, links: SignedLinks): SignedUrlFor {
 	};
 }
 
-export type { SignedLinks };
-export { signedUrls };
+export type { LinkSettings };
+export { absoluteUrls, signedUrls };

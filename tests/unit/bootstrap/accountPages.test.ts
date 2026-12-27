@@ -31,6 +31,7 @@ const names = [
 	'register',
 	'forgot-password',
 	'reset-password',
+	'account',
 	'mfa-challenge',
 	'mfa-setup',
 	'confirm-password',
@@ -58,6 +59,16 @@ test('a selected capability without its page stops route construction and names 
 		expect(build).toThrow(
 			`Create ${names.map((name) => `resources/js/pages/auth/${name}.tsx`).join(', ')}: the account routes render these pages.`,
 		);
+	});
+});
+
+test('workspaces need the pages of their invitations and members too', async () => {
+	await withPages({}, () => {
+		const rls = { ...features, rls: true };
+
+		expect(() =>
+			buildAccountRoutes(stub, stub, rls, { frontend: 'react', root: '/nowhere' }),
+		).toThrow('resources/js/pages/auth/invitation.tsx, resources/js/pages/auth/members.tsx');
 	});
 });
 

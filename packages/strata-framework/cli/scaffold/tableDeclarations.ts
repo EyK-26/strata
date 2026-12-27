@@ -92,69 +92,22 @@ function readMigration(source: string): { code: string; parsed: boolean } {
 	return { code: code.replace(/^\s*--.*$/gm, ''), parsed };
 }
 
-const ROW_SECURITY = /\bROW\s+LEVEL\s+SECURITY\b|\b(?:enableTenantRls|createTenantTable)\s*\(/i;
+const ROW_SECURITY = /\bROW\s+LEVEL\s+SECURITY\b|\bcreateTenantTable\s*\(/i;
 
 const names = (source: string, table: string) =>
 	new RegExp(`(?<![\\w])${table}(?![\\w])`).test(source);
 
 /** A statement about row-level security that names its table outright. */
 const LITERAL_STATEMENTS = [
-	/\b(?:enableTenantRls|createTenantTable)\(\s*(["'`])\w+\1/g,
+	/\bcreateTenantTable\(\s*(["'`])\w+\1/g,
 	/\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:"?public"?\.)?"?[A-Za-z_]\w*"?(?=\s)[^;`'"]*?\bROW\s+LEVEL\s+SECURITY/gi,
 ];
-
-/** The top-level arguments of the call whose `(` ends just before `from`. */
-function callArguments(source: string, from: number): string[] {
-	const found: string[] = [];
-
-	let depth = 0;
-
-	let quote = '';
-
-	let start = from;
-
-	for (let index = from; index < source.length; index++) {
-		const character = source[index] ?? '';
-
-		if (quote) {
-			if (character === '\\') {
-				index++;
-			} else if (character === quote) {
-				quote = '';
-			}
-		} else if ('"\'`'.includes(character)) {
-			quote = character;
-		} else if ('([{'.includes(character)) {
-			depth++;
-		} else if (depth === 0 && (character === ',' || character === ')')) {
-			found.push(source.slice(start, index).trim());
-			start = index + 1;
-
-			if (character === ')') {
-				break;
-			}
-		} else if (')]}'.includes(character)) {
-			depth--;
-		}
-	}
-
-	return found.filter(Boolean);
-}
-
-const literal = (text: string | undefined) => /^(["'`])(\w+)\1$/.exec(text ?? '')?.[2];
 
 /** What one migration says about row-level security on `table`. */
 function isolation(source: string, table: string) {
 	const quoted = `["'\`]${table}["'\`]`;
 
-	const argumentsFor = (name: string) =>
-		[...source.matchAll(new RegExp(`\\b${name}\\((?=\\s*${quoted})`, 'g'))].map((match) =>
-			callArguments(source, match.index + match[0].length),
-		);
-
-	const [helper] = argumentsFor('enableTenantRls');
-
-	const [created] = argumentsFor('createTenantTable');
+	const created = new RegExp(`\\bcreateTenantTable\\(\\s*${quoted}`).test(source);
 
 	const sql = `(?:"?public"?\\.)?"?${table}"?`;
 
@@ -167,16 +120,12 @@ function isolation(source: string, table: string) {
 		source,
 	)?.[1];
 
-	const stated = helper
-		? (literal(helper[1]) ?? 'tenant_id')
-		: created
-			? (literal(created[2]) ?? 'tenant_id')
-			: commented;
+	const stated = created ? 'tenant_id' : commented;
 
 	const rest = LITERAL_STATEMENTS.reduce((text, pattern) => text.replace(pattern, ''), source);
 
 	return {
-		isolated: Boolean(helper || created || altered),
+		isolated: created || altered,
 		tenantColumn: stated,
 		// A loop or a variable names its table somewhere else in the file.
 		unreadable: ROW_SECURITY.test(rest) && names(source, table),

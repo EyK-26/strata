@@ -29,9 +29,9 @@ test('conditional rules use only explicitly submitted sibling values', () => {
 		expect(() => validateObject(entry, schema)).toThrow();
 	}
 
-	expect(rule.requiredWith('constructor')('id', undefined, {})).toBeUndefined();
-	expect(rule.same('key')('x', 1, { key: 1 })).toBeUndefined();
-	expect(rule.different('key')('x', 1, { key: 1 })).toBeString();
+	expect(rule.requiredWith('constructor')(undefined, 'id', {})).toBeUndefined();
+	expect(rule.same('key')(1, 'x', { key: 1 })).toBeUndefined();
+	expect(rule.different('key')(1, 'x', { key: 1 })).toBeString();
 	expect(() => validateObject({ key: 1, x: '1' }, { x: [rule.same('key')] })).toThrow();
 	expect(validateObject({ x: 'y' }, { x: [rule.different('key')] })).toEqual({ x: 'y' });
 	const partial = { name: [rule.sometimes(), rule.required(), rule.string()] } as const;
@@ -73,7 +73,7 @@ test('prepare sibling values before strict conditions when field rules normalize
 
 	expect(rule.enum(['business']).normalize('business ')).toBe('business');
 	expect(
-		rule.requiredIf('type', 'business')('company', undefined, { type: 'business ' }),
+		rule.requiredIf('type', 'business')(undefined, 'company', { type: 'business ' }),
 	).toBeUndefined();
 
 	await expect(order.validate(request({ type: 'business ' }))).rejects.toThrow();
@@ -86,11 +86,11 @@ test('prepare sibling values before strict conditions when field rules normalize
 
 test('date, set, decimal and exact numeric step constraints', () => {
 	const valid = (rule: ValidationRule, value: unknown) =>
-		expect(rule('x', value, { date: '2024-02-29' })).toBeUndefined();
+		expect(rule(value, 'x', { date: '2024-02-29' })).toBeUndefined();
 
 	const invalid = (rule: ValidationRule, ...values: unknown[]) => {
 		for (const value of values) {
-			expect(rule('x', value, { date: '2024-02-29' })).toBeString();
+			expect(rule(value, 'x', { date: '2024-02-29' })).toBeString();
 		}
 	};
 

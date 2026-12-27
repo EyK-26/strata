@@ -39,6 +39,7 @@ import type {
 } from './relationships.ts';
 import { type SelectedFields, snapshotTableQuery, TableQuery } from './tableQuery.ts';
 import type {
+	ModelInput,
 	ModelWhere,
 	ModelWriteValues,
 	NumericAggregateValue,
@@ -52,20 +53,15 @@ type AnyModel = Model<Record<string, unknown>, 'id'>;
 /** What the erased table query's where/orWhere accept. */
 type ErasedWhereInput = Parameters<TableQuery<Record<string, unknown>, 'id'>['where']>[0];
 
-type ModelWhereInput<TAttributes extends object> =
-	| ModelWhere<TAttributes>
-	| ((
-			builder: import('./whereBuilder.ts').WhereBuilder<TAttributes, ModelWhere<TAttributes>>,
-	  ) => void);
+type ModelWhereInput<TModel extends object> =
+	ModelWhere<ModelAttributes<TModel>> | ((group: ModelFilters<TModel>) => unknown);
 
 /**
- * Hands a typed model filter (or builder callback) to the erased table query. Typed filters
- * are narrower at runtime, but TS cannot relate ModelWhere<ModelAttributes<TModel>> to the erased
- * input while TModel is generic; where() and orWhere() share this one widening.
+ * Hands a typed model filter to the erased table query. Typed filters are narrower at runtime,
+ * but TS cannot relate ModelWhere<ModelAttributes<TModel>> to the erased input while TModel is
+ * generic; where() and orWhere() share this one widening.
  */
-function erasedWhere<TAttributes extends object>(
-	input: ModelWhereInput<TAttributes>,
-): ErasedWhereInput {
+function erasedWhere<TAttributes extends object>(input: ModelWhere<TAttributes>): ErasedWhereInput {
 	return input as ErasedWhereInput;
 }
 
@@ -162,11 +158,237 @@ let snapshotModelQuery: <M extends object, C extends string, V extends object>(
 	query: ModelQuery<M, C, V>,
 ) => ModelQuery<M, C, V>;
 
+/** The part of a model query that only filters rows: what a group of conditions offers. */
+class ModelFilters<TModel extends object = AnyModel> {
+	readonly #query: RawModelQuery;
+
+	constructor(
+		protected readonly modelClass: object,
+		query: RawModelQuery,
+	) {
+		this.#query = query;
+	}
+
+	/** Apply a synchronous query constraint when its input is truthy. */
+	when<V>(
+		value: V,
+		apply: (query: this, value: NonNullable<V>) => this | undefined,
+		otherwise?: (query: this) => this | undefined,
+	): this {
+		if (value) {
+			assertSynchronous(apply(this, value));
+		} else {
+			assertSynchronous(otherwise?.(this));
+		}
+
+		return this;
+	}
+
+	/** Conditions from a callback are one parenthesised group. */
+	private group(join: 'where' | 'orWhere', input: ModelWhereInput<TModel>): this {
+		if (typeof input !== 'function') {
+			this.#query[join](erasedWhere(input));
+
+			return this;
+		}
+
+		const rows = new TableQuery(modelStatics(this.modelClass).binding);
+
+		assertSynchronous(input(new ModelFilters<TModel>(this.modelClass, rows)));
+
+		const { whereNodes = [] } = rows.getOptions();
+
+		this.#query[join]((builder) => {
+			builder.nodes.push(...whereNodes);
+		});
+
+		return this;
+	}
+
+	where(input: ModelWhereInput<TModel>): this {
+		return this.group('where', input);
+	}
+
+	orWhere(input: ModelWhereInput<TModel>): this {
+		return this.group('orWhere', input);
+	}
+
+	whereFullText(
+		columns:
+			FullTextColumn<ModelAttributes<TModel>> | readonly FullTextColumn<ModelAttributes<TModel>>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.#query.whereFullText(columns, query, options);
+
+		return this;
+	}
+
+	orWhereFullText(
+		columns:
+			FullTextColumn<ModelAttributes<TModel>> | readonly FullTextColumn<ModelAttributes<TModel>>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.#query.orWhereFullText(columns, query, options);
+
+		return this;
+	}
+
+	/** Qualified/dynamic filters retain existing SQL semantics through an explicit escape hatch. */
+	whereDynamic(input: QueryWhere<object>): this {
+		this.#query.where(input);
+
+		return this;
+	}
+
+	whereNull(column: keyof ModelAttributes<TModel> & string): this {
+		this.#query.whereNull(column);
+
+		return this;
+	}
+
+	whereNotNull(column: keyof ModelAttributes<TModel> & string): this {
+		this.#query.whereNotNull(column);
+
+		return this;
+	}
+
+	whereIn<K extends keyof ModelAttributes<TModel> & string>(
+		column: K,
+		values: readonly ModelInput<ModelAttributes<TModel>[K]>[],
+	): this {
+		this.#query.whereIn(column, values);
+
+		return this;
+	}
+
+	whereNotIn<K extends keyof ModelAttributes<TModel> & string>(
+		column: K,
+		values: readonly ModelInput<ModelAttributes<TModel>[K]>[],
+	): this {
+		this.#query.whereNotIn(column, values);
+
+		return this;
+	}
+
+	whereExists(sql: string, params: readonly unknown[] = []): this {
+		this.#query.whereExists(sql, params);
+
+		return this;
+	}
+
+	whereNotExists(sql: string, params: readonly unknown[] = []): this {
+		this.#query.whereNotExists(sql, params);
+
+		return this;
+	}
+
+	whereHas<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
+	): this;
+	whereHas(name: string, constrain?: (query: never) => void): this {
+		this.constrainExists(name, constrain, false);
+
+		return this;
+	}
+
+	whereRelation<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		condition: ModelRelationFor<TModel, Name> extends { where(where: infer W): unknown }
+			? W
+			: never,
+	): this;
+	whereRelation(name: string, condition: unknown): this {
+		this.constrainExists(
+			name,
+			(query: AnyRelationQuery) => {
+				Reflect.apply(query.where, query, [condition]);
+			},
+			false,
+		);
+
+		return this;
+	}
+
+	whereBelongsTo<R extends object, K extends keyof R & string>(
+		owner: Model<R, K>,
+		name: ModelRelationName<TModel>,
+	): this {
+		this.constrainExists(
+			name,
+			(query: AnyRelationQuery) => {
+				if (!(query instanceof BelongsToRelationQuery)) {
+					throw new TypeError('Expected a belongsTo relation.');
+				}
+
+				query.forOwner(owner);
+			},
+			false,
+		);
+
+		return this;
+	}
+
+	has(name: ModelRelationName<TModel>): this {
+		this.constrainExists(name, undefined, false);
+
+		return this;
+	}
+
+	doesntHave(name: ModelRelationName<TModel>): this {
+		this.constrainExists(name, undefined, true);
+
+		return this;
+	}
+
+	whereDoesntHave<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
+	): this;
+	whereDoesntHave(name: string, constrain?: (query: never) => void): this {
+		this.constrainExists(name, constrain, true);
+
+		return this;
+	}
+
+	/** Calls the relation method `name` on a throwaway model to obtain its relation query. */
+	protected relationQuery(dummy: AnyModel, name: string): AnyRelationQuery {
+		return resolveModelRelation(dummy, name, modelStatics(this.modelClass).name);
+	}
+
+	/** Filter by whether a related record matches; returns the relation query it asked. */
+	protected constrainExists(
+		name: string,
+		constrain: ((query: never) => void) | undefined,
+		not: boolean,
+	): AnyRelationQuery {
+		const statics = modelStatics(this.modelClass);
+
+		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
+
+		if (constrain) {
+			assertSynchronous(Reflect.apply(constrain, undefined, [relationQuery]));
+		}
+
+		const exists = relationQuery.toExistsClause(statics.binding.table.name);
+
+		if (not) {
+			this.whereNotExists(exists.sql, exists.params);
+		} else {
+			this.whereExists(exists.sql, exists.params);
+		}
+
+		return relationQuery;
+	}
+}
+
 class ModelQuery<
 	TModel extends object = AnyModel,
 	TCounts extends string = never,
 	Values extends object = object,
-> {
+> extends ModelFilters<TModel> {
 	private readonly eager: Array<{
 		name: string;
 		paths: string[];
@@ -175,10 +397,8 @@ class ModelQuery<
 	}> = [];
 
 	readonly #query: RawModelQuery;
-	constructor(
-		private readonly modelClass: object,
-		query: RawModelQuery,
-	) {
+	constructor(modelClass: object, query: RawModelQuery) {
+		super(modelClass, query);
 		this.#query = query;
 	}
 
@@ -256,62 +476,6 @@ class ModelQuery<
 			relationQuery.applyEagerLoad(this.#query, name);
 			this.eager.push({ name, paths: [path], relationQuery });
 		}
-
-		return this;
-	}
-
-	/** Apply a synchronous query constraint when its input is truthy. */
-	when<V>(
-		value: V,
-		apply: (query: this, value: NonNullable<V>) => this | undefined,
-		otherwise?: (query: this) => this | undefined,
-	): this {
-		if (value) {
-			assertSynchronous(apply(this, value));
-		} else {
-			assertSynchronous(otherwise?.(this));
-		}
-
-		return this;
-	}
-
-	where(input: ModelWhereInput<ModelAttributes<TModel>>): this {
-		this.#query.where(erasedWhere(input));
-
-		return this;
-	}
-
-	orWhere(input: ModelWhereInput<ModelAttributes<TModel>>): this {
-		this.#query.orWhere(erasedWhere(input));
-
-		return this;
-	}
-
-	whereFullText(
-		columns:
-			FullTextColumn<ModelAttributes<TModel>> | readonly FullTextColumn<ModelAttributes<TModel>>[],
-		query: string,
-		options: FullTextOptions = {},
-	): this {
-		this.#query.whereFullText(columns, query, options);
-
-		return this;
-	}
-
-	orWhereFullText(
-		columns:
-			FullTextColumn<ModelAttributes<TModel>> | readonly FullTextColumn<ModelAttributes<TModel>>[],
-		query: string,
-		options: FullTextOptions = {},
-	): this {
-		this.#query.orWhereFullText(columns, query, options);
-
-		return this;
-	}
-
-	/** Qualified/dynamic filters retain existing SQL semantics through an explicit escape hatch. */
-	whereDynamic(input: QueryWhere<object>): this {
-		this.#query.where(input);
 
 		return this;
 	}
@@ -426,36 +590,6 @@ class ModelQuery<
 		return this;
 	}
 
-	whereNull(column: keyof ModelAttributes<TModel> & string): this {
-		this.#query.whereNull(column);
-
-		return this;
-	}
-
-	whereNotNull(column: keyof ModelAttributes<TModel> & string): this {
-		this.#query.whereNotNull(column);
-
-		return this;
-	}
-
-	whereIn<K extends keyof ModelAttributes<TModel> & string>(
-		column: K,
-		values: readonly ModelAttributes<TModel>[K][],
-	): this {
-		this.#query.whereIn(column, values);
-
-		return this;
-	}
-
-	whereNotIn<K extends keyof ModelAttributes<TModel> & string>(
-		column: K,
-		values: readonly ModelAttributes<TModel>[K][],
-	): this {
-		this.#query.whereNotIn(column, values);
-
-		return this;
-	}
-
 	groupBy(groupBy: QueryOptions<object>['groupBy']): this {
 		this.#query.groupBy(groupBy);
 
@@ -498,26 +632,6 @@ class ModelQuery<
 		}, options);
 	}
 
-	whereExists(sql: string, params: readonly unknown[] = []): this {
-		this.#query.whereExists(sql, params);
-
-		return this;
-	}
-
-	whereNotExists(sql: string, params: readonly unknown[] = []): this {
-		this.#query.whereNotExists(sql, params);
-
-		return this;
-	}
-
-	whereHas<Name extends ModelRelationName<TModel>>(
-		name: Name,
-		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
-	): this;
-	whereHas(name: string, constrain?: (query: never) => void): this {
-		return this.constrainExists(name, constrain, false);
-	}
-
 	withWhereHas<Name extends ModelRelationName<TModel>>(
 		name: Name,
 		constrain?: (
@@ -525,56 +639,24 @@ class ModelQuery<
 		) => ModelRelationFor<TModel, Name> | undefined,
 	): this;
 	withWhereHas(name: string, constrain?: (query: never) => void): this {
-		return this.constrainExists(name, constrain, false, true);
-	}
+		const existing = this.eager.find((item) => item.name === name);
 
-	whereRelation<Name extends ModelRelationName<TModel>>(
-		name: Name,
-		condition: ModelRelationFor<TModel, Name> extends { where(where: infer W): unknown }
-			? W
-			: never,
-	): this;
-	whereRelation(name: string, condition: unknown): this {
-		return this.constrainExists(
-			name,
-			(query: AnyRelationQuery) => {
-				Reflect.apply(query.where, query, [condition]);
-			},
-			false,
-		);
-	}
+		if (existing?.constrained) {
+			throw new TypeError(`Eager relation ${name} is already constrained by withWhereHas.`);
+		}
 
-	whereBelongsTo<R extends object, K extends keyof R & string>(
-		owner: Model<R, K>,
-		name: ModelRelationName<TModel>,
-	): this {
-		return this.constrainExists(
-			name,
-			(query: AnyRelationQuery) => {
-				if (!(query instanceof BelongsToRelationQuery)) {
-					throw new TypeError('Expected a belongsTo relation.');
-				}
+		const prepared = this.constrainExists(name, constrain, false).snapshot();
 
-				query.forOwner(owner);
-			},
-			false,
-		);
-	}
+		prepared.applyEagerLoad(this.#query, name);
 
-	has(name: ModelRelationName<TModel>): this {
-		return this.constrainExists(name, undefined, false);
-	}
+		if (existing) {
+			existing.relationQuery = prepared;
+			existing.constrained = true;
+		} else {
+			this.eager.push({ name, paths: [], relationQuery: prepared, constrained: true });
+		}
 
-	doesntHave(name: ModelRelationName<TModel>): this {
-		return this.constrainExists(name, undefined, true);
-	}
-
-	whereDoesntHave<Name extends ModelRelationName<TModel>>(
-		name: Name,
-		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
-	): this;
-	whereDoesntHave(name: string, constrain?: (query: never) => void): this {
-		return this.constrainExists(name, constrain, true);
+		return this;
 	}
 
 	// Parameters<generic method> erases related records and turns their keys into never.
@@ -1211,51 +1293,6 @@ class ModelQuery<
 
 		return this;
 	}
-
-	/** Calls the relation method `name` on a throwaway model to obtain its relation query. */
-	private relationQuery(dummy: AnyModel, name: string): AnyRelationQuery {
-		return resolveModelRelation(dummy, name, modelStatics(this.modelClass).name);
-	}
-
-	private constrainExists(
-		name: string,
-		constrain: ((query: never) => void) | undefined,
-		not: boolean,
-		eager = false,
-	): this {
-		const statics = modelStatics(this.modelClass);
-
-		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
-
-		if (constrain) {
-			assertSynchronous(Reflect.apply(constrain, undefined, [relationQuery]));
-		}
-
-		const exists = relationQuery.toExistsClause(statics.binding.table.name);
-
-		if (eager) {
-			const existing = this.eager.find((item) => item.name === name);
-
-			if (existing?.constrained) {
-				throw new TypeError(`Eager relation ${name} is already constrained by withWhereHas.`);
-			}
-
-			const prepared = relationQuery.snapshot();
-
-			prepared.applyEagerLoad(this.#query, name);
-
-			if (existing) {
-				existing.relationQuery = prepared;
-				existing.constrained = true;
-			} else {
-				this.eager.push({ name, paths: [], relationQuery: prepared, constrained: true });
-			}
-		}
-
-		return not
-			? this.whereNotExists(exists.sql, exists.params)
-			: this.whereExists(exists.sql, exists.params);
-	}
 }
 
 export type {
@@ -1272,6 +1309,7 @@ export type {
 export {
 	flattenRelationNames,
 	loadNested,
+	ModelFilters,
 	ModelProjection,
 	ModelQuery,
 	primaryKeyWhere,

@@ -20,9 +20,7 @@ let healthy = true;
 
 beforeAll(async () => {
 	defined = await defineTestApplication({ health: async () => healthy }, 'doctor_readiness');
-	await sql(
-		'CREATE TABLE framework_migrations (name text, checksum text, application_order bigint)',
-	);
+	await sql('CREATE TABLE framework_migrations (name text, application_order bigint)');
 	Reflect.set(globalThis, 'doctorApplication', defined.app);
 	await writeFile(
 		join(defined.root, 'app.ts'),
@@ -150,7 +148,7 @@ test('doctor and /ready agree on every readiness condition', async () => {
 	await rm(migrations, { recursive: true });
 
 	// A record whose file is gone is not a readiness condition: an older release may still serve.
-	await sql("INSERT INTO framework_migrations VALUES ('0009_newer', 'x', 1)");
+	await sql("INSERT INTO framework_migrations VALUES ('0009_newer', 1)");
 	const newer = await observe();
 
 	expect(newer).toMatchObject(READY);

@@ -157,7 +157,7 @@ test('typed nested filters and explicit dynamic qualified filters preserve scope
 			.where((builder) =>
 				builder
 					.where({ price: op({ gte: 10 }) })
-					.orWhereGroup((nested) => nested.where({ title: 'other' })),
+					.orWhere((nested) => nested.where({ title: 'other' })),
 			)
 			.select('title')
 			.get();

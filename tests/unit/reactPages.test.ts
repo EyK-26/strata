@@ -447,7 +447,11 @@ describe('the browser build', () => {
 			'appLogger',
 			'imports only @getstrata/framework/react',
 		],
-		["import { secret } from '../../../server';", 'secret', 'It is outside resources/js'],
+		[
+			"import { secret } from '../../../server';",
+			'secret',
+			'It is outside resources/js: move it there, or use "import type" for a type.',
+		],
 	])('refuses %s', async (statement, used, reason) => {
 		const root = await application({
 			'pages/bad.tsx': `${statement}\n${page(`<p>{String(${used})}</p>`)}`,

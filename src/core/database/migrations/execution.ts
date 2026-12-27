@@ -3,9 +3,6 @@ import { classifyPostgresFailure, isPostgresError } from '../errors';
 import { MIGRATION_LOCK_KEY, withMigrationLock } from './advisoryLock';
 import type { Migration, MigrationDatabase } from './types';
 
-/** An applied migration's file no longer matches what ran. */
-class MigrationChecksumError extends Error {}
-
 /** Native begin pins every statement, including the lock and history, to the same connection. */
 async function withMigrationTransaction<T>(
 	db: MigrationDatabase,
@@ -113,10 +110,6 @@ function migrationFailure(
 	cause: unknown,
 	note = '',
 ): Error {
-	if (cause instanceof MigrationChecksumError) {
-		return cause;
-	}
-
 	// SQL text, parameters and row details stay in the original cause, outside the message.
 	const advice = postgresFailureReason(cause);
 
@@ -162,9 +155,4 @@ async function executeMigrationBatch<T>(
 	}
 }
 
-export {
-	executeMigration,
-	executeMigrationBatch,
-	MigrationChecksumError,
-	withMigrationTransaction,
-};
+export { executeMigration, executeMigrationBatch, withMigrationTransaction };

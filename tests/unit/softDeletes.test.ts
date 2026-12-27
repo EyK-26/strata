@@ -123,7 +123,7 @@ describe('soft delete table', () => {
 
 		const listener =
 			createServiceToken<
-				AfterCommitModelListener<{ id: number; name: string; deleted_at: Date | string | null }>
+				AfterCommitModelListener<{ id: number; name: string; deleted_at: Date | null }>
 			>('created');
 
 		class SoftEvents extends defineModel({

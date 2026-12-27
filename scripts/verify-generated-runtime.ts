@@ -778,7 +778,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await run([cli, 'openapi:check', '--sdk'], { env: contractEnv });
 
 		const htmlPath =
-			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/invitation$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/_strata\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
+			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/invitation$|\/account(?:\/|$)|\/members$|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/_strata\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
 
 		const documentedOperations = Object.entries(spec.paths).flatMap(([path, operations]) => {
 			assert.ok(!htmlPath.test(path), `HTML path leaked into OpenAPI: ${path}`);

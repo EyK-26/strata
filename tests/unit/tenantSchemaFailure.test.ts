@@ -9,6 +9,6 @@ test('a tenant schema refusal names each relation and lets no catalog name reach
 	]);
 
 	expect(message).toBe(
-		'PostgreSQL tenant schema validation failed: "a\\u001b[2J\\u009b\\u2028\\u202e" (view without security_invoker), notes (table without forced row-level security). See the tenancy guide.',
+		'PostgreSQL tenant schema validation failed: "a\\u001b[2J\\u009b\\u2028\\u202e" (view without security_invoker), notes (table without forced row-level security). See docs/workspaces.md.',
 	);
 });

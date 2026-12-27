@@ -115,7 +115,7 @@ describe('authentication boundary regressions', () => {
 	test('metadata development headers establish identity only when explicitly enabled', async () => {
 		const request = new Request('https://app.example.test/account', {
 			headers: {
-				'x-authenticated-user-id': 'local-admin',
+				'x-authenticated-user-id': '5',
 				'x-authenticated-user-role': 'admin',
 			},
 		});
@@ -138,7 +138,7 @@ describe('authentication boundary regressions', () => {
 			if (outcome.status === 'authenticated') {
 				expect(outcome.credentialSource).toBe('guest');
 				expect(outcome.user).toMatchObject({
-					id: 'local-admin',
+					id: 5,
 					role: 'admin',
 					abilities: ['*'],
 				});

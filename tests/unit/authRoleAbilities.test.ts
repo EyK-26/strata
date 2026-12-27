@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { resolveUserId } from '#core/auth/accessControl';
 import { type AuthUser, runWithAuthContext, runWithAuthUser } from '#core/auth/authContext';
 import {
 	absentAuth,
@@ -12,7 +11,6 @@ import {
 	invalidAuth,
 } from '#core/auth/guard';
 import { tokenCan } from '#core/auth/tokenAbilityChecker';
-import { ForbiddenError } from '#core/errors/http';
 
 const roleAbilities = (role: string): readonly string[] =>
 	role === 'admin' ? ['*'] : role === 'member' ? ['profile:read', 'documents:read'] : [];
@@ -349,29 +347,6 @@ test('failed credentials bypass role resolution and session fallback', async () 
 	expect(outcome).toEqual(invalidAuth('bearer'));
 	expect(grants).toBe(0);
 	expect(fallback).toBe(0);
-});
-
-test('non-numeric principals receive 403 from numeric authorization', async () => {
-	const auth = new AuthManager(
-		{
-			authenticate: () =>
-				authenticatedAuth(
-					{ isActive: true, authVersion: 0, id: 'external-actor', role: 'member' },
-					'session',
-				),
-		},
-		{ roleAbilities },
-	);
-
-	const user = await auth.requireUser(request());
-
-	expect(user.id).toBe('external-actor');
-	expect(() => resolveUserId(user)).toThrow(ForbiddenError);
-	try {
-		resolveUserId(user);
-	} catch (error) {
-		expect(error).toMatchObject({ status: 403 });
-	}
 });
 
 test('invalid resolver configuration fails closed and missing roles are explicit', async () => {

@@ -23,8 +23,7 @@ export type NoteRecord=ModelAttributes<Note>;
 		migration,
 		`import {defineMigration} from '@getstrata/framework/database';
 export default defineMigration({name:'0002_qualification_notes',up(schema){
- schema.create('notes',table=>{table.id();table.text('body');${tenant ? "table.integer('tenant_id').default(1);" : ''}table.timestamp('created_at').defaultRaw('NOW()');});
- ${tenancy === 'rls' ? "schema.enableTenantRls('notes');" : ''}
+ schema.${tenant ? 'createTenantTable' : 'create'}('notes',table=>{table.id();table.text('body');table.timestamp('created_at').defaultRaw('NOW()');});
 },down(schema){schema.drop('notes');}});\n`,
 	);
 

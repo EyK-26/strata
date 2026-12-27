@@ -28,6 +28,8 @@ export { recordAuthEventAfterCommit } from './authEvents';
 
 const emailField = [rule.required(), rule.string(), rule.maxLength(254), rule.email()] as const;
 
+const nameField = [rule.required(), rule.string(), rule.maxLength(200)] as const;
+
 const loginRules = {
 	email: emailField,
 	password: [passwordProofRule],
@@ -49,7 +51,7 @@ const LoginCredentialsRequest = FormRequest.rules(loginRules);
 const newPasswordFields = { password: [newPasswordRule] } as const;
 
 const RegisterCredentialsRequest = FormRequest.rules({
-	name: [rule.required(), rule.string(), rule.maxLength(200)],
+	name: nameField,
 	email: emailField,
 	...newPasswordFields,
 });
@@ -95,6 +97,8 @@ const BearerCredentialRequest = FormRequest.rules({
 	revoke: revokeField,
 });
 
+const AccountNameRequest = FormRequest.rules({ name: nameField });
+
 type AccountRequest =
 	| 'login'
 	| 'register'
@@ -102,7 +106,29 @@ type AccountRequest =
 	| 'token'
 	| 'credentialsCookie'
 	| 'credentialsBearer'
-	| 'resetPassword';
+	| 'resetPassword'
+	| 'changeName'
+	| 'changeEmail'
+	| 'changePassword';
+
+const ChangeEmailBody = FormRequest.rules({
+	current_password: [passwordProofRule],
+	email: [rule.required(), rule.string()],
+});
+
+/** The workflow checks the address after it normalizes it; the schema names the format. */
+class ChangeEmailRequest extends ChangeEmailBody {
+	static override get schema() {
+		return {
+			allOf: [ChangeEmailBody.schema ?? {}, { properties: { email: rule.email().schema } }],
+		};
+	}
+}
+
+const ChangePasswordRequest = FormRequest.rules({
+	current_password: [passwordProofRule],
+	password: [newPasswordRule],
+});
 
 export const accountRequestContracts: Readonly<
 	Record<AccountRequest, Pick<FormRequestClass, 'schema'>>
@@ -115,7 +141,22 @@ export const accountRequestContracts: Readonly<
 	credentialsBearer: BearerCredentialRequest,
 	// Reset checks the shared policy after admission and records denied attempts in the workflow.
 	resetPassword: ResetPasswordRequest,
+	changeName: AccountNameRequest,
+	changeEmail: ChangeEmailRequest,
+	changePassword: ChangePasswordRequest,
 });
+
+export function parseAccountName(payload: unknown) {
+	return new AccountNameRequest().validatePayload(payload);
+}
+
+export function parseChangeEmail(payload: unknown) {
+	return new ChangeEmailRequest().validatePayload(payload);
+}
+
+export function parseChangePassword(payload: unknown) {
+	return new ChangePasswordRequest().validatePayload(payload);
+}
 
 export function parseLoginCredentials(payload: unknown) {
 	const body = new LoginCredentialsRequest().validatePayload(payload);
@@ -353,18 +394,6 @@ export async function completeAccountToken<Ports, Claim>(
 	});
 }
 
-/** A stored address, or null when there is none or the running keys cannot read it. */
-export function readStoredAddress(
-	reveal: (stored: string) => string,
-	stored: string | null | undefined,
-): string | null {
-	try {
-		return stored ? reveal(stored) : null;
-	} catch {
-		return null;
-	}
-}
-
 export async function prepareAccountMail<Ports>(
 	ports: Ports,
 	message: {
@@ -566,7 +595,7 @@ export function createPasswordResetDispatcher(
  */
 export async function requestAccountMail<Ports>(
 	request: Request,
-	target: string | { id: number | string; authVersion: number },
+	target: string | { id: number; authVersion: number },
 	options: {
 		admit: (request: Request, email: string) => Promise<Response | undefined>;
 		lookup: (email: string) => Promise<{ id: number } | null>;
@@ -594,7 +623,7 @@ export async function requestAccountMail<Ports>(
 
 		id = candidate.id;
 	} else {
-		id = Number(target.id);
+		id = target.id;
 	}
 
 	return options.lock(id, async (account, child) => {

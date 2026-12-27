@@ -190,7 +190,7 @@ test('doctor reports every check ok, or why it is not, without messages or crede
 		{
 			name: 'migrations',
 			status: 'warning',
-			reason: '1 migration(s) are pending, changed or missing.',
+			reason: '1 migration(s) are pending or missing.',
 		},
 		{
 			name: 'storage',

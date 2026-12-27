@@ -112,12 +112,6 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 
 		const rows = await migrations.status(environment);
 
-		if (rows.some(({ status }) => status === 'changed')) {
-			throw new Error(
-				'Applied migrations have changed. Run migrate:status to see the affected files.',
-			);
-		}
-
 		const pending = rows.filter(({ status }) => status === 'pending');
 
 		console.log(

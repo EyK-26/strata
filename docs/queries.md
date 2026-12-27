@@ -30,7 +30,8 @@ A controller queries the same way, without `withDatabase`. With workspaces, a co
 | Method                                               | Meaning                                                               |
 | ---------------------------------------------------- | --------------------------------------------------------------------- |
 | `where({ a: 1, b: 2 })`, `orWhere(...)`              | Equality, joined with AND.                                            |
-| `where((q) => q.where(...).orWhere(...))`            | A group in parentheses.                                               |
+| `where((q) => q.where(...).orWhere(...))`            | A group in parentheses. It takes every filter below except the last.  |
+| `whereHas('messages', ...)`, `whereDoesntHave`       | Rows by their [related records](models.md#search-over-a-relation).    |
 | `whereNull`, `whereNotNull`, `whereIn`, `whereNotIn` | Null and list tests.                                                  |
 | `when(value, (q, value) => ...)`                     | Adds a filter only if `value` is truthy.                              |
 | `whereFullText(['name'], text)`, `orWhereFullText`   | PostgreSQL text search. Index the same columns with `table.fullText`. |

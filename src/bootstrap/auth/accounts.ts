@@ -110,7 +110,6 @@ type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification'> &
 		 */
 		readonly encryptEmail?: boolean;
 		readonly workspaceGrants?: WorkspaceGrants;
-		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 		/** HTTP Authorization scheme for opaque API tokens; defaults to Bearer. */
 		readonly apiTokenScheme?: string;
 	};
@@ -443,7 +442,8 @@ export function createAccountServices(
 				id: user.id,
 				// The session reads the row with SQL, so the address is in its stored form, and a
 				// row without a name falls back to it.
-				name: user.name === user.email ? store.revealEmail(user.email) : user.name,
+				name:
+					user.name === user.email ? store.revealEmail(user.email) : store.revealName(user.name),
 				email: store.revealEmail(user.email),
 				authVersion: user.auth_version,
 				isActive: user.is_active,

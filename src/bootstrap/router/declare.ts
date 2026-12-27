@@ -48,7 +48,7 @@ type Verb<Lead extends unknown[] = [], Verbs extends string = string> = <
 		...Lead,
 		path: Path,
 		handler: Handler<RouteContext<Path, NoInfer<Options>>, Name>,
-		options?: Options & Exact<Options, RouteOptions> & RouteOptions & OutputFits<NoInfer<Options>>,
+		options?: Options & Exact<Options, RouteOptions> & RouteOptions,
 	]
 ) => RouteDeclaration<Path, NoInfer<Name>, Options, Verbs>;
 

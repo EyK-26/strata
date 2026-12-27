@@ -287,7 +287,7 @@ import { createWorkTracker, WorkValidationError, WorkNotFoundError, type WorkPub
 import { readWorkFields } from "../requests/WorkRequest.ts";
 
 function identity(context:Context){
-  return {tenantId:context.tenant.id,userId:Number(context.user.id)};
+  return {tenantId:context.tenant.id,userId:context.user.id};
 }
 
 async function mutate(input:Record<string,unknown>,context:Context,publisher:WorkPublisher){

@@ -3,7 +3,7 @@ import type { Model } from './model';
 import type { AuthoredModelClass } from './modelAuthoring';
 import type { ModelAttributes } from './modelQuery';
 import type { AnyRelationQuery, RelatedRecord } from './relations/shared';
-import type { ModelWhere } from './types';
+import type { ModelWhere, ModelWriteValues } from './types';
 
 type DeclaredRelationMethod<TModel> = {
 	[K in Exclude<keyof TModel, keyof Model<object, never>> & string]: TModel[K] extends () => {
@@ -54,11 +54,11 @@ type ModelRelation<Q extends RelationQueryShape, M extends object> = Omit<
 	[P in keyof Q as P extends BuilderMethod | ModelMethod ? P : never]: P extends 'where'
 		? (where: ModelWhere<ModelAttributes<M>>) => ModelRelation<Q, M>
 		: P extends 'create'
-			? (values?: Partial<ModelAttributes<M>>) => Promise<M>
+			? (values?: ModelWriteValues<ModelAttributes<M>>) => Promise<M>
 			: P extends 'createMany'
-				? (values: readonly Partial<ModelAttributes<M>>[]) => Promise<M[]>
+				? (values: readonly ModelWriteValues<ModelAttributes<M>>[]) => Promise<M[]>
 				: P extends 'save'
-					? (model: M | Partial<ModelAttributes<M>>) => Promise<M>
+					? (model: M | ModelWriteValues<ModelAttributes<M>>) => Promise<M>
 					: Q[P] extends (...args: infer A) => infer R
 						? P extends BuilderMethod
 							? (...args: A) => ModelRelation<Q, M>

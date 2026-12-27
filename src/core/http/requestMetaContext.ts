@@ -21,8 +21,6 @@ type RequestMeta = {
 	forwardedHostTrusted?: boolean;
 	userAgent: string | null;
 	request?: Request;
-	/** The web transport is enforcing the selected route's body limit. */
-	transportBodyLimitEnforced?: boolean;
 	/** The transport owns the final access entry when it can answer before application work settles. */
 	transport?: {
 		status?: 413 | 499 | 504;
@@ -50,8 +48,8 @@ type RequestMeta = {
 			effectiveRole: OrganizationMemberRole | null;
 		};
 		expiredSession?: { readonly name: string; readonly expiredHeader: string };
-		/** The route needs sign-in, so its answer is private unless it says otherwise. */
-		signInRequired?: boolean;
+		/** The route needs sign-in or was sent a token, so its answer is private unless it says otherwise. */
+		privateResponse?: boolean;
 		/** Replaces the page policy of the response that set it. */
 		contentSecurityPolicy?: string;
 	};

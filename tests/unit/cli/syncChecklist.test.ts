@@ -250,7 +250,7 @@ test('the account a row belongs to is exposed as output alone', async () => {
 
 		for (const file of ['GadgetController', 'GadgetWebController']) {
 			expect(lines).toContain(
-				`src/http/controllers/${file}.ts, in store, which takes user beside input, in the second argument of create():\n    user_id: Number(user.id),`,
+				`src/http/controllers/${file}.ts, in store, which takes user beside input, in the second argument of create():\n    user_id: user.id,`,
 			);
 		}
 
@@ -262,7 +262,7 @@ test('the account a row belongs to is exposed as output alone', async () => {
 			root,
 		).join('\n');
 
-		expect(nullable).toContain('user_id: Number(user.id),');
+		expect(nullable).toContain('user_id: user.id,');
 		expect(nullable).not.toContain('GadgetWebController');
 
 		// Without its foreign key the column names no account.

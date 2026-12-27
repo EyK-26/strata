@@ -6,7 +6,11 @@ import { describe, expect, test } from 'bun:test';
 
 import type { AppModule } from '#bootstrap/contracts';
 import { discover } from '#bootstrap/discovery';
-import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
+import {
+	ADMIN_ABILITIES,
+	MEMBER_ABILITIES,
+	resolveAbilitiesForRole,
+} from '#core/auth/abilityCatalog';
 import { defineModel, field } from '#core/database/model';
 
 import {
@@ -106,16 +110,8 @@ describe('module models', () => {
 });
 
 describe('module abilities', () => {
-	test('without module abilities, the application resolver is kept and not called', () => {
-		let calls = 0;
-
-		const application = (role: string) => {
-			calls++;
-
-			return resolveAbilitiesForRole(role);
-		};
-
-		const grants = composeModuleAbilities([{ name: 'a' }], application, 'rls');
+	test('without module abilities, the catalog is the resolver', () => {
+		const grants = composeModuleAbilities([{ name: 'a' }], 'rls');
 
 		expect(grants).toEqual({
 			admin: [],
@@ -123,16 +119,14 @@ describe('module abilities', () => {
 			workspace: { admin: [], owner: [] },
 			adminByModule: [],
 		});
-		expect(withModuleAbilities(application, grants)).toBe(application);
-		expect(calls).toBe(0);
+		expect(withModuleAbilities(grants)).toBe(resolveAbilitiesForRole);
 	});
 
 	test("give members the application's resource() abilities that nobody else declares", () => {
 		const grants = composeModuleAbilities(
 			[{ name: 'a', abilities: { admin: ['notes:delete'] } }],
-			(role) => (role === 'member' ? ['notes:view'] : []),
 			'none',
-			['notes:list', 'notes:list', 'notes:view', 'notes:delete'],
+			['notes:list', 'notes:list', 'profile:read', 'notes:delete'],
 		);
 
 		expect(grants.member).toEqual(['notes:list']);
@@ -146,26 +140,23 @@ describe('module abilities', () => {
 			{ member: ['notes:list'], workspace: { admin: ['notes:list'] } },
 			{ workspace: { admin: ['notes:list'], owner: ['notes:list'] } },
 		]) {
-			expect(() =>
-				composeModuleAbilities([{ name: 'a', abilities }], resolveAbilitiesForRole, 'rls'),
-			).toThrow('Ability "notes:list" is listed twice by module "a".');
+			expect(() => composeModuleAbilities([{ name: 'a', abilities }], 'rls')).toThrow(
+				'Ability "notes:list" is listed twice by module "a".',
+			);
 		}
 	});
 
-	test('refuse an ability a custom application resolver already grants', () => {
-		const application = (role: string) =>
-			role === 'admin' ? ['reports:export'] : role === 'member' ? ['reports:view'] : [];
-
+	test('refuse an ability the framework already grants', () => {
 		for (const [ability, abilities] of [
-			['reports:export', { admin: ['reports:export'] }],
-			['reports:view', { admin: ['reports:view'] }],
-			['reports:view', { workspace: { admin: ['reports:view'] } }],
-			['reports:export', { workspace: { owner: ['reports:export'] } }],
+			['audit:read', { admin: ['audit:read'] }],
+			['billing:read', { member: ['billing:read'] }],
+			['billing:read', { workspace: { admin: ['billing:read'] } }],
+			['audit:export', { workspace: { owner: ['audit:export'] } }],
 		] as const) {
 			const modules: AppModule[] = [{ name: 'reports', abilities }];
 
-			expect(() => composeModuleAbilities(modules, application, 'rls')).toThrow(
-				`Ability "${ability}" of module "reports" is already granted by the application's role abilities`,
+			expect(() => composeModuleAbilities(modules, 'rls')).toThrow(
+				`Ability "${ability}" of module "reports" is already granted by the framework; remove it from the module.`,
 			);
 		}
 	});
@@ -176,15 +167,14 @@ describe('module abilities', () => {
 				{ name: 'a', abilities: { member: ['a:list'], admin: ['a:delete'] } },
 				{ name: 'b', abilities: { member: ['b:list'] } },
 			],
-			() => [],
 			'none',
 		);
 
-		const resolve = withModuleAbilities((role) => [`${role}:own`], grants);
+		const resolve = withModuleAbilities(grants);
 
-		expect(resolve('member')).toEqual(['member:own', 'a:list', 'b:list']);
-		expect(resolve('admin')).toEqual(['admin:own', 'a:list', 'b:list', 'a:delete']);
-		expect(resolve('guest')).toEqual(['guest:own']);
+		expect(resolve('member')).toEqual([...MEMBER_ABILITIES, 'a:list', 'b:list']);
+		expect(resolve('admin')).toEqual([...ADMIN_ABILITIES, 'a:list', 'b:list', 'a:delete']);
+		expect(resolve('guest')).toEqual([]);
 		expect(Object.isFrozen(grants.admin) && Object.isFrozen(grants.member)).toBe(true);
 	});
 });
@@ -196,7 +186,6 @@ describe('module workspace abilities', () => {
 				{ name: 'a', abilities: { member: ['a:list'], workspace: { admin: ['a:delete'] } } },
 				{ name: 'b', abilities: { workspace: { owner: ['b:transfer'], admin: ['b:archive'] } } },
 			],
-			() => [],
 			'rls',
 		);
 
@@ -209,10 +198,10 @@ describe('module workspace abilities', () => {
 			true,
 		);
 
-		const resolve = withModuleAbilities(() => [], grants);
+		const resolve = withModuleAbilities(grants);
 
-		expect(resolve('member')).toEqual(['a:list']);
-		expect(resolve('admin')).toEqual(['a:list']);
+		expect(resolve('member')).toEqual([...MEMBER_ABILITIES, 'a:list']);
+		expect(resolve('admin')).toEqual([...ADMIN_ABILITIES, 'a:list']);
 	});
 
 	test('refuse an ability two modules declare, one for a workspace role', () => {
@@ -222,7 +211,6 @@ describe('module workspace abilities', () => {
 					{ name: 'a', abilities: { member: ['shared:list'] } },
 					{ name: 'b', abilities: { workspace: { admin: ['shared:list'] } } },
 				],
-				() => [],
 				'rls',
 			),
 		).toThrow(
@@ -233,7 +221,7 @@ describe('module workspace abilities', () => {
 	test('are refused in an application without workspaces, even when empty', () => {
 		for (const workspace of [{ admin: ['a:delete'] }, { owner: [] }, {}]) {
 			expect(() =>
-				composeModuleAbilities([{ name: 'a', abilities: { workspace } }], () => [], 'none'),
+				composeModuleAbilities([{ name: 'a', abilities: { workspace } }], 'none'),
 			).toThrow(
 				'Module "a" grants workspace abilities, but the application\'s tenancy is none; workspace roles exist only in RLS applications.',
 			);
@@ -241,8 +229,7 @@ describe('module workspace abilities', () => {
 
 		// The account-role grants of the same application are unaffected.
 		expect(
-			composeModuleAbilities([{ name: 'a', abilities: { admin: ['a:delete'] } }], () => [], 'none')
-				.admin,
+			composeModuleAbilities([{ name: 'a', abilities: { admin: ['a:delete'] } }], 'none').admin,
 		).toEqual(['a:delete']);
 	});
 });
@@ -256,7 +243,6 @@ describe('module platform admin grants', () => {
 				{ name: 'c', abilities: { workspace: { admin: ['c:archive'] } } },
 				{ name: 'd', abilities: { admin: ['d:export'] } },
 			],
-			() => [],
 			'rls',
 		);
 

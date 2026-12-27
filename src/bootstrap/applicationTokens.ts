@@ -3,16 +3,16 @@ import { createServiceToken } from '#core/contracts/token';
 import type { ModuleServices } from './contracts';
 import type { BillingService } from './integrations/billingService';
 import type { UrlFor } from './router/types';
-import type { SignedLinks } from './signedLinks';
+import type { LinkSettings } from './signedLinks';
 import type { WorkspaceService } from './workspaceService';
 
 export const OUTBOX_TOKEN = createServiceToken<ModuleServices['outbox']>('application.outbox');
 
-/** `url()` outside a request: resolve it in a job, a listener or a mailer. */
+/** The path of a named route, what a handler's `url` gives; `services.url` adds the origin. */
 export const URL_TOKEN = createServiceToken<UrlFor>('application.url');
 
-/** What `signedUrl()` signs with and where its links lead. */
-export const SIGNED_LINKS_TOKEN = createServiceToken<SignedLinks>('application.signed-links');
+/** Where `url()` and `signedUrl()` links lead, and what signs the latter. */
+export const LINKS_TOKEN = createServiceToken<LinkSettings>('application.links');
 
 /** `services.workspaces`. */
 export const WORKSPACES_TOKEN = createServiceToken<WorkspaceService>('application.workspaces');

@@ -351,7 +351,9 @@ export function currentModelSession(): Session {
 	const identity = session && sessionIdentities.get(session);
 
 	if (!session || !identity) {
-		throw new Error('Queries require an active model scope. Use DB.run(database, work).');
+		throw new Error(
+			'Queries require an active model scope: this query ran outside a request, job or command, for example in a response body that is still streaming.',
+		);
 	}
 
 	identity.assertActive();

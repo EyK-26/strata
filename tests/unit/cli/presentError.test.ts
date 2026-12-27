@@ -72,6 +72,11 @@ test.each([
 
 	expect(text).toContain('The database schema is behind the application: ');
 	expect(text).toContain('`bun strata migrate`');
+
+	// A migration that fails this way is wrong itself.
+	for (const command of ['migrate', 'migrate:rollback']) {
+		expect(present(postgres(errno, message), command)).not.toContain('schema is behind');
+	}
 });
 
 test('refused connections and credentials say which service', () => {

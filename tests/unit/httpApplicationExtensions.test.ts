@@ -8,7 +8,7 @@ import type {
 import { createInProcessHandler } from '#bootstrap/web/server';
 import type { AuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/guard';
-import { Policy, PolicyGate, recordPolicy } from '#core/auth/policy';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import type { SelectedSession } from '#core/contracts/persistence';
 import { ForbiddenError, ValidationError } from '#core/errors/http';
 import type { RouteRequest } from '#core/http/route';
@@ -169,7 +169,7 @@ test('a custom record action is awaited with the model and its selected database
 
 			return id < 3 ? { id } : null;
 		},
-		recordPolicy(TaskPolicy, 'complete'),
+		{ resource: 'tasks', action: 'complete' },
 		(_request: RouteRequest<{ id: string }>, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 			handled++;
@@ -186,7 +186,7 @@ test('a custom record action is awaited with the model and its selected database
 
 			return key === 'blue-001' ? { id: 1 } : key === 'hidden' ? { id: 2 } : null;
 		},
-		recordPolicy(TaskPolicy, 'complete'),
+		{ resource: 'tasks', action: 'complete' },
 		(_request, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 

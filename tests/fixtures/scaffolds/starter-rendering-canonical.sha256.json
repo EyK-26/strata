@@ -8,11 +8,12 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "e1e534fbf5bdbe146a0f4bfc3e4621f1d6b0e9a2af1dc330e7fb5f0f21ee7cd6",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "c087bd2c98eb6667eccdc2e5759bc80588f62193eda3c2dd3abe45be1f203826",
 			"Dockerfile": "de784c3f4b14e878ce8d81541686632848233e515c03b4372068dd21c959b821",
-			"README.md": "3155d5a9fc76a39cb36fb29ede80b35e782674c1954ccbca1d88bff8a48c3425",
+			"README.md": "673ed766b584f34e6603a84ecc399bd06cef1d2a855f88b2be48ee8ae6289a59",
 			"db/ensure-postgres-app-role.sql": "0ae45960c7e6c2f83319f749d718c3ff6e939103cf562253f62905269be55c4c",
-			"docs/API.md": "8cb1ece2e4a576a495acfc65f84b773e33baf52c1c356a48704f8b3bf39f67bb",
+			"docs/API.md": "56a2d9f94a8c2687bff1e705829566e122ba7336ebe4d863f4aa6d75f74031a9",
 			"package.json": "2bb01908142609ce71eb9bc2f61b62200641c232ca4c6905d94338039382a7ed",
 			"src/app.ts": "739e48dc6d186ca3cbe04ccfef1dcda3e82352c75e00dce45b2b05101439d21a",
 			"src/config/auth.ts": "8c4f6117f46c3f3ab286a2dc68588f701f253d0054fd83e95338c12d1fc5be5d",
@@ -23,7 +24,7 @@
 			"src/routes/api.ts": "041bee42c3de9378228e4cae5d194145f1c00b39590ab1792880e0193c04567b",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "5acb20b6198579f04e5f7b9a23a176ff274d8dea33f092e5600f6e2b42a2e143",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -35,16 +36,18 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "8cf3620f079fd0e49c494b0e2667ce79f58ab8e215184a56107cda0691e69efb",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "4e7408e7998e90c063a1d6bce41ede0505f0edc916fc7b55e1d2729f99066cd1",
 			"Dockerfile": "96b17950f97dd6e52d372e109d62c782aba3d40ee9feff982363db89876a0ab5",
-			"README.md": "a58c72a2013e63fec6ddf6dd22d536e384a3a1e46f1fc991b54d3756fcd98754",
+			"README.md": "5299363765fc2cfcbaa9a8e32a826d36bf71fc5def9be56e16c218ffcc227cc0",
 			"db/ensure-postgres-app-role.sql": "0ae45960c7e6c2f83319f749d718c3ff6e939103cf562253f62905269be55c4c",
 			"docker-compose.yml": "01729e562e43198f8816caa17fb9e0d5b4ac417629bbfff8bb58b0fa40d691bb",
 			"package.json": "4c164ecce6691f0f989506f159502d92d8469eeb747bd0a5822fa96bc6f32ce1",
-			"public/assets/site.css": "b8b4e01b73efd25ad73ab26ec647ad304ce0d380e9f226f1ec2472bc5b2101f4",
+			"public/assets/site.css": "3914d9e2809cc981453af70988af47a02c979352ff53ad2636ea354ff7602147",
 			"resources/js/components/auth-form.tsx": "d05f4e89743ba257024e10ddf6028057ae0c7aed0b3c6c199e38b48b86076289",
 			"resources/js/components/field.tsx": "778f27b3506bd6a8236b3b5e5064e7dbb8bf0bf499165bb608570fbe09840231",
-			"resources/js/layout.tsx": "7c70ede1b94ac31e34a65552511eafc62b4873eebe7fc49c473e5f67ff89a6c5",
+			"resources/js/layout.tsx": "ba5a53bf777291d932d13bf7189ff51f37cbedc7084539d1e8224cdfa5919c54",
+			"resources/js/pages/auth/account.tsx": "98a4f26bfca9293647de89fdbb7f922aadcb92d233c4aa461cf265af3ba2319c",
 			"resources/js/pages/auth/confirm-password.tsx": "b584c38481aea8d5e510068c3327e10ae84468e59bb048320258b81160e95b8e",
 			"resources/js/pages/auth/forgot-password.tsx": "f9ff4605ea6bae9ab2de91c1f689f88c5372d46a090705462048db1852224540",
 			"resources/js/pages/auth/login.tsx": "9ffc1a50d09a7b6502489c0c269ae3a5b23da639e54d016e2c613cf05a827798",
@@ -65,7 +68,7 @@
 			"src/routes/web.ts": "049d3c374cf783cb828229b4e56ac117b503c70cbe380cfe3ea59486f8698c6f",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "5d8ac518b9a26a4ee98dbffcdf577534e6fefb47cf90303f6c17e4515464e583",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -91,20 +94,23 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "bd11d1a807a8e02f32262aae6b4ffc70f97db3c6c3519880385e828afd5169c7",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "5428193630bed8fa2181008a260b032c0ab9ab5bfd73ae7d6cef057882c34b83",
 			"Dockerfile": "96b17950f97dd6e52d372e109d62c782aba3d40ee9feff982363db89876a0ab5",
-			"README.md": "c4032ee690877722208d3a2162f03c21ed40dde1e7dee0400273af4afd0a2c1f",
-			"db/ensure-postgres-app-role.sql": "35fe368c010cace0fe5614882bb7c88c5f21edbbf847655fd99e1045e460b771",
+			"README.md": "db593791a5c4ab510e1ef1dd305411a144f4ecd9a3c2b16d0106408ee0b0fcbb",
+			"db/ensure-postgres-app-role.sql": "35986a5a21d243fbfce9fa7879899159b2642b28fef5faca64ce9fa757ae206d",
 			"docker-compose.yml": "01729e562e43198f8816caa17fb9e0d5b4ac417629bbfff8bb58b0fa40d691bb",
 			"package.json": "4c164ecce6691f0f989506f159502d92d8469eeb747bd0a5822fa96bc6f32ce1",
-			"public/assets/site.css": "b8b4e01b73efd25ad73ab26ec647ad304ce0d380e9f226f1ec2472bc5b2101f4",
+			"public/assets/site.css": "3914d9e2809cc981453af70988af47a02c979352ff53ad2636ea354ff7602147",
 			"resources/js/components/auth-form.tsx": "d05f4e89743ba257024e10ddf6028057ae0c7aed0b3c6c199e38b48b86076289",
 			"resources/js/components/field.tsx": "778f27b3506bd6a8236b3b5e5064e7dbb8bf0bf499165bb608570fbe09840231",
-			"resources/js/layout.tsx": "7c70ede1b94ac31e34a65552511eafc62b4873eebe7fc49c473e5f67ff89a6c5",
+			"resources/js/layout.tsx": "ba5a53bf777291d932d13bf7189ff51f37cbedc7084539d1e8224cdfa5919c54",
+			"resources/js/pages/auth/account.tsx": "98a4f26bfca9293647de89fdbb7f922aadcb92d233c4aa461cf265af3ba2319c",
 			"resources/js/pages/auth/confirm-password.tsx": "b584c38481aea8d5e510068c3327e10ae84468e59bb048320258b81160e95b8e",
 			"resources/js/pages/auth/forgot-password.tsx": "f9ff4605ea6bae9ab2de91c1f689f88c5372d46a090705462048db1852224540",
 			"resources/js/pages/auth/invitation.tsx": "8575d6f007072e6f87bd378a37880fe0baa29df82693d29f62e387e6378d3288",
 			"resources/js/pages/auth/login.tsx": "9ffc1a50d09a7b6502489c0c269ae3a5b23da639e54d016e2c613cf05a827798",
+			"resources/js/pages/auth/members.tsx": "85640d75b71d2c2bfe1cc628d136dbe5f23d186b6cd7b97feb737b679653a02e",
 			"resources/js/pages/auth/mfa-challenge.tsx": "7f5fb816c1ce8279a6ad945d0bf2f78de75e6a14837ac61f34b76f2b1e571dd8",
 			"resources/js/pages/auth/mfa-setup.tsx": "89a2d4c4f4ac1eed477679a86059886a7c5ae2eb78c7e710015869756d8c33e7",
 			"resources/js/pages/auth/register.tsx": "cc59005858287aec2fedda6fa17998f450762020ec1e79bcf5efcebc728099d4",
@@ -125,7 +131,7 @@
 			"src/routes/web.ts": "049d3c374cf783cb828229b4e56ac117b503c70cbe380cfe3ea59486f8698c6f",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "5d8ac518b9a26a4ee98dbffcdf577534e6fefb47cf90303f6c17e4515464e583",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -137,15 +143,17 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "11ab2d860790117799eff797797c8a33a25d74b09bfce1545ccec4e4acdcfb66",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "282a905bd4b2fc0dda6d5e32a0e4ecc8007ef63b7dbc06af729ccf1212e7e0ce",
 			"Dockerfile": "96b17950f97dd6e52d372e109d62c782aba3d40ee9feff982363db89876a0ab5",
-			"README.md": "d1f97e4a7a5fdfe0733186afe4e09d5a53ab182ce48425b0cb94e88256a0f933",
+			"README.md": "a2ceaefbc5af3a2d2213bec5e01407ddd924a51e1b4760d09d2e06756107f17f",
 			"db/ensure-postgres-app-role.sql": "0ae45960c7e6c2f83319f749d718c3ff6e939103cf562253f62905269be55c4c",
 			"package.json": "2e101ac2b7a405d820fed575415860cb4175e7fa6db328e05fb076804b156412",
-			"public/assets/site.css": "b8b4e01b73efd25ad73ab26ec647ad304ce0d380e9f226f1ec2472bc5b2101f4",
+			"public/assets/site.css": "3914d9e2809cc981453af70988af47a02c979352ff53ad2636ea354ff7602147",
 			"resources/js/components/auth-form.tsx": "d05f4e89743ba257024e10ddf6028057ae0c7aed0b3c6c199e38b48b86076289",
 			"resources/js/components/field.tsx": "778f27b3506bd6a8236b3b5e5064e7dbb8bf0bf499165bb608570fbe09840231",
-			"resources/js/layout.tsx": "7c70ede1b94ac31e34a65552511eafc62b4873eebe7fc49c473e5f67ff89a6c5",
+			"resources/js/layout.tsx": "ba5a53bf777291d932d13bf7189ff51f37cbedc7084539d1e8224cdfa5919c54",
+			"resources/js/pages/auth/account.tsx": "98a4f26bfca9293647de89fdbb7f922aadcb92d233c4aa461cf265af3ba2319c",
 			"resources/js/pages/auth/confirm-password.tsx": "b584c38481aea8d5e510068c3327e10ae84468e59bb048320258b81160e95b8e",
 			"resources/js/pages/auth/forgot-password.tsx": "f9ff4605ea6bae9ab2de91c1f689f88c5372d46a090705462048db1852224540",
 			"resources/js/pages/auth/login.tsx": "9ffc1a50d09a7b6502489c0c269ae3a5b23da639e54d016e2c613cf05a827798",
@@ -166,7 +174,7 @@
 			"src/routes/web.ts": "049d3c374cf783cb828229b4e56ac117b503c70cbe380cfe3ea59486f8698c6f",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "654bdf72d9887cdd6b1a56c65a2ed0b4429557b5b86d18154c5a253a63e45f1d",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -186,12 +194,13 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "17be80a6e3f0d7da65714a652c3e7d70cd54e97e02635801381766d5d65f24b3",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "631cfa2583d02ca5ac16c09fa854ace4e17c0d22d33154c4079b74c22fb124bd",
 			"Dockerfile": "de784c3f4b14e878ce8d81541686632848233e515c03b4372068dd21c959b821",
-			"README.md": "8495eed4ad93dd4e649bb269bc9a105469682f62c9504aa652af16420446b6b3",
-			"db/ensure-postgres-app-role.sql": "35fe368c010cace0fe5614882bb7c88c5f21edbbf847655fd99e1045e460b771",
+			"README.md": "a73cfee78f0831ce07d6ad2166cf906287b7d0abccb329c1aa15ff1168770e73",
+			"db/ensure-postgres-app-role.sql": "35986a5a21d243fbfce9fa7879899159b2642b28fef5faca64ce9fa757ae206d",
 			"docker-compose.yml": "6fc412cfb711517a3c71bf3a92d27bf89a94a0b3b059491c87f833152ba480c0",
-			"docs/API.md": "ba6b0740ffa4cdfb278e39d9e332d7cbdc022da5cf9e501693d61d548b78b250",
+			"docs/API.md": "4337aa0ff873461764acedcbf4347d0056ac38a3a22b7f16bb86ebd9370bf994",
 			"package.json": "785fd5766cac44f2a7dff73e5759a32538984b63387a6a96c603eec7aa8302b2",
 			"src/app.ts": "2d4ae731aebd6d97bdedecd293b6312cfeb68dc7f46ddc18e537736508756b85",
 			"src/config/auth.ts": "8c4f6117f46c3f3ab286a2dc68588f701f253d0054fd83e95338c12d1fc5be5d",
@@ -203,7 +212,7 @@
 			"src/routes/api.ts": "041bee42c3de9378228e4cae5d194145f1c00b39590ab1792880e0193c04567b",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "f3f5c12e0ad8790c28f5403db0ed2e9a4d9c771c37abc3fa50193d4e32b387ba",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -222,11 +231,12 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "741d3564b97f3bf714926005933f0a3b10c89a84d88d6d0643f72767d1c79748",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "d85e4b1327c3f5dc1b4d278fdf5149c8a396acdcde62ac5890ba8662a5962bc1",
 			"Dockerfile": "de784c3f4b14e878ce8d81541686632848233e515c03b4372068dd21c959b821",
-			"README.md": "dc79e25b4696b23dff5d8c4d02edb910773cd57fe0e9938a3ac924e38f15a011",
-			"db/ensure-postgres-app-role.sql": "35fe368c010cace0fe5614882bb7c88c5f21edbbf847655fd99e1045e460b771",
-			"docs/API.md": "04dff142469d8d3f60fd44a2eb56edf2ee93e4d39adc842e7936ecd49037a548",
+			"README.md": "d7a3fcb7507874a585dbe292eb5143b27b4cba24dffb625209b683d20fc4b13c",
+			"db/ensure-postgres-app-role.sql": "35986a5a21d243fbfce9fa7879899159b2642b28fef5faca64ce9fa757ae206d",
+			"docs/API.md": "47617985bcdf7812aea71258c3f3a36f77c00ed5de4ef504e02ef86496be99ae",
 			"package.json": "2bb01908142609ce71eb9bc2f61b62200641c232ca4c6905d94338039382a7ed",
 			"src/app.ts": "cf15e0bcc7b0a5eeb05f83a7f377d429db115f7fb7b8c7a250df31046c9b86b3",
 			"src/config/auth.ts": "b46df187fabb3be1a0c431b437dc3622252c424156b831bcdf723dbc03a4a387",
@@ -238,7 +248,7 @@
 			"src/routes/api.ts": "041bee42c3de9378228e4cae5d194145f1c00b39590ab1792880e0193c04567b",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "5acb20b6198579f04e5f7b9a23a176ff274d8dea33f092e5600f6e2b42a2e143",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -250,15 +260,17 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "8b8fa68657e3fdce7d4ac2e254de7e4910bf5ceb887a1b0685f265a5d2a652c8",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "9786d65d28f28bec75cec31adaabe534fe448ceeadb6d3f3462704aedeebad1c",
 			"Dockerfile": "96b17950f97dd6e52d372e109d62c782aba3d40ee9feff982363db89876a0ab5",
-			"README.md": "6b391e3780ee0cca83ce5589a5ff9c07e1e19d04e32198a9179d1a2c781d3518",
+			"README.md": "0ba61d828557c0e17efc8687b4258d7ca82383c0c6ceae32224ee69cc1e21394",
 			"db/ensure-postgres-app-role.sql": "0ae45960c7e6c2f83319f749d718c3ff6e939103cf562253f62905269be55c4c",
 			"package.json": "2e101ac2b7a405d820fed575415860cb4175e7fa6db328e05fb076804b156412",
-			"public/assets/site.css": "b8b4e01b73efd25ad73ab26ec647ad304ce0d380e9f226f1ec2472bc5b2101f4",
+			"public/assets/site.css": "3914d9e2809cc981453af70988af47a02c979352ff53ad2636ea354ff7602147",
 			"resources/js/components/auth-form.tsx": "d05f4e89743ba257024e10ddf6028057ae0c7aed0b3c6c199e38b48b86076289",
 			"resources/js/components/field.tsx": "778f27b3506bd6a8236b3b5e5064e7dbb8bf0bf499165bb608570fbe09840231",
-			"resources/js/layout.tsx": "7c70ede1b94ac31e34a65552511eafc62b4873eebe7fc49c473e5f67ff89a6c5",
+			"resources/js/layout.tsx": "ba5a53bf777291d932d13bf7189ff51f37cbedc7084539d1e8224cdfa5919c54",
+			"resources/js/pages/auth/account.tsx": "98a4f26bfca9293647de89fdbb7f922aadcb92d233c4aa461cf265af3ba2319c",
 			"resources/js/pages/auth/confirm-password.tsx": "b584c38481aea8d5e510068c3327e10ae84468e59bb048320258b81160e95b8e",
 			"resources/js/pages/auth/forgot-password.tsx": "f9ff4605ea6bae9ab2de91c1f689f88c5372d46a090705462048db1852224540",
 			"resources/js/pages/auth/login.tsx": "9ffc1a50d09a7b6502489c0c269ae3a5b23da639e54d016e2c613cf05a827798",
@@ -279,7 +291,7 @@
 			"src/routes/web.ts": "049d3c374cf783cb828229b4e56ac117b503c70cbe380cfe3ea59486f8698c6f",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "654bdf72d9887cdd6b1a56c65a2ed0b4429557b5b86d18154c5a253a63e45f1d",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	},
 	{
@@ -298,20 +310,23 @@
 			".editorconfig": "a6b98ea7cb6d61ed8d430dd0dffa46c87012b5cf859d4ce7207898954951fdcd",
 			".env.example": "3aec1e27e67de82a2cf23651b5974a61dcd3223e016bce81c1a1f29490240403",
 			".gitignore": "2290a36b37ff24fc3b251fba375640244ed9a7b28c8513e1813879795a46fe90",
+			".prettierignore": "3a72d3b4a6e99e69a9c81270108976ebf1ff14107586f896c10947145bfc4315",
 			"AGENTS.md": "e395739e207087bbe8566ad2ac78cb370e7dbde3c7530f3accf01c85dc654156",
 			"Dockerfile": "96b17950f97dd6e52d372e109d62c782aba3d40ee9feff982363db89876a0ab5",
-			"README.md": "2b6ad4dd7b1d7762f7a0fe159be5eecb3b0f9c8310c9658edd55e67314fdb301",
-			"db/ensure-postgres-app-role.sql": "35fe368c010cace0fe5614882bb7c88c5f21edbbf847655fd99e1045e460b771",
+			"README.md": "36c9237a06268ecf6aec6711a3ba86c0dae57cfab3140be614a6863fcfc28b0f",
+			"db/ensure-postgres-app-role.sql": "35986a5a21d243fbfce9fa7879899159b2642b28fef5faca64ce9fa757ae206d",
 			"docker-compose.yml": "ff42660606445d3dc4a2de439b7fede5b885fbe9b5aa18f2a4844534e5746b16",
 			"package.json": "2e101ac2b7a405d820fed575415860cb4175e7fa6db328e05fb076804b156412",
-			"public/assets/site.css": "b8b4e01b73efd25ad73ab26ec647ad304ce0d380e9f226f1ec2472bc5b2101f4",
+			"public/assets/site.css": "3914d9e2809cc981453af70988af47a02c979352ff53ad2636ea354ff7602147",
 			"resources/js/components/auth-form.tsx": "d05f4e89743ba257024e10ddf6028057ae0c7aed0b3c6c199e38b48b86076289",
 			"resources/js/components/field.tsx": "778f27b3506bd6a8236b3b5e5064e7dbb8bf0bf499165bb608570fbe09840231",
-			"resources/js/layout.tsx": "7c70ede1b94ac31e34a65552511eafc62b4873eebe7fc49c473e5f67ff89a6c5",
+			"resources/js/layout.tsx": "ba5a53bf777291d932d13bf7189ff51f37cbedc7084539d1e8224cdfa5919c54",
+			"resources/js/pages/auth/account.tsx": "98a4f26bfca9293647de89fdbb7f922aadcb92d233c4aa461cf265af3ba2319c",
 			"resources/js/pages/auth/confirm-password.tsx": "b584c38481aea8d5e510068c3327e10ae84468e59bb048320258b81160e95b8e",
 			"resources/js/pages/auth/forgot-password.tsx": "f9ff4605ea6bae9ab2de91c1f689f88c5372d46a090705462048db1852224540",
 			"resources/js/pages/auth/invitation.tsx": "8575d6f007072e6f87bd378a37880fe0baa29df82693d29f62e387e6378d3288",
 			"resources/js/pages/auth/login.tsx": "9ffc1a50d09a7b6502489c0c269ae3a5b23da639e54d016e2c613cf05a827798",
+			"resources/js/pages/auth/members.tsx": "85640d75b71d2c2bfe1cc628d136dbe5f23d186b6cd7b97feb737b679653a02e",
 			"resources/js/pages/auth/mfa-challenge.tsx": "7f5fb816c1ce8279a6ad945d0bf2f78de75e6a14837ac61f34b76f2b1e571dd8",
 			"resources/js/pages/auth/mfa-setup.tsx": "89a2d4c4f4ac1eed477679a86059886a7c5ae2eb78c7e710015869756d8c33e7",
 			"resources/js/pages/auth/register.tsx": "cc59005858287aec2fedda6fa17998f450762020ec1e79bcf5efcebc728099d4",
@@ -330,7 +345,7 @@
 			"src/routes/web.ts": "049d3c374cf783cb828229b4e56ac117b503c70cbe380cfe3ea59486f8698c6f",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
 			"tests/http.test.ts": "5146280cc37cad2291481d6a9bf243414118163ccfb082c1ca37f9d6e18b859b",
-			"tsconfig.json": "13fe5df8743e9526310008b9b9c05a3aeaa82d87ae3fb97905a2c698d6656268"
+			"tsconfig.json": "df721ccf9a635967f690f48b068a6b97bba734a6f3b4c957545fee135152233e"
 		}
 	}
 ]

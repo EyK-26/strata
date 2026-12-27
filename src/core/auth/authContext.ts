@@ -2,8 +2,9 @@ import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
 type CredentialSource = 'session' | 'bearer' | 'basic' | 'guest' | null;
 
-type AuthUser<TId extends number | string = number | string> = {
-	id: TId;
+type AuthUser = {
+	/** The account id: a positive safe integer. Any other identity is refused at sign-in. */
+	id: number;
 	readonly name?: string;
 	readonly email?: string;
 	/** Absent for a signed-in user with no membership of the request's workspace. */

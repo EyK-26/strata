@@ -8,6 +8,7 @@ import {
 	changedAttributes,
 	dehydrateValue,
 	filterMassAssignable,
+	hydrateDates,
 	hydrateValue,
 	snapshotAttributes,
 } from './modelAttributes.ts';
@@ -95,7 +96,7 @@ import type { DatabaseSession, TransactionOptions, TransactionSession } from './
 import type { TableDefinition } from './table';
 import type { TableQuery } from './tableQuery.ts';
 import { runTransactionAttempts } from './transactionAttempts.ts';
-import type { QueryJsonValue, QueryOptions } from './types.ts';
+import type { ModelWriteValues, QueryJsonValue, QueryOptions } from './types.ts';
 
 /*
  * Model owns instance state (private fields) and its mutation/snapshot discipline. Facade,
@@ -597,7 +598,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return saveModel(this, this.#port(), targetId);
 	}
 
-	update(changes: Partial<TEntity>): Promise<this> {
+	update(changes: ModelWriteValues<TEntity>): Promise<this> {
 		return this.#mutateSnapshot(changes, (attributes, id, snapshot) => {
 			getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
 			const ModelClass = modelFacade(this);
@@ -605,7 +606,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			const assignable = filterMassAssignable(ModelClass.$fillable, ModelClass.$guarded, snapshot);
 
 			this.#attributes = attributes;
-			Object.assign(this.#attributes, assignable);
+			Object.assign(this.#attributes, hydrateDates(assignable, ModelClass.$casts));
 
 			return this.#save(id);
 		});
@@ -1155,14 +1156,13 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return this;
 	}
 
-	fill(values: Partial<TEntity>): this {
+	fill(values: ModelWriteValues<TEntity>): this {
 		getBindingPorts(this.#follow()).assertEditable(this);
 		const facade = modelFacade(this);
 
-		Object.assign(
-			this.#attributes,
-			filterMassAssignable(facade.$fillable, facade.$guarded, values),
-		);
+		const accepted = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+
+		Object.assign(this.#attributes, hydrateDates(accepted, facade.$casts));
 
 		return this;
 	}

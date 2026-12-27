@@ -1,4 +1,3 @@
-import { Policy, routePolicy } from '#core/auth/policy';
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { withErrorHandling } from '#core/http/response';
 import type { RouteRequest } from '#core/http/route';
@@ -41,26 +40,6 @@ export function routeHandlerContracts(request: ItemRequest, plain: Request): voi
 
 	// @ts-expect-error Composition cannot erase required route parameters.
 	composed(plain);
-}
-
-class InvoicePolicy extends Policy {
-	approveAll(user: { id: number } | null): boolean {
-		return user !== null;
-	}
-
-	approve(user: { id: number } | null, invoice: { id: number }): boolean {
-		return user !== null && invoice.id > 0;
-	}
-}
-
-/** Route policies decide without a record: list and create, or an app's own record-less action. */
-export function routePolicyContracts() {
-	routePolicy(InvoicePolicy, 'approveAll');
-	routePolicy(InvoicePolicy, 'viewAny');
-	// @ts-expect-error An app action that needs a record is not a route action.
-	routePolicy(InvoicePolicy, 'approve');
-	// @ts-expect-error The action must exist on the resource's policy.
-	routePolicy(InvoicePolicy, 'archive');
 }
 
 export function routeMapContracts(

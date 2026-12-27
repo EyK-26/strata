@@ -20,6 +20,11 @@ function isAuthUserActive(user: Pick<AuthUser, 'isActive' | 'authVersion'>): boo
 	return user.isActive === true && isValidAuthVersion(user.authVersion);
 }
 
+/** Accounts are numbered from 1; a principal under any other id is not admitted. */
+function isAccountId(id: unknown): id is number {
+	return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
+}
+
 /** A credential epoch is a non-negative safe integer. */
 function isValidAuthVersion(version: unknown): version is number {
 	return typeof version === 'number' && Number.isSafeInteger(version) && version >= 0;
@@ -34,4 +39,4 @@ function matchesAuthVersion(issued: unknown, current: unknown): boolean {
 	return isValidAuthVersion(current) && isValidAuthVersion(issued) && issued === current;
 }
 
-export { isAccountActive, isAuthUserActive, isValidAuthVersion, matchesAuthVersion };
+export { isAccountActive, isAccountId, isAuthUserActive, isValidAuthVersion, matchesAuthVersion };

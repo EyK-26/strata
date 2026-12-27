@@ -21,11 +21,17 @@ class SchemaBuilder {
 		return this;
 	}
 
-	/** Create a tenant-owned table with forced RLS and a tenant-qualified key. */
-	createTenantTable(table: string, callback: BlueprintCallback, tenantColumn = 'tenant_id'): this {
+	/**
+	 * Create a table whose rows belong to a workspace: a `tenant_id` that defaults to the current
+	 * one, forced row-level security and a unique key on `tenant_id` and the primary key.
+	 */
+	createTenantTable(table: string, callback: BlueprintCallback): this {
 		const blueprint = new Blueprint(table, 'create');
 
-		const owner = blueprint.foreignId(tenantColumn).constrained('tenant');
+		const owner = blueprint
+			.foreignId('tenant_id', 'integer')
+			.defaultRaw('app_current_tenant_id()')
+			.constrained('tenant');
 
 		callback(blueprint);
 
@@ -34,7 +40,7 @@ class SchemaBuilder {
 			owner.foreignKey?.referencesTable !== 'tenant' ||
 			owner.foreignKey.referencesColumn !== 'id' ||
 			!blueprint.columns.includes(owner) ||
-			blueprint.columns.filter((column) => column.name === tenantColumn).length !== 1
+			blueprint.columns.filter((column) => column.name === 'tenant_id').length !== 1
 		) {
 			throw new TypeError(
 				'A tenant table requires one non-null tenant identifier referencing tenant.id.',
@@ -49,13 +55,13 @@ class SchemaBuilder {
 			throw new TypeError('A tenant table requires a primary key.');
 		}
 
-		if (!primaryKey.includes(tenantColumn)) {
-			blueprint.unique([tenantColumn, ...primaryKey]);
+		if (!primaryKey.includes('tenant_id')) {
+			blueprint.unique(['tenant_id', ...primaryKey]);
 		}
 
 		const [create, ...indexes] = PostgresGrammar.compile(blueprint);
 
-		const policy = enableTenantRlsSql(table, tenantColumn);
+		const policy = enableTenantRlsSql(table);
 
 		// Run table creation and policy installation as a single PostgreSQL command batch.
 		this.#statements.push(`${create};\n${policy}`, ...indexes);
@@ -76,17 +82,6 @@ class SchemaBuilder {
 		const blueprint = new Blueprint(table, 'drop');
 
 		this.#statements.push(...PostgresGrammar.compile(blueprint));
-
-		return this;
-	}
-
-	/**
-	 * Enable and force row-level security on `table`: its rows are visible and writable only
-	 * where `tenant_id` equals the current tenant. Needs a `tenant_id` column and the
-	 * `app_current_tenant_id()` function of a tenancy application.
-	 */
-	enableTenantRls(table: string, tenantColumn = 'tenant_id'): this {
-		this.#statements.push(enableTenantRlsSql(table, tenantColumn));
 
 		return this;
 	}
@@ -117,13 +112,24 @@ class SchemaBuilder {
 		return this;
 	}
 
+	/** A statement of your own, run in its place among the others. Never put input in it. */
+	raw(sql: string): this {
+		this.#statements.push(sql);
+
+		return this;
+	}
+
 	toSql(): string[] {
 		return [...this.#statements];
 	}
 
+	/**
+	 * Run the collected statements, each of them once. One is taken at a time, so a second call
+	 * made meanwhile does not run ahead of the rest, and a failure leaves those behind it.
+	 */
 	async execute(db: MigrationDatabase): Promise<void> {
-		for (const statement of this.#statements) {
-			await db.unsafe(statement);
+		for (let next = this.#statements.shift(); next !== undefined; next = this.#statements.shift()) {
+			await db.unsafe(next);
 		}
 	}
 }

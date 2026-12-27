@@ -9,6 +9,7 @@ import { followModel, getModelBinding, inspectModelState } from './modelAccess.t
 import {
 	applyCasts,
 	filterMassAssignable,
+	hydrateDates,
 	type LoadedAttributes,
 	type ModelCasts,
 	snapshotAttributes,
@@ -251,7 +252,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		assertWriteData(values);
 		const attributes = filterMassAssignable(this.$fillable, this.$guarded, values);
 
-		return this.hydrate(attributes, false);
+		return this.hydrate(hydrateDates(attributes, this.$casts), false);
 	}
 	bind(source: NoInfer<M>): M {
 		const sourceBinding = followModel(source);

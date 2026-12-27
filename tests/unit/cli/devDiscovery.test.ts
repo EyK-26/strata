@@ -105,6 +105,16 @@ async function until(predicate: () => Promise<boolean>): Promise<void> {
 	throw new Error('Development child did not reach the expected state.');
 }
 
+function freePort(): number {
+	const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const { port } = probe;
+
+	probe.stop(true);
+
+	return port;
+}
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 	test(`dev discovers new files, joins old children and preserves ${signal} teardown`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-dev-discovery-'));
@@ -436,11 +446,7 @@ import {writeFileSync} from "node:fs";
 writeFileSync("seen",[process.env.HOST,process.env.PORT,process.env.STRATA_DEV_PORT].join(" "));
 `;
 
-	const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-
-	const { port } = probe;
-
-	probe.stop(true);
+	const port = freePort();
 
 	try {
 		const forward = { hostname: '127.0.0.1', port };
@@ -474,11 +480,7 @@ Bun.serve({hostname:process.env.HOST,port:process.env.PORT,async fetch(){
 process.send({type:"strata:ready"});
 `;
 
-	const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-
-	const { port } = probe;
-
-	probe.stop(true);
+	const port = freePort();
 
 	let changed = () => {};
 
@@ -633,6 +635,8 @@ try {
 
 	const child = Bun.spawn([process.execPath, '--no-env-file', cli, 'dev'], {
 		cwd: root,
+		// `dev` listens on PORT itself; the default may be in use on this machine.
+		env: { ...process.env, PORT: String(freePort()) },
 		stdio: ['ignore', 'pipe', 'pipe'],
 		timeout: 12000,
 		killSignal: 'SIGKILL',

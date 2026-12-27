@@ -889,6 +889,42 @@ GRANT SELECT ON archive_records TO ${app.roles.runtime}`,
 				'--fields=title:string,user:belongsTo',
 				'--allow=owner',
 			);
+			// Under a parent only its owner may view.
+			const nested = ['--crud', '--parent=Diary'];
+
+			await succeed('make:resource', 'Entry', ...nested, '--fields=body:text');
+			await succeed(
+				'make:resource',
+				'Stamp',
+				...nested,
+				'--fields=body:text,user:belongsTo',
+				'--allow=owner',
+			);
+			// Under a parent that may have no owner, and under one only administrators may view.
+			await succeed(
+				'make:resource',
+				'Sketch',
+				'--crud',
+				'--fields=title:string,user:belongsTo:User?',
+				'--allow=owner',
+			);
+			await succeed(
+				'make:resource',
+				'Stroke',
+				'--crud',
+				'--parent=Sketch',
+				'--fields=body:text',
+				'--allow=users',
+			);
+			await succeed('make:resource', 'Shelf', '--crud', '--fields=title:string');
+			await succeed(
+				'make:resource',
+				'Slot',
+				'--crud',
+				'--parent=Shelf',
+				'--fields=body:text,user:belongsTo',
+				'--allow=owner',
+			);
 			await succeed(
 				'make:module',
 				'Locker',
@@ -914,6 +950,10 @@ GRANT SELECT ON archive_records TO ${app.roles.runtime}`,
 			try {
 				await httpTests('tests/feature/LeafletResource.test.ts');
 				await httpTests('tests/feature/DiaryResource.test.ts');
+				await httpTests('tests/feature/EntryResource.test.ts');
+				await httpTests('tests/feature/StampResource.test.ts');
+				await httpTests('tests/feature/StrokeResource.test.ts');
+				await httpTests('tests/feature/SlotResource.test.ts');
 				await httpTests('tests/feature/LockerModule.test.ts');
 			} finally {
 				await writeFile(tsconfig, original);

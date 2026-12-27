@@ -48,9 +48,9 @@ class GuestGuard implements AuthGuard {
 			return absentAuth;
 		}
 
-		const userId = request.headers.get('x-authenticated-user-id');
+		const userId = request.headers.get('x-authenticated-user-id') ?? '';
 
-		if (!userId) {
+		if (!/^[1-9]\d*$/.test(userId)) {
 			return invalidAuth('guest');
 		}
 
@@ -60,7 +60,7 @@ class GuestGuard implements AuthGuard {
 
 		return authenticatedAuth(
 			{
-				id: userId,
+				id: Number(userId),
 				// A development principal has no account row: it is active at the first epoch.
 				isActive: true,
 				authVersion: 0,

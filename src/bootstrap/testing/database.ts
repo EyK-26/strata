@@ -202,7 +202,7 @@ async function dropOwnSchemas(url: string): Promise<void> {
 }
 
 /**
- * The test database is migrated. When an applied migration no longer matches its file it is
+ * The test database is migrated. When the file of an applied migration is gone it is
  * emptied and migrated again, as `migrate:fresh --test` does, with the schemas of the migration
  * login, which a test database holds nothing else in.
  */
@@ -225,7 +225,7 @@ async function migrateTemplate(
 
 	const report = { log: () => {}, provision: login?.provision === true };
 
-	if (status.some(({ status }) => status === 'changed' || status === 'missing')) {
+	if (status.some(({ status }) => status === 'missing')) {
 		// Such as an open database console, whose locks the reset would wait for.
 		await endSessions(admin, template);
 		await dropOwnSchemas(setting(environment, 'MIGRATION_DATABASE_URL'));

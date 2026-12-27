@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isGlobalAdmin, resolveUserId, ROLE_RANK, roleAllows } from '#core/auth/accessControl';
-import { ForbiddenError } from '#core/errors/http';
+import { isGlobalAdmin, ROLE_RANK, roleAllows } from '#core/auth/accessControl';
 
 describe('accessControl', () => {
 	test('organization role ranks cannot be escalated at runtime', () => {
@@ -24,58 +23,4 @@ describe('accessControl', () => {
 		expect(roleAllows('owner', 'admin')).toBe(true);
 		expect(ROLE_RANK.owner).toBeGreaterThan(ROLE_RANK.admin);
 	});
-
-	test('resolveUserId validates numeric user ids', () => {
-		expect(resolveUserId({ isActive: true, authVersion: 0, id: 42, role: 'member' })).toBe(42);
-		expect(resolveUserId({ isActive: true, authVersion: 0, id: '7', role: 'member' })).toBe(7);
-
-		expect(() => resolveUserId({ isActive: true, authVersion: 0, id: 0, role: 'member' })).toThrow(
-			'Invalid authenticated user.',
-		);
-		expect(() =>
-			resolveUserId({ isActive: true, authVersion: 0, id: 'bad', role: 'member' }),
-		).toThrow('Invalid authenticated user.');
-	});
-});
-
-test('numeric principal ids must be canonical positive safe integers', () => {
-	for (const id of [1, Number.MAX_SAFE_INTEGER, '1', String(Number.MAX_SAFE_INTEGER)]) {
-		expect(resolveUserId({ isActive: true, authVersion: 0, id })).toBe(Number(id));
-	}
-
-	for (const id of [
-		'',
-		'0',
-		'00',
-		'01',
-		'-1',
-		'+1',
-		'1.0',
-		'1e2',
-		'0x10',
-		' 1',
-		'1 ',
-		'1\n',
-		'1suffix',
-		'external-actor',
-		'9007199254740992',
-		0,
-		-1,
-		1.5,
-		NaN,
-		Infinity,
-		Number.MAX_SAFE_INTEGER + 1,
-	]) {
-		try {
-			resolveUserId({ isActive: true, authVersion: 0, id });
-			throw new Error('Malformed principal id was accepted');
-		} catch (error) {
-			expect(error).toBeInstanceOf(ForbiddenError);
-			expect(error).toMatchObject({ status: 403 });
-		}
-	}
-
-	for (const user of [null, undefined]) {
-		expect(() => resolveUserId(user)).toThrow(ForbiddenError);
-	}
 });

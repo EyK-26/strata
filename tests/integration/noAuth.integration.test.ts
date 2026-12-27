@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { SQL } from 'bun';
 
 import { defineRoutes, get, post } from '#bootstrap/routes';
-import { Policy, routePolicy } from '#core/auth/policy';
+import { Policy } from '#core/auth/policy';
 
 import {
 	bootApplication,
@@ -34,7 +34,7 @@ test('an application without auth migrates and serves anonymous visitors', async
 		routes: {
 			api: defineRoutes({
 				list: get('/notes', () => ({ notes: [] }), {
-					policy: routePolicy(NotePolicy, 'viewAny'),
+					policy: { resource: 'notes', action: 'viewAny' },
 				}),
 				add: post('/notes', () => new Response('added', { status: 201 })),
 			}),

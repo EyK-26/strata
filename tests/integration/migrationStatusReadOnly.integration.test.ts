@@ -86,7 +86,7 @@ test('a malformed migration ledger is rejected before any schema change or migra
 			await db.unsafe("INSERT INTO framework_migrations(name,batch) VALUES ('001_existing',1)");
 			const before = Array.from(await db.unsafe('SELECT * FROM framework_migrations'));
 
-			const diagnostic = /column "(checksum|application_order)" does not exist/;
+			const diagnostic = /column "application_order" does not exist/;
 
 			await db.unsafe('SET default_transaction_read_only = on');
 			await expect(getMigrationStatus(db, [pending])).rejects.toThrow(diagnostic);

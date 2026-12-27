@@ -778,8 +778,41 @@ describe('assertProductionSecrets APP_URL', () => {
 			'ftp://app.example',
 		]) {
 			expect(() => assertProductionSecrets({ ...base, APP_URL })).toThrow(
-				/set APP_URL to the public origin/,
+				`APP_URL is "${APP_URL}"; set APP_URL to the public origin`,
 			);
+		}
+
+		expect(() => assertProductionSecrets({ ...base, APP_URL: 'http://localhost:3000' })).toThrow(
+			'localhost and IP loopback addresses are refused; http://app.localhost:PORT works',
+		);
+		for (const APP_URL of [
+			'https://user:hunter2@app.example',
+			'https://user:hunter2/x@app.example',
+			'https://user:hunter2?x@app.example',
+			'https:user:hunter2@app.example',
+			'user:hunter2@app.example',
+		]) {
+			let message = '';
+
+			try {
+				assertProductionSecrets({ ...base, APP_URL });
+			} catch (error) {
+				message = String(error);
+			}
+
+			expect(message).toContain('APP_URL is an address with a user name or password;');
+			expect(message).not.toContain('hunter2');
+		}
+
+		// The address the message offers for a trial passes.
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			expect(() =>
+				assertProductionSecrets({ ...base, APP_URL: 'http://app.localhost:3000' }),
+			).not.toThrow();
+		} finally {
+			warn.mockRestore();
 		}
 	});
 

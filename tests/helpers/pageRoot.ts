@@ -28,6 +28,8 @@ export const ACCOUNT_PAGE_FILES: Readonly<Record<string, string>> = Object.fromE
 		'register',
 		'forgot-password',
 		'reset-password',
+		'account',
+		'members',
 		'invitation',
 		'verify-email',
 		'mfa-challenge',

@@ -1,6 +1,6 @@
 /** The types of the route declarations: what a handler receives and what a route set can name. */
 import type { AuthUser } from '#core/auth/authContext';
-import type { CheckedRecordPolicy, RoutePolicy } from '#core/auth/policy';
+import type { RoutePolicy } from '#core/auth/policy';
 import type { AnyModelClass } from '#core/database/model';
 import type { FormRequestClass } from '#core/http/formRequest';
 import type { Middleware } from '#core/http/middleware';
@@ -19,7 +19,9 @@ import type { CONVENTIONS } from './define';
 import type { RouteValue } from './urls';
 
 /** A class whose `validate(request)` turns a request body or query into typed values. */
-type QueryClass = new () => { validate(request: Request): unknown };
+type QueryClass = (new () => { validate(request: Request): unknown }) & {
+	readonly schema?: OpenApiSchema;
+};
 
 /** A resource that serializes one value and describes it, as `defineJsonResource` returns. */
 type OutputResource = {
@@ -43,6 +45,8 @@ interface AccessOptions {
 	readonly ability?: string;
 	/** Required of bearer and API tokens only. */
 	readonly tokenAbility?: string;
+	/** Admit opaque tokens for an account operation that needs identity alone. */
+	readonly token?: 'identity';
 	readonly admin?: boolean;
 	readonly signed?: boolean | readonly string[];
 	readonly passwordConfirm?: boolean;
@@ -59,16 +63,11 @@ interface GroupOptions extends Omit<AccessOptions, 'csrf'> {
 
 interface RouteOptions extends AccessOptions {
 	readonly home?: WebGuestHome;
-	readonly token?: 'identity';
 	/**
-	 * A record-less policy check, or the record check of the model the route binds. `false` on a
+	 * A policy check, for the record of the model the route binds if it binds one. `false` on a
 	 * read that binds a model: whoever may reach the route may see any row.
 	 */
-	readonly policy?:
-		| false
-		| RoutePolicy
-		| { readonly resource: string; readonly action: 'view' | 'update' | 'delete' }
-		| CheckedRecordPolicy<never>;
+	readonly policy?: false | RoutePolicy;
 	readonly verifiedTenant?: VerifiedTenantResolver;
 	/** The request class that validates the body of a write. */
 	readonly input?: FormRequestClass;
@@ -229,6 +228,27 @@ type UrlOf<Registry> = [keyof Registry] extends [never]
 		) => string;
 
 type UrlFor = UrlOf<RouteRegistry>;
+
+interface AbsoluteUrlOptions {
+	readonly query?: Readonly<Record<string, RouteValue>>;
+}
+
+/** An absolute link to a named route, which needs options when its path has parameters. */
+type AbsoluteUrlOf<Registry> = [keyof Registry] extends [never]
+	? (
+			name: string,
+			options?: AbsoluteUrlOptions & { readonly params?: Readonly<Record<string, RouteValue>> },
+		) => Promise<string>
+	: <Name extends keyof RegisteredPaths<Registry> & string>(
+			name: Name,
+			...args: Name extends keyof RegisteredPaths<Registry>
+				? [ParamNames<RegisteredPaths<Registry>[Name] & string>] extends [never]
+					? [options?: AbsoluteUrlOptions & { readonly params?: never }]
+					: [options: AbsoluteUrlOptions & SignedParams<RegisteredPaths<Registry>[Name] & string>]
+				: []
+		) => Promise<string>;
+
+type AbsoluteUrlFor = AbsoluteUrlOf<RouteRegistry>;
 
 interface SignedUrlOptions {
 	/** How long the link works, in seconds. */
@@ -424,27 +444,15 @@ type ExtraPaths<Options> = Options extends { readonly routes: infer Routes }
 		}
 	: object;
 
-/** An `output` that serializes a `Source`. */
-type Serializes<Source> = {
-	readonly output?: ((source: Source) => object) | readonly [(source: Source) => object];
-};
-
-/** What `output` serializes has to be what the bound model is, on extra member routes too. */
+/**
+ * The standard actions of a resource return its model, so the resource's `output` has to
+ * serialize one. A route that declares its own `output` returns whatever that reads.
+ */
 type OutputFits<Options> = Options extends {
 	readonly model: infer Class extends AnyModelClass;
 }
-	? Serializes<Class['prototype']> & MemberOutputFits<Options, Class['prototype']>
-	: unknown;
-
-type MemberOutputFits<Options, Model> = Options extends { readonly routes: infer Routes }
 	? {
-			readonly routes: {
-				readonly [Key in keyof Routes]: Routes[Key] extends RouteDeclaration<infer Path>
-					? Path extends MemberPath
-						? { readonly declared?: Serializes<Model> }
-						: unknown
-					: unknown;
-			};
+			readonly output?: (source: Class['prototype']) => object;
 		}
 	: unknown;
 
@@ -549,6 +557,8 @@ interface Routes<Tree> extends RouteSet {
 interface ViewOptions extends Omit<ViewResponseOptions, 'request' | 'form'> {}
 
 export type {
+	AbsoluteUrlFor,
+	AbsoluteUrlOf,
 	ParamNames,
 	AccessOptions,
 	ActionOptions,

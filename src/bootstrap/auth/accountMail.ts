@@ -15,7 +15,7 @@ import {
 	runAuthTransaction,
 } from './accountAccess';
 import { deliverAccountMail } from './accountDelivery';
-import type { AccountDirectoryDefinition } from './accountDirectory';
+import { type AccountDirectoryDefinition, readStored } from './accountDirectory';
 import type {
 	AccountFlowContext,
 	AccountPrincipal,
@@ -29,7 +29,6 @@ import {
 	completeAccountToken,
 	deliverPasswordResetMail,
 	prepareAccountMail,
-	readStoredAddress,
 	requestAccountMail,
 } from './accountWorkflows';
 import { replaceCredentials } from './replaceCredentials';
@@ -165,7 +164,7 @@ export function createAccountMail(
 					const verification = purpose === AUTH_ONE_TIME_PURPOSES.emailVerify;
 
 					const address = verification
-						? readStoredAddress(accounts.revealEmail, candidate.get('email'))
+						? readStored(accounts.revealEmail, candidate.get('email'))
 						: parameters.get('email');
 
 					const changed = address !== account?.email;
@@ -279,7 +278,7 @@ export function createAccountMail(
 				if (!isNewPassword(password)) {
 					events.record('password-reset', 'denied', 'signed-link');
 
-					const message = String(newPasswordRule('password', password, {}));
+					const message = String(newPasswordRule(password, 'password', {}));
 
 					return { status: 'invalid-password', message };
 				}
@@ -328,7 +327,7 @@ export function createAccountMail(
 
 				const parameters = new URL(request.url).searchParams;
 
-				if (parameters.get('id') !== String(user?.id)) {
+				if (!user || parameters.get('id') !== String(user.id)) {
 					return { status: 'other-account' };
 				}
 
@@ -360,7 +359,7 @@ export function createAccountMail(
 				if (completed === null) {
 					// Already proven, by an earlier click, a reset or an invitation. The principal of a token
 					// carries no address, so the account is read.
-					const proven = await identity.withAccount(ports, Number(user?.id), async (account) =>
+					const proven = await identity.withAccount(ports, user.id, async (account) =>
 						Boolean(
 							account?.email_verified_at &&
 							account.email &&

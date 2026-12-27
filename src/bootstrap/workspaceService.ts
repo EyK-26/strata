@@ -1,10 +1,16 @@
-/** `services.workspaces`: a signed-in account creates a workspace it owns. */
-import { resolveUserId } from '#core/auth/accessControl';
+/** `services.workspaces`: the members of the current workspace, and new workspaces. */
 import { currentAuthUser } from '#core/auth/authContext';
 import { DB } from '#core/database/model';
 import { ForbiddenError, UnauthorizedError, ValidationError } from '#core/errors/http';
+import { selectedModelSession } from '#core/runtime/modelScope';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
+import { currentTenant } from '#core/tenant/tenantContext';
 
+import {
+	listWorkspaceMembers,
+	type StoredAccountColumns,
+	type WorkspaceMember,
+} from './membershipService';
 import { isWorkspaceSlug, WORKSPACES_PER_ACCOUNT } from './workspaceCommands';
 
 export interface CreatedWorkspace {
@@ -25,6 +31,12 @@ export interface WorkspaceService {
 	 * email verification, the address must be verified.
 	 */
 	create(input: Readonly<{ slug: string }>): Promise<CreatedWorkspace>;
+	/**
+	 * The members of the current workspace, ordered by name, in one query: in a request, job,
+	 * listener, schedule or command that runs in a workspace, and throwing outside one. It does
+	 * not check who asks.
+	 */
+	members(): Promise<WorkspaceMember[]>;
 }
 
 const addressTaken = () =>
@@ -38,17 +50,43 @@ export function createWorkspaceService({
 	appUrl,
 	tenancy,
 	emailVerification,
+	storedColumns,
 }: Readonly<{
+	/** Reads encrypted account columns; undefined in an application without accounts. */
+	storedColumns: (() => StoredAccountColumns) | undefined;
 	rls: boolean;
 	appUrl: string;
 	tenancy: PublicTenancyOptions | undefined;
 	emailVerification: boolean;
 }>): WorkspaceService {
+	const assertTenancy = () => {
+		if (!rls) {
+			throw new Error('services.workspaces needs tenancy "rls".');
+		}
+	};
+
 	return Object.freeze<WorkspaceService>({
-		async create({ slug }) {
-			if (!rls) {
-				throw new Error('services.workspaces needs tenancy "rls".');
+		async members() {
+			assertTenancy();
+
+			if (!storedColumns) {
+				throw new Error('services.workspaces.members() needs accounts: declare `auth`.');
 			}
+
+			// Not in a transaction of its own: that would refuse every query running beside this one.
+			const session = selectedModelSession();
+
+			if (!session || !currentTenant()) {
+				throw new Error(
+					'services.workspaces.members() needs a workspace to run in: a request, withWorkspace, or a job with tenantScope: "database".',
+				);
+			}
+
+			return listWorkspaceMembers(session, storedColumns());
+		},
+
+		async create({ slug }) {
+			assertTenancy();
 
 			const user = currentAuthUser();
 
@@ -87,7 +125,7 @@ export function createWorkspaceService({
 			const [row] = await DB.transaction((database) =>
 				database.execute<{ id: number | null }>({
 					text: 'SELECT strata_create_workspace($1, $2) AS id',
-					params: [slug, resolveUserId(user)],
+					params: [slug, user.id],
 				}),
 			);
 

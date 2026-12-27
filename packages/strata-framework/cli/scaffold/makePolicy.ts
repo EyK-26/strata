@@ -59,7 +59,7 @@ function policyActions(
 
 	const owns = allow === 'owner';
 
-	const one = owns ? `user !== null && resource.get("${ownerColumn}") === Number(user.id)` : anyone;
+	const one = owns ? `user !== null && resource.get("${ownerColumn}") === user.id` : anyone;
 
 	const resource = owns ? 'resource' : '_resource';
 
@@ -150,7 +150,7 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 	console.log(`Created policy: ${appRelativePath(path)}`);
 	console.log(`It decides for "${resource}": a resource() route of that name asks it.`);
 	console.log(
-		`On other routes, use routePolicy(${className}, "viewAny") for a collection and recordPolicy(${className}, "view") for a bound record.`,
+		`On other routes: policy: { resource: "${resource}", action: "viewAny" } for a collection, or action "view" with model for one record.`,
 	);
 }
 

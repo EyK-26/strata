@@ -164,7 +164,7 @@ test('installed generated modules enforce create policy and use their boot API p
 				allow,
 				allow.replace(
 					'user?.role === "admin";',
-					`${JSON.stringify(allowedIds)}.includes(Number(user?.id));`,
+					`${JSON.stringify(allowedIds)}.includes(user?.id ?? 0);`,
 				),
 			),
 		);

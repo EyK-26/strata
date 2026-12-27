@@ -71,8 +71,8 @@ const field = Object.freeze({
 	number: () => modelField<number>('number'),
 	boolean: () => modelField<boolean>('boolean'),
 	nullable: <T>(value: ModelField<T>): ModelField<T | null> => value.nullable(),
-	timestamp: () => modelField<Date | string>('timestamp'),
-	date: () => modelField<Date | string>('date'),
+	timestamp: () => modelField<Date>('timestamp', { cast: 'datetime' }),
+	date: () => modelField<Date>('date', { cast: 'date' }),
 	json: <T = unknown>() => modelField<T>('json', { cast: 'json' }),
 	binary: () => modelField<Uint8Array>('binary'),
 });

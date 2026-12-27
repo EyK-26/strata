@@ -375,7 +375,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'migrate:status',
-		description: 'List applied, pending, changed and missing migrations',
+		description: 'List applied, pending and missing migrations',
 		options: {
 			json: JSON_OUTPUT,
 			check: { type: 'boolean', description: 'Exit 1 unless every migration is applied.' },

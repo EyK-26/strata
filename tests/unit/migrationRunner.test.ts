@@ -16,7 +16,7 @@ import {
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
 function createMemoryDb() {
-	const applied: { name: string; batch: number; checksum?: string }[] = [];
+	const applied: { name: string; batch: number }[] = [];
 
 	const tables = new Set<string>();
 
@@ -68,7 +68,6 @@ function createMemoryDb() {
 				applied.push({
 					name,
 					batch: Number(params[1]),
-					...(typeof params[2] === 'string' ? { checksum: params[2] } : {}),
 				});
 
 				return [{ name }] as unknown as T[];
@@ -289,7 +288,7 @@ describe('migration runner', () => {
 	});
 
 	test('migrateDatabase throws when migration record cannot be inserted', async () => {
-		const applied: { name: string; batch: number; checksum?: string }[] = [];
+		const applied: { name: string; batch: number }[] = [];
 
 		const db: MigrationDatabase = {
 			begin: async (work) => work(db),
@@ -346,7 +345,7 @@ describe('migration runner', () => {
 			expect(await migrateDatabase(db, migrations.slice(0, 1))).toBe(1);
 			expect(applied).toHaveLength(1);
 			expect(queries.some((query) => query.includes('name TEXT PRIMARY KEY'))).toBe(true);
-			expect(queries.some((query) => query.includes('VALUES ($1, $2, $3)'))).toBe(true);
+			expect(queries.some((query) => query.includes('VALUES ($1, $2)'))).toBe(true);
 		} finally {
 		}
 	});
@@ -761,10 +760,10 @@ test('destructive reset follows its captured environment and retains the product
 	}
 });
 
-test('migration status and writes detect changed migration source', async () => {
+test('an applied migration is known by its name, whatever happens to its file', async () => {
 	const { db } = createMemoryDb();
 
-	const dir = await mkdtemp(join(tmpdir(), 'migration-checksum-'));
+	const dir = await mkdtemp(join(tmpdir(), 'migration-edited-'));
 
 	try {
 		const file = join(dir, '0001_fixture.ts');
@@ -774,23 +773,14 @@ test('migration status and writes detect changed migration source', async () => 
 		await Bun.write(file, valid);
 		await migrateDatabase(db, await loadMigrationsFromDirectory(dir));
 
-		await Bun.write(file, `${valid}\n// deliberate source change\n`);
-		const changed = await loadMigrationsFromDirectory(dir);
+		await Bun.write(file, `${valid}\n// formatted or commented since it ran\n`);
+		const edited = await loadMigrationsFromDirectory(dir);
 
-		expect(await getMigrationStatus(db, changed)).toEqual([
-			{ name: '0001_fixture', status: 'changed', batch: 1 },
+		expect(await getMigrationStatus(db, edited)).toEqual([
+			{ name: '0001_fixture', status: 'up', batch: 1 },
 		]);
-		const refusal =
-			'The file of applied migration 0001_fixture has changed. Restore it and add a new migration';
-
-		// Nothing ran, so the refusal is not reported as a failure "during up".
-		await expect(migrateDatabase(db, changed)).rejects.toThrow(new Error(`${refusal}.`));
-		await expect(rollbackDatabase(db, changed)).rejects.toThrow(new Error(`${refusal}.`));
-		for (const run of [migrateDatabase, rollbackDatabase]) {
-			await expect(run(db, changed, { resetHint: 'reset it' })).rejects.toThrow(
-				new Error(`${refusal}, or reset it.`),
-			);
-		}
+		expect(await migrateDatabase(db, edited)).toBe(0);
+		expect(await rollbackDatabase(db, edited)).toBe(1);
 
 		await Bun.write(file, valid.replace('0001_fixture', 'different'));
 		await expect(loadMigrationsFromDirectory(dir)).rejects.toThrow('matching its filename');

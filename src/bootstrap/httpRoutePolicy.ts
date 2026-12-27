@@ -1,7 +1,7 @@
 import type { AuthUser } from '#core/auth/authContext';
 import { establishedAuthReader } from '#core/auth/authReader';
 import { hasVerifiedEmail } from '#core/auth/emailVerification';
-import { isCheckedRoutePolicy, type RoutePolicy } from '#core/auth/policy';
+import { RECORD_POLICY_ACTIONS, type RoutePolicy } from '#core/auth/policy';
 import { resolveAbilityChecker } from '#core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
 import { requestPrefersJson } from '#core/http/contentNegotiation';
@@ -18,6 +18,7 @@ import { createValidateSignatureMiddleware } from '#core/http/signedUrl';
 
 import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
+import type { RouteTokens } from './httpPersistence';
 import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistenceContracts';
 import type { RouteRequestPolicy } from './requestPolicy';
 import type { HttpRouteContract } from './routeContract';
@@ -57,7 +58,7 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly tokenAbility?: string;
 	/** Admit opaque tokens for an account operation that needs identity alone. */
 	readonly token?: 'identity';
-	/** A record-less policy check (`viewAny`, `create`, or an app action via `routePolicy`). */
+	/** A policy check without a record: `viewAny`, `create` or an action of the application. */
 	readonly policy?: RoutePolicy;
 	readonly admin?: boolean;
 	readonly signed?: boolean | readonly string[];
@@ -90,9 +91,6 @@ interface RouteServices {
 
 const metadataKey = Symbol.for('@getstrata/http-route-policy');
 
-/** Base actions that decide for one loaded record; a route has no record to pass. */
-const RECORD_POLICY_ACTIONS = new Set(['view', 'update', 'delete']);
-
 function routePolicyCheck(policy: RoutePolicy): { resource: string; action: string } {
 	const { resource, action } = policy;
 
@@ -100,7 +98,7 @@ function routePolicyCheck(policy: RoutePolicy): { resource: string; action: stri
 		throw new TypeError('Invalid route policy.');
 	}
 
-	if (!isCheckedRoutePolicy(policy) && RECORD_POLICY_ACTIONS.has(action)) {
+	if (RECORD_POLICY_ACTIONS.has(action)) {
 		throw new TypeError(
 			`Route policy action "${action}" needs a record: use "viewAny" for collections and declare "model" on the route for one record.`,
 		);
@@ -149,6 +147,8 @@ function compileHttpRoute<T extends Request>(
 	handler: BusinessRouteHandler<T>,
 	options: HttpRouteOptions<T>,
 	owned: boolean,
+	/** A policy decides for the record the route binds. */
+	checksRecord: boolean,
 ) {
 	const { dependencies, http, viewsEnabled, emailVerificationRequired } = services;
 
@@ -254,7 +254,27 @@ function compileHttpRoute<T extends Request>(
 		labels.push('token:identity');
 	}
 
-	if (!tokenIdentity && !scoped && !options.scim && !inherited?.includes('scim')) {
+	const signedIn =
+		required ||
+		options.passwordConfirm ||
+		inherited?.includes('authenticated') ||
+		inherited?.includes('password-confirm');
+
+	const audience: RouteAudience = account ? 'account' : signedIn ? 'member' : 'visitor';
+
+	// A route that decides something from who is calling refuses a token it does not admit.
+	// Composed again, it keeps refusing: the record check is known only to the first composition.
+	const tokens: RouteTokens =
+		tokenIdentity || scoped || options.scim || inherited?.includes('scim')
+			? 'admit'
+			: checksRecord ||
+				  options.policy ||
+				  audience !== 'visitor' ||
+				  inherited?.includes('token:denied')
+				? 'refuse'
+				: 'ignore';
+
+	if (tokens === 'refuse') {
 		labels.push('token:denied');
 	}
 
@@ -382,10 +402,6 @@ function compileHttpRoute<T extends Request>(
 		labels.push('account');
 	}
 
-	const signedIn = labels.includes('authenticated') || labels.includes('password-confirm');
-
-	const audience: RouteAudience = account ? 'account' : signedIn ? 'member' : 'visitor';
-
 	if (options.middleware) {
 		chain.push(...options.middleware);
 	}
@@ -396,6 +412,7 @@ function compileHttpRoute<T extends Request>(
 		labels,
 		guest,
 		audience,
+		tokens,
 	};
 }
 

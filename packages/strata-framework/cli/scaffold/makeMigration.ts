@@ -9,6 +9,7 @@ import type { FieldSpec } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { renderAlterMigration, renderTableMigration } from './renderTableMigration.ts';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile.ts';
+import { tableDeclaration } from './tableDeclarations.ts';
 import {
 	assertUnreservedTableName,
 	migrationDirectory,
@@ -67,7 +68,10 @@ function warnAboutRequired(name: string, fields: readonly FieldSpec[]): void {
 	}
 }
 
-/** Whether rows of an existing table belong to a tenant: its model says, else the app's mode. */
+/**
+ * Whether an existing table has a `tenant_id`: its model or its migrations say, and without a
+ * model the app's mode does. A model need not list the column.
+ */
 async function tenantTable(table: string): Promise<boolean> {
 	if ((await scaffoldChoices())?.tenancy !== 'rls') {
 		return false;
@@ -75,7 +79,11 @@ async function tenantTable(table: string): Promise<boolean> {
 
 	const source = await modelOfTable(table);
 
-	return source ? 'tenant_id' in modelColumns(source.model) : true;
+	return (
+		!source ||
+		'tenant_id' in modelColumns(source.model) ||
+		(await tableDeclaration(table, 'id')).tenantColumn === 'tenant_id'
+	);
 }
 
 async function makeMigrationCommand(...input: string[]): Promise<void> {
@@ -108,10 +116,7 @@ async function makeMigrationCommand(...input: string[]): Promise<void> {
 
 	const filePath = join(directory, `${fileBaseName}.ts`);
 
-	const tenantKey =
-		table && (await scaffoldChoices())?.tenancy === 'rls' ? `${table}_tenant_id_id_idx` : undefined;
-
-	if ((table?.length ?? 0) > 63 || (tenantKey?.length ?? 0) > 63) {
+	if ((table?.length ?? 0) > 63) {
 		throw new Error('Migration identifiers must fit the PostgreSQL 63-byte limit.');
 	}
 
@@ -139,7 +144,7 @@ async function makeMigrationCommand(...input: string[]): Promise<void> {
 					key: 'id',
 					keyType: 'serial',
 					timestamps: true,
-					tenantKey,
+					tenant: (await scaffoldChoices())?.tenancy === 'rls',
 				})
 			: `import { defineMigration } from "@getstrata/framework/database";
 

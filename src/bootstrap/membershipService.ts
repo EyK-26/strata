@@ -1,4 +1,4 @@
-import { resolveUserId, roleAllows } from '#core/auth/accessControl';
+import { roleAllows } from '#core/auth/accessControl';
 import type { AuthUser } from '#core/auth/authContext';
 import type { OrganizationMemberRole } from '#core/contracts/membership';
 import type { ExecutionPersistence, SelectedSession } from '#core/contracts/persistence';
@@ -7,6 +7,7 @@ import type { TransactionSession } from '#core/database/session';
 import { ForbiddenError, HttpError, ValidationError } from '#core/errors/http';
 import { rule, validateObject } from '#core/validation/rules';
 
+import { readStored } from './auth/accountDirectory';
 import type { MetadataPorts } from './persistenceContracts';
 
 type ActiveMembership = { organization_id: number; role: OrganizationMemberRole };
@@ -19,7 +20,7 @@ export function workspaceMetadata(
 	return {
 		workspaceAbilities,
 		memberships(user: AuthUser) {
-			const userId = resolveUserId(user);
+			const userId = user.id;
 
 			const tokenId = user.tokenId;
 
@@ -63,7 +64,7 @@ export async function requireWorkspaceRole(
 
 	const [row] = await db.execute<{ role: OrganizationMemberRole }>({
 		text: `${ACTIVE_MEMBERSHIP}\n\tFOR SHARE`,
-		params: [resolveUserId(actor)],
+		params: [actor.id],
 	});
 
 	const assured = actor.mfaEnabled === true && Boolean(actor.emailVerifiedAt);
@@ -481,7 +482,7 @@ export async function changeWorkspaceMember(
 		return revoked.length === 1;
 	}
 
-	if (resolveUserId(actor) === change.userId || (change.action === 'role' && role !== 'owner')) {
+	if (actor.id === change.userId || (change.action === 'role' && role !== 'owner')) {
 		throw new ForbiddenError('Workspace change is not permitted.');
 	}
 
@@ -544,6 +545,60 @@ export async function findOpenInvitation(
 	return row?.email;
 }
 
+/** A member of the current workspace, as `services.workspaces.members()` lists them. */
+export interface WorkspaceMember {
+	readonly id: number;
+	readonly name: string;
+	/** Null when the current keys cannot read the stored address. */
+	readonly email: string | null;
+	readonly role: OrganizationMemberRole;
+	readonly status: 'invited' | 'active' | 'suspended';
+	/** False for a deactivated account, which cannot sign in. */
+	readonly active: boolean;
+}
+
+/** How the stored forms of an account's columns are read, where they are encrypted. */
+export interface StoredAccountColumns {
+	revealName(stored: string): string;
+	revealEmail(stored: string): string;
+}
+
+/**
+ * Every member of the current workspace, by name. The database function reads each account
+ * the workspace cannot see itself; this query is the only one.
+ */
+export async function listWorkspaceMembers(
+	db: SelectedSession,
+	columns: StoredAccountColumns,
+): Promise<WorkspaceMember[]> {
+	if (!('afterCommit' in db)) {
+		return db.transaction((transaction) => listWorkspaceMembers(transaction, columns));
+	}
+
+	const rows = await db.execute<{
+		id: number;
+		name: string;
+		email: string;
+		role: OrganizationMemberRole;
+		status: WorkspaceMember['status'];
+		active: boolean;
+	}>({
+		text: `SELECT user_id AS id, name, email, role, status, active FROM strata_workspace_members()`,
+		params: [],
+	});
+
+	return rows
+		.map(({ id, name, email, role, status, active }) => ({
+			id,
+			name: readStored((stored) => columns.revealName(stored), name) ?? '',
+			email: readStored((stored) => columns.revealEmail(stored), email),
+			role,
+			status,
+			active,
+		}))
+		.sort((left, right) => left.name.localeCompare(right.name) || left.id - right.id);
+}
+
 /** An invitation `i` still stands for account `u`: unexpired and newer than any removal. */
 const STANDING_INVITATION = `i.expires_at > clock_timestamp()
 	AND NOT EXISTS (
@@ -595,7 +650,7 @@ export async function acceptWorkspaceInvite(
 		);
 	}
 
-	const params = [resolveUserId(user), tenantId ?? null];
+	const params = [user.id, tenantId ?? null];
 
 	// An invitation recorded for this account's own email, newer than any removal. One statement
 	// ends it and creates the membership, so a revocation either precedes both or finds

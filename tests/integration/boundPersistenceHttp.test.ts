@@ -913,7 +913,7 @@ test('established auth user and membership snapshots restore through nested and 
 					credentialSource: 'session',
 				};
 			},
-			memberships: async (user) => [{ organization_id: Number(user.id) * 10, role: 'member' }],
+			memberships: async (user) => [{ organization_id: user.id * 10, role: 'member' }],
 			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),

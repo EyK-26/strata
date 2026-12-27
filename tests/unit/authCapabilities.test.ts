@@ -4,6 +4,7 @@ import {
 	createMetadataAuthManager,
 	type MetadataAuthOptions,
 } from '#bootstrap/auth/metadataAuthManager';
+import type { AuthUser } from '#core/auth/authContext';
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import { DatabaseTokenGuard } from '#core/auth/guard';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
@@ -79,8 +80,7 @@ describe('selected authentication capabilities', () => {
 			{
 				...options(['session']),
 				sessionGuard: {
-					authenticate: () =>
-						authFixtureOutcome({ isActive: true, authVersion: 0, id: 'custom-session' }),
+					authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: 11 }),
 				},
 			},
 			recover,
@@ -89,7 +89,7 @@ describe('selected authentication capabilities', () => {
 		expect(await custom.resolve(new Request('http://example.test/'))).toEqual({
 			isActive: true,
 			authVersion: 0,
-			id: 'custom-session',
+			id: 11,
 			abilities: [],
 		});
 		const basic = createMetadataAuthManager(
@@ -111,7 +111,7 @@ describe('selected authentication capabilities', () => {
 		class Tokens {
 			#token = 'opaque-fixture';
 			async resolveUserFromToken(token: string) {
-				return token === this.#token ? { id: 'token-actor', isActive: true, authVersion: 0 } : null;
+				return token === this.#token ? { id: 12, isActive: true, authVersion: 0 } : null;
 			}
 		}
 
@@ -122,7 +122,7 @@ describe('selected authentication capabilities', () => {
 		});
 
 		expect(await auth.resolveWithSource(request)).toEqual({
-			user: { authVersion: 0, id: 'token-actor', isActive: true, abilities: [] },
+			user: { authVersion: 0, id: 12, isActive: true, abilities: [] },
 			credentialSource: 'bearer',
 		});
 	});
@@ -191,7 +191,7 @@ describe('selected authentication capabilities', () => {
 		expect(await byId.resolve(request)).toBeNull();
 		expect(await byEmail.resolve(request)).toBeNull();
 		expect(consumed).toBe(0);
-		for (const id of ['invalid', '', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		for (const id of ['invalid', '', '7', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
 			let lookups = 0;
 
 			const guard = new BasicAuthGuard({
@@ -203,7 +203,9 @@ describe('selected authentication capabilities', () => {
 						return record;
 					},
 				},
-				credentials: { verifyCredentials: async () => ({ isActive: true, authVersion: 0, id }) },
+				credentials: {
+					verifyCredentials: async () => ({ isActive: true, authVersion: 0, id }) as AuthUser,
+				},
 				persistRecovery,
 			});
 

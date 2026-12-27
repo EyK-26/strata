@@ -25,14 +25,17 @@ interface ModuleServices {
 	readonly storage: import('#core/storage/storage').Storage;
 	readonly queue: QueueDispatcher;
 	readonly outbox: Readonly<Pick<import('#core/events/outbox/index').SqlOutbox, 'publish'>>;
-	/** The URL of a named route of this application. */
-	readonly url: import('./router/types').UrlFor;
 	/**
-	 * A link to a named `signed: true` route, accepted for `expiresIn` seconds. It starts with
-	 * `APP_URL`; with workspaces it is bound to the current one and leads to its host.
+	 * An absolute link to a named route, for a mail: it starts with `APP_URL` and, with
+	 * workspaces, leads to the host of the current one. A handler's own `url` gives the path.
+	 */
+	readonly url: import('./router/types').AbsoluteUrlFor;
+	/**
+	 * A link to a named `signed: true` route, accepted for `expiresIn` seconds, made as `url`
+	 * makes one; with workspaces it is also bound to the current one.
 	 */
 	readonly signedUrl: import('./router/types').SignedUrlFor;
-	/** Lets the signed-in account create a workspace it owns, with tenancy "rls". */
+	/** The workspace's members, and new workspaces for the signed-in account, with tenancy "rls". */
 	readonly workspaces: import('./workspaceService').WorkspaceService;
 	/** Stripe customers and subscriptions, with `billing` in `defineApplication`. */
 	readonly billing: import('./integrations/billingService').BillingService;
@@ -159,7 +162,7 @@ interface AppModule {
 	policies?: readonly import('#core/auth/policy').PolicyClass[];
 	/** Models this module owns, registered after the application's own `models`. */
 	models?: NonNullable<import('#core/database/bindings').DatabaseDefinition['models']>;
-	/** Abilities this module grants, added to the application's role abilities. */
+	/** Abilities this module grants, added to the framework's role abilities. */
 	abilities?: ModuleAbilities;
 	/** Explicit declarations from this feature; no recursive discovery within a module. */
 	jobs?: readonly import('./discovery').JobManifestEntry[];

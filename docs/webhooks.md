@@ -45,12 +45,11 @@ no redirects; production needs HTTPS. Locally, set `WEBHOOK_ALLOW_PRIVATE=true`.
 
 ## Receive webhooks
 
-Put the route in `src/routes/api.ts` (it gets `/api/v1`), exempt it from CSRF, and verify the signature over the raw body before you do anything:
+Put the route in `src/routes/api.ts` (it gets `/api/v1`), exempt it from CSRF, and verify the signature over the raw body before you do anything. A bad signature answers 401:
 
 ```ts
 // src/http/controllers/OrderHookController.ts
 import type { ModuleServices } from '@getstrata/framework/application';
-import { BadRequestError } from '@getstrata/framework/errors';
 import { verifyWebhookSignature } from '@getstrata/framework/http';
 import type { Context } from '@getstrata/framework/routes';
 import { ENVIRONMENT_TOKEN } from '@getstrata/framework/services';
@@ -64,11 +63,7 @@ export class OrderHookController {
 
 	async store({ request }: Context) {
 		const body = await request.text();
-		try {
-			verifyWebhookSignature(body, request.headers.get('x-signature'), this.secret);
-		} catch {
-			throw new BadRequestError('Bad signature.');
-		}
+		verifyWebhookSignature(body, request.headers.get('x-signature'), this.secret);
 		return { received: true };
 	}
 }
@@ -87,7 +82,8 @@ export default defineRoutes({
 
 The header looks like `t=<unix seconds>,id=<delivery id>,v1=<hex HMAC-SHA256 of "t.id.body">`.
 Deliveries from a Strata app use `x-<APP_KEY_PREFIX>-signature` (`WEBHOOK_SIGNATURE_HEADER`).
-Store the id and skip repeats.
+Store the id and skip repeats. A retried delivery can arrive after a later
+event, so senders put a version or `updated_at` in `data`.
 
 A test signs a delivery the same way. `webhookSignatureHeaderValue` gives the whole header, and
 `signWebhookPayload` its `v1` part for a provider with a header of its own:

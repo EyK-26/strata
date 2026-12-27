@@ -1462,7 +1462,7 @@ test.each(['none', 'rls'] as const)(
 		);
 		// The table records none of the deployed migration files.
 		await admin.unsafe(
-			'CREATE TABLE framework_migrations (name text, checksum text, application_order bigint); GRANT SELECT ON framework_migrations TO PUBLIC',
+			'CREATE TABLE framework_migrations (name text, application_order bigint); GRANT SELECT ON framework_migrations TO PUBLIC',
 		);
 		expect(await report()).toEqual({
 			ok: false,
@@ -2795,7 +2795,7 @@ test.each([
 	[
 		'an ability the application already grants',
 		'app-ability',
-		'Ability "audit:read" of module "first" is already granted by the application\'s role abilities; declare it in one place.',
+		'Ability "audit:read" of module "first" is already granted by the framework; remove it from the module.',
 	],
 	[
 		'an ability two modules declare',

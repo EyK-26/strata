@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -74,21 +74,13 @@ function withReadinessApp(
 	}, 'migration_ready');
 }
 
-function migrationSource(file: string, changeDuringApply: boolean): string {
-	return `
-		export default {
-			name: '001_witness',
-			async up(db) {
-				await db.unsafe('CREATE TABLE migration_witness (id integer)');
-				if (${changeDuringApply}) {
-					const { appendFile } = await import('node:fs/promises');
-					await appendFile(${JSON.stringify(file)}, '\\n// Changed during application\\n');
-				}
-			},
-			async down(db) { await db.unsafe('DROP TABLE migration_witness'); },
-		};
-	`;
-}
+const migrationSource = `
+	export default {
+		name: '001_witness',
+		async up(db) { await db.unsafe('CREATE TABLE migration_witness (id integer)'); },
+		async down(db) { await db.unsafe('DROP TABLE migration_witness'); },
+	};
+`;
 
 test('HTTP readiness uses the conventional inventory for omitted and empty settings', () =>
 	withReadinessApp(async (definition, environment, migrationUrl) => {
@@ -136,24 +128,21 @@ test('HTTP readiness uses the conventional inventory for omitted and empty setti
 
 		await verify(omitted, 200);
 		await mkdir(directory, { recursive: true });
-		await writeFile(file, migrationSource(file, true));
+		await writeFile(file, migrationSource);
 
 		await verify(omitted, 503);
 		await verify(explicitEmpty, 503);
 		expect(calls).toEqual([false, false, false]);
 
-		// The migration edits its source after loading. This boot uses the same checksum
-		// for execution and readiness. Commands and subsequent boots read the new source.
 		await verify(explicitEmpty, 200, true);
 		expect(calls.at(-1)).toBe(true);
-		expect(await omitted.migrations.status(owner)).toEqual([
-			{ name: '001_witness', batch: 1, status: 'changed' },
-		]);
-		await verify(omitted, 503);
 
-		await writeFile(file, migrationSource(file, true));
+		// An applied migration is known by its name, so a file edited since it ran stays ready.
+		await appendFile(file, '\n// Edited after it ran\n');
+		expect(await omitted.migrations.status(owner)).toEqual([
+			{ name: '001_witness', batch: 1, status: 'up' },
+		]);
 		await verify(omitted, 200);
-		await verify(explicitEmpty, 200);
 		await rm(directory, { recursive: true });
 		await verify(explicitEmpty, 200);
 	}));
@@ -174,7 +163,7 @@ test('only HTTP inventory and explicit file operations require an explicit migra
 		await mkdir(join(definition.root, 'custom/migrations'), { recursive: true });
 		const file = join(definition.root, 'custom/migrations/001_witness.ts');
 
-		await writeFile(file, migrationSource(file, false));
+		await writeFile(file, migrationSource);
 		const owned = composeDefinition({
 			...definition,
 			async migrate(input) {

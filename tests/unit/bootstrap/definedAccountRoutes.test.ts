@@ -210,7 +210,6 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 	const inspect = (options: {
 		ability?: { ability?: string; tokenAbility?: string };
 		grants?: readonly string[];
-		roleAbilities?: () => string[];
 		guards?: readonly string[];
 	}) =>
 		composeDefinition({
@@ -222,7 +221,6 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 			auth: defineAuth({
 				model: User,
 				guards: options.guards ?? ['session', 'api'],
-				...(options.roleAbilities ? { roleAbilities: options.roleAbilities } : {}),
 			} as never),
 			register: {
 				modules: [
@@ -247,8 +245,6 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 	await expect(inspect({})).rejects.toThrow(refused);
 	await expect(inspect({ ability: { ability: 'products:archive' } })).rejects.toThrow(refused);
 	await expect(inspect({ grants: ['products:archive'] })).resolves.toBeDefined();
-	// Nothing to list: the application's resolver may grant it.
-	await expect(inspect({ roleAbilities: () => [] })).resolves.toBeDefined();
 	// An application that issues no tokens is never asked for a token ability.
 	await expect(inspect({ guards: ['session'] })).resolves.toBeDefined();
 });

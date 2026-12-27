@@ -31,19 +31,14 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 
-test('database readiness verifies every named migration and any pinned checksum', () =>
+test('database readiness verifies every named migration', () =>
 	withIsolatedPostgres(async (database) => {
 		const app = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
 		});
 
-		const checksum = 'a'.repeat(64);
-
-		const check = migrationInventoryCheck([
-			{ name: '001_accounts', checksum },
-			{ name: '002_members' },
-		]);
+		const check = migrationInventoryCheck([{ name: '001_accounts' }, { name: '002_members' }]);
 
 		expect(createTenantSchemaCheck({ TENANCY_DRIVER: 'none' })).toBeUndefined();
 
@@ -52,20 +47,13 @@ test('database readiness verifies every named migration and any pinned checksum'
 				expect(await migrationInventoryCheck([])(db)).toBe(true);
 				const sql = sessionSql(db);
 
+				await sql.unsafe('CREATE TABLE framework_migrations (name text PRIMARY KEY)');
 				await sql.unsafe(
-					'CREATE TABLE framework_migrations (name text PRIMARY KEY, checksum text)',
-				);
-				await sql.unsafe(
-					"INSERT INTO framework_migrations VALUES ('001_accounts', $1), ('003_unrelated', NULL)",
-					[checksum],
+					"INSERT INTO framework_migrations VALUES ('001_accounts'), ('003_unrelated')",
 				);
 				expect(await check(db)).toBe(false);
-				await sql.unsafe("INSERT INTO framework_migrations VALUES ('002_members', NULL)");
+				await sql.unsafe("INSERT INTO framework_migrations VALUES ('002_members')");
 				expect(await check(db)).toBe(true);
-				await sql.unsafe(
-					"UPDATE framework_migrations SET checksum = 'changed' WHERE name = '001_accounts'",
-				);
-				expect(await check(db)).toBe(false);
 			});
 		} finally {
 			await app.close();
@@ -120,7 +108,7 @@ test('database readiness refuses a reachable unisolated relation before admittin
 				);
 
 				expect(diagnostics).toContain(
-					'PostgreSQL tenant schema validation failed: readiness_private (table without forced row-level security or explicit shared ownership). See the tenancy guide.',
+					'PostgreSQL tenant schema validation failed: readiness_private (table without forced row-level security or explicit shared ownership). See docs/workspaces.md.',
 				);
 				expect(admissions).toBe(0);
 			} finally {

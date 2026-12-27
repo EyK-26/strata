@@ -3,18 +3,23 @@ import {
 	createIntendedUrlCookieFromRequest,
 	readIntendedUrl,
 } from '#core/auth/intendedUrlCookie';
-import { NotFoundError, UnauthorizedError, ValidationError } from '#core/errors/http';
+import { NotFoundError, UnauthorizedError } from '#core/errors/http';
 import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { sanitizeInternalPath } from '#core/http/safeInternalPath';
 import { assertValidSignature } from '#core/http/signedUrl';
-import { normalizeFieldErrors } from '#core/http/webErrorResponse';
-import type { ViewRenderer } from '#core/view/index';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
-import type { AccountPersistence } from './accountDirectory';
 import type { LinkedInvitation } from './accountInvitations';
+import {
+	AccountPageController,
+	type AccountRecords,
+	type AccountViews,
+	redirectTo,
+	type Shown,
+	validateFields,
+} from './accountPageController';
 import {
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
@@ -22,25 +27,6 @@ import {
 } from './accountWorkflows';
 import type { AccountConfig, AccountServices } from './accounts';
 import { passkeyOrigin } from './passkeyOrigin';
-
-function redirectTo(path: string, status = 302): Response {
-	return new Response(null, { status, headers: { location: path } });
-}
-
-function validateFields<T>(
-	fields: Record<string, string>,
-	parse: (fields: Record<string, string>) => T,
-) {
-	try {
-		return { valid: true as const, data: parse(fields) };
-	} catch (error) {
-		if (!(error instanceof ValidationError)) {
-			throw error;
-		}
-
-		return { valid: false as const, errors: normalizeFieldErrors(error.details) };
-	}
-}
 
 interface AccountWebControllerOptions {
 	/** With workspaces, a link is signed for the one it was made in. */
@@ -58,60 +44,17 @@ interface AccountWebControllerOptions {
 type AccountWebServices = Required<
 	Pick<AccountServices<AccountConfig>, 'config' | 'workflows' | 'flash' | 'intendedUrl'>
 > & {
-	readonly accounts: {
-		directory(ports: AccountPersistence): {
-			findByIdOrThrow(id: number): Promise<{ readonly password?: string | null }>;
-		};
-	};
+	readonly accounts: AccountRecords;
 };
 
-/** The application's pages under `resources/js/pages/auth`, by file name. */
-export interface AccountViews {
-	render(
-		name: string,
-		data: object,
-		options: Parameters<ViewRenderer['render']>[2],
-	): Promise<Response>;
-}
-
-/** What a shown page says, besides its data. */
-interface Shown {
-	readonly request: Request;
-	readonly title: string;
-	readonly status?: number;
-	/** What `useForm` shows: the messages of each field, `form` for the form as a whole. */
-	readonly errors?: Readonly<Record<string, string | readonly string[]>>;
-	/** What was typed, never a password or a code. */
-	readonly old?: Readonly<Record<string, string>>;
-}
-
-/** Browser account actions rendered by the application's auth views. */
-export class AccountWebController {
+/** Sign-in, registration, recovery and MFA pages. */
+export class AccountWebController extends AccountPageController<AccountWebServices> {
 	constructor(
-		protected readonly authServices: AccountWebServices,
-		protected readonly views: AccountViews,
+		authServices: AccountWebServices,
+		views: AccountViews,
 		private readonly options: AccountWebControllerOptions = {},
-	) {}
-
-	/** Errors and old input reach the page's form as a refused post's do, never as page data. */
-	protected show(name: string, data: object, { request, title, status, errors, old }: Shown) {
-		const url = new URL(request.url);
-
-		return this.views.render(name, data, {
-			request,
-			status,
-			layout: { title },
-			form:
-				errors && Object.keys(errors).length
-					? {
-							posted: { verb: 'POST', action: `${url.pathname}${url.search}` },
-							errors: Object.fromEntries(
-								Object.entries(errors).map(([field, messages]) => [field, [messages].flat()]),
-							),
-							old: old ?? {},
-						}
-					: undefined,
-		});
+	) {
+		super(authServices, views);
 	}
 
 	/** Remembers this page, so that signing in next comes back to it. */
@@ -641,7 +584,7 @@ export class AccountWebController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const record = await authServices.accounts.directory(ports).findByIdOrThrow(Number(user.id));
+		const record = await authServices.accounts.directory(ports).findByIdOrThrow(user.id);
 
 		return this.show(
 			'confirm-password',

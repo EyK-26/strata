@@ -28,7 +28,7 @@ describe('createRequireWebAuthMiddleware', () => {
 		const handler = composeMiddleware(
 			createRequireWebAuthMiddleware(auth, intendedUrlCookieOptionsFromEnvironment(process.env)),
 		)(async () => {
-			expect(currentAuthUser()?.id).toBe('1');
+			expect(currentAuthUser()?.id).toBe(1);
 
 			return Response.json({ ok: true });
 		});

@@ -1,5 +1,4 @@
 import type { OrganizationMemberRole } from '../contracts/membership';
-import { ForbiddenError } from '../errors/http';
 
 import type { AuthUser } from './authContext';
 
@@ -24,24 +23,4 @@ function roleAllows(
 	return ROLE_RANK[role] >= ROLE_RANK[minimum];
 }
 
-function resolveUserId(user: AuthUser | null | undefined): number {
-	const id = user?.id;
-
-	if (typeof id !== 'number' && (typeof id !== 'string' || !/^[1-9]\d*$/.test(id))) {
-		throw new ForbiddenError('Invalid authenticated user.');
-	}
-
-	const userId = typeof id === 'number' ? id : Number(id);
-
-	if (
-		!Number.isSafeInteger(userId) ||
-		userId <= 0 ||
-		(typeof id === 'string' && String(userId) !== id)
-	) {
-		throw new ForbiddenError('Invalid authenticated user.');
-	}
-
-	return userId;
-}
-
-export { isGlobalAdmin, resolveUserId, ROLE_RANK, roleAllows };
+export { isGlobalAdmin, ROLE_RANK, roleAllows };

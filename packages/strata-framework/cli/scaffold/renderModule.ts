@@ -75,7 +75,7 @@ import type { Update${moduleName}Request } from "../requests/Update${moduleName}
 
 export class ${moduleName}Controller {
   index({ page${ownerColumn ? ', user' : ''} }: Context) {
-    return ${model}.query()${ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : ''}.paginate(page);
+    return ${model}.query()${ownerColumn ? `.where({ ${ownerColumn}: user.id })` : ''}.paginate(page);
   }
 
   store({ input${owner ? ', user' : ''} }: Context<{ input: typeof Store${moduleName}Request }>) {
@@ -261,7 +261,7 @@ import { to${moduleName}Resource } from "../../resources.ts";
 
 export class ${moduleName}WebController {
   async index({ page${ownerColumn ? ', user' : ''} }: Context) {
-    const result = await ${model.local}.query()${ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : ''}.paginate(page);
+    const result = await ${model.local}.query()${ownerColumn ? `.where({ ${ownerColumn}: user.id })` : ''}.paginate(page);
 
     return view(Index, { records: result.data.map(to${moduleName}Resource) }, { layout: { title: "${moduleName}s" } });
   }

@@ -6,7 +6,6 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import * as placeholders from '../../src/bootstrap/credentialPlaceholders';
 import * as migrationConnections from '../../src/bootstrap/databaseCommands';
 import { composeMigrationCommands } from '../../src/bootstrap/migrationCommands.ts';
 import { testEnvironment } from '../../src/bootstrap/testDatabase';
@@ -147,7 +146,7 @@ test('local workspace migration is idempotent and refuses noncanonical default w
 			assert.ok(failure.cause instanceof Error);
 			expect(failure.message).toBe('Migration 002_notes failed during up.');
 			expect(failure.cause.message).toBe(
-				'PostgreSQL tenant schema validation failed: unisolated_notes (table without forced row-level security or explicit shared ownership). See the tenancy guide.',
+				'PostgreSQL tenant schema validation failed: unisolated_notes (table without forced row-level security or explicit shared ownership). See docs/workspaces.md.',
 			);
 			expect(await admin.unsafe("SELECT to_regclass('public.unisolated_notes') AS notes")).toEqual([
 				{ notes: null },
@@ -474,71 +473,3 @@ test('valid isolated testEnvironment migrations use the selected database and re
 			}
 		}, 'valid_selected');
 	}, 'valid_sentinel'));
-
-test('a changed applied migration names the reset command for that database, outside production', () =>
-	withMigrationPostgres(async (database) => {
-		const directory = await mkdtemp(join(tmpdir(), 'strata-changed-migration-'));
-
-		const migrations = composeMigrationCommands({
-			directory,
-			tenancy: 'none',
-			database: () => ({ url: database.runtimeUrl }),
-		}).commands;
-
-		const environment = {
-			APP_ENV: 'local',
-			DATABASE_URL: database.runtimeUrl,
-			MIGRATION_DATABASE_URL: database.url,
-		};
-
-		const file = join(directory, '001_notes.ts');
-
-		const source = migrationSource('001_notes', 'reset_notes');
-
-		const refusal =
-			'The file of applied migration 001_notes has changed. Restore it and add a new migration';
-
-		const quiet = { log: () => undefined };
-
-		try {
-			await writeFile(file, source);
-			await migrations.migrate(environment, quiet);
-			await writeFile(file, `${source}\n// edited after it ran`);
-
-			const reset = `${refusal}, or reset a development database with \`bun strata migrate:fresh\`.`;
-
-			await expect(migrations.migrate(environment, quiet)).rejects.toThrow(new Error(reset));
-			await expect(migrations.rollback(environment, quiet)).rejects.toThrow(new Error(reset));
-			await expect(
-				migrations.migrate(
-					{
-						...environment,
-						APP_ENV: 'test',
-						TEST_DATABASE_URL: database.runtimeUrl,
-						TEST_MIGRATION_DATABASE_URL: database.url,
-						APP_DATABASE_URL: database.runtimeUrl,
-					},
-					quiet,
-				),
-			).rejects.toThrow(
-				new Error(
-					`${refusal}, or reset the test database with \`bun strata migrate:fresh --test\`.`,
-				),
-			);
-			// The fixture server's development password would stop a production boot first.
-			const guard = spyOn(placeholders, 'assertNoPlaceholderSecrets').mockImplementation(() => {});
-
-			try {
-				await expect(
-					migrations.migrate({ ...environment, APP_ENV: 'production' }, quiet),
-				).rejects.toThrow(new Error(`${refusal}.`));
-			} finally {
-				guard.mockRestore();
-			}
-
-			await migrations.fresh(environment);
-			expect(await migrations.migrate(environment, quiet)).toBe(0);
-		} finally {
-			await rm(directory, { recursive: true, force: true });
-		}
-	}, 'migration_changed'));

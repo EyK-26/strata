@@ -11,6 +11,7 @@ import {
 	changeWorkspaceMember,
 	delayInvitationMail,
 	listWorkspaceInvitations,
+	listWorkspaceMembers,
 	WORKSPACE_INVITATION_DAYS,
 	type WorkspaceCommand,
 	workspaceInvitationStanding,
@@ -24,7 +25,7 @@ import {
 	runAuthTransaction,
 } from './accountAccess';
 import { deliverAccountMail, logWithoutFailing } from './accountDelivery';
-import type { AccountDirectoryDefinition } from './accountDirectory';
+import { type AccountDirectoryDefinition, readStored } from './accountDirectory';
 import type {
 	AccountFlowContext,
 	AccountPrincipal,
@@ -33,7 +34,7 @@ import type {
 	AccountSettings,
 } from './accountFlows';
 import { assertNewPassword } from './accountPassword';
-import { readStoredAddress, registerAccount } from './accountWorkflows';
+import { registerAccount } from './accountWorkflows';
 import type { createBrowserSessions } from './browserSessions';
 
 /** The page an invitation link names. Its signature also serves the sign-up and JSON routes. */
@@ -53,7 +54,12 @@ const proves = (invitation: LinkedInvitation | 'closed' | undefined, email?: str
 export function createAccountInvitations(
 	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace' | 'workspaceOrigin'> &
 		AccountQueries<
-			'directory' | 'emailColumns' | 'storedEmailColumns' | 'emailIdentifier' | 'revealEmail'
+			| 'directory'
+			| 'emailColumns'
+			| 'storedEmailColumns'
+			| 'emailIdentifier'
+			| 'revealEmail'
+			| 'revealName'
 		> &
 		AccountSettings<'enterpriseSsoRequired' | 'registrationEnabled' | 'signatureSecret'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
@@ -66,7 +72,7 @@ export function createAccountInvitations(
 ) {
 	const { accounts, config } = context;
 
-	const invitedAddress = (stored: string) => readStoredAddress(accounts.revealEmail, stored);
+	const invitedAddress = (stored: string) => readStored(accounts.revealEmail, stored);
 
 	/**
 	 * The invitation a request's signed link opens: undefined without a link, `'closed'` when the
@@ -308,6 +314,11 @@ export function createAccountInvitations(
 			return true;
 		},
 
+		/** The members of the request's workspace. The route decides who may ask. */
+		workspaceMembers(ports: AccountRequestPorts) {
+			return listWorkspaceMembers(ports.database, accounts);
+		},
+
 		/**
 		 * The workspace's pending invitations, with the invited addresses. One that cannot be read
 		 * is listed without an address and stays: the right keys read it again.
@@ -343,7 +354,7 @@ export function createAccountInvitations(
 			user: AccountPrincipal,
 			invitation?: LinkedInvitation | 'closed',
 		) {
-			return identity.withAccount(ports, Number(user.id), async (record, child) => {
+			return identity.withAccount(ports, user.id, async (record, child) => {
 				if (!record || record.auth_version !== user.authVersion) {
 					throw new ConflictError('Account changed. Sign in again.');
 				}
@@ -376,7 +387,7 @@ export function createAccountInvitations(
 
 			const invitation = await linkedInvitation(ports, request);
 
-			return identity.withAccount(ports, Number(user.id), async (record, child) => {
+			return identity.withAccount(ports, user.id, async (record, child) => {
 				if (!record || record.auth_version !== user.authVersion) {
 					throw new ConflictError('Account changed. Sign in again.');
 				}

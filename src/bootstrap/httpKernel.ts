@@ -208,7 +208,7 @@ class HttpKernel {
 	>(
 		param: Param,
 		resolve: Lookup<number, Model>,
-		authorization: RouteModelAuthorization<Model>,
+		authorization: RouteModelAuthorization,
 		handler: RecordAction<Params, Model>,
 		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
 	): ComposedRouteHandler<RouteRequest<Params>> {
@@ -222,7 +222,7 @@ class HttpKernel {
 	>(
 		param: Param,
 		resolve: Lookup<string, Model>,
-		authorization: RouteModelAuthorization<Model>,
+		authorization: RouteModelAuthorization,
 		handler: RecordAction<Params, Model>,
 		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
 	): ComposedRouteHandler<RouteRequest<Params>> {
@@ -235,7 +235,7 @@ class HttpKernel {
 	>(
 		param: Param,
 		resolve: { id: Lookup<number, Model> } | { key: Lookup<string, Model> },
-		authorization: RouteModelAuthorization<Model>,
+		authorization: RouteModelAuthorization,
 		handler: RecordAction<Params, Model>,
 		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
 	): ComposedRouteHandler<RouteRequest<Params>> {
@@ -275,7 +275,7 @@ class HttpKernel {
 
 		const conditional = this.etagEnabled && policy.precondition !== false;
 
-		const route = this.route<RouteRequest<Params>>((request, ports) => {
+		const bindRequest: BusinessRouteHandler<RouteRequest<Params>> = (request, ports) => {
 			const database = ports.database;
 
 			if (
@@ -292,7 +292,9 @@ class HttpKernel {
 			}
 
 			return bind(request, ports);
-		}, options);
+		};
+
+		const route = this.composeRoute(bindRequest, options ?? {}, !('open' in policy));
 
 		return recordModelRouteContract(route, {
 			parameter: param,
@@ -451,6 +453,15 @@ class HttpKernel {
 		handler: BusinessRouteHandler<T>,
 		options: HttpRouteOptions<T> = {},
 	): ComposedRouteHandler<T> {
+		return this.composeRoute(handler, options, false);
+	}
+
+	/** `checksRecord`: a policy decides for the record the route binds. */
+	private composeRoute<T extends Request>(
+		handler: BusinessRouteHandler<T>,
+		options: HttpRouteOptions<T>,
+		checksRecord: boolean,
+	): ComposedRouteHandler<T> {
 		assertHttpHandler(handler);
 		const captured = Object.freeze({ ...options });
 
@@ -503,12 +514,13 @@ class HttpKernel {
 			handler,
 			captured,
 			this.handlers.has(handler),
+			checksRecord,
 		);
 
 		const routePersistence = Object.freeze({
 			audience: identity === undefined ? compiled.audience : ('identity' as const),
 			guestRedirect: compiled.guest,
-			admitApiTokens: !compiled.labels.includes('token:denied'),
+			tokens: compiled.tokens,
 			signInRequired: compiled.audience !== 'visitor',
 		});
 
@@ -549,7 +561,7 @@ class HttpKernel {
 		recordHttpRoutePolicy<T>(route, labels, compiled.guest);
 		recordRouteContract(
 			route,
-			labels,
+			compiled.tokens === 'admit',
 			this.routeServices.http,
 			captured.openApi,
 			handler,

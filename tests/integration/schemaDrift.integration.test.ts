@@ -18,15 +18,18 @@ test('schema creation rejects drift and concurrent indexes report conflicting de
 					schema.create('orders', (table) => table.text('address'));
 				}),
 			).rejects.toThrow('already exists');
-			const index = Schema.builder().table('orders', (table) => {
-				table.index('total', { name: 'orders_total', concurrently: true, order: 'desc' });
-			});
+			const createIndex = () =>
+				Schema.builder().table('orders', (table) => {
+					table.index('total', { name: 'orders_total', concurrently: true, order: 'desc' });
+				});
+
+			const index = createIndex();
 
 			expect(index.toSql()).toEqual([
 				'CREATE INDEX CONCURRENTLY "orders_total" ON "orders"("total" DESC)',
 			]);
 			await index.execute(db);
-			await expect(index.execute(db)).rejects.toThrow('already exists');
+			await expect(createIndex().execute(db)).rejects.toThrow('already exists');
 			const rows = await db.unsafe<{ valid: boolean }[]>(
 				"SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = 'orders_total'::regclass",
 			);

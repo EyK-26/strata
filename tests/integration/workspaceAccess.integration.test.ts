@@ -28,6 +28,7 @@ import { User } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
+import { testDatabase } from '../helpers/testDatabase';
 
 class WorkspaceController {
 	constructor(private readonly services: ModuleServices) {}
@@ -41,7 +42,7 @@ class WorkspaceController {
 const who = () => {
 	const user = currentAuthUser();
 
-	return Response.json({ user: user ? Number(user.id) : null });
+	return Response.json({ user: user ? user.id : null });
 };
 
 function definition(
@@ -97,29 +98,11 @@ function definition(
 	});
 }
 
-const suffix = crypto.randomUUID().slice(0, 8);
+const database = testDatabase('access');
 
-const name = `strata_access_test_${suffix}`;
-
-const owner = `strata_access_owner_${suffix}`;
-
-const runtime = `strata_access_app_${suffix}`;
-
-const operator = `strata_access_ops_${suffix}`;
+const { server } = database;
 
 const password = `Access-${crypto.randomUUID()}`;
-
-const server = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
-
-const url = (role: string) => {
-	const target = new URL(server);
-
-	target.username = role;
-	target.password = password;
-	target.pathname = `/${name}`;
-
-	return target.href;
-};
 
 const environment = {
 	APP_ENV: 'test',
@@ -128,9 +111,7 @@ const environment = {
 	TOKEN_HASH_PEPPER: 'p'.repeat(48),
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 	AUTH_BASIC_ENABLED: 'true',
-	TEST_DATABASE_URL: url(runtime),
-	TEST_MIGRATION_DATABASE_URL: url(owner),
-	TEST_OPERATIONS_DATABASE_URL: url(operator),
+	...database.urls,
 };
 
 const PROPS_PAGE =
@@ -207,18 +188,6 @@ async function whileHeld(
 	}
 }
 
-async function asServer(statements: readonly string[]) {
-	const sql = new SQL({ ...postgresUrlOptions(server.href), max: 1 });
-
-	try {
-		for (const statement of statements) {
-			await sql.unsafe(statement);
-		}
-	} finally {
-		await sql.close();
-	}
-}
-
 beforeAll(async () => {
 	await mkdir(join(root, 'src/db/migrations'), { recursive: true });
 	await writeFile(join(root, 'src/app.ts'), '');
@@ -241,46 +210,11 @@ export default createAccountSchemaMigration('0002_account_schema', { rls: true }
 export default createWebhooksSchemaMigration('0003_webhooks_schema', { rls: true });
 `,
 	);
-	await asServer([
-		`CREATE ROLE ${owner} LOGIN CREATEDB PASSWORD '${password}'`,
-		`CREATE ROLE ${runtime} LOGIN PASSWORD '${password}'`,
-		`CREATE ROLE ${operator} LOGIN BYPASSRLS PASSWORD '${password}'`,
-		`CREATE DATABASE ${name} OWNER ${owner}`,
-	]);
-
-	const granted = new SQL({ ...postgresUrlOptions(url(owner)), max: 1 });
-
-	try {
-		// What provisioning gives the roles; the migrations grant the runtime its tables.
-		await granted.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtime}, ${operator}`);
-		await granted.unsafe(
-			`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${operator}`,
-		);
-		await granted.unsafe(
-			`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${operator}`,
-		);
-	} finally {
-		await granted.close();
-	}
+	await database.create();
 });
 
 afterAll(async () => {
-	const sql = new SQL({ ...postgresUrlOptions(server.href), max: 1 });
-
-	try {
-		const copies = await sql.unsafe<{ datname: string }[]>(
-			'SELECT datname FROM pg_database WHERE starts_with(datname, $1)',
-			[name],
-		);
-
-		for (const { datname } of copies) {
-			await sql.unsafe(`DROP DATABASE IF EXISTS ${datname} WITH (FORCE)`);
-		}
-	} finally {
-		await sql.close();
-	}
-
-	await asServer([`DROP ROLE ${runtime}`, `DROP ROLE ${operator}`, `DROP ROLE ${owner}`]);
+	await database.drop();
 	await rm(root, { recursive: true, force: true });
 });
 
@@ -875,7 +809,7 @@ describe.each([
 		);
 
 		// No policy shows an invitation to a connection that names no account, address or link.
-		const applicationUrl = new URL(url(runtime));
+		const applicationUrl = new URL(database.urls.TEST_DATABASE_URL);
 
 		applicationUrl.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
 
@@ -1531,6 +1465,77 @@ describe.each([
 
 		expect(await account()).toMatchObject({ email: 'moved@example.test', mfa: true });
 		await challenged('moved@example.test', password);
+	}, 60_000);
+});
+
+describe('account links of an API-only application', () => {
+	/** The redirect of docs/auth.md: the mailed link opens a page of the client's own. */
+	const toPage = (path: string) => (context: { request: Request }) =>
+		Response.redirect(`https://app.example${path}${new URL(context.request.url).search}`);
+
+	const app = useApplication({
+		app: defineApplication({
+			name: 'workspace-access',
+			tenancy: 'rls',
+			auth: defineAuth({
+				model: User,
+				guards: ['api'],
+				registration: true,
+				emailVerification: true,
+			} as never),
+			tenants: { publicHost: async () => 1 },
+			routes: {
+				api: defineRoutes({
+					verifyEmailPage: get('/auth/verify-email', toPage('/verify')),
+					resetPasswordPage: get('/auth/reset-password', toPage('/reset')),
+				}),
+			},
+		}),
+		root,
+		environment,
+	});
+
+	test('lead to the client page, whose POST of the same query the framework still takes', async () => {
+		const email = 'client@example.test';
+
+		(await app.post('/api/v1/auth/register', { name: 'Own', email, password })).assertStatus(201);
+
+		const verification = mailed(app, email, /Verify/);
+
+		const page = await app.get(verification);
+
+		page.assertStatus(302);
+		expect(page.headers.get('location')).toBe(
+			`https://app.example/verify${new URL(verification).search}`,
+		);
+
+		const [user] = await administer<{ id: number }>(app, 'SELECT id FROM users WHERE email = $1', [
+			email,
+		]);
+
+		(
+			await app
+				.actingAs({ id: user?.id ?? 0 })
+				.post(sameQuery(verification, '/api/v1/auth/verify-email'), {})
+		).assertOk();
+
+		(await app.post('/api/v1/auth/forgot-password', { email })).assertOk();
+
+		// The reset is mailed after the response.
+		while (!app.mail.sent().some((sent) => /Reset/.test(sent.subject))) {
+			await Bun.sleep(5);
+		}
+
+		const reset = mailed(app, email, /Reset/);
+
+		expect((await app.get(reset)).headers.get('location')).toBe(
+			`https://app.example/reset${new URL(reset).search}`,
+		);
+		(
+			await app.post(sameQuery(reset, '/api/v1/auth/reset-password'), {
+				password: 'Another-Horse-Battery-9!',
+			})
+		).assertOk();
 	}, 60_000);
 });
 

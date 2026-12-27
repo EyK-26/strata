@@ -15,38 +15,46 @@ The route's `auth` decides who gets in on a workspace's host:
 A page asks a signed-out visitor to sign in instead. Suspended and removed members count as non-members.
 
 - Without `auth`, `visitor` is `null` for a non-member and reading `user` answers 403. Do not send a `null` `visitor` to `/login`, as they may be signed in: declare `auth` instead.
+- An account is one person across all workspaces, so `'account'` admits anyone registered anywhere. To accept only members of this one in an input, use [`activeWorkspaceMember()`](validation.md).
 - On `'account'`, a non-member has no `role` or abilities. Use it for what any reader may do, such as commenting, and show its link to everyone. Their email may be unverified: a [policy](authorization.md) can check `user.emailVerifiedAt`.
 - Every member's `user.role` is `'member'`, owners included: ask `isWorkspaceAdmin(user)` for more.
 - An `ability` comes from a role, so it needs `'required'`. An API token with abilities works only in its own workspace, except on the account routes under `/api/v1/auth`.
 
-`users` shows only accounts that registered on this host, so store names:
+## List the members
+
+`services.workspaces.members()` returns the members of the current workspace, ordered by name:
+`{ id, name, email, role, status, active }`. `status` is `invited`, `active` or `suspended`;
+`active` is false for a disabled account. It runs one query, in a request, job, listener,
+schedule or command of a workspace, and throws outside one. It does not check who asks, so
+protect the route.
+
+A query on `users` shows only accounts that registered on this host. For lists of people, use
+`members()`. Store a name with a row only where history should keep it, such as the author of a
+comment.
+
+To mail a member from a job, keep the id and look up the address. A job needs
+`tenantScope: "database"`:
 
 ```ts
-// src/routes/api.ts
-import { defineModel, field } from '@getstrata/framework/model';
-import { type Context, defineRoutes, post } from '@getstrata/framework/routes';
-import { FormRequest, rule } from '@getstrata/framework/validation';
+// src/jobs/RemindMemberJob.ts
+import { defineJob } from '@getstrata/framework/queue';
 
-const fields = {
-	id: field.number(),
-	user_id: field.number(),
-	author: field.string(),
-	body: field.string(),
-};
-class Comment extends defineModel({ table: 'comments', fields }) {
-	static $fillable = ['body'] as const;
-}
-class CommentRequest extends FormRequest.rules({ body: [rule.required(), rule.string()] }) {}
-
-export default defineRoutes({
-	comment: post(
-		'/comments',
-		({ user, input }: Context<{ input: typeof CommentRequest }>) =>
-			Comment.create(input, { user_id: Number(user.id), author: user.name ?? '' }),
-		{ auth: 'account', input: CommentRequest },
-	),
+export default defineJob({
+	name: 'members.remind',
+	tenantScope: 'database',
+	async handle(payload: { userId: number }, _context, { mail, workspaces }) {
+		const member = (await workspaces.members()).find(({ id }) => id === payload.userId);
+		if (!member?.active || member.status !== 'active' || !member.email) return;
+		await mail.send({ to: member.email, subject: 'Reminder', body: `Hello ${member.name}.` });
+	},
 });
 ```
+
+## Members page
+
+A React app serves `/members` (`resources/js/pages/auth/members.tsx`) to owners and
+administrators: the members and open invitations, and the changes of the table below. The layout
+links to it.
 
 ## Create workspaces and members
 

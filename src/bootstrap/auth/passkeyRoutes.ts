@@ -157,7 +157,7 @@ export function passkeyRoutes(
 
 			const { id, authVersion } = user;
 
-			return services.workflows.withAccount(ports, Number(id), async (record, child) => {
+			return services.workflows.withAccount(ports, id, async (record, child) => {
 				const keys =
 					record && record.auth_version === authVersion && (await account(request, child, record));
 
@@ -244,7 +244,7 @@ export function passkeyRoutes(
 			}
 
 			if (body.action === 'options') {
-				return services.workflows.withAccount(ports, Number(id), async (record, child) => {
+				return services.workflows.withAccount(ports, id, async (record, child) => {
 					const keys =
 						record &&
 						record.auth_version === authVersion &&
@@ -256,7 +256,7 @@ export function passkeyRoutes(
 
 			const { password } = body;
 
-			const candidate = await services.accounts.directory(ports).findByIdOrThrow(Number(id));
+			const candidate = await services.accounts.directory(ports).findByIdOrThrow(id);
 
 			if (!candidate.email) {
 				return deny();
@@ -270,7 +270,7 @@ export function passkeyRoutes(
 
 			// A passwordless browser session proves itself with a fresh confirmation instead.
 			if (cookie && !candidate.password && services.workflows.hasFreshConfirmation(request, user)) {
-				return services.workflows.withAccount(ports, Number(id), async (record, child) =>
+				return services.workflows.withAccount(ports, id, async (record, child) =>
 					record && !record.password && record.auth_version === authVersion
 						? applyMutation(request, child, record, body)
 						: deny(),
@@ -286,7 +286,7 @@ export function passkeyRoutes(
 				candidate.email,
 				password,
 				async (record, child, verification) => {
-					if (!record || record.id !== Number(id) || record.auth_version !== authVersion) {
+					if (!record || record.id !== id || record.auth_version !== authVersion) {
 						return deny();
 					}
 

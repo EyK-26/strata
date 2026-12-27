@@ -53,6 +53,32 @@ export default defineRoutes({
 
 `read` gets the record and returns the value. `schema` describes it in OpenAPI. Add `when: (record) => ...` to send a field only sometimes. The resource works on any object, not only models. `bun strata make:resource Name` writes one. A returned `Response` is sent as it is.
 
+## Export rows as a file
+
+A request's queries end when the handler returns, so a response body that is still streaming cannot query. Read the rows first, in batches with `lazy()`, and answer with the parts:
+
+```ts
+// src/http/controllers/ProductExportController.ts
+import { Product } from '../../models/Product.ts';
+
+export class ProductExportController {
+	async show() {
+		const parts: string[] = [];
+		for await (const product of Product.query().lazy()) {
+			parts.push(`${JSON.stringify({ id: product.id, name: product.get('name') })}\n`);
+		}
+		return new Response(new Blob(parts), {
+			headers: {
+				'Content-Type': 'application/x-ndjson',
+				'Content-Disposition': 'attachment; filename="products.ndjson"',
+			},
+		});
+	}
+}
+```
+
+The file is held in memory until it is sent. For one too large for that, write it to [storage](storage.md) in a job and send a link.
+
 ## Headers and cookies
 
 Return a `Response` to set them yourself:
@@ -147,6 +173,28 @@ In a [workspace application](workspaces.md#work-outside-a-request), a link is bo
 
 The key is `SIGNED_URL_SECRET`, a long random value. An app with `auth` uses `SESSION_SECRET`, then `OAUTH_STATE_SECRET`, when it is not set.
 
+## Links in mail
+
+A handler's own `url` gives a path. `services.url()` gives the absolute link a mail needs, from the same `APP_URL` and workspace host as a signed link, and takes `params` and `query` the same way. Here a mail links to `home`, a page of `src/routes/web.ts`:
+
+```ts
+// src/jobs/InvoiceReady.ts
+import { defineJob } from '@getstrata/framework/queue';
+
+export default defineJob({
+	name: 'invoice-ready',
+	async handle(payload: { email: string; invoice: number }, { signal }, { mail, url }) {
+		signal.throwIfAborted();
+
+		const link = await url('home', { query: { invoice: payload.invoice } });
+
+		await mail.send({ to: payload.email, subject: 'Your invoice', body: link });
+	},
+});
+```
+
+In a workspace application, such a job also needs `tenantScope: 'database'`.
+
 ## When something fails
 
 | Symptom                                         | What to do                                                        |
@@ -156,6 +204,6 @@ The key is `SIGNED_URL_SECRET`, a long random value. An app with `auth` uses `SE
 | `403` `Invalid or expired signed URL.`          | Make a new link.                                                  |
 | `a bound model needs a policy`                  | Add `policy` to the route, see [authorization](authorization.md). |
 | `is not declared signed: true.`                 | Add `signed: true` to the route.                                  |
-| `A signed link is made inside a workspace`      | Use `withWorkspace` or `tenantScope: "database"`.                 |
+| `A link is made inside a workspace`             | Use `withWorkspace` or `tenantScope: "database"`.                 |
 | `No host is known to serve workspace`           | Set `tenants.subdomains`.                                         |
 | `Signed routes need a signed URL key`           | Set `SIGNED_URL_SECRET`.                                          |

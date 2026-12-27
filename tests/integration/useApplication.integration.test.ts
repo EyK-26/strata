@@ -36,8 +36,7 @@ import { errorLine, startTestApplication } from '../../src/bootstrap/testing/har
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { observed, Plan, Project } from '../helpers/harnessProject';
-
-const password = 'dev-harness-password';
+import { testDatabase as scratchDatabase } from '../helpers/testDatabase';
 
 const handled: string[] = [];
 
@@ -112,27 +111,7 @@ class Idle extends Job<Record<string, never>> {
 
 /** The databases and roles of one describe block, made before the harness reads them. */
 function testDatabase(rls: boolean) {
-	const suffix = crypto.randomUUID().slice(0, 8);
-
-	const name = `strata_harness_test_${suffix}`;
-
-	const owner = `strata_harness_owner_${suffix}`;
-
-	const runtime = `strata_harness_app_${suffix}`;
-
-	const operations = `strata_harness_ops_${suffix}`;
-
-	const server = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
-
-	const url = (role: string, database = name) => {
-		const target = new URL(server);
-
-		target.username = role;
-		target.password = password;
-		target.pathname = `/${database}`;
-
-		return target.href;
-	};
+	const database = scratchDatabase('harness');
 
 	const root = mkdtempSync(join(tmpdir(), 'strata-harness-'));
 
@@ -147,21 +126,8 @@ function testDatabase(rls: boolean) {
 		TENANT_DEV_HEADERS: rls ? 'true' : '',
 		TOKEN_HASH_PEPPER: 'harness-token-pepper-of-sufficient-length',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		TEST_DATABASE_URL: url(runtime),
-		TEST_MIGRATION_DATABASE_URL: url(owner),
-		TEST_OPERATIONS_DATABASE_URL: rls ? url(operations) : '',
-	};
-
-	const administer = async (statements: readonly string[]) => {
-		const admin = new SQL(postgresUrlOptions(server.href));
-
-		try {
-			for (const statement of statements) {
-				await admin.unsafe(statement);
-			}
-		} finally {
-			await admin.close();
-		}
+		...database.urls,
+		TEST_OPERATIONS_DATABASE_URL: rls ? database.urls.TEST_OPERATIONS_DATABASE_URL : '',
 	};
 
 	const migration = (file: string, source: string) =>
@@ -171,7 +137,7 @@ function testDatabase(rls: boolean) {
 
 	return {
 		root,
-		server,
+		server: database.server,
 		environment,
 		async create() {
 			await mkdir(join(root, 'src/db/migrations'), { recursive: true });
@@ -193,13 +159,11 @@ export default createAccountSchemaMigration('0002_accounts', { rls: ${rls} });`,
 export default defineMigration({
 	name: '0003_projects',
 	up(schema) {
-		schema.create('projects', (table) => {
+		schema.${rls ? 'createTenantTable' : 'create'}('projects', (table) => {
 			table.id();
-			${rls ? "table.foreignId('tenant_id', 'integer').defaultRaw('app_current_tenant_id()').constrained('tenant');" : ''}
 			table.string('name', 255);
 			table.text('note').nullable();
 		});
-		${rls ? "schema.enableTenantRls('projects');" : ''}
 		schema.create('plans', (table) => {
 			table.id();
 			table.string('name', 255);
@@ -209,35 +173,10 @@ export default defineMigration({
 	down() {},
 });`,
 			);
-			await administer([
-				// Neither a superuser nor able to switch triggers off.
-				`CREATE ROLE ${owner} LOGIN CREATEDB PASSWORD '${password}'`,
-				`CREATE ROLE ${runtime} LOGIN PASSWORD '${password}'`,
-				`CREATE ROLE ${operations} LOGIN BYPASSRLS PASSWORD '${password}'`,
-				`CREATE DATABASE ${name} OWNER ${owner}`,
-			]);
-			const granted = new SQL(postgresUrlOptions(url(owner)));
-
-			try {
-				// What provisioning gives the roles; the migrations grant the runtime its tables.
-				await granted.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtime}, ${operations}`);
-				await granted.unsafe(
-					`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${operations}`,
-				);
-				await granted.unsafe(
-					`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${operations}`,
-				);
-			} finally {
-				await granted.close();
-			}
+			await database.create();
 		},
 		async drop() {
-			await administer([
-				`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`,
-				`DROP ROLE IF EXISTS ${runtime}`,
-				`DROP ROLE IF EXISTS ${operations}`,
-				`DROP ROLE IF EXISTS ${owner}`,
-			]);
+			await database.drop();
 			await rm(root, { recursive: true, force: true });
 		},
 	};
@@ -336,6 +275,20 @@ function definition(rls: boolean) {
 					},
 					{},
 				),
+				moved: get(
+					'/moved',
+					() =>
+						new Response(null, {
+							status: 303,
+							headers: { location: '/', 'set-cookie': 'other_form=x; Path=/' },
+						}),
+					{},
+				),
+				gone: get(
+					'/gone',
+					() => new Response(null, { status: 303, headers: { location: '/' } }),
+					{},
+				),
 				notes: post('/notes', () => Response.json({ stored: true }, { status: 201 }), {
 					auth: 'required',
 				}),
@@ -371,6 +324,9 @@ function definition(rls: boolean) {
 				),
 				projects: get('/projects/:id', ({ params }) => Response.json({ id: params.id }), {
 					auth: 'required',
+				}),
+				account: get('/account', ({ user }) => Response.json({ id: user.id }), {
+					auth: 'account',
 				}),
 				rename: post(
 					'/projects/:id/rename',
@@ -831,10 +787,28 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		await app.assertDatabaseHas('workspace_memberships', { user_id: user.id, role: 'member' });
 	});
 
+	test('an account that is no member uses the account routes alone', async () => {
+		const customer = await app.user({ role: null });
+
+		await app.assertDatabaseHas('users', { id: customer.id });
+		await app.assertDatabaseMissing('workspace_memberships', { user_id: customer.id });
+		(await app.actingAs(customer).get('/api/v1/account'))
+			.assertOk()
+			.assertJson({ id: customer.id });
+		(await app.actingAs(customer).post('/api/v1/notes', {})).assertForbidden();
+	});
+
 	test('the password of a created user signs in through the form of the API', async () => {
 		const user = await app.user();
 
 		(await app.post('/api/v1/auth/login', {})).assertInvalid('email', 'password');
+		// A redirect that carries no refused form's errors is not a refusal.
+		for (const path of ['/api/v1/moved', '/api/v1/gone']) {
+			const redirected = await app.get(path);
+
+			expect(() => redirected.assertInvalid('email')).toThrow('an error for "email"');
+		}
+
 		(await app.post('/api/v1/auth/login', user)).assertOk();
 		(await app.get('/api/v1/auth/me')).assertOk();
 
@@ -907,6 +881,9 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 
 		expect(outsider.workspaceId).toBe(other.id);
 		await create(other.id);
+		// Written through the model without a tenant, read through it in that workspace alone.
+		expect(await app.run(() => Project.count(), { workspace: other.id })).toBe(1);
+		expect(await app.run(() => Project.count())).toBe(0);
 		await app.assertDatabaseHas('projects', { name: 'Roof', note: null }, { workspace: other });
 		await app.assertDatabaseMissing('projects', { name: 'Roof' });
 		await app.assertDatabaseCount('projects', 1, {}, { workspace: other.id });
@@ -1343,6 +1320,10 @@ describe('an application without tenancy', () => {
 
 	recordsAcrossTransactions(app);
 
+	test('an account without a membership needs workspaces', async () => {
+		await expect(app.user({ role: null })).rejects.toThrow('its accounts have no membership');
+	});
+
 	test('an administrator is the administrator of the application', async () => {
 		const admin = await app.user({ role: 'admin' });
 
@@ -1516,7 +1497,7 @@ export default defineMigration({
 	}
 });
 
-describe('a changed migration empties the database and leaves it as it was set up', () => {
+describe('a migration whose file is gone empties the database and leaves it as it was set up', () => {
 	const database = testDatabase(false);
 
 	const { username: owner } = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
@@ -1571,6 +1552,7 @@ export default defineMigration({
 	name: '0004_objects',
 	async up(schema, db) {
 		for (const statement of [
+			'CREATE SCHEMA reporting',
 			'CREATE SCHEMA billing',
 			'CREATE TABLE billing.invoices (id int)',
 			"CREATE TYPE mood AS ENUM ('calm')",
@@ -1623,7 +1605,16 @@ export default defineMigration({
 
 		const before = await kept();
 
-		await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`);
+		// Renamed: the record of `0004_objects` has no file any more.
+		const renamed = join(database.root, 'src/db/migrations/0005_objects.ts');
+
+		await writeFile(
+			renamed,
+			(await readFile(file, 'utf8'))
+				.replace('0004_objects', '0005_objects')
+				.replace("'CREATE SCHEMA reporting',", ''),
+		);
+		await rm(file);
 		// A console left in a transaction, whose locks the reset would wait for.
 		const open = new SQL({
 			...postgresUrlOptions(database.environment.TEST_MIGRATION_DATABASE_URL),
@@ -1641,12 +1632,13 @@ export default defineMigration({
 		expect(await kept()).toEqual(before);
 		expect(
 			await asSuperuser([
-				"SELECT nspname FROM pg_namespace WHERE nspname IN ('theirs', 'tools') ORDER BY 1",
+				// What only the gone migration made is gone; what others made is not.
+				"SELECT nspname FROM pg_namespace WHERE nspname IN ('reporting', 'theirs', 'tools') ORDER BY 1",
 			]),
 		).toEqual([{ nspname: 'theirs' }, { nspname: 'tools' }]);
 		expect(await asSuperuser(['SELECT id FROM billing.invoices'])).toEqual([]);
 		expect(
-			await asSuperuser(["SELECT name FROM framework_migrations WHERE name = '0004_objects'"]),
+			await asSuperuser(["SELECT name FROM framework_migrations WHERE name = '0005_objects'"]),
 		).toHaveLength(1);
 		// A table in a schema the login may not use is none of a copy's concern.
 		await asSuperuser([`ALTER ROLE ${owner} CREATEDB`]);
@@ -2085,28 +2077,6 @@ export default defineObserver(Project, {
 		}
 	}, 30_000);
 
-	test('a migration that is gone or changed rebuilds the database with what it made', async () => {
-		const file = join(database.root, 'src/db/migrations/0004_reporting.ts');
-
-		await writeFile(
-			file,
-			`import { defineMigration } from ${JSON.stringify(resolve(import.meta.dir, '../../src/core/database/migrations/runner.ts'))};
-export default defineMigration({
-	name: '0004_reporting',
-	up: (schema, db) => db.unsafe('CREATE SCHEMA reporting').then(() => {}),
-	down() {},
-});`,
-		);
-		await (await prepare()).release();
-		await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`);
-		await (await prepare()).release();
-		await rm(file);
-		await (await prepare()).release();
-		expect(
-			await query(`SELECT 1 FROM pg_namespace WHERE nspname = 'reporting'`, template()),
-		).toHaveLength(0);
-	}, 60_000);
-
 	test('the jobs and values a test left in Redis are deleted', async () => {
 		const started = await startTestApplication({
 			app: definition(false),
@@ -2259,12 +2229,7 @@ for (const name of ['first', 'second']) {
 		}
 	}, 60_000);
 
-	test('a changed migration rebuilds the database, and a superuser resets without TRUNCATE', async () => {
-		const file = join(database.root, 'src/db/migrations/0003_projects.ts');
-
-		await (await prepare()).release();
-		await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`);
-
+	test('a superuser resets without TRUNCATE', async () => {
 		const superuser = new URL(database.server);
 
 		superuser.pathname = `/${template()}`;

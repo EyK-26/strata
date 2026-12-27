@@ -179,20 +179,10 @@ test(
 				await file('003_later');
 				expect(cli('migrate').exit).toBe(0);
 				await file('002_early');
-				await file('003_later', '// Drift');
-				expect(cli('migrate', '--pretend')).toMatchObject({
-					exit: 1,
-					error: expect.stringContaining('Applied migrations have changed'),
-				});
-				expect(cli('migrate')).toMatchObject({
-					exit: 1,
-					error: expect.stringContaining('The file of applied migration 003_later has changed'),
-				});
 				expect(cli('migrate:status', '--json')).toMatchObject({
 					exit: 0,
 					out: expect.stringContaining('"name":"002_early","status":"pending"'),
 				});
-				await file('003_later');
 				expect(cli('migrate', '--pretend')).toMatchObject({ exit: 0, out: '002_early\n' });
 				expect(cli('migrate').exit).toBe(0);
 				expect(cli('migrate:rollback', '--step', '2')).toEqual({

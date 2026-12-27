@@ -100,7 +100,7 @@ Back up the database, uploaded files, the keyring and your settings, and test a 
 | Message                                    | Fix                                                                                                           |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | `Production startup blocked by N problems` | It lists every one. Fix them all.                                                                             |
-| `set APP_URL to the public origin`         | Set it.                                                                                                       |
+| `set APP_URL to the public origin`         | Set it. localhost and IP loopback addresses are refused; `http://app.localhost:PORT` works for a trial run.   |
 | `Tenant host not found.`                   | The request's host is not the `APP_URL` host, or workspace 1 does not exist, see [workspaces](workspaces.md). |
 | `Set KMS_ENCRYPTION_KEYRING when ...`      | Set it, see [encryption](encryption.md).                                                                      |
 | `permission denied` for a table            | A role lacks a grant, see [database roles](database-roles.md).                                                |

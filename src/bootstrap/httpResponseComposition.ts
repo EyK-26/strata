@@ -161,9 +161,8 @@ function createHttpResponseMiddleware(
 		(request, next) => {
 			const meta = currentRequestMeta();
 
-			return meta.request === request && meta.transportBodyLimitEnforced
-				? next()
-				: bodyLimit(request, next);
+			// The web transport enforces the selected route's own body limit.
+			return meta.request === request && meta.transport ? next() : bodyLimit(request, next);
 		},
 		...(dependencies.container.has(CORE_TRACING_RUNTIME_TOKEN)
 			? [

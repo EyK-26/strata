@@ -1,12 +1,6 @@
-import { Policy, type PolicyDecision, PolicyGate, recordPolicy } from '#core/auth/policy';
-import {
-	type RouteModelBindingPorts,
-	securedBindRouteModel,
-} from '#core/http/securedRouteModelBinding';
+import { Policy, type PolicyDecision, PolicyGate } from '#core/auth/policy';
 
 /** Compiled contracts; not executed. */
-import type { HttpKernel } from '../../src/bootstrap/httpKernel';
-
 class DocumentPolicy extends Policy {
 	readonly label = 'documents';
 	async edit(actor: { id: string }, document: { owner: string }): Promise<boolean> {
@@ -51,39 +45,4 @@ export function policyContracts() {
 	gate.authorize('documents', 'edit', { id: 'actor' }, { owner: 1 });
 	// @ts-expect-error Actor must be passed explicitly, even for base policies.
 	new PolicyGate().allows('documents', 'view');
-}
-
-export function recordPolicyContracts(ports: RouteModelBindingPorts) {
-	const edit = recordPolicy(DocumentPolicy, 'edit');
-
-	securedBindRouteModel(
-		'id',
-		async () => ({ owner: 'writer' }),
-		edit,
-		() => new Response(),
-		ports,
-	);
-	securedBindRouteModel(
-		'id',
-		async () => ({ id: 1 }),
-		// @ts-expect-error The registered action expects a loaded document.
-		edit,
-		() => new Response(),
-		ports,
-	);
-	// @ts-expect-error Collection actions are declared through routePolicy.
-	recordPolicy(DocumentPolicy, 'viewAny');
-	// @ts-expect-error Only actions of DocumentPolicy are accepted.
-	recordPolicy(DocumentPolicy, 'archive');
-}
-
-export function kernelRecordPolicyContracts(kernel: HttpKernel) {
-	const edit = recordPolicy(DocumentPolicy, 'edit');
-
-	const findWrongModel = async () => ({ id: 1 });
-
-	const respond = () => new Response();
-
-	// @ts-expect-error The resolver must return a record accepted by the policy.
-	kernel.bindModel('id', findWrongModel, edit, respond);
 }

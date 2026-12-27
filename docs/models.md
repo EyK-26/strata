@@ -67,6 +67,8 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | `softDeletes`     | `true` uses `deleted_at`; `{ column: "archived_at" }` uses another field.                                                                           |
 | `defaultOrderBy`  | Order of queries that set none.                                                                                                                     |
 
+`timestamp` and `date` fields read as `Date`, a `date` as midnight UTC. `create`, `update` and `fill` also take a string, in the form the validation rules accept (`YYYY-MM-DD` for a `date`, an ISO time with a zone for a `timestamp`); `set` takes a `Date`. Filters take any string PostgreSQL reads.
+
 | Static property           | Meaning                                                                                                      |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `$fillable` or `$guarded` | Which columns `create`, `update` and `fill` accept. Declare one.                                             |
@@ -99,6 +101,41 @@ Find an account by its address with `User.findByEmail(email)`. It works whether 
 are [encrypted](encryption.md), and returns `null` when no account has the
 address, for an account outside the current workspace, and for a value that is not a string.
 
+## Search over a relation
+
+A callback given to `where` or `orWhere` is a group in parentheses. It filters like the query does, relations included, and a related model keeps its own scopes and workspace. This finds tickets whose subject matches, or that have a message that does:
+
+```ts
+// src/models/Ticket.ts
+import { defineModel, escapeLike, field, op } from '@getstrata/framework/model';
+
+export class TicketMessage extends defineModel({
+	table: 'ticket_messages',
+	fields: { id: field.number(), ticket_id: field.number(), body: field.string() },
+}) {}
+
+export class Ticket extends defineModel({
+	table: 'tickets',
+	fields: { id: field.number(), subject: field.string() },
+}) {
+	messages() {
+		return this.hasMany(TicketMessage, 'ticket_id');
+	}
+}
+
+export function searchTickets(text: string) {
+	const like = op({ ilike: `%${escapeLike(text)}%` });
+
+	return Ticket.query().where((either) =>
+		either
+			.where({ subject: like })
+			.orWhere((other) => other.whereHas('messages', (messages) => messages.where({ body: like }))),
+	);
+}
+```
+
+Filters added after the group apply to both sides of it: `searchTickets('refund').whereNotNull('subject')`.
+
 ## Factories and seeders
 
 `bun strata make:factory Article` writes `src/db/factories/ArticleFactory.ts`. A factory has `make` (in memory), `create` (saved), `count(n)`, `state(values)`, `sequence(a, b)`, `for(parent)`, `has(childFactory, "article_id")`, `makeMany`, `createMany`, `afterMaking` and `afterCreating`. Seeding is in [migrations](migrations.md#seed).
@@ -109,8 +146,10 @@ address, for an account outside the current workspace, and for a value that is n
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Mass assignment is not configured for this model.`      | Declare `static $fillable` or `$guarded`.                                                      |
 | `Product 999 not found.`                                 | `findOrFail` found no row. Over HTTP it answers 404.                                           |
-| `Queries require an active model scope.`                 | Run the query in a request, job or scheduled task, or inside `withDatabase` / `withWorkspace`. |
+| `Queries require an active model scope`                  | Run the query in a request, job or scheduled task, or inside `withDatabase` / `withWorkspace`. |
 | `model:check` reports `column stock is not in the model` | Run `bun strata model:sync Product`.                                                           |
 | Type error in a factory after you add a column           | Add the column to the factory's `definition`.                                                  |
+
+A response body that is still streaming is outside its request: [read the rows first](responses.md#export-rows-as-a-file).
 
 Static `scopeX` methods and `$scopes` are not supported. Write a function that takes the query, like `titled` above.

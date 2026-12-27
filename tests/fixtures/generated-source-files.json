@@ -2,9 +2,11 @@
 	"rls": [
 		"resources/js/components/auth-form.tsx",
 		"resources/js/layout.tsx",
+		"resources/js/pages/auth/account.tsx",
 		"resources/js/pages/auth/confirm-password.tsx",
 		"resources/js/pages/auth/forgot-password.tsx",
 		"resources/js/pages/auth/login.tsx",
+		"resources/js/pages/auth/members.tsx",
 		"resources/js/pages/auth/mfa-challenge.tsx",
 		"resources/js/pages/auth/mfa-setup.tsx",
 		"resources/js/pages/auth/register.tsx",
@@ -20,6 +22,7 @@
 	"team": [
 		"resources/js/components/auth-form.tsx",
 		"resources/js/layout.tsx",
+		"resources/js/pages/auth/account.tsx",
 		"resources/js/pages/auth/forgot-password.tsx",
 		"resources/js/pages/auth/login.tsx",
 		"resources/js/pages/auth/register.tsx",

@@ -33,7 +33,7 @@ describe('GuestGuard', () => {
 		expect(user).toEqual({
 			isActive: true,
 			authVersion: 0,
-			id: '7',
+			id: 7,
 			role: 'member',
 			abilities: [...MEMBER_ABILITIES],
 			emailVerifiedAt: null,

@@ -20,8 +20,11 @@ export interface TestUserOptions {
 	readonly name?: string;
 	readonly email?: string;
 	readonly password?: string;
-	/** The role in the workspace; without tenancy, `admin` is the application's administrator. */
-	readonly role?: 'member' | 'admin' | 'owner';
+	/**
+	 * The role in the workspace, or `null` for an account that is no member of it. Without
+	 * tenancy, `admin` is the application's administrator.
+	 */
+	readonly role?: 'member' | 'admin' | 'owner' | null;
 	readonly workspace?: number | TenantContext;
 	/** Whether the email address is verified; it is unless this is false. */
 	readonly verified?: boolean;
@@ -142,9 +145,9 @@ export function createTestAccounts(tools: TestTools) {
 	async function user(input: TestUserOptions = {}): Promise<TestUser> {
 		const definition = directory();
 
-		const role = input.role ?? 'member';
+		const role = input.role === undefined ? 'member' : input.role;
 
-		const privileged = role !== 'member';
+		const privileged = role === 'admin' || role === 'owner';
 
 		const verified = input.verified ?? true;
 
@@ -152,6 +155,10 @@ export function createTestAccounts(tools: TestTools) {
 
 		if (role === 'owner' && !tenancy) {
 			throw new TypeError('Only an application with tenancy has workspace owners.');
+		}
+
+		if (role === null && !tenancy) {
+			throw new TypeError('This application has no tenancy, so its accounts have no membership.');
 		}
 
 		if (privileged && (!verified || !mfa || !definition.schema.mfa)) {

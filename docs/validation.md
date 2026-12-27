@@ -73,8 +73,18 @@ Every rule is a member of `rule`.
 | `message(rule, text)`                                          | The same rule with your message.                       |
 
 `requiredIf` and friends compare the values as sent. Trim in `prepareForValidation` when a
-condition must see the trimmed value. A function `(value) => string | undefined` also is a rule:
-return the error message.
+condition must see the trimmed value.
+
+A function also is a rule: it gets the value, then the field's name and the whole input, and
+returns an error message or `undefined`. It also runs for a field that was not sent:
+
+```ts
+// src/rules/evenNumber.ts
+import type { ValidationRule } from '@getstrata/framework/validation';
+
+export const evenNumber: ValidationRule = (value, field) =>
+	value === undefined || Number(value) % 2 === 0 ? undefined : `"${field}" must be even.`;
+```
 
 ## Rules that query the database
 
@@ -135,8 +145,9 @@ Passwords, tokens, keys and card numbers are never sent back.
 
 ## Query strings
 
-`QueryFormRequest` validates the query of a `GET`. Values are text, and an absent field stays
-absent:
+`QueryFormRequest` validates the query of a `GET`. Values arrive as text, and `rule.integer()`
+turns them into numbers. An absent field stays absent, and a blank value counts as absent, as in a
+form, except for a plain `string()`. The hooks above are for request bodies.
 
 ```ts
 import { QueryFormRequest, rule } from '@getstrata/framework/validation';
@@ -147,7 +158,8 @@ export class SearchProducts extends QueryFormRequest.rules({
 }) {}
 ```
 
-Use it as `query: SearchProducts` on the route and read `query` in the handler.
+Use it as `query: SearchProducts` on the route and read `query` in the handler. OpenAPI and the SDK
+list its fields as query parameters.
 
 ## Live validation
 

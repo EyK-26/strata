@@ -64,6 +64,8 @@ With workspaces it grants those rights on tables that force row-level security, 
 
 The runtime login may also run `strata_create_workspace`, because it cannot write `tenant` while an application creates workspaces for its users. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
 
+It may also run `strata_workspace_members`, which returns the name, address, role and status of the current workspace's members, wherever they registered.
+
 ## Startup checks
 
 With workspaces the server refuses to start when the runtime login is `postgres` or `root`, is a superuser, has `BYPASSRLS`, owns a table with row-level security, or can switch to a role that does. The operations login must be another one, on the same host, port and database. Do not set it without workspaces. It warns when the runtime login can create temporary tables; `REVOKE ALL ON DATABASE ... FROM PUBLIC` above prevents that.

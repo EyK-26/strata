@@ -107,11 +107,36 @@ export class ReceiptController {
 }
 ```
 
-`services` also has `cache`, `events`, `logger`, `mail`, `storage`, `queue`, `outbox` and `url`.
+`services` also has `cache`, `events`, `logger`, `mail`, `storage`, `queue`, `outbox` and [`url`](responses.md#links-in-mail).
 Jobs, listeners, commands and seeds receive the same services.
 
 A service that opens a connection is a `resourceService`: `open` returns `{ ok: true, value }`
 and `close` releases it when the application stops.
+
+```ts
+// src/providers/search.ts
+import {
+	createServiceToken,
+	ENVIRONMENT_TOKEN,
+	resourceService,
+} from '@getstrata/framework/services';
+import { RedisClient } from 'bun';
+
+export const SEARCH = createServiceToken<RedisClient>('shop.search');
+
+export default resourceService(SEARCH, {
+	dependencies: [ENVIRONMENT_TOKEN],
+	create: (environment) => ({
+		name: 'search',
+		open: async () => {
+			const client = new RedisClient(environment.SEARCH_URL);
+			await client.connect();
+			return { ok: true, value: client };
+		},
+		close: (client) => client.close(),
+	}),
+});
+```
 
 ## Settings
 

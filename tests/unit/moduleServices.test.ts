@@ -4,9 +4,9 @@ import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import { hasValidSignature } from '#core/http/signedUrl';
 import { runWithTenant, runWithWorkspaceHost } from '#core/tenant/tenantContext';
 
-import { OUTBOX_TOKEN, SIGNED_LINKS_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
+import { LINKS_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { createModuleServices } from '../../src/bootstrap/moduleServices';
-import type { SignedLinks } from '../../src/bootstrap/signedLinks';
+import type { LinkSettings } from '../../src/bootstrap/signedLinks';
 import { createWorkspaceOrigin } from '../../src/bootstrap/workspaceOrigin';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { inlineQueue } from '../helpers/inlineQueue';
@@ -31,13 +31,13 @@ test('module capabilities resolve lazily to the services owned by their applicat
 });
 
 /** `url` as a test replaces it, and what the application signs with. */
-function linkServices(links: Partial<SignedLinks> = {}) {
+function linkServices(links: Partial<LinkSettings> = {}) {
 	const container = new ServiceContainer();
 
 	container.set(URL_TOKEN, (name: string, params?: Readonly<Record<string, string | number>>) =>
 		name === 'files.show' ? `/files/${encodeURIComponent(String(params?.name))}` : '/elsewhere',
 	);
-	container.set(SIGNED_LINKS_TOKEN, {
+	container.set(LINKS_TOKEN, {
 		secret: 'link-signing-secret',
 		appUrl: 'https://shop.example.test:8443/',
 		linkMethod: (name: string) => (name === 'files.show' ? 'GET' : null),
@@ -102,4 +102,30 @@ test("a link leads to the request's host, for work in that request's workspace a
 	expect(new URL(await make(2)).origin).toBe('https://acme.example.test:8443');
 	expect(new URL(await make(1)).origin).toBe('https://shop.example.test:8443');
 	await expect(make(3)).rejects.toThrow('set tenants.subdomains');
+});
+
+test('url is the absolute form of a route, with its query', async () => {
+	const { url } = linkServices();
+
+	expect(await url('files.show', { params: { name: 'a b' }, query: { page: 2, q: '&' } })).toBe(
+		'https://shop.example.test:8443/files/a%20b?page=2&q=%26',
+	);
+	expect(await url('dashboard')).toBe('https://shop.example.test:8443/elsewhere');
+	await expect(url('dashboard', { query: { page: Number.NaN } })).rejects.toThrow(
+		'URL query "page" needs',
+	);
+});
+
+test('url leads to the host of the current workspace, and is made inside one', async () => {
+	const { url } = linkServices({
+		workspaceOrigin: createWorkspaceOrigin('https://shop.example.test:8443/', {
+			subdomains: true,
+			resolveTenantId: async (host) => Number(/^workspace-(\d+)\./.exec(host)?.[1]) || null,
+		}),
+	});
+
+	await expect(url('dashboard')).rejects.toThrow('inside a workspace');
+	expect(await runWithTenant(workspace(3), () => url('dashboard'))).toBe(
+		'https://workspace-3.shop.example.test:8443/elsewhere',
+	);
 });

@@ -435,10 +435,18 @@ export class ${name} extends defineModel({
 			);
 		};
 
-		await parent('User', 'users', 'schema.enableTenantRls("users");');
+		await parent('User', 'users', 'db.unsafe("ALTER TABLE users FORCE ROW LEVEL SECURITY");');
 		await parent('Shared', 'shareds', '');
-		await parent('Isolated', 'isolateds', 'schema.enableTenantRls("isolateds");');
-		await parent('Custom', 'customs', 'schema.enableTenantRls("customs", "workspace_id");');
+		await parent(
+			'Isolated',
+			'isolateds',
+			'db.unsafe("ALTER TABLE isolateds FORCE ROW LEVEL SECURITY");',
+		);
+		await parent(
+			'Custom',
+			'customs',
+			`db.unsafe("ALTER TABLE customs FORCE ROW LEVEL SECURITY");\ndb.unsafe("COMMENT ON POLICY p ON customs IS 'strata:tenant-column=workspace_id'");`,
+		);
 		await makeModelCommand(
 			'Item',
 			'-m',
@@ -447,8 +455,7 @@ export class ${name} extends defineModel({
 		const created = await migration('_create_items.ts');
 
 		for (const line of [
-			'table.integer("user_id");',
-			'table.foreignKey(["user_id"], "users", ["id"], { acrossTenants: true });',
+			'table.foreignId("user_id", "integer").constrained("users");',
 			// It has the tenant column, so the reference stays inside the tenant.
 			'.constrainedToTenant("shareds");',
 			'.constrainedToTenant("isolateds");',
@@ -643,6 +650,51 @@ export class Country extends defineModel({ table: "countries", fields: { id: fie
 		expect(shared).not.toContain('PostgreSQL refuses');
 	}));
 
+test('an alter migration of a tenant table pairs tenant columns though the model lists none', () =>
+	workspace(async () => {
+		await mkdir('src/models', { recursive: true });
+		await mkdir('src/db/migrations', { recursive: true });
+		await writeFile(
+			'src/db/migrations/20260101000000_create_folders.ts',
+			['folders', 'projects']
+				.map((table) => `schema.createTenantTable("${table}", (table) => table.id());\n`)
+				.join(''),
+		);
+		for (const [name, table] of [
+			['Folder', 'folders'],
+			['Project', 'projects'],
+		]) {
+			await writeFile(
+				`src/models/${name}.ts`,
+				`import { defineModel, field } from "#core/database/model";
+
+export class ${name} extends defineModel({ table: "${table}", fields: { id: field.number() } }) {}
+`,
+			);
+		}
+
+		await makeMigrationCommand('add_project_to_folders', '--fields=project:belongsTo:Project?');
+
+		expect(await migration('_add_project_to_folders.ts')).toContain(
+			'.constrainedToTenant("projects")',
+		);
+
+		// A table whose migrations state another column has no tenant_id to pair.
+		await writeFile(
+			'src/db/migrations/20260102000000_create_orgs.ts',
+			`schema.raw("ALTER TABLE orgs ENABLE ROW LEVEL SECURITY"); schema.raw("COMMENT ON POLICY p ON orgs IS 'strata:tenant-column=org_id'");`,
+		);
+		await writeFile(
+			'src/models/Org.ts',
+			`import { defineModel, field } from "#core/database/model";
+
+export class Org extends defineModel({ table: "orgs", fields: { id: field.number() } }) {}
+`,
+		);
+		await makeMigrationCommand('add_code_to_orgs', '--fields=code:string?:unique');
+		expect(await migration('_add_code_to_orgs.ts')).not.toContain('tenant_id');
+	}));
+
 test('a parent is read from any way a migration declares it', () =>
 	workspace(async (read) => {
 		await mkdir('src/models', { recursive: true });
@@ -757,15 +809,12 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 
 		const created = await migration('_create_tasks.ts');
 
-		for (const line of [
+		expect(created).toContain(
 			'// Required: an account referenced here cannot be deleted while such a row exists.',
-			'["author_id"], "users", ["id"], { acrossTenants: true }',
-		]) {
-			expect(created).toContain(line);
-		}
-
+		);
+		expect(created).toMatch(/foreignId\("author_id", "integer"\)\s*\.constrained\("users"\);/);
 		expect(created).toMatch(
-			/\["editor_id"\], "users", \["id"\], \{\s*acrossTenants: true,\s*onDelete: "set null",?\s*\}/,
+			/foreignId\("editor_id", "integer"\)\s*\.nullable\(\)\s*\.constrained\("users"\)\s*\.nullOnDelete\(\);/,
 		);
 	}));
 
@@ -855,18 +904,18 @@ export class ${name} extends defineModel({
 		await parent(
 			'Org',
 			'orgs',
-			'schema.createTenantTable("orgs", (t) => { t.string("a", 2).default("\\\\),"); }, "org_id");',
+			`db.unsafe("COMMENT ON POLICY p ON orgs IS 'strata:tenant-column=org_id'");`,
 		);
 		expect(await make('org')).toContain('.constrainedToTenant("orgs", "tenant_id", "org_id");');
 		// A comment marker inside a string hides nothing between it and the next one.
 		await parent(
 			'Note',
 			'notes',
-			'const a = "src/*"; schema.enableTenantRls("notes", "org_id"); const b = "docs/**/";',
+			`const a = "src/*"; db.unsafe("COMMENT ON POLICY p ON notes IS 'strata:tenant-column=org_id'"); const b = "docs/**/";`,
 		);
 		expect(await make('note')).toContain('.constrainedToTenant("notes", "tenant_id", "org_id");');
 		// In a file that does not parse, a comment cannot be told from a call: refused.
-		await parent('Draft', 'drafts', '// schema.enableTenantRls("drafts", "org_id");\n}');
+		await parent('Draft', 'drafts', '// schema.createTenantTable("drafts", () => {});\n}');
 		await expect(make('draft')).rejects.toThrow('src/db/migrations/1_drafts.ts applies');
 		// Said shared, a table isolated without a tenant column takes a plain key.
 		await parent(
@@ -884,11 +933,11 @@ export class ${name} extends defineModel({
 		await parent(
 			'Plot',
 			'plots',
-			`schema.enableTenantRls("plots", "org_id");\ndb.unsafe("COMMENT ON TABLE plots IS 'strata:shared'");`,
+			`db.unsafe("COMMENT ON POLICY p ON plots IS 'strata:tenant-column=org_id'");\ndb.unsafe("COMMENT ON TABLE plots IS 'strata:shared'");`,
 		);
 		expect(await make('plot')).toContain('.constrainedToTenant("plots", "tenant_id", "org_id");');
 		// A shared table created beside a loop: refused by its file, until a migration says so.
-		const loop = 'for (const t of ["other"]) schema.enableTenantRls(t);';
+		const loop = 'for (const t of ["other"]) schema.createTenantTable(t, () => {});';
 
 		await parent('Country', 'countries', loop);
 		await expect(make('country')).rejects.toThrow('src/db/migrations/1_countries.ts applies');
@@ -901,7 +950,7 @@ export class ${name} extends defineModel({
 		);
 		expect(await make('country')).toContain('.constrained("countries");');
 		// Row-level security named for another table says nothing about this one.
-		await parent('Open', 'opens', 'schema.enableTenantRls("others");');
+		await parent('Open', 'opens', 'schema.createTenantTable("others", () => {});');
 		expect(await make('open')).toContain('.constrained("opens");');
 	}));
 
@@ -1018,9 +1067,8 @@ test('make:migration infers the table and operation from its name', () =>
 		await makeMigrationCommand('create_notes_table', '--fields=title:string:index');
 		const created = await migration('_create_notes_table.ts');
 
-		expect(created).toContain('schema.create("notes", (table) => {');
 		expect(created).toContain('table.index(["tenant_id", "title"]);');
-		expect(created).toContain('schema.enableTenantRls("notes");');
+		expect(created).toContain('schema.createTenantTable("notes", (table) => {');
 
 		await makeMigrationCommand('add_body_to_notes', '--fields=body:text?,pinned:boolean');
 		const added = await migration('_add_body_to_notes.ts');
@@ -1104,12 +1152,12 @@ describe('the owner of a record, the user relation to User', () => {
 					expect(await read(model)).toContain('static $fillable = ["title"] as const;');
 					expect(await read(request)).not.toContain('user_id');
 					expect(await read(request.replace('Store', 'Update'))).not.toContain('user_id');
-					expect(await read(controller)).toContain('.create(input, { user_id: Number(user.id) });');
+					expect(await read(controller)).toContain('.create(input, { user_id: user.id });');
 					expect(await read(controller)).toContain('record.update(input);');
 				}
 
 				expect(await read('src/http/controllers/NoteWebController.ts')).toContain(
-					'await ResourceModel.create(input, { user_id: Number(user.id) });',
+					'await ResourceModel.create(input, { user_id: user.id });',
 				);
 				expect(await read('resources/js/components/note-fields.tsx')).not.toContain('user_id');
 				// The factory, which seeds and tests may call, still says whose the record is.
@@ -1263,7 +1311,7 @@ describe('the owner of a record, at the edges', () => {
 				'--fields=body:string,user:belongsTo',
 			);
 			expect(await read('src/http/controllers/CommentController.ts')).toMatch(
-				/\.create\(input, \{\s+offer_id: parent\.id,\s+user_id: Number\(user\.id\),\s+\}\);/,
+				/\.create\(input, \{\s+offer_id: parent\.id,\s+user_id: user\.id,\s+\}\);/,
 			);
 		}));
 

@@ -4,6 +4,7 @@ import * as membershipService from '#bootstrap/membershipService';
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { FormRequest } from '#core/http/formRequest';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
@@ -11,7 +12,7 @@ import { defineJsonResource } from '#core/http/resources';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import { rule } from '#core/validation/rules';
 
-import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { APPLICATION_SETTINGS, CORE_POLICY_GATE_TOKEN } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -20,13 +21,14 @@ import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
-function kernel(options: Partial<HttpPersistenceOptions>) {
+function kernel(
+	options: Partial<HttpPersistenceOptions>,
+	container: ServiceContainer = new ServiceContainer(),
+) {
 	const invoke: PersistenceInvocation = (envelope, work) =>
 		withPolicyPersistence({ unsafe: async () => [] }, work, { envelope });
 
-	return createHttpKernel(
-		createMockDependencies(new ServiceContainer(), undefined, undefined, invoke, options),
-	);
+	return createHttpKernel(createMockDependencies(container, undefined, undefined, invoke, options));
 }
 
 const identity = {
@@ -770,4 +772,148 @@ test('a route that only confirms the password still asks for membership', async 
 
 	expect(response.status).toBe(403);
 	expect(await response.text()).toContain('Your account is not a member of this workspace yet.');
+});
+
+test('a route with no access rule serves a token caller as no user', async () => {
+	const routes = kernel({
+		metadata: () => ({
+			...details,
+			authenticate: async (request) =>
+				request.headers.get('authorization') === 'Bearer stale'
+					? invalidAuth('bearer')
+					: authenticatedAuth(identity, 'bearer'),
+		}),
+	});
+
+	const open = routes.route(async (request, { auth }) =>
+		Response.json(await auth.resolveWithSource(request)),
+	);
+
+	const send = (token: string, method = 'GET') =>
+		open(
+			new Request('http://example.test/', {
+				method,
+				headers: { authorization: `Bearer ${token}` },
+			}),
+		);
+
+	for (const method of ['GET', 'POST']) {
+		const served = await send('live', method);
+
+		expect(served.status).toBe(200);
+		expect(await served.json()).toEqual({ user: null, credentialSource: 'bearer' });
+		expect(served.headers.get('cache-control')).toBe('private, no-store');
+	}
+
+	expect((await send('stale')).status).toBe(401);
+});
+
+test('a token caller of an open route is a visitor whatever scheme carried the token', async () => {
+	const routes = kernel({
+		metadata: () => ({
+			...details,
+			authenticate: async () => authenticatedAuth(identity, 'basic'),
+		}),
+	});
+
+	const open = routes.route(async (request, { auth }) =>
+		Response.json(await auth.resolveWithSource(request)),
+	);
+
+	const served = await open(new Request('http://example.test/'));
+
+	expect(await served.json()).toEqual({ user: null, credentialSource: null });
+});
+
+test('a route with a record policy refuses a token, also when composed again', async () => {
+	const container = new ServiceContainer();
+
+	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate({ items: new (class extends Policy {})() }));
+
+	const routes = kernel(
+		{
+			metadata: () => ({
+				...details,
+				authenticate: async () => authenticatedAuth(identity, 'bearer'),
+			}),
+		},
+		container,
+	);
+
+	let handled = 0;
+
+	const handler = () => {
+		handled++;
+
+		return Response.json({ ok: true });
+	};
+
+	const bound = (throttle?: 'login') =>
+		routes.bindModel(
+			'id',
+			async (id: number) => ({ id }),
+			{ resource: 'items', action: 'view' },
+			handler,
+			{ throttle },
+		);
+
+	// A named throttle makes the module boundary compose the route a second time.
+	const composed = routes.routes(
+		{
+			'/checked': { GET: routes.route(handler, { policy: { resource: 'items', action: 'use' } }) },
+			'/record/:id': { GET: bound() },
+			'/limited/:id': { GET: bound('login') },
+		},
+		{ surface: 'api' },
+	);
+
+	for (const path of ['/checked', '/record/:id', '/limited/:id']) {
+		const route = Reflect.get(Object(composed[path]), 'GET');
+
+		const request = Object.assign(new Request('http://example.test/'), { params: { id: '1' } });
+
+		const response: Response = await route(request);
+
+		expect([path, response.status, await response.json()]).toMatchObject([
+			path,
+			403,
+			{ error: 'This route does not accept API tokens.' },
+		]);
+		expect(readHttpRoutePolicy(route)).toContain('token:denied');
+	}
+
+	expect(handled).toBe(0);
+	routes.dispose();
+});
+
+test('OpenAPI says tokens are denied only on the routes that refuse them', () => {
+	const container = new ServiceContainer();
+
+	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate({ items: new (class extends Policy {})() }));
+
+	const routes = kernel({}, container);
+
+	const handler = () => new Response('ok');
+
+	const find = async (id: number) => ({ id });
+
+	const map = {
+		'/open': { GET: routes.route(handler) },
+		'/open/:id': {
+			GET: routes.bindModel('id', find, { open: true, action: 'view' }, handler),
+		},
+		'/member': { GET: routes.route(handler, { auth: 'required' }) },
+		'/checked': { GET: routes.route(handler, { policy: { resource: 'items', action: 'use' } }) },
+		'/record/:id': {
+			GET: routes.bindModel('id', find, { resource: 'items', action: 'view' }, handler),
+		},
+	};
+
+	const { paths } = generateOpenApiSpec(getRouteInventory(compileRouteMap(map)));
+
+	expect(
+		['/open', '/open/{id}', '/member', '/checked', '/record/{id}'].map((path) =>
+			Reflect.get(paths[path]?.get ?? {}, 'x-strata-token-access'),
+		),
+	).toEqual([undefined, undefined, 'denied', 'denied', 'denied']);
 });

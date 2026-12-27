@@ -119,7 +119,7 @@ export function createMfaEnrollment(
 		 * the `setupToken`. The routes that call this require a recent password confirmation.
 		 */
 		async beginMfaEnrollment(ports: AccountRequestPorts, user: AccountPrincipal, request: Request) {
-			const record = await accounts.directory(ports).findByIdOrThrow(Number(user.id));
+			const record = await accounts.directory(ports).findByIdOrThrow(user.id);
 
 			if (record.mfa_enabled) {
 				return {
@@ -185,7 +185,7 @@ export function createMfaEnrollment(
 					readonly expiresAt?: Date;
 			  }
 		> {
-			const id = Number(user.id);
+			const id = user.id;
 
 			return identity.withAccount(ports, id, async (record, child) => {
 				if (!record?.is_active || record.auth_version !== user.authVersion) {
@@ -273,7 +273,7 @@ export function createMfaEnrollment(
 				readonly password?: string;
 			},
 		) {
-			const id = Number(user.id);
+			const id = user.id;
 
 			return identity.withAccount(ports, id, async (record, child) => {
 				if (!record?.is_active || record.auth_version !== user.authVersion) {

@@ -1,8 +1,4 @@
-import {
-	ADMIN_ABILITIES,
-	MEMBER_ABILITIES,
-	resolveAbilitiesForRole,
-} from '#core/auth/abilityCatalog';
+import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
 import type { MailSender } from '#core/mail/mailer';
 import type { AuthEvents } from '#core/security/securityEvents';
 
@@ -50,21 +46,14 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
 
-	const roleAbilities = definition.auth.roleAbilities ?? resolveAbilitiesForRole;
-
-	// Module grants join the application's; an ability granted twice is refused here, and the
+	// Module grants join the framework's; an ability granted twice is refused here, and the
 	// account services refuse a workspace grant the application's workspace grants also hold.
-	const grants = composeModuleAbilities(
-		modules,
-		roleAbilities,
-		definition.tenancy,
-		definition.resourceAbilities,
-	);
+	const grants = composeModuleAbilities(modules, definition.tenancy, definition.resourceAbilities);
 
 	const abilities = Object.freeze({
 		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),
 		member: Object.freeze([...MEMBER_ABILITIES, ...grants.member]),
-		resolveForRole: withModuleAbilities(roleAbilities, grants),
+		resolveForRole: withModuleAbilities(grants),
 	});
 
 	const auth = definition.auth.create({

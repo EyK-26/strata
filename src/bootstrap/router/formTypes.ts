@@ -105,7 +105,11 @@ type AccountEntries =
 	| AccountForm<'auth.verification', '/email/verification-notification', never>
 	| AccountForm<'auth.mfaChallenge', '/login/mfa', 'code'>
 	| AccountForm<'auth.confirmPassword', '/confirm-password', 'password'>
-	| AccountForm<'auth.mfa', '/account/mfa', 'setupToken' | 'code' | 'cancel'>;
+	| AccountForm<'auth.mfa', '/account/mfa', 'setupToken' | 'code' | 'cancel'>
+	| AccountForm<'auth.changeName', '/account', 'name'>
+	| AccountForm<'auth.changeEmail', '/account/email', 'current_password' | 'email'>
+	| AccountForm<'auth.changePassword', '/account/password', 'current_password' | 'password'>
+	| AccountForm<'auth.members', '/members', 'email' | 'role'>;
 
 type Forms = {
 	[Entry in WebEntries<RouteRegistry> | AccountEntries as Entry['name']]: Entry;

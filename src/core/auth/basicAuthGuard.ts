@@ -10,7 +10,7 @@ import { authorizationScheme, readBasicCredentials } from '../http/statelessAuth
 import type { CredentialAdmission } from '../http/throttleMiddleware';
 import type { AuthEvents } from '../security/securityEvents';
 
-import { isAccountActive, isAuthUserActive } from './accountState';
+import { isAccountActive, isAccountId, isAuthUserActive } from './accountState';
 import type { AuthUser } from './authContext';
 import { authenticateProof, type AuthOutcome, authUserFromOutcome } from './authOutcome';
 import type { AuthGuard } from './guard';
@@ -214,10 +214,10 @@ class BasicAuthGuard implements AuthGuard {
 				return null;
 			}
 
-			const userId =
-				typeof user.id === 'number' ? user.id : typeof user.id === 'string' ? Number(user.id) : NaN;
+			const userId = user.id;
 
-			if (!Number.isSafeInteger(userId) || userId <= 0) {
+			// Checked before the directory is asked for this id.
+			if (!isAccountId(userId)) {
 				return null;
 			}
 

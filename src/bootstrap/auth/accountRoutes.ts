@@ -15,7 +15,7 @@ import { composeRouteMaps } from '../routeCompiler';
 
 import { accountApiRoutes, scimRoutes } from './accountApiRoutes';
 import { accountBrowserRoutes, accountPages } from './accountBrowserRoutes';
-import type { AccountViews } from './accountWebController';
+import type { AccountViews } from './accountPageController';
 import type { AccountConfig, AccountServices } from './accounts';
 import { passkeyRoutes, passkeyScriptRoutes } from './passkeyRoutes';
 

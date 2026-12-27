@@ -6,13 +6,7 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '#bootstrap/config';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
-import {
-	isCheckedRoutePolicy,
-	Policy,
-	PolicyGate,
-	recordPolicy,
-	routePolicy,
-} from '#core/auth/policy';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
@@ -132,15 +126,10 @@ describe('route policies decide without a record', () => {
 		expect(readHttpRoutePolicy(list)).toContain('policy:notes.viewAny');
 	});
 
-	test('an application action declared through routePolicy is checked on the route', async () => {
+	test('an application action named on a route is checked there', async () => {
 		const kernel = kernelWith({ notes: new ListingPolicy() });
 
-		const checked = routePolicy(ListingPolicy, 'exportAll');
-
-		expect(Object.isFrozen(checked)).toBe(true);
-		expect(isCheckedRoutePolicy(checked)).toBe(true);
-		expect(isCheckedRoutePolicy({ resource: 'notes', action: 'viewAny' })).toBe(false);
-		const route = kernel.route(ok, { policy: checked });
+		const route = kernel.route(ok, { policy: { resource: 'notes', action: 'exportAll' } });
 
 		expect((await route(member())).status).toBe(200);
 		expect(readHttpRoutePolicy(route)).toContain('policy:notes.exportAll');
@@ -150,7 +139,7 @@ describe('route policies decide without a record', () => {
 		const kernel = kernelWith({ notes: new RecordGrantingPolicy() });
 
 		for (const action of ['view', 'update', 'delete']) {
-			expect(() => kernel.route(ok, { policy: { resource: 'notes', action } as never })).toThrow(
+			expect(() => kernel.route(ok, { policy: { resource: 'notes', action } })).toThrow(
 				`Route policy action "${action}" needs a record`,
 			);
 		}
@@ -168,33 +157,6 @@ describe('route policies decide without a record', () => {
 			'notes.viewAny',
 		]) {
 			expect(() => kernel.route(ok, { policy: policy as never })).toThrow('Invalid route policy.');
-		}
-	});
-
-	test('routePolicy rejects unknown actions and non-actions', () => {
-		const check = (action: unknown) => () =>
-			Reflect.apply(routePolicy, undefined, [ListingPolicy, action]);
-
-		for (const action of ['archive', 'label', 'constructor', 'toString', '__proto__']) {
-			expect(check(action)).toThrow(`Unknown policy action "${action}" for "notes".`);
-		}
-
-		expect(check(Symbol('viewAny'))).toThrow(
-			'Unknown policy action "Symbol(viewAny)" for "notes".',
-		);
-	});
-
-	test('checked policies reject native actions declared for the wrong subject', () => {
-		for (const action of ['view', 'update', 'delete']) {
-			expect(() => Reflect.apply(routePolicy, undefined, [RecordGrantingPolicy, action])).toThrow(
-				`Policy action "${action}" requires a record.`,
-			);
-		}
-
-		for (const action of ['viewAny', 'create']) {
-			expect(() => Reflect.apply(recordPolicy, undefined, [RecordGrantingPolicy, action])).toThrow(
-				`Policy action "${action}" applies to a collection.`,
-			);
 		}
 	});
 });

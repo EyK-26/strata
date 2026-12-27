@@ -176,7 +176,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 			],
 		);
 
-		fixture.userId = Number(user.id);
+		fixture.userId = user.id;
 		await admin.unsafe(
 			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, $1, 'member', 'active')
 			ON CONFLICT DO NOTHING`,

@@ -147,6 +147,21 @@ test('the account pages show an invited address and what a password needs', asyn
 	}
 });
 
+test('an account without a password is shown no form that asks for one', async () => {
+	const { 'pages/auth/account.tsx': source = '' } = await pages(EVERYTHING, 'full-app');
+
+	const render = pageMarkup(source);
+
+	const account = { name: 'Bob', email: 'bob@example.test', mfa: true };
+
+	const provider = render({ ...account, hasPassword: false });
+
+	expect(provider).toContain('You sign in through a provider');
+	expect(provider).toContain('/account/mfa');
+	expect(provider).not.toContain('Change password');
+	expect(render({ ...account, hasPassword: true, mfa: false })).not.toContain('/account/mfa');
+});
+
 test('a field puts its hint and its error on lines of their own', async () => {
 	const { 'components/field.tsx': field = '' } = await pages(EVERYTHING, 'full-app', [
 		'components/field.tsx',
@@ -159,15 +174,17 @@ test('a field puts its hint and its error on lines of their own', async () => {
 test('every configuration gets the same account pages and layout', async () => {
 	const plain = await pages(['--frontend=react'], 'plain-app');
 
-	// A workspace application adds the page its invitation mail links to.
-	const { 'pages/auth/invitation.tsx': invitation, ...everything } = await pages(
-		EVERYTHING,
-		'full-app',
-	);
+	// A workspace application adds the page its invitation mail links to, and its members' page.
+	const {
+		'pages/auth/invitation.tsx': invitation,
+		'pages/auth/members.tsx': members,
+		...everything
+	} = await pages(EVERYTHING, 'full-app');
 
 	expect(invitation).toContain('useForm("auth.acceptInvitation"');
+	expect(members).toContain('useForm("auth.members"');
 	expect(everything).toEqual(plain);
-	expect(Object.keys(plain)).toHaveLength(11);
+	expect(Object.keys(plain)).toHaveLength(12);
 
 	const login = plain['pages/auth/login.tsx'] ?? '';
 

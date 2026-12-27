@@ -433,9 +433,8 @@
             }
           }
         },
-        "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "identity"]
+        "x-strata-middleware": ["csrf", "identity"]
       }
     },
     "/api/v1/auth/email": {
@@ -704,9 +703,8 @@
             "csrfHeader": []
           }
         ],
-        "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "identity"]
+        "x-strata-middleware": ["csrf", "identity"]
       }
     },
     "/api/v1/auth/login": {
@@ -854,9 +852,8 @@
             "csrfHeader": []
           }
         ],
-        "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "identity"]
+        "x-strata-middleware": ["csrf", "identity"]
       }
     },
     "/api/v1/auth/logout": {
@@ -1442,6 +1439,139 @@
         ]
       }
     },
+    "/api/v1/auth/name": {
+      "patch": {
+        "summary": "Change the account name",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported request media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 200
+                      }
+                    ]
+                  }
+                },
+                "required": ["name"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:identity",
+          "authenticated",
+          "identity"
+        ]
+      }
+    },
     "/api/v1/auth/password": {
       "patch": {
         "summary": "Change the account password",
@@ -1768,9 +1898,8 @@
             "csrfHeader": []
           }
         ],
-        "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "identity", "register"]
+        "x-strata-middleware": ["csrf", "identity", "register"]
       }
     },
     "/api/v1/auth/reset-password": {
@@ -1914,9 +2043,8 @@
             "signedUrlAuth": []
           }
         ],
-        "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "signed", "identity"]
+        "x-strata-middleware": ["csrf", "signed", "identity"]
       }
     },
     "/api/v1/auth/tokens": {
@@ -2100,9 +2228,8 @@
             "csrfHeader": []
           }
         ],
-        "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": ["csrf", "token:denied", "identity"]
+        "x-strata-middleware": ["csrf", "identity"]
       }
     },
     "/api/v1/auth/verification-notification": {

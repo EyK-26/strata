@@ -85,8 +85,8 @@ import type { InitialAdminInput } from '../accountCommands';
 import {
 	BILLING_TOKEN,
 	ENVIRONMENT_TOKEN,
+	LINKS_TOKEN,
 	OUTBOX_TOKEN,
-	SIGNED_LINKS_TOKEN,
 	URL_TOKEN,
 	WORKSPACES_TOKEN,
 } from '../applicationTokens';
@@ -168,7 +168,7 @@ import { linkMethod, routeUrls } from '../router/registry';
 import type { UrlFor } from '../router/types';
 import { type ApplicationSchedule, createAppSchedule } from '../schedule';
 import { createSeedRunner } from '../seeding';
-import type { SignedLinks } from '../signedLinks';
+import type { LinkSettings } from '../signedLinks';
 import { createPrivilegedTenantResolver } from '../tenantResolution';
 import { selectedTestDatabase } from '../testDatabase';
 import type { TestTools } from '../testing/tools';
@@ -498,7 +498,6 @@ export interface AppDefinition<A extends ApplicationAuthServices> extends Applic
 		readonly token: ServiceToken<A>;
 		/** Explicitly omit cookie support for an API without browser sessions. */
 		readonly session?: boolean;
-		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 		/** HTTP Authorization scheme for opaque API tokens; defaults to Bearer. */
 		readonly apiTokenScheme?: string;
 		/**
@@ -658,26 +657,33 @@ function values<T>(found: readonly Found<T>[]): T[] {
 	return found.map(({ value }) => value);
 }
 
-/** What `findByEmail` and the encrypted `users.email` column know about this application. */
-function accountEmails(
+/**
+ * The account columns' cipher, bound once at first use: its readers, and what `findByEmail` and
+ * the encrypted `users.email` column know about this application.
+ */
+function accountColumns(
 	accounts: AccountDirectoryDefinition | undefined,
 	environment: Readonly<Record<string, string | undefined>>,
-): DatabaseDefinition['accountEmails'] {
+) {
 	if (!accounts) {
 		return undefined;
 	}
 
-	let emails: ReturnType<AccountDirectoryDefinition['bindEmails']> | undefined;
+	let bound: ReturnType<AccountDirectoryDefinition['bindEmails']> | undefined;
 
-	return {
+	const read = () => {
+		bound ??= accounts.bindEmails(environment);
+
+		return bound;
+	};
+
+	const emails: DatabaseDefinition['accountEmails'] = {
 		model: accounts.models.user,
 		encrypted: accounts.encryptEmail,
-		where: (email) => {
-			emails ??= accounts.bindEmails(environment);
-
-			return emails.emailWhere(email);
-		},
+		where: (email) => read().emailWhere(email),
 	};
+
+	return { read, emails };
 }
 
 /**
@@ -1075,8 +1081,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 					assertNoSignInRoutes(getRouteInventory(routes));
 				}
 
-				// An application's own `roleAbilities` may grant what no list shows.
-				if (!definition.auth.roleAbilities && auth.grantedAbilities) {
+				if (auth.grantedAbilities) {
 					assertGrantedAbilities(getRouteInventory(routes), auth.grantedAbilities, {
 						tokens: Boolean(auth.config.tokenEnabled),
 					});
@@ -1237,18 +1242,21 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		const url = routeUrls(() => routeOwner);
 
-		const signedLinks: SignedLinks = Object.freeze({
+		const linkSettings: LinkSettings = Object.freeze({
 			secret: auth.config.signatureSecret,
 			appUrl: config.appUrl,
 			linkMethod: (name: string) => linkMethod(routeOwner, name),
 			...(definition.tenancy === 'rls' ? { workspaceOrigin } : {}),
 		});
 
+		const columns = accountColumns(definition.auth.accounts, env);
+
 		const workspaces = createWorkspaceService({
 			rls: definition.tenancy === 'rls',
 			appUrl: config.appUrl,
 			tenancy: tenantHosts,
 			emailVerification: auth.config.emailVerification !== false,
+			storedColumns: columns?.read,
 		});
 
 		// What URL_TOKEN holds once services exist: `url`, unless a test replaces it.
@@ -1397,7 +1405,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						register({ container }) {
 							routeOwner = container;
 							container.set(URL_TOKEN, resolvedUrl);
-							container.set(SIGNED_LINKS_TOKEN, signedLinks);
+							container.set(LINKS_TOKEN, linkSettings);
 							container.set(WORKSPACES_TOKEN, workspaces);
 							container.set(OUTBOX_TOKEN, publisher);
 						},
@@ -1498,7 +1506,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							// on them. The queue, event bus and logger declare theirs below.
 							service(ENVIRONMENT_TOKEN, { create: () => env }),
 							service(URL_TOKEN, { create: () => url }),
-							service(SIGNED_LINKS_TOKEN, { create: () => signedLinks }),
+							service(LINKS_TOKEN, { create: () => linkSettings }),
 							service(WORKSPACES_TOKEN, { create: () => workspaces }),
 							service(LISTENER_SERVICES_TOKEN, {
 								create: () => servicesOver(listenerServices.services.resolve),
@@ -1590,7 +1598,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								isolated,
 								preparation: [outbox.token],
 								models: registeredModels,
-								accountEmails: accountEmails(definition.auth.accounts, env),
+								accountEmails: columns?.emails,
 								fieldKeys: () => resolveFieldEncryptionKeyring(env)?.keyring,
 								modelEffects: [
 									...catalog.flatMap((declaration) => declaration.modelEffects),

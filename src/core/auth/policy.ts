@@ -65,6 +65,11 @@ class PolicyDeniedError extends Error {
 	}
 }
 
+/** The base actions that decide for one loaded record, and those that decide before there is one. */
+const RECORD_POLICY_ACTIONS: ReadonlySet<string> = new Set(['view', 'update', 'delete']);
+
+const COLLECTION_POLICY_ACTIONS: ReadonlySet<string> = new Set(['viewAny', 'create']);
+
 type PolicyAction<T> = {
 	[K in keyof T]: T[K] extends (...args: never[]) => PolicyDecision ? K : never;
 }[keyof T] &
@@ -72,49 +77,11 @@ type PolicyAction<T> = {
 
 type PolicyArguments<T> = T extends (...args: infer Args) => PolicyDecision ? Args : never;
 
-/** Actions decided from the user alone, so a route can check them before loading a record. */
-type RoutePolicyAction<T> = {
-	[K in PolicyAction<T>]: T[K] extends (user: never) => PolicyDecision ? K : never;
-}[PolicyAction<T>] &
-	Exclude<PolicyAction<T>, BaseRecordAction>;
-
-type BaseRecordAction = 'view' | 'update' | 'delete';
-
-type RecordPolicyAction<T> =
-	| Extract<PolicyAction<T>, BaseRecordAction>
-	| Exclude<PolicyAction<T>, RoutePolicyAction<T> | 'viewAny' | 'create'>;
-
-type RecordPolicyModel<T> =
-	PolicyArguments<T> extends [unknown, infer Model, ...unknown[]] ? Model : unknown;
-
-// Module-owned: this canonical subpath is the one copy, as it is for the Policy class.
-const ROUTE_POLICY: unique symbol = Symbol('strata.routePolicy');
-
-const RECORD_POLICY: unique symbol = Symbol('strata.recordPolicy');
-
-declare const RECORD_MODEL: unique symbol;
-
-/** A route policy check built by `routePolicy`, against the application's own policy map. */
-interface CheckedRoutePolicy {
-	readonly resource: string;
-	readonly action: string;
-	readonly [ROUTE_POLICY]: true;
-}
-
-/** A checked policy action and the model type accepted by that action. */
-interface CheckedRecordPolicy<Model> {
-	readonly resource: string;
-	readonly action: string;
-	readonly [RECORD_POLICY]: true;
-	readonly [RECORD_MODEL]?: (model: Model) => void;
-}
-
 /**
- * The `policy` option of a route. A literal names one of the base record-less actions
- * (`viewAny`, `create`); `routePolicy()` admits an application's own record-less actions.
+ * The `policy` option of a route: any method of the registered policy. `viewAny` and `create`
+ * decide without a record, `view`, `update` and `delete` for the one a route binds.
  */
-type RoutePolicy =
-	{ readonly resource: string; readonly action: RoutePolicyAction<Policy> } | CheckedRoutePolicy;
+type RoutePolicy = { readonly resource: string; readonly action: string };
 
 const BLOCKED_POLICY_ACTIONS = new Set([
 	...Object.getOwnPropertyNames(Object.prototype),
@@ -123,75 +90,6 @@ const BLOCKED_POLICY_ACTIONS = new Set([
 
 interface PolicyGateOptions {
 	readonly onUnknownResource?: (resource: string) => void;
-}
-
-/** Check a route's record-less policy action against the policy class that decides it. */
-function routePolicy<Instance extends Policy, Action extends RoutePolicyAction<Instance>>(
-	policy: PolicyClass<Instance>,
-	action: Action,
-): CheckedRoutePolicy {
-	const resource = assertPolicyAction(policy, action);
-
-	if (['view', 'update', 'delete'].includes(action)) {
-		throw new TypeError(`Policy action ${JSON.stringify(action)} requires a record.`);
-	}
-
-	return Object.freeze({ resource, action, [ROUTE_POLICY]: true as const });
-}
-
-/** Check a bound record's policy against the policy class that decides it. */
-function recordPolicy<Instance extends Policy, Action extends RecordPolicyAction<Instance>>(
-	policy: PolicyClass<Instance>,
-	action: Action,
-): CheckedRecordPolicy<RecordPolicyModel<Instance[Action]>> {
-	const resource = assertPolicyAction(policy, action);
-
-	if (action === 'viewAny' || action === 'create') {
-		throw new TypeError(`Policy action ${JSON.stringify(action)} applies to a collection.`);
-	}
-
-	return Object.freeze({ resource, action, [RECORD_POLICY]: true as const });
-}
-
-/**
- * The check of a resource route: the action of a conventional route, or the key of an extra one.
- * It serves a route with a record and one without; a policy without a method of that name denies.
- */
-function resourceActionPolicy(
-	resource: string,
-	action: string,
-): CheckedRoutePolicy & CheckedRecordPolicy<never> {
-	return Object.freeze({
-		resource,
-		action,
-		[ROUTE_POLICY]: true as const,
-		[RECORD_POLICY]: true as const,
-	});
-}
-
-/** The resource of `policy`, once it has a method `action`. */
-function assertPolicyAction(policy: PolicyClass, action: string): string {
-	const resource = policyResourceName(policy);
-
-	if (
-		typeof action !== 'string' ||
-		BLOCKED_POLICY_ACTIONS.has(action) ||
-		typeof Reflect.get(policy.prototype, action) !== 'function'
-	) {
-		throw new TypeError(
-			`Unknown policy action ${JSON.stringify(String(action))} for ${JSON.stringify(resource)}.`,
-		);
-	}
-
-	return resource;
-}
-
-function isCheckedRoutePolicy(policy: object): policy is CheckedRoutePolicy {
-	return Object.hasOwn(policy, ROUTE_POLICY);
-}
-
-function isCheckedRecordPolicy(policy: object): boolean {
-	return Object.hasOwn(policy, RECORD_POLICY);
 }
 
 /** Supply a policy map type (or constructor map) for typed custom actions and arguments. */
@@ -211,8 +109,11 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 		}
 	}
 
-	/** Why no decision about `action` on `resource` can be made, or `undefined` if one can. */
-	problem(resource: string, action: string): string | undefined {
+	/**
+	 * Why no decision about `action` on `resource` can be made, or `undefined` if one can.
+	 * `withoutRecord` says that the check loads none for the method to decide about.
+	 */
+	problem(resource: string, action: string, withoutRecord = false): string | undefined {
 		const policy = this.policies.get(resource);
 
 		if (!policy) {
@@ -221,9 +122,18 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 			return `No policy is registered as "${resource}"${registered ? ` (registered: "${registered}")` : ''}: put one in src/policies or in a module's policies. A policy class is registered under its static resource, else the plural of its name without "Policy".`;
 		}
 
-		return !BLOCKED_POLICY_ACTIONS.has(action) && typeof Reflect.get(policy, action) === 'function'
+		const method: unknown = BLOCKED_POLICY_ACTIONS.has(action)
 			? undefined
-			: `Policy class ${policy.constructor.name} ("${resource}") has no method "${action}".`;
+			: Reflect.get(policy, action);
+
+		if (typeof method !== 'function') {
+			return `Policy class ${policy.constructor.name} ("${resource}") has no method "${action}".`;
+		}
+
+		// A second parameter is the record; `viewAny` and `create` decide without one.
+		return withoutRecord && !COLLECTION_POLICY_ACTIONS.has(action) && method.length > 1
+			? `the "${action}" policy action decides for one record, and this route binds none: declare "model", or put "/:id" into the path of a resource's own route.`
+			: undefined;
 	}
 
 	register<Resource extends keyof Policies & string>(
@@ -317,22 +227,12 @@ type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize' | 'authorizeReco
 
 type PolicyRegistry = Pick<PolicyGate, 'problem' | 'register'>;
 
-export type {
-	CheckedRecordPolicy,
-	PolicyAuthorizer,
-	PolicyDecision,
-	PolicyClass,
-	PolicyRegistry,
-	RoutePolicy,
-};
+export type { PolicyAuthorizer, PolicyDecision, PolicyClass, PolicyRegistry, RoutePolicy };
 export {
-	resourceActionPolicy,
-	isCheckedRecordPolicy,
-	isCheckedRoutePolicy,
+	COLLECTION_POLICY_ACTIONS,
 	Policy,
 	PolicyDeniedError,
 	PolicyGate,
 	policyResourceName,
-	recordPolicy,
-	routePolicy,
+	RECORD_POLICY_ACTIONS,
 };

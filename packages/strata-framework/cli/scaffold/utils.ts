@@ -148,7 +148,7 @@ function tableCreationGuard(table: string, migrationName: string) {
 			// the slug. Only disambiguate this convention, never infer arbitrary schema changes.
 			const source = readFileSync(join(directory, entry.name), 'utf8');
 
-			const created = /\bschema\.create\(\s*["'](\w+)["']/.exec(source)?.[1];
+			const created = /\bschema\.(?:create|createTenantTable)\(\s*["'](\w+)["']/.exec(source)?.[1];
 
 			const target = created === RLS_MODULE_TABLE_PREFIX + stem ? created : match[1];
 

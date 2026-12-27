@@ -54,6 +54,8 @@ export class TestResponse {
 		bytes: Uint8Array,
 		/** What the application logged as errors while it answered with a server error. */
 		private readonly serverErrors: readonly string[],
+		/** The errors of a refused web form, which travel with its redirect. */
+		private readonly formErrors?: Readonly<Record<string, readonly string[]>>,
 	) {
 		this.status = response.status;
 		this.headers = response.headers;
@@ -159,15 +161,21 @@ export class TestResponse {
 				);
 	}
 
-	/** A validation refusal naming every one of `fields`. */
+	/** A validation refusal naming every one of `fields`: a 422, or a redirect back to the form. */
 	assertInvalid(...fields: string[]): this {
 		const expected = `an error for ${fields.map((field) => `"${field}"`).join(' and ')}`;
 
-		if (this.status !== 422) {
+		if (this.status !== 422 && !this.formErrors) {
 			return this.fail(expected);
 		}
 
-		const details: unknown = this.json?.details;
+		if (!this.formErrors && this.headers.get('content-type')?.includes('text/html')) {
+			return this.fail(
+				`${expected}, which an HTML page does not carry: send a web form as FormData or URLSearchParams, or check a page with assertSee`,
+			);
+		}
+
+		const details: unknown = this.formErrors ?? this.json?.details;
 
 		return fields.every((field) => {
 			const messages: unknown = isPlainObject(details) ? details[field] : undefined;

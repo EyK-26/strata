@@ -792,8 +792,8 @@ function postgresTenantSchemaProblemsSql(
     AND source.attname = child.tenant_column AND source.attnum > 0 AND NOT source.attisdropped
   JOIN pg_attribute target ON target.attrelid = parent.oid
     AND target.attname = parent.tenant_column AND target.attnum > 0 AND NOT target.attisdropped
-  WHERE f.contype = 'f'
-    AND obj_description(f.oid, 'pg_constraint') IS DISTINCT FROM 'strata:cross-domain'
+  -- Accounts belong to no workspace: a key to them pairs no tenant columns.
+  WHERE f.contype = 'f' AND f.confrelid IS DISTINCT FROM to_regclass('public.users')
     AND NOT EXISTS (
       SELECT 1 FROM unnest(f.conkey, f.confkey) AS columns(child_column, parent_column)
       WHERE child_column = source.attnum AND parent_column = target.attnum
@@ -815,7 +815,7 @@ BEGIN
     FROM (${postgresTenantSchemaProblemsSql(options, name)}) problem;
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'Runtime role % can reach a schema that fails tenant isolation validation: %', ${quoteSqlLiteral(name)}, found
-      USING HINT = 'Force RLS, declare a deliberately shared relation, or use a tenant-scoped foreign key. See the tenancy guide.';
+      USING HINT = 'Force RLS, declare a deliberately shared relation, or use a tenant-scoped foreign key. See docs/workspaces.md.';
   END IF;
 END
 ${TENANT_SCHEMA_BLOCK_TAG};`;

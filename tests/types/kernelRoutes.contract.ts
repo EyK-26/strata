@@ -1,4 +1,3 @@
-import { Policy, routePolicy } from '#core/auth/policy';
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { withErrorHandling } from '#core/http/response';
 import type { RouteRequest } from '#core/http/route';
@@ -102,34 +101,6 @@ export function routeHandlerContracts(
 	native(plain, { database: ports.database });
 	// @ts-expect-error Native compatibility must preserve required route parameters.
 	kernel.route(handler, { surface: 'web' })(plain, server);
-}
-
-class InvoicePolicy extends Policy {
-	approveAll(user: { id: number } | null): boolean {
-		return user !== null;
-	}
-
-	approve(user: { id: number } | null, invoice: { id: number }): boolean {
-		return user !== null && invoice.id > 0;
-	}
-}
-
-/** Route policies decide without a record: list and create, or an app's own record-less action. */
-export function routePolicyContracts(kernel: HttpKernel, plain: Request) {
-	const handler = async (_request: Request) => new Response(plain.url);
-
-	kernel.route(handler, { policy: { resource: 'invoices', action: 'viewAny' } });
-	kernel.route(handler, { policy: { resource: 'invoices', action: 'create' } });
-	kernel.route(handler, { policy: routePolicy(InvoicePolicy, 'approveAll') });
-	kernel.route(handler, { policy: routePolicy(InvoicePolicy, 'viewAny') });
-	// @ts-expect-error A collection is authorized by viewAny; view decides for one record.
-	kernel.route(handler, { policy: { resource: 'invoices', action: 'view' } });
-	// @ts-expect-error A route has no record to update.
-	kernel.route(handler, { policy: { resource: 'invoices', action: 'update' } });
-	// @ts-expect-error A route has no record to delete.
-	kernel.route(handler, { policy: { resource: 'invoices', action: 'delete' } });
-	// @ts-expect-error An app action reaches a route only through routePolicy.
-	kernel.route(handler, { policy: { resource: 'invoices', action: 'approveAll' } });
 }
 
 export function routeDeclarationContracts(

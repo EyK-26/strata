@@ -72,7 +72,7 @@ interface MigrationCommands {
 		environment: Environment,
 		options?: MigrationReport & { readonly force?: boolean; readonly step?: number },
 	): Promise<number>;
-	/** Applied, pending, changed and missing migrations, without granting runtime privileges. */
+	/** Applied, pending and missing migrations, without granting runtime privileges. */
 	status(environment: Environment): Promise<MigrationStatus[]>;
 	/** Development and test only: replace the public schema and apply the current migration inventory. */
 	fresh(environment: Environment, report?: MigrationReport): Promise<void>;
@@ -170,17 +170,6 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		return Object.freeze(migrations);
 	}
 
-	/** Production databases are never reset, so no command is offered there. */
-	function resetHint(environment: Environment): string | undefined {
-		if (isProductionEnv(environment)) {
-			return undefined;
-		}
-
-		return selectedTestDatabase(environment)
-			? 'reset the test database with `bun strata migrate:fresh --test`'
-			: 'reset a development database with `bun strata migrate:fresh`';
-	}
-
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
 	async function initializeWorkspace(
@@ -251,7 +240,6 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			report?.provision ?? true,
 			async (db) => {
 				const applied = await migrateDatabase(db, await loadInventory(), {
-					resetHint: resetHint(environment),
 					onMigration: (name) => log(`Migrating ${name}...`),
 					validate: validator(environment, selected.url),
 				});
@@ -301,7 +289,6 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 			return withDatabase(environment, false, async (db) =>
 				rollbackDatabase(db, await load(), {
-					resetHint: resetHint(environment),
 					onMigration: (name) => log(`Rolling back ${name}...`),
 					onRolledBack: (name) => log(`Rolled back ${name}.`),
 					step: controls.step,

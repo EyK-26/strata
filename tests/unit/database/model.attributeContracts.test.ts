@@ -19,8 +19,10 @@ test('public model casts preserve nullish values, date identity and JSON values'
 		expect(hydrateValue(date, cast)).toBe(date);
 		expect(dehydrateValue(date, cast)).toBe(date);
 		expect(hydrateValue(date.toISOString(), cast)).toEqual(date);
-		expect(dehydrateValue(date.toISOString(), cast)).toEqual(date);
 	}
+
+	expect(dehydrateValue(date.toISOString(), 'datetime')).toEqual(date);
+	expect(dehydrateValue('2026-01-02', 'date')).toEqual(new Date('2026-01-02T00:00:00Z'));
 
 	const data = { count: 2 };
 

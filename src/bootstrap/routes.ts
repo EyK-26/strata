@@ -20,6 +20,7 @@ export type {
 	Routes,
 	RouteSet,
 	RouteTree,
+	AbsoluteUrlFor,
 	SignedUrlFor,
 	UrlFor,
 	ViewOptions,

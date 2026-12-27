@@ -26,20 +26,19 @@ export default defineRoutes({
 });
 ```
 
-The key names the route: `api.version`, `api.products.show`, and on the web, without a prefix,
-`products.index`. Use it with `url()`, `route()`, `useForm` and `bun strata route:show`.
-`route:list` lists all.
+The key names the route, after its groups' keys: `api.version`, `api.reports.rebuild`, and on the
+web `products.index`. Use it with `url()`, `route()`, `useForm` and
+`bun strata route:show`. `route:list` lists all.
 
 Verbs: `get`, `post`, `put`, `patch`, `del` and `match(['GET', 'POST'], ...)`. A path
 parameter is written `:id`. Paths are exact, trailing slash included.
 
-A route key may hold dots (`'tickets.show'`); two declarations with one name stop the boot.
+A key may hold dots (`'tickets.show'`); a name declared twice stops the boot.
 
 ## Controllers
 
 A handler is a function, or `[Controller, 'method']`. The controller is created once and gets the
-[services](application.md#services). Each method receives the request context. Name what you use
-in its type:
+[services](application.md#services). A method receives the request context; type what you use:
 
 ```ts
 // src/http/controllers/SearchController.ts
@@ -130,7 +129,7 @@ A route takes these, and a `group` those that control access, besides `prefix`:
 | `home`                    | Where a `'guest'` route sends a signed-in user.                                                                                                         |
 | `admin: true`             | Platform administrators only.                                                                                                                           |
 | `ability`, `tokenAbility` | See [abilities](authorization.md#abilities).                                                                                                            |
-| `token: 'identity'`       | A token without abilities may call it.                                                                                                                  |
+| `token: 'identity'`       | A token without abilities may call it; with workspaces only under `auth: 'account'` or no `auth`.                                                       |
 | `policy`                  | Ask a [policy](authorization.md).                                                                                                                       |
 | `model`, `key`, `conceal` | Bind a record; by another column; `false` answers 403, not 404.                                                                                         |
 | `passwordConfirm: true`   | The password, confirmed recently.                                                                                                                       |
@@ -154,8 +153,8 @@ security headers or limits: public content only.
 
 ## Limits
 
-API routes take `RATE_LIMIT_PER_MINUTE` requests (120) per caller, method and route. Name your
-own limit in `defineApplication` and use it on a route:
+API routes take `RATE_LIMIT_PER_MINUTE` requests (120) per caller, method and route. Declare
+your own in `defineApplication`:
 
 ```ts
 import { defineApplication } from '@getstrata/framework/application';

@@ -40,6 +40,18 @@ export interface AccountColumns {
 	tenant_id?: number;
 }
 
+/** An encrypted column's value, or null when there is none or the running keys cannot read it. */
+export function readStored(
+	reveal: (stored: string) => string,
+	stored: string | null | undefined,
+): string | null {
+	try {
+		return stored ? reveal(stored) : null;
+	} catch {
+		return null;
+	}
+}
+
 export interface TokenColumns {
 	id: number;
 	user_id: number;
@@ -401,6 +413,9 @@ export function defineAccountDirectory({
 			emailIdentifier: (email: string) => emailIdentifier(email, cipher),
 			/** A `users` row for a raw SQL write, with what is encrypted sealed. */
 			storedColumns: (row: Readonly<Record<string, unknown>>) => cipher?.seal(row) ?? row,
+			/** The name of a stored name value that raw SQL read. */
+			revealName: (storedName: string) =>
+				cipher ? cipher.open({ name: storedName }).name : storedName,
 			/** The address of a stored email value that raw SQL read. */
 			revealEmail: (storedEmail: string) =>
 				cipher ? cipher.open({ email: storedEmail }).email : storedEmail,

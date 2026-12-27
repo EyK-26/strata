@@ -44,6 +44,11 @@ logs/
 `;
 }
 
+/** `bun fmt` leaves the generated SDK alone: `openapi:check --sdk` compares it byte for byte. */
+function renderPrettierIgnore(): string {
+	return '/sdk/\n';
+}
+
 function renderPackageJson(
 	projectName: string,
 	options: {
@@ -112,4 +117,4 @@ function renderPackageJson(
 	)}\n`;
 }
 
-export { GENERATED_DEPENDENCY_VERSIONS, renderGitignore, renderPackageJson };
+export { GENERATED_DEPENDENCY_VERSIONS, renderGitignore, renderPackageJson, renderPrettierIgnore };

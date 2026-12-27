@@ -12,11 +12,11 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	application: {
 		values: 'bootApplication defineApplication serveApplication',
 		types:
-			'ApplicationDefinition AppModule BillingSubscription BootstrappedApp ModuleServices NamedCommand SeedContext',
+			'ApplicationDefinition AppModule BillingSubscription BootstrappedApp ModuleServices NamedCommand SeedContext WorkspaceMember',
 	},
 	auth: {
 		values:
-			'activeWorkspaceMember currentAuthUser defineAuth isGlobalAdmin isWorkspaceAdmin Policy recordPolicy resourceAbilities routePolicy',
+			'activeWorkspaceMember currentAuthUser defineAuth isGlobalAdmin isWorkspaceAdmin Policy resourceAbilities',
 		types: 'AuthUser RecordPolicyContext',
 	},
 	config: {

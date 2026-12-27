@@ -12,10 +12,13 @@ import type {
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
+import { type AccountViews, redirectTo } from './accountPageController';
 import type { AccountRouteFeatures } from './accountRoutes';
-import { type AccountViews, AccountWebController } from './accountWebController';
+import { AccountSettingsController } from './accountSettingsController';
+import { AccountWebController } from './accountWebController';
 import type { AccountConfig, AccountServices } from './accounts';
 import { SingleSignOnController } from './enterpriseHttp';
+import { MembersWebController } from './membersWebController';
 
 type Kernel = ReturnType<typeof createHttpKernel>;
 
@@ -30,7 +33,8 @@ export function accountPages({
 		'register',
 		'forgot-password',
 		'reset-password',
-		...(rls ? ['invitation'] : []),
+		'account',
+		...(rls ? ['invitation', 'members'] : []),
 		...(emailVerification ? ['verify-email'] : []),
 		...(mfa ? ['mfa-challenge', 'mfa-setup', 'confirm-password'] : []),
 	];
@@ -59,8 +63,16 @@ export function accountBrowserRoutes(
 		saml,
 	});
 
+	const settings = new AccountSettingsController({ ...services, flash }, views, {
+		mfa,
+		emailVerification,
+	});
+
 	const web: BoundRoute = (handler, options = {}) =>
 		kernel.route(handler, { surface: 'web', ...options });
+
+	// A refused form leaves its own path in the address bar, so reading it goes to the page.
+	const toAccount = web(async () => redirectTo('/account'), { auth: 'required', identity: true });
 
 	const routes: { -readonly [K in keyof AppRouteDeclarations]: AppRouteDeclarations[K] } = {
 		'/login': {
@@ -85,9 +97,34 @@ export function accountBrowserRoutes(
 			POST: web(controller.resetPassword, { signed: ['/reset-password'], identity: true }),
 		},
 		'/logout': { POST: web(controller.logout, { auth: 'required', identity: true }) },
+		// Signed-in accounts of any kind, so these are no workspace's pages.
+		'/account': {
+			GET: web(settings.showAccount, { auth: 'required', identity: true }),
+			POST: web(settings.changeName, { auth: 'required', identity: true, throttle: 'api' }),
+		},
+		'/account/email': {
+			GET: toAccount,
+			POST: web(settings.changeEmail, { auth: 'required', identity: true, throttle: 'api' }),
+		},
+		'/account/password': {
+			GET: toAccount,
+			POST: web(settings.changePassword, { auth: 'required', identity: true, throttle: 'api' }),
+		},
 	};
 
 	if (rls) {
+		const members = new MembersWebController({ ...services, flash }, views);
+
+		// The rules of the JSON routes of the workspace's memberships.
+		routes['/members'] = {
+			GET: web(members.showMembers, { auth: 'verified', ability: 'workspace:manage' }),
+			POST: web(members.changeMember, {
+				auth: 'verified',
+				ability: 'workspace:manage',
+				throttle: 'api',
+			}),
+		};
+
 		routes['/invitation'] = {
 			GET: web(controller.showInvitation, { identity: true }),
 			// An unverified account may accept with the link of its own address.

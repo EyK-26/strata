@@ -147,7 +147,6 @@ describe('makeModuleCommand', () => {
 			expect(output.logs).toContain(
 				'The module registers Invoice and grants members the API token abilities invoices:list, :view, :create, :update and :delete in index.ts. InvoicePolicy allows administrators and refuses everyone else: change it to decide who else may act.',
 			);
-			expect(output.logs.join('\n')).not.toContain('roleAbilities');
 		});
 	});
 
@@ -210,8 +209,7 @@ describe('makeModuleCommand', () => {
 				expect(files).toHaveLength(1);
 				const migration = await Bun.file(join(migrations, files[0] ?? '')).text();
 
-				expect(migration).toContain('schema.enableTenantRls("module_ticket");');
-				expect(migration).toContain('.defaultRaw("app_current_tenant_id()")');
+				expect(migration).toContain('schema.createTenantTable("module_ticket", (table) => {');
 			});
 		},
 	);
@@ -424,9 +422,9 @@ describe('makePolicyCommand', () => {
 			expect(output.logs).toContain(
 				'It decides for "inventories": a resource() route of that name asks it.',
 			);
-			expect(
-				output.logs.some((line) => line.includes('recordPolicy(InventoryPolicy, "view")')),
-			).toBe(true);
+			expect(output.logs.some((line) => line.includes('policy: { resource: "inventories"'))).toBe(
+				true,
+			);
 
 			const path = join(workspace, 'src/policies/InventoryPolicy.ts');
 

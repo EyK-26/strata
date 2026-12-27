@@ -102,6 +102,8 @@ export type AuthMfaCreate = { "recoveryCodes": (string)[] };
 
 export type AuthMfaManagement = { "recoveryCodes": (string)[] };
 
+export type AuthNameUpdate = { "ok": true };
+
 export type AuthPasswordUpdate = { "ok": true };
 
 export type AuthRegister = { "ok": true };
@@ -129,6 +131,8 @@ export type AuthMfaCreateInput = { "setupToken": string; "code": string };
 export type UserInput = { "userName": string; "externalId"?: string; "name"?: { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName"?: string; "active"?: boolean; "emails"?: ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[] };
 
 export type AuthEmailUpdateInput = ({ "current_password": string; "email": string }) & ({ "email"?: string });
+
+export type AuthNameUpdateInput = { "name": string };
 
 export type AuthPasswordUpdateInput = { "current_password": string; "password": string };
 
@@ -532,6 +536,12 @@ export function createClient(options: ClientOptions = {}) {
 				/** Regenerate recovery codes or disable the authenticator */
 				async management(body: AuthMfaManagementInput, options?: CallOptions): Promise<Success<200, AuthMfaManagement> | ValidationFailure<ErrorResponse, "action" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
 					return $call(request, { method: "POST", path: "/api/v1/auth/mfa/management", options, payload: $json(body), expect: { 200: "json" } });
+				},
+			},
+			name: {
+				/** Change the account name */
+				async update(body: AuthNameUpdateInput, options?: CallOptions): Promise<Success<200, AuthNameUpdate> | ValidationFailure<ErrorResponse, "name"> | Failure<400 | 401 | 403 | 409 | 415, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422>> {
+					return $call(request, { method: "PATCH", path: "/api/v1/auth/name", options, payload: $json(body), expect: { 200: "json" } });
 				},
 			},
 			password: {

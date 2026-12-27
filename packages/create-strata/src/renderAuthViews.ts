@@ -47,6 +47,8 @@ body {
 
 .site-header nav {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.75rem;
   align-items: center;
   font-size: 0.95rem;
@@ -106,7 +108,8 @@ main {
 
 input[type="email"],
 input[type="password"],
-input[type="text"] {
+input[type="text"],
+select {
   display: block;
   width: 100%;
   margin-top: 0.35rem;
@@ -153,6 +156,14 @@ button, .button {
 }
 
 code { font-size: 0.9em; }
+
+h2 { margin: 1.75rem 0 0.25rem; font-size: 1.2rem; }
+
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { padding: 0.85rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.rows p { margin: 0; }
+.rows .actions { align-items: center; margin-top: 0.5rem; }
+.rows select { display: inline-block; width: auto; margin: 0 0.5rem; }
 `;
 }
 
@@ -186,8 +197,7 @@ interface LayoutProps {
   flash: { level: string; message: string } | null;
 ${
 	auth
-		? `  currentUser: { email: string } | null;
-  mfaAvailable: boolean;
+		? `  currentUser: { email: string; abilities: readonly string[] } | null;
   registrationEnabled: boolean;
 `
 		: ''
@@ -196,7 +206,7 @@ ${
 ${
 	auth
 		? `
-function Account({ currentUser, mfaAvailable, registrationEnabled }: LayoutProps) {
+function Account({ currentUser, registrationEnabled }: LayoutProps) {
   const logout = useForm("auth.logout", {});
 
   if (!currentUser) {
@@ -211,7 +221,8 @@ function Account({ currentUser, mfaAvailable, registrationEnabled }: LayoutProps
   return (
     <>
       <span className="muted">{currentUser.email}</span>
-      {mfaAvailable && <a href="/account/mfa">MFA</a>}
+      <a href="/account">Account</a>
+      {currentUser.abilities.includes("workspace:manage") && <a href="/members">Members</a>}
       <Form form={logout}>
         <button className="button-secondary" type="submit">Sign out</button>
       </Form>
@@ -326,6 +337,164 @@ const PROVIDER_LINKS = `{providers.map(({ label, href }) => <a key={href} href={
 
 const PROVIDER_PROP = `providers: readonly { label: string; href: string }[];`;
 
+const ACCOUNT_PAGE = `import { Form, useForm } from "@getstrata/framework/react";
+import { Field } from "../../components/field";
+
+interface Props {
+  name: string;
+  email: string;
+  hasPassword: boolean;
+  mfa: boolean;
+}
+
+export default function Account({ name, email, hasPassword, mfa }: Props) {
+  const profile = useForm("auth.changeName", { name });
+
+  const address = useForm("auth.changeEmail", { email: "", current_password: "" });
+
+  const secret = useForm("auth.changePassword", { current_password: "", password: "" });
+
+  return (
+    <section className="auth-card">
+      <h1>Account</h1>
+      <h2>Name</h2>
+      {profile.errors.form && <p className="error" role="alert">{profile.errors.form}</p>}
+      <Form form={profile}>
+        <Field form={profile} name="name" label="Name" autoComplete="name" required />
+        <div className="actions"><button type="submit">Save name</button></div>
+      </Form>
+      <h2>Email</h2>
+      <p>Your address is {email}.</p>
+      {hasPassword ? (
+        <>
+          {address.errors.form && <p className="error" role="alert">{address.errors.form}</p>}
+          <Form form={address}>
+            <Field form={address} name="email" label="New email" type="email" autoComplete="email" required />
+            <Field form={address} name="current_password" label="Current password" type="password" autoComplete="current-password" required />
+            <div className="actions"><button type="submit">Change email</button></div>
+          </Form>
+          <h2>Password</h2>
+          {secret.errors.form && <p className="error" role="alert">{secret.errors.form}</p>}
+          <Form form={secret}>
+            <Field form={secret} name="current_password" label="Current password" type="password" autoComplete="current-password" required />
+            <Field form={secret} name="password" label="New password" type="password" hint="At least 8 characters" autoComplete="new-password" required />
+            <div className="actions"><button type="submit">Change password</button></div>
+          </Form>
+        </>
+      ) : (
+        <p>You sign in through a provider, so this account has no password. Its address cannot be changed here.</p>
+      )}
+      {mfa && (
+        <>
+          <h2>Two-factor authentication</h2>
+          <p><a href="/account/mfa">Manage your authenticator</a></p>
+        </>
+      )}
+    </section>
+  );
+}
+`;
+
+const MEMBERS_PAGE = `import { Form, useForm } from "@getstrata/framework/react";
+import { Field } from "../../components/field";
+
+type Role = "owner" | "admin" | "member";
+
+interface Props {
+  members: readonly {
+    id: number;
+    name: string;
+    email: string | null;
+    role: Role;
+    status: "invited" | "active" | "suspended";
+    active: boolean;
+  }[];
+  invitations: readonly { id: string; email: string | null; role: Role; expiresAt: string }[];
+  viewerId: number;
+  owner: boolean;
+}
+
+export default function Members({ members, invitations, viewerId, owner }: Props) {
+  // Every form of the page posts to the same route, told apart by its "action".
+  const form = useForm("auth.members", { email: "", role: "member" });
+
+  const manages = (role: Role) => role === "member" || (role === "admin" && owner);
+
+  const change = (action: string, label: string, subject: string, name: string, value: string | number) => (
+    <Form form={form}>
+      <input type="hidden" name="action" value={action} />
+      <input type="hidden" name={name} value={value} />
+      <button className="button-secondary" type="submit" aria-label={label + " " + subject}>{label}</button>
+    </Form>
+  );
+
+  return (
+    <section className="auth-card">
+      <h1>Members</h1>
+      {form.errors.form && <p className="error" role="alert">{form.errors.form}</p>}
+      <ul className="rows">
+        {members.map((member) => (
+          <li key={member.id}>
+            <p><strong>{member.name}</strong>{member.id === viewerId && " (you)"}</p>
+            <p className="muted">
+              {member.email ?? "Address unreadable"} · {member.role}
+              {member.status !== "active" && " · " + member.status}
+              {!member.active && " · deactivated"}
+            </p>
+            {member.id !== viewerId && manages(member.role) && (
+              <div className="actions">
+                {owner && member.status === "active" && (
+                  <Form form={form}>
+                    <input type="hidden" name="action" value="role" />
+                    <input type="hidden" name="userId" value={member.id} />
+                    <label>
+                      Role
+                      <select name="role" defaultValue={member.role} aria-label={"Role of " + member.name}>
+                        <option value="member">member</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    </label>
+                    <button className="button-secondary" type="submit" aria-label={"Change role of " + member.name}>Change role</button>
+                  </Form>
+                )}
+                {member.status === "active" && change("suspend", "Suspend", member.name, "userId", member.id)}
+                {member.status === "suspended" && change("resume", "Resume", member.name, "userId", member.id)}
+                {change("remove", "Remove", member.name, "userId", member.id)}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <h2>Invitations</h2>
+      {invitations.length === 0 ? (
+        <p className="muted">No open invitations.</p>
+      ) : (
+        <ul className="rows">
+          {invitations.map((invitation) => (
+            <li key={invitation.id}>
+              <p>{invitation.email ?? "Address unreadable"}</p>
+              <p className="muted">{invitation.role} · expires {invitation.expiresAt.slice(0, 10)}</p>
+              {manages(invitation.role) && (
+                <div className="actions">
+                  {change("revoke", "Withdraw", invitation.email ?? "invitation", "invitationId", invitation.id)}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <h2>Invite someone</h2>
+      <Form form={form}>
+        <input type="hidden" name="action" value="invite" />
+        <Field form={form} name="email" label="Email" type="email" autoComplete="off" required />
+        <Field form={form} name="role" label="Role" type="select" options={owner ? ["member", "admin"] : ["member"]} blank={false} required />
+        <div className="actions"><button type="submit">Send invitation</button></div>
+      </Form>
+    </section>
+  );
+}
+`;
+
 function renderAccountPages(plan: StarterFeaturePlan): Record<string, string> {
 	const files: Record<string, string> = {
 		'resources/js/components/auth-form.tsx': AUTH_FORM,
@@ -434,6 +603,8 @@ export default function ResetPassword() {
 }
 `,
 	};
+
+	files['resources/js/pages/auth/account.tsx'] = ACCOUNT_PAGE;
 
 	if (plan.decisions.cookie) {
 		files['resources/js/pages/auth/mfa-challenge.tsx'] =
@@ -554,6 +725,7 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
 	}
 
 	if (plan.decisions.rls) {
+		files['resources/js/pages/auth/members.tsx'] = MEMBERS_PAGE;
 		files['resources/js/pages/auth/invitation.tsx'] =
 			`import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";

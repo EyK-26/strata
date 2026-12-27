@@ -163,8 +163,11 @@ async function createDevForwarder(address: ForwardAddress, holdMs = HOLD_MS) {
 			upstream.once('connect', () => {
 				upstream.off('error', unreachable);
 				track(upstream);
-				// Either side ending or failing ends the other.
-				upstream.on('close', () => client.destroySoon());
+				// Either side ending or failing ends the other. A reset is passed on as one, so that a
+				// response the application broke off does not read as a finished one.
+				upstream.on('close', (broken) =>
+					broken ? client.resetAndDestroy() : client.destroySoon(),
+				);
 				client.on('close', () => upstream.destroy());
 				upstream.write(received);
 				client.pipe(upstream);

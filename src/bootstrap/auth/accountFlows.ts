@@ -227,12 +227,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 		authenticatePassword,
 		hasFreshConfirmation: (request: Request, user: AccountPrincipal) =>
 			context.session !== undefined &&
-			hasFreshPasswordConfirmation(
-				request,
-				Number(user.id),
-				user.authVersion,
-				config.passwordConfirmation,
-			),
+			hasFreshPasswordConfirmation(request, user.id, user.authVersion, config.passwordConfirmation),
 		checkSecondFactor,
 		persistSecondFactor,
 		tokenGrants,
