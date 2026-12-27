@@ -16,6 +16,7 @@ import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
 import { webServerResource } from '../../src/bootstrap/web/server';
 import { applicationServices } from '../helpers/applicationServices';
 import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
+import { stubRuns } from '../helpers/scheduledRuns';
 
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
 	const services = applicationServices(
@@ -199,7 +200,7 @@ test('injected throttle clocks remain local and cannot clear another owner locko
 	}
 });
 
-test('schedules are explicit and preserve independent per-owner completion state', async () => {
+test('schedules are explicit: each owner runs its own tasks', async () => {
 	const first = new Schedule();
 
 	const second = new Schedule();
@@ -216,13 +217,10 @@ test('schedules are explicit and preserve independent per-owner completion state
 	});
 	const now = new Date('2026-01-01T12:00:00Z');
 
-	const options = { coordination: 'single-runner' as const, namespace: 'test:schedule' };
-
 	await Promise.all([
-		runDueScheduledTasks(first, now, options),
-		runDueScheduledTasks(second, now, options),
+		runDueScheduledTasks(first, now, { runs: stubRuns() }),
+		runDueScheduledTasks(second, now, { runs: stubRuns() }),
 	]);
-	await runDueScheduledTasks(first, now, options);
 	expect(firstCalls).toBe(1);
 	expect(secondCalls).toBe(1);
 });

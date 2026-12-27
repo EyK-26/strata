@@ -45,6 +45,7 @@ Add what you use:
 | For                                         | Grant to `shop_operations`                                                                                                                                                                                                       |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Failed jobs                                 | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                                                                                    |
+| [Schedule](schedule.md)                     | `SELECT, INSERT, UPDATE ON scheduled_run`                                                                                                                                                                                        |
 | Durable events                              | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                                                                                      |
 | `outbox:prune`                              | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                                                                                          |
 | [Billing](billing.md), to move a link       | `SELECT, UPDATE ON stripe_customer`                                                                                                                                                                                              |
@@ -60,7 +61,7 @@ Grant again after you recreate a table. `bun strata doctor` warns when a failed-
 
 Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every table, plus its sequences. It never grants `CREATE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`.
 
-With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant` and `failed_job`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
+With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant`, `failed_job` and `scheduled_run`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
 
 The runtime login may also run `strata_create_workspace`, as it cannot write `tenant`. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
 

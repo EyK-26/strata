@@ -64,6 +64,6 @@ A row is marked sent after your endpoint answers with success. It can arrive twi
 | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `Audit identifiers must be positive safe integers or null.` | Check `subjectId` and `userId`.                                          |
 | `Audit metadata contains invalid text.`                     | Shorten or clean `action` or `subjectType`.                              |
-| `Audit export failed.` in the log                           | The endpoint refused. Rows stay and are sent later.                      |
+| `Scheduled tasks failed: audit-export.` from `schedule:run` | Rows stay and are sent later. `--verbose` shows the cause.               |
 | `SIEM export failed with status 500.`                       | Check your endpoint and token.                                           |
 | Nothing is sent                                             | No `SIEM_EXPORT_URL`, the flag is off, or `schedule:run` is not running. |

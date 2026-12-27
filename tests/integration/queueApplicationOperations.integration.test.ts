@@ -7,9 +7,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { CACHE_TOKEN } from '#bootstrap/config';
-import { createScheduleRunOptions } from '#bootstrap/schedule';
 import { createScheduleRunCommand } from '#cli/schedule';
-import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { currentTenant } from '#core/tenant/tenantContext';
 
@@ -19,6 +17,7 @@ import {
 	createApplicationQueueServices,
 	workspaceQueueIdentity,
 } from '../../src/bootstrap/application/services';
+import { SCHEDULED_RUN_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -88,6 +87,8 @@ test('the queue application and scheduler keep operations and tenant job authori
 					failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 				GRANT SELECT,INSERT,DELETE ON failed_job TO ${operationsRole};
 				GRANT USAGE,SELECT ON SEQUENCE failed_job_id_seq TO ${operationsRole};
+				${SCHEDULED_RUN_STATEMENT};
+				GRANT SELECT,INSERT,UPDATE ON scheduled_run TO ${operationsRole};
 				CREATE TABLE audit_reads(role TEXT,bypass TEXT);
 				CREATE TABLE audit_rows(id BIGINT,user_id BIGINT,action TEXT,subject_type TEXT,
 					subject_id BIGINT,payload JSONB,ip_address TEXT,user_agent TEXT,checksum TEXT,
@@ -118,7 +119,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 				SIEM_EXPORT_URL: 'https://siem.example.test/ingest',
 				APP_KEY_PREFIX: `qapp_${suffix}`,
 				STORAGE_PATH: join(root, 'storage'),
-				SCHEDULER_COORDINATION: 'single-runner',
 			};
 
 			app = await bootCommands(root, environment);
@@ -155,18 +155,16 @@ test('the queue application and scheduler keep operations and tenant job authori
 			});
 			await app.queueServices.delete(failure.id);
 			expect(await app.queueServices.listRecent()).toEqual([]);
-			await app.queue.dispatch(new ExportAuditLogsJob(), {});
 			const booted = app;
 
-			await createScheduleRunCommand(() => booted.schedule(), undefined, {
-				scheduler: createScheduleRunOptions(environment),
+			await createScheduleRunCommand(() => booted, undefined, {
 				ownerTimeoutMs: () => undefined,
 			})();
 			const reads = await admin<
 				{ role: string; bypass: string | null }[]
 			>`SELECT role,bypass FROM audit_reads`;
 
-			expect(reads).toHaveLength(2);
+			expect(reads).toHaveLength(1);
 			expect(reads.every((row) => row.role === operationsRole && row.bypass !== 'true')).toBe(true);
 
 			const { queueServices } = app;
@@ -210,7 +208,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 				operations,
 				jobContext: {
 					cache: app.context.container.resolve(CACHE_TOKEN),
-					auditExport: app.auditExport,
 				},
 				resolveTenant: async (selected, id) => {
 					const [row] = await selected.execute<{ id: number; slug: string; role: string }>({

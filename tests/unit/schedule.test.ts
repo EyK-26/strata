@@ -1,7 +1,8 @@
 import { describe, expect, jest, mock, spyOn, test } from 'bun:test';
 
-/** One process, no Redis: what a caller passes when it runs a schedule alone. */
-const local = { coordination: 'single-runner', namespace: 'test:schedule' } as const;
+import { stubRuns } from '../helpers/scheduledRuns';
+
+const local = { runs: stubRuns() };
 
 describe('Schedule', () => {
 	test('returns every-minute tasks', async () => {
@@ -13,7 +14,7 @@ describe('Schedule', () => {
 
 		schedule.command('* * * * *', 'heartbeat', () => undefined);
 
-		expect(schedule.dueTasks(new Date('2026-01-01T12:34:00Z'))).toHaveLength(1);
+		expect(schedule.dueOccurrences(new Date('2026-01-01T12:34:00Z'))).toHaveLength(1);
 	});
 
 	test('runs */N minute tasks and rejects unsupported cron', async () => {
@@ -25,8 +26,8 @@ describe('Schedule', () => {
 
 		schedule.command('*/5 * * * *', 'every-five', () => undefined);
 
-		expect(schedule.dueTasks(new Date('2026-01-01T12:00:00Z'))).toHaveLength(1);
-		expect(schedule.dueTasks(new Date('2026-01-01T12:01:00Z'))).toHaveLength(0);
+		expect(schedule.dueOccurrences(new Date('2026-01-01T12:00:00Z'))).toHaveLength(1);
+		expect(schedule.dueOccurrences(new Date('2026-01-01T12:01:00Z'))).toHaveLength(0);
 		expect(() => schedule.command('0 2 * *', 'broken', () => undefined)).toThrow(
 			/Unsupported schedule expression/,
 		);
@@ -44,13 +45,13 @@ describe('Schedule', () => {
 		schedule.command('15 3 * * *', 'mid-hour', midHour);
 		schedule.command('@hourly', 'hourly', () => undefined);
 
-		expect(schedule.dueTasks(new Date('2026-01-01T03:15:00Z')).map((task) => task.name)).toEqual([
-			'mid-hour',
-		]);
-		expect(schedule.dueTasks(new Date('2026-01-01T13:00:00Z')).map((task) => task.name)).toEqual([
-			'hourly',
-		]);
-		expect(schedule.dueTasks(new Date('2026-01-01T12:34:00Z'))).toHaveLength(0);
+		expect(
+			schedule.dueOccurrences(new Date('2026-01-01T03:15:00Z')).map(({ task }) => task.name),
+		).toEqual(['mid-hour']);
+		expect(
+			schedule.dueOccurrences(new Date('2026-01-01T13:00:00Z')).map(({ task }) => task.name),
+		).toEqual(['hourly']);
+		expect(schedule.dueOccurrences(new Date('2026-01-01T12:34:00Z'))).toHaveLength(0);
 
 		expect(await runDueScheduledTasks(schedule, new Date('2026-01-01T03:15:00Z'), local)).toBe(1);
 		expect(midHour).toHaveBeenCalledTimes(1);
@@ -103,7 +104,7 @@ test('scheduler stop finishes the active task without admitting another due task
 	expect(second).toBe(false);
 });
 
-test('single-runner deduplicates the minute and supplies a stable per-task occurrence identity', async () => {
+test('each due task gets its own occurrence identity and the minute it was scheduled for', async () => {
 	mock.restore();
 	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
@@ -120,10 +121,7 @@ test('single-runner deduplicates the minute and supplies a stable per-task occur
 			ids.push(context.occurrenceId);
 		});
 
-	const now = new Date();
-
-	expect(await runDueScheduledTasks(schedule, now, local)).toBe(2);
-	expect(await runDueScheduledTasks(schedule, now, local)).toBe(0);
+	expect(await runDueScheduledTasks(schedule, new Date(), local)).toBe(2);
 	expect(new Set(ids).size).toBe(2);
 	expect(() => schedule.command('* * * * *', 'one', () => {})).toThrow('unique');
 	expect(() => schedule.command('* * * * *', '   ', () => {})).toThrow('nonempty');
@@ -135,25 +133,7 @@ test('lease loss aborts the handler and cannot count its side effect as complete
 	const { Schedule, runDueScheduledTasks, SchedulerLeaseLostError } =
 		await import('#core/scheduler/schedule');
 
-	let acknowledged = false;
-
-	let released = false;
-
-	const store = {
-		acquire: async () => true,
-		renew: async () => false,
-		complete: async () => {
-			acknowledged = true;
-
-			return true;
-		},
-		fail: async () => {
-			released = true;
-
-			return false;
-		},
-		release: async () => {},
-	};
+	const runs = stubRuns({ renew: async () => false, finish: async () => false });
 
 	const schedule = new Schedule().command(
 		'* * * * *',
@@ -168,17 +148,13 @@ test('lease loss aborts the handler and cannot count its side effect as complete
 	);
 
 	const failure = await runDueScheduledTasks(schedule, new Date(), {
-		...local,
-		leaseStore: store,
+		runs,
 		leaseMs: 100,
-		renewalMs: 10,
 	}).catch((error: unknown) => error);
 
 	expect(failure).toBeInstanceOf(AggregateError);
 	expect((failure as AggregateError).errors).toHaveLength(1);
 	expect((failure as AggregateError).errors[0]).toBeInstanceOf(SchedulerLeaseLostError);
-	expect(acknowledged).toBe(false);
-	expect(released).toBe(true);
 });
 
 test('admission shutdown during a delayed claim releases it without invoking the task', async () => {
@@ -191,21 +167,19 @@ test('admission shutdown during a delayed claim releases it without invoking the
 
 	let released = false;
 
-	const store = {
-		acquire: async () => {
+	const runs = stubRuns({
+		claim: async (task, due) => {
 			admission.abort();
 
-			return true;
+			return { task, occurrence: due[0] as number, token: 'stub' };
 		},
-		renew: async () => true,
-		complete: async () => true,
-		fail: async () => {
-			throw new Error('An occurrence that never started is not recorded as failed.');
+		finish: async () => {
+			throw new Error('An occurrence that never started is not finished.');
 		},
 		release: async () => {
 			released = true;
 		},
-	};
+	});
 
 	expect(
 		await runDueScheduledTasks(
@@ -213,17 +187,16 @@ test('admission shutdown during a delayed claim releases it without invoking the
 				ran = true;
 			}),
 			new Date(),
-			{ ...local, signal: admission.signal, leaseStore: store },
+			{ runs, signal: admission.signal },
 		),
 	).toBe(0);
 	expect(ran).toBe(false);
 	expect(released).toBe(true);
 });
 
-test('Redis failure never silently executes through a local fallback', async () => {
+test('a failed claim runs nothing, and an invalid date or lease is refused even with nothing due', async () => {
 	mock.restore();
-	const { createSchedulerLeaseStore, Schedule, runDueScheduledTasks } =
-		await import('#core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	let ran = false;
 
@@ -231,85 +204,36 @@ test('Redis failure never silently executes through a local fallback', async () 
 		ran = true;
 	});
 
-	const settings = {
-		coordination: 'redis',
-		namespace: local.namespace,
-		redisUrl: 'redis://127.0.0.1:1',
-		leaseMs: 100,
-		commandTimeoutMs: 20,
-	} as const;
+	const unreachable = stubRuns({
+		claim: async () => {
+			throw new Error('unreachable');
+		},
+	});
 
-	const leaseStore = createSchedulerLeaseStore(settings);
+	await expect(runDueScheduledTasks(schedule, new Date(), { runs: unreachable })).rejects.toThrow(
+		'Scheduled tasks failed: task.',
+	);
+	expect(ran).toBe(false);
 
-	try {
+	for (const empty of [schedule, new Schedule()]) {
+		await expect(runDueScheduledTasks(empty, new Date(NaN), local)).rejects.toThrow('date');
 		await expect(
-			runDueScheduledTasks(schedule, new Date(), { ...settings, leaseStore }),
-		).rejects.toThrow();
-	} finally {
-		leaseStore?.close();
+			runDueScheduledTasks(empty, new Date(), { ...local, leaseMs: 99 }),
+		).rejects.toThrow('leaseMs');
 	}
 
-	expect(ran).toBe(false);
-	await expect(runDueScheduledTasks(schedule, new Date(NaN), local)).rejects.toThrow('date');
-	await expect(
-		runDueScheduledTasks(schedule, new Date(), { ...local, leaseMs: 99 }),
-	).rejects.toThrow('leaseMs');
-	await expect(
-		runDueScheduledTasks(schedule, new Date(), { ...local, leaseMs: 100, renewalMs: 50 }),
-	).rejects.toThrow('renewalMs');
-});
-
-test('a lease store is built only for Redis coordination, from settings the caller passes', async () => {
-	mock.restore();
-	const { createSchedulerLeaseStore, RedisSchedulerLeaseStore } =
-		await import('#core/scheduler/schedule');
-
-	expect(createSchedulerLeaseStore(local)).toBeUndefined();
-
-	const redis = { coordination: 'redis', namespace: local.namespace } as const;
-
-	const store = createSchedulerLeaseStore({ ...redis, redisUrl: ' redis://127.0.0.1:1 ' });
-
-	expect(store).toBeInstanceOf(RedisSchedulerLeaseStore);
-	store?.close();
-
-	// Each input class the settings reject, before any connection opens.
-	expect(() => createSchedulerLeaseStore(redis)).toThrow(
-		'Redis scheduler coordination requires REDIS_URL.',
-	);
-	expect(() => createSchedulerLeaseStore({ ...redis, redisUrl: '   ' })).toThrow(
-		'Redis scheduler coordination requires REDIS_URL.',
-	);
-	expect(() =>
-		createSchedulerLeaseStore({
-			...redis,
-			redisUrl: 'redis://127.0.0.1:1',
-			leaseMs: 300,
-			commandTimeoutMs: 101,
-		}),
-	).toThrow('Invalid scheduler commandTimeoutMs.');
-	expect(() =>
-		createSchedulerLeaseStore({ ...redis, redisUrl: 'redis://127.0.0.1:1', leaseMs: 99 }),
-	).toThrow('Invalid scheduler leaseMs.');
-	expect(() => createSchedulerLeaseStore({ ...redis, namespace: ' ' })).toThrow(
-		'Invalid scheduler namespace.',
-	);
-	expect(() => createSchedulerLeaseStore({ ...redis, coordination: 'memory' as never })).toThrow(
-		'Unsupported scheduler coordination.',
+	expect(() => schedule.command('* * * * *', 'huge', () => {}, { catchUpMinutes: 61 })).toThrow(
+		'catchUpMinutes',
 	);
 });
 
-test('invalid namespace and JavaScript task handlers fail before admission', async () => {
+test('a JavaScript task handler that is no function is refused', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
+	const { Schedule } = await import('#core/scheduler/schedule');
 
 	const schedule = new Schedule();
 
 	expect(() => schedule.command('* * * * *', 'invalid', null as never)).toThrow('handler');
-	schedule.command('* * * * *', 'task', () => {});
-	await expect(
-		runDueScheduledTasks(schedule, new Date(), { ...local, namespace: ' ' }),
-	).rejects.toThrow('namespace');
 });
 
 test('a schedule caps its task count and exposes a defensive task list copy', async () => {
@@ -347,43 +271,6 @@ test('an already-aborted admission signal admits nothing even when tasks are due
 	expect(ran).toBe(false);
 });
 
-test('missing settings and Redis without a lease store fail closed, even with nothing due', async () => {
-	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
-
-	let ran = false;
-
-	const schedule = new Schedule().command('* * * * *', 'task', () => {
-		ran = true;
-	});
-
-	// Each input class the runner rejects. It reads no environment to fill one in.
-	const rejected: Array<[unknown, string]> = [
-		[{ ...local, coordination: 'memory' }, 'Unsupported scheduler coordination.'],
-		[{ namespace: local.namespace }, 'Unsupported scheduler coordination.'],
-		[undefined, 'Unsupported scheduler coordination.'],
-		[{ coordination: 'single-runner' }, 'Invalid scheduler namespace.'],
-		[{ ...local, namespace: 42 }, 'Invalid scheduler namespace.'],
-		[{ ...local, namespace: 'x'.repeat(513) }, 'Invalid scheduler namespace.'],
-		[
-			{ ...local, coordination: 'redis' },
-			'Redis scheduler coordination requires a lease store (see createSchedulerLeaseStore).',
-		],
-	];
-
-	for (const [options, message] of rejected) {
-		await expect(runDueScheduledTasks(schedule, new Date(), options as never)).rejects.toThrow(
-			message,
-		);
-		// Settings are checked before the due list, so an empty schedule fails the same way.
-		await expect(
-			runDueScheduledTasks(new Schedule(), new Date(), options as never),
-		).rejects.toThrow(message);
-	}
-
-	expect(ran).toBe(false);
-});
-
 test('a failed task whose failure record also fails reports both errors', async () => {
 	mock.restore();
 	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
@@ -392,24 +279,19 @@ test('a failed task whose failure record also fails reports both errors', async 
 
 	const releaseError = new Error('failure record failed');
 
-	const store = {
-		acquire: async () => true,
-		renew: async () => true,
-		complete: async () => true,
-		fail: async () => {
+	const runs = stubRuns({
+		finish: async () => {
 			throw releaseError;
 		},
-		release: async () => {},
-	};
+	});
 
 	const schedule = new Schedule().command('* * * * *', 'task', () => {
 		throw taskError;
 	});
 
-	const failure = await runDueScheduledTasks(schedule, new Date(), {
-		...local,
-		leaseStore: store,
-	}).catch((error: unknown) => error);
+	const failure = await runDueScheduledTasks(schedule, new Date(), { runs }).catch(
+		(error: unknown) => error,
+	);
 
 	expect(failure).toBeInstanceOf(AggregateError);
 	expect((failure as AggregateError).message).toBe('Scheduled tasks failed: task.');
@@ -428,23 +310,19 @@ test('successful renewals keep renewing until a long task completes', async () =
 	const clock = spyOn(performance, 'now').mockImplementation(() => now);
 
 	try {
-		const store = {
-			acquire: async () => true,
+		const runs = stubRuns({
 			renew: async () => {
 				renewals++;
 
 				return true;
 			},
-			complete: async () => true,
-			fail: async () => true,
-			release: async () => {},
-		};
+		});
 
 		const schedule = new Schedule().command('* * * * *', 'long', async ({ signal }) => {
 			// Work must remain owned beyond the original 100 ms lease, even on a busy host.
-			for (let tick = 1; tick <= 25; tick++) {
-				now += 5;
-				jest.advanceTimersByTime(5);
+			for (let tick = 1; tick <= 5; tick++) {
+				now += 33;
+				jest.advanceTimersByTime(33);
 				await Promise.resolve();
 				await Promise.resolve();
 				expect(renewals).toBe(tick);
@@ -452,16 +330,9 @@ test('successful renewals keep renewing until a long task completes', async () =
 			}
 		});
 
-		expect(
-			await runDueScheduledTasks(schedule, new Date(), {
-				...local,
-				leaseStore: store,
-				leaseMs: 100,
-				renewalMs: 5,
-			}),
-		).toBe(1);
+		expect(await runDueScheduledTasks(schedule, new Date(), { runs, leaseMs: 100 })).toBe(1);
 		jest.advanceTimersByTime(100);
-		expect(renewals).toBe(25);
+		expect(renewals).toBe(5);
 	} finally {
 		clock.mockRestore();
 		jest.useRealTimers();

@@ -29,7 +29,6 @@ export function createModelCacheInvalidationEffects<
 	modules: readonly AppModule[],
 	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Q> },
 	models: readonly AnyModelClass[] = [],
-	delivery: 'inline' | 'queued' = 'queued',
 ): ListenerDeclarations {
 	const services: ServiceDeclaration[] = [];
 
@@ -74,11 +73,6 @@ export function createModelCacheInvalidationEffects<
 										const job = new InvalidateCacheTagsJob(cache);
 
 										const payload = { tags: [...tags], scope };
-
-										if (delivery === 'queued') {
-											await queue.dispatch(job, payload);
-											continue;
-										}
 
 										try {
 											await job.handle(payload);

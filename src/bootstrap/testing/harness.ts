@@ -646,7 +646,11 @@ export function useApplication(options: UseApplicationOptions = {}) {
 		}),
 		schedule: Object.freeze({
 			/** Run the scheduled tasks that are due at `now`; returns how many ran. */
-			run: async (now: Date = new Date()) => runTestSchedule(await state().schedule(), now),
+			async run(now: Date = new Date()) {
+				const { schedule, tools } = state();
+
+				return runTestSchedule(await schedule(), now, tools.operations ?? tools.invoke);
+			},
 		}),
 		/** Set the application's clock; the database keeps its own. */
 		travelTo: (date: Date) => void setSystemTime(date),

@@ -1,6 +1,5 @@
 type TaskDiagnostic = {
 	taskName: string;
-	coordination: string;
 	stage: string;
 	errorName: string;
 	codes: string[];

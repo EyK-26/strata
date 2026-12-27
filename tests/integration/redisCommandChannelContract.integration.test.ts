@@ -7,7 +7,6 @@ import { Job } from '#core/queue/index';
 import { createJobLock } from '#core/queue/jobLock';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { RedisStreamsQueue } from '#core/queue/redisStreams';
-import { RedisSchedulerLeaseStore } from '#core/scheduler/schedule';
 
 import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scriptedRedisServer';
 
@@ -55,25 +54,6 @@ const users: readonly ChannelUser[] = [
 			const store = new RedisCacheStore(url, 10_000, { commandTimeoutMs: TIMEOUT_MS });
 
 			return { op: () => store.get('key'), close: () => store.close() };
-		},
-	},
-	{
-		name: 'scheduler lease store',
-		head: 'EVAL',
-		replies: { EVAL: ':0\r\n' },
-		deadline: 'Scheduler store deadline exceeded.',
-		closed: 'Scheduler lease store is closed.',
-		open(url) {
-			const store = new RedisSchedulerLeaseStore({
-				redisUrl: url,
-				namespace: 'contract',
-				commandTimeoutMs: TIMEOUT_MS,
-			});
-
-			return {
-				op: () => store.renew({ taskId: 'task', occurrenceId: '1', token: 'owner' }, 1000),
-				close: () => store.close(),
-			};
 		},
 	},
 	{

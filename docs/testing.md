@@ -87,7 +87,8 @@ Each client keeps the cookies it is sent, so a guest's cart carries to the next 
 
 Options of one request: `headers`, `query` (`{ page: 2 }`) and `match`. To reach another
 workspace's host, send `headers: { host: 'acme.test.local' }`. `app.schedule.run(date)` runs
-each due task once per minute: a second run at the same minute does nothing.
+each due task once per minute, as `schedule:run` does: a second run at the same minute, or at an
+earlier one, does nothing.
 
 ## Assertions
 

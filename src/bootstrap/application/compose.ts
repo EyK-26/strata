@@ -155,7 +155,12 @@ import { getRouteInventory } from '../routePlan';
 import { resourceTokenAbilities } from '../router/define';
 import { linkMethod, routeUrls } from '../router/registry';
 import type { UrlFor } from '../router/types';
-import { type ApplicationSchedule, createAppSchedule } from '../schedule';
+import {
+	type ApplicationSchedule,
+	createAppSchedule,
+	openScheduledRuns,
+	type OwnedScheduledRuns,
+} from '../schedule';
 import { createSeedRunner } from '../seeding';
 import type { LinkSettings } from '../signedLinks';
 import { createPrivilegedTenantResolver } from '../tenantResolution';
@@ -332,6 +337,8 @@ export interface CommandBootstrappedApp
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** A schedule holding the framework's tasks, the modules' and those of src/schedule.ts. */
 	schedule(): Promise<ApplicationSchedule>;
+	/** The claims of `schedule:run`, on a connection of their own; the caller closes them. */
+	openScheduledRuns(): OwnedScheduledRuns;
 	/** What commands and schedules are given. */
 	readonly services: ModuleServices;
 	/** Run a development seed in one transaction; under RLS, in the given workspace. */
@@ -1170,7 +1177,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							modules,
 							{ cache: CACHE_TOKEN, queue: QUEUE_TOKEN },
 							models,
-							'inline',
 						),
 						...listenerDeclarations,
 					];
@@ -1566,6 +1572,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								services,
 								resolveTenant: requestTenantResolver,
 							}),
+							openScheduledRuns: () => openScheduledRuns(privileged ?? dbOptions),
 							schedule: async () => {
 								const schedule = createAppSchedule({
 									environment: env,

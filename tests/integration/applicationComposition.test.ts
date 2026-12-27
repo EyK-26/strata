@@ -6,16 +6,19 @@ import { join } from 'node:path';
 import { QUEUE_TOKEN } from '#bootstrap/config';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { registerDefaultJobs } from '#bootstrap/queue/defaultJobs';
+import { createAppSchedule } from '#bootstrap/schedule';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 import type { QueueServices } from '#core/queue/queueServices';
 import { createApplication } from '#core/runtime/application';
 
-import { APPLICATION_QUEUE_SERVICES } from '../../src/bootstrap/application/services';
+import {
+	APPLICATION_AUDIT_EXPORT,
+	APPLICATION_QUEUE_SERVICES,
+} from '../../src/bootstrap/application/services';
 import { applicationServices } from '../helpers/applicationServices';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
@@ -26,6 +29,7 @@ import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 interface Composed {
 	readonly queueServices: QueueServices;
 	readonly queue: QueueDispatcher;
+	readonly auditExport: (signal?: AbortSignal) => Promise<number>;
 }
 
 const cleanups: Array<() => unknown> = [];
@@ -63,6 +67,7 @@ async function compose(
 					composed = {
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 						queue: scope.resolve(QUEUE_TOKEN),
+						auditExport: scope.resolve(APPLICATION_AUDIT_EXPORT),
 					};
 				},
 			},
@@ -143,6 +148,30 @@ function recordingInvoke() {
 	return { calls, invoke };
 }
 
+/** Runs the `audit-export` task of the schedule over the composed exporter. */
+async function runAuditExportTask(
+	auditExport: Composed['auditExport'],
+	invoke: PersistenceInvocation,
+	operations?: PersistenceInvocation,
+): Promise<void> {
+	const task = createAppSchedule({
+		environment: { FEATURE_SIEM_EXPORT: 'true' },
+		auditExport,
+		invoke,
+		operations,
+	})
+		.tasksList()
+		.find(({ name }) => name === 'audit-export');
+
+	await task?.run({
+		taskName: 'audit-export',
+		occurrenceId: 'audit-composition',
+		scheduledAt: new Date(0),
+		signal: new AbortController().signal,
+		assertOwnership: async () => {},
+	});
+}
+
 const base = { APP_ENV: 'test', QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array' };
 
 const name = 'defineApplication services';
@@ -173,15 +202,15 @@ describe(name, () => {
 		}
 	});
 
-	test('audit export reads pending rows in a system transaction with the job cancellation', async () => {
+	test('audit export reads pending rows in a system transaction with the task cancellation', async () => {
 		const { calls, invoke } = recordingInvoke();
 
-		const { queue } = await compose(
+		const { auditExport } = await compose(
 			{ ...base, TENANCY_DRIVER: 'none', SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
 			{ invoke },
 		);
 
-		await queue.dispatch(new ExportAuditLogsJob(), {});
+		await runAuditExportTask(auditExport, invoke);
 		const exported = calls.filter((call) => call.policy === 'audit.export');
 
 		expect(exported).toHaveLength(1);
@@ -195,12 +224,12 @@ describe(name, () => {
 
 		const operations = recordingInvoke();
 
-		const { queue } = await compose(
+		const { auditExport } = await compose(
 			{ ...base, TENANCY_DRIVER: 'rls', SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
 			{ invoke: main.invoke, operations: operations.invoke },
 		);
 
-		await queue.dispatch(new ExportAuditLogsJob(), {});
+		await runAuditExportTask(auditExport, main.invoke, operations.invoke);
 		expect(main.calls.filter((call) => call.policy === 'audit.export')).toEqual([]);
 		const exported = operations.calls.filter((call) => call.policy === 'audit.export');
 
@@ -222,9 +251,7 @@ describe(name, () => {
 				{ jobId: crypto.randomUUID(), signal: new AbortController().signal },
 			);
 
-		for (const job of [InvalidateCacheTagsJob.jobName, ExportAuditLogsJob.jobName]) {
-			expect(admit(job)).toEqual({ accepted: true });
-		}
+		expect(admit(InvalidateCacheTagsJob.jobName)).toEqual({ accepted: true });
 
 		expect(admit('app.unlisted')).toEqual({ quarantine: 'QUEUE_HANDOFF_INVALID' });
 	});

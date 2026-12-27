@@ -37,7 +37,6 @@ const commands = {
 	'schedule:run': () =>
 		createScheduleRunCommand(failingBoot, undefined, {
 			ownerTimeoutMs: () => undefined,
-			scheduler: { coordination: 'single-runner', namespace: 'test:schedule' },
 		})(),
 };
 

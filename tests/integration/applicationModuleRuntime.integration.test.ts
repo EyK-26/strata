@@ -30,6 +30,7 @@ import {
 import { testEnvironment } from '../../src/bootstrap/testDatabase';
 import { mailFake } from '../../src/bootstrap/testing/fakes';
 import { runTestSchedule } from '../../src/bootstrap/testing/schedule';
+import { SCHEDULED_RUN_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ApiToken,
@@ -134,6 +135,9 @@ test('command boot runs module jobs and due schedules through its owned services
 					params: [],
 				}),
 			);
+			await boot.invoke(command, ({ database }) =>
+				database.execute({ text: SCHEDULED_RUN_STATEMENT, params: [] }),
+			);
 			const receipt = boot.registry.create(SendReceipt.jobName);
 
 			ok(receipt instanceof SendReceipt);
@@ -144,9 +148,9 @@ test('command boot runs module jobs and due schedules through its owned services
 				}),
 			);
 			expect(deliveries).toEqual(['owned receipt']);
-			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 16))).toBe(0);
-			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 17))).toBe(1);
-			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 17))).toBe(0);
+			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 16), boot.invoke)).toBe(0);
+			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 17), boot.invoke)).toBe(1);
+			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 17), boot.invoke)).toBe(0);
 			const receipts = await boot.invoke(command, () => ModuleReceipt.all());
 
 			expect(receipts.map((receipt) => receipt.id).sort()).toEqual([

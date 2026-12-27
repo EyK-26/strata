@@ -1,12 +1,17 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 
 import { createScheduleRunCommand } from '#cli/schedule';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
-import { RedisSchedulerLeaseStore, Schedule, SchedulerRunError } from '#core/scheduler/schedule';
+import { Schedule, SchedulerRunError } from '#core/scheduler/schedule';
+
+import { stubRuns } from '../../helpers/scheduledRuns';
 
 import { captureConsole } from './helpers';
 
-const local = { scheduler: { coordination: 'single-runner', namespace: 'test:schedule' } } as const;
+const booted = (schedule: Schedule, openScheduledRuns = () => stubRuns()) => ({
+	schedule: () => schedule,
+	openScheduledRuns,
+});
 
 describe('scheduleRunCommand', () => {
 	test('a stop that arrives while the schedule loads starts no task', async () => {
@@ -27,10 +32,10 @@ describe('scheduleRunCommand', () => {
 				() => {
 					stopped = lifecycle.shutdown('SIGTERM');
 
-					return schedule;
+					return booted(schedule);
 				},
 				undefined,
-				{ ...local, lifecycle },
+				{ lifecycle },
 			)();
 			await stopped;
 		} finally {
@@ -47,7 +52,7 @@ describe('scheduleRunCommand', () => {
 		const output = captureConsole();
 
 		try {
-			await createScheduleRunCommand(() => schedule, undefined, local)();
+			await createScheduleRunCommand(() => booted(schedule))();
 		} finally {
 			output.restore();
 		}
@@ -64,7 +69,7 @@ describe('scheduleRunCommand', () => {
 		const output = captureConsole();
 
 		try {
-			await createScheduleRunCommand(() => schedule, undefined, local)();
+			await createScheduleRunCommand(() => booted(schedule))();
 		} finally {
 			output.restore();
 		}
@@ -73,48 +78,29 @@ describe('scheduleRunCommand', () => {
 	});
 
 	test('prints only the tasks this run starts and names the failed ones', async () => {
-		const started: string[] = [];
-
 		const schedule = new Schedule()
 			.command('* * * * *', 'heartbeat', () => {})
 			.command('* * * * *', 'export', () => {
 				throw new Error('export failed');
 			});
 
-		const command = createScheduleRunCommand(() => schedule, undefined, {
-			scheduler: {
-				...local.scheduler,
-				onTaskStart: (task) => {
-					started.push(task.name);
-				},
-			},
-		});
-
 		const output = captureConsole();
 
 		let failure: unknown;
 
 		try {
-			failure = await command().catch((error: unknown) => error);
+			failure = await createScheduleRunCommand(() => booted(schedule))().catch(
+				(error: unknown) => error,
+			);
 			// Another runner holds every due task, so nothing starts here.
-			await createScheduleRunCommand(() => schedule, undefined, {
-				scheduler: {
-					coordination: 'redis',
-					namespace: 'test:schedule',
-					leaseStore: {
-						acquire: async () => false,
-						renew: async () => false,
-						complete: async () => false,
-						fail: async () => false,
-						release: async () => {},
-					},
-				},
-			})();
+			await createScheduleRunCommand(
+				() => booted(schedule, () => stubRuns({ claim: async () => undefined })),
+				undefined,
+			)();
 		} finally {
 			output.restore();
 		}
 
-		expect(started).toEqual(['heartbeat', 'export']);
 		expect(output.logs).toEqual([
 			'Running scheduled task: heartbeat',
 			'Running scheduled task: export',
@@ -124,34 +110,158 @@ describe('scheduleRunCommand', () => {
 		expect((failure as Error).message).toBe('Scheduled tasks failed: export.');
 	});
 
-	test('Redis coordination opens a lease store from the settings and closes it after the run', async () => {
-		const schedule = new Schedule().command('* * * * *', 'heartbeat', () => {});
+	test('the claim connection opens only for a run with something due, and closes after it', async () => {
+		let opened = 0;
 
-		const redis = { coordination: 'redis', namespace: 'test:schedule' } as const;
+		let closed = 0;
 
-		const acquire = spyOn(RedisSchedulerLeaseStore.prototype, 'acquire').mockResolvedValue(false);
+		const openRuns = () => {
+			opened++;
 
-		const close = spyOn(RedisSchedulerLeaseStore.prototype, 'close');
+			return stubRuns({
+				close: async () => {
+					closed++;
+				},
+			});
+		};
 
 		const output = captureConsole();
 
 		try {
-			await createScheduleRunCommand(() => schedule, undefined, {
-				scheduler: { ...redis, redisUrl: 'redis://127.0.0.1:1' },
-			})();
-			expect(acquire).toHaveBeenCalledTimes(1);
-			expect(close).toHaveBeenCalledTimes(1);
-			// Without a Redis URL nothing runs: there is no environment to fall back to.
-			await expect(
-				createScheduleRunCommand(() => schedule, undefined, { scheduler: redis })(),
-			).rejects.toThrow('Redis scheduler coordination requires REDIS_URL.');
-			expect(acquire).toHaveBeenCalledTimes(1);
+			await createScheduleRunCommand(() => booted(new Schedule(), openRuns))();
+			expect(opened).toBe(0);
+			const failing = new Schedule().command('* * * * *', 'export', () => {
+				throw new Error('export failed');
+			});
+
+			await expect(createScheduleRunCommand(() => booted(failing, openRuns))()).rejects.toThrow(
+				SchedulerRunError,
+			);
+			expect([opened, closed]).toEqual([1, 1]);
 		} finally {
 			output.restore();
-			acquire.mockRestore();
-			close.mockRestore();
 		}
 	});
+});
+
+test('a host whose clock is ahead of the database runs nothing and claims nothing', async () => {
+	let ran = 0;
+
+	let claims = 0;
+
+	let closed = 0;
+
+	const schedule = new Schedule().command('* * * * *', 'probe', () => {
+		ran++;
+	});
+
+	const behindTheHost = (ms: number) => () =>
+		stubRuns({
+			now: async () => new Date(Date.now() - ms),
+			claim: async (task, due) => {
+				claims++;
+
+				return { task, occurrence: due[0] as number, token: 'stub' };
+			},
+			close: async () => {
+				closed++;
+			},
+		});
+
+	const output = captureConsole();
+
+	try {
+		await expect(
+			createScheduleRunCommand(() => booted(schedule, behindTheHost(120_000)))(),
+		).rejects.toThrow(
+			/This host's clock is 120 s ahead of the database's\. No scheduled task ran\./,
+		);
+		expect([ran, claims, closed]).toEqual([0, 0, 1]);
+		await createScheduleRunCommand(() => booted(schedule, behindTheHost(30_000)))();
+		expect([ran, claims, closed]).toEqual([1, 1, 2]);
+	} finally {
+		output.restore();
+	}
+});
+
+test('schedule:list names the minute that schedule:run takes next, also across a clock change', async () => {
+	const zone = process.env.TZ;
+
+	const expressions = [
+		'* * * * *',
+		'*/7 * * * *',
+		'*/20 3 * * *',
+		'0 * * * *',
+		'30 1 * * *',
+		'0 2 * * *',
+		'30 2 * * *',
+		'59 2 * * *',
+		'0,30 2 * * *',
+		'30 2,3 * * *',
+		'0 3 * * *',
+		'0 */2 * * *',
+		'30 9-17 * * 1-5',
+		'0 0 * * 0',
+		'15 2 14 * *',
+		'0 0 1 * *',
+		'@hourly',
+		'@daily',
+		'@weekly',
+		'@monthly',
+	];
+
+	const schedule = new Schedule();
+
+	for (const expression of expressions) {
+		schedule.command(expression, expression, () => {});
+	}
+
+	try {
+		process.env.TZ = 'America/New_York';
+
+		// Before, inside and after the hours that the clock skips and repeats.
+		for (const at of ['2027-03-14T06:59:30Z', '2027-03-14T07:00:30Z', '2027-11-07T05:30:30Z']) {
+			setSystemTime(new Date(at));
+			const output = captureConsole();
+
+			try {
+				await createScheduleRunCommand(() => booted(schedule), undefined, { listOnly: true })();
+			} finally {
+				output.restore();
+			}
+
+			expect(output.logs).toHaveLength(expressions.length);
+
+			for (const [index, expression] of expressions.entries()) {
+				const listed = Date.parse(output.logs[index]?.split(' next ')[1] ?? '');
+
+				const alone = new Schedule().command(expression, expression, () => {});
+
+				const due = (time: number) => alone.dueOccurrences(new Date(time)).length > 0;
+
+				let first = Math.floor(Date.parse(at) / 60_000) * 60_000 + 60_000;
+
+				while (first < listed && !due(first)) {
+					first += 60_000;
+				}
+
+				expect({ at, expression, first, due: due(first) }).toEqual({
+					at,
+					expression,
+					first: listed,
+					due: true,
+				});
+			}
+		}
+	} finally {
+		setSystemTime();
+
+		if (zone === undefined) {
+			delete process.env.TZ;
+		} else {
+			process.env.TZ = zone;
+		}
+	}
 });
 
 describe('scheduled app startup', () => {
@@ -169,10 +279,10 @@ describe('scheduled app startup', () => {
 		});
 
 		class OwnedSchedule extends Schedule {
-			override dueTasks(now = new Date()) {
+			override dueOccurrences(now: Date) {
 				inspected++;
 
-				return super.dueTasks(now);
+				return super.dueOccurrences(now);
 			}
 		}
 
@@ -184,12 +294,11 @@ describe('scheduled app startup', () => {
 			async () => {
 				await gate;
 
-				return schedule;
+				return booted(schedule);
 			},
 			() => {
 				closed++;
 			},
-			local,
 		)();
 
 		await Promise.resolve();
@@ -207,7 +316,6 @@ describe('scheduled app startup', () => {
 				() => {
 					closed++;
 				},
-				local,
 			)(),
 		).rejects.toThrow('boot failed');
 		expect(ran).toBe(1);
@@ -215,32 +323,34 @@ describe('scheduled app startup', () => {
 	});
 });
 
-test('scheduler listing never claims jobs and an unavailable lease store is not reported as another runner', async () => {
+test('scheduler listing never claims jobs and an unreachable claim table is not reported as another runner', async () => {
 	const output = captureConsole();
 
 	const schedule = new Schedule().command('* * * * *', 'probe', () => {
 		throw Error('must never start');
 	});
 
-	const store = new RedisSchedulerLeaseStore({ redisUrl: 'redis://localhost', namespace: 'probe' });
+	let claims = 0;
 
-	const acquire = spyOn(store, 'acquire').mockRejectedValue(
-		Object.assign(new Error('private-detail'), { code: 'ECONNREFUSED' }),
-	);
+	const openRuns = () =>
+		stubRuns({
+			claim: async () => {
+				claims++;
 
-	const options = {
-		scheduler: { coordination: 'redis', namespace: 'probe', leaseStore: store },
-	} as const;
+				throw Object.assign(new Error('private-detail'), { code: 'ECONNREFUSED' });
+			},
+		});
 
 	try {
-		await createScheduleRunCommand(() => schedule, undefined, { ...options, listOnly: true })();
-		expect(acquire).not.toHaveBeenCalled();
-		await expect(createScheduleRunCommand(() => schedule, undefined, options)()).rejects.toThrow(
+		await createScheduleRunCommand(() => booted(schedule, openRuns), undefined, {
+			listOnly: true,
+		})();
+		expect(claims).toBe(0);
+		await expect(createScheduleRunCommand(() => booted(schedule, openRuns))()).rejects.toThrow(
 			SchedulerRunError,
 		);
-		expect(acquire).toHaveBeenCalledTimes(1);
+		expect(claims).toBe(1);
 	} finally {
-		store.close();
 		output.restore();
 	}
 	expect(output.logs).toHaveLength(1);

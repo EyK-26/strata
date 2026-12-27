@@ -4,6 +4,7 @@ import { SQL } from 'bun';
 
 import { runCli } from '#cli/runCli';
 
+import { SCHEDULED_RUN_STATEMENT } from '../../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -60,7 +61,6 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		OTEL_SDK_DISABLED: 'true',
 		FEATURE_SIEM_EXPORT: 'false',
 		SIEM_EXPORT_URL: undefined,
-		SCHEDULER_COORDINATION: 'single-runner',
 		SESSION_SECRET: 'queue-commands-session-secret-32-characters',
 		...overrides,
 	};
@@ -223,6 +223,8 @@ describe('schedule commands', () => {
 			SIEM_EXPORT_URL: 'http://1.1.1.1/siem-schedule-run',
 		});
 
+		await db.exec(SCHEDULED_RUN_STATEMENT);
+
 		await db.exec(
 			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', tenant_id INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, exported_by TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
 		);
@@ -240,6 +242,25 @@ describe('schedule commands', () => {
 				CREATE TRIGGER stamp_export_role BEFORE UPDATE OF exported_at ON audit_log
 					FOR EACH ROW EXECUTE FUNCTION stamp_export_role()`);
 			expect(await db.runtimeAll('SELECT id FROM audit_log')).toEqual([]);
+
+			// Every quarter of an hour the schedule also removes expired credentials.
+			for (const table of [
+				'auth_one_time_tokens',
+				'sessions',
+				'api_tokens',
+				'auth_passkey_challenges',
+			]) {
+				await db.exec(
+					`CREATE TABLE ${table} (id BIGSERIAL PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL);
+					ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+					ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+				);
+			}
+
+			// As after `migrate`: the claims belong to the operations login.
+			const [login] = await db.runtimeAll('SELECT current_user AS role');
+
+			await db.exec(`REVOKE ALL ON scheduled_run FROM ${login?.role}`);
 		}
 
 		const delivered = mock(

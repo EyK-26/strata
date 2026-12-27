@@ -1,6 +1,7 @@
 /**
  * A TCP proxy to PostgreSQL that can keep a cancel request from the server, or the server's
- * replies from the client, so a test decides when each arrives.
+ * replies from the client, so a test decides when each arrives. It can also leave the open
+ * connections without any answer for good.
  */
 
 /** The code a CancelRequest message carries where a startup message has its protocol version. */
@@ -11,6 +12,7 @@ interface Link {
 	readonly queued: Buffer[];
 	opened: boolean;
 	cancel?: boolean;
+	stalled?: boolean;
 }
 
 function cancelProxy(databaseUrl: string) {
@@ -21,6 +23,8 @@ function cancelProxy(databaseUrl: string) {
 	let cancels = 0;
 
 	const held: (() => void)[] = [];
+
+	const links: Link[] = [];
 
 	let withheld: (() => void)[] | undefined;
 
@@ -34,6 +38,7 @@ function cancelProxy(databaseUrl: string) {
 				const link: Link = { queued: [], opened: false };
 
 				client.data = link;
+				links.push(link);
 				void Bun.connect<undefined>({
 					hostname: target.hostname,
 					port: Number(target.port || 5432),
@@ -46,6 +51,10 @@ function cancelProxy(databaseUrl: string) {
 							}
 						},
 						data(_upstream, chunk) {
+							if (link.stalled) {
+								return;
+							}
+
 							if (withheld) {
 								const bytes = Buffer.from(chunk);
 
@@ -115,6 +124,12 @@ function cancelProxy(databaseUrl: string) {
 		},
 		holdCancels() {
 			holding = true;
+		},
+		/** The connections open now get no further reply; later ones are served. */
+		stall() {
+			for (const link of links) {
+				link.stalled = true;
+			}
 		},
 		holdReplies() {
 			withheld = [];

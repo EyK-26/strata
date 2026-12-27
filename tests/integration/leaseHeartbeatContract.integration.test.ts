@@ -10,7 +10,7 @@ import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { RedisStreamsQueue } from '#core/queue/redisStreams';
 import { streamDeadLetterKey } from '#core/queue/redisStreamsProtocol';
 import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
-import { runDueScheduledTasks, Schedule, type SchedulerLeaseStore } from '#core/scheduler/schedule';
+import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
@@ -18,6 +18,7 @@ import { UPDATE_STREAM } from '../../src/core/queue/redisStreamsScripts';
 import { withOutboxes } from '../helpers/outboxApplication';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { stubRuns } from '../helpers/scheduledRuns';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 /**
@@ -153,35 +154,19 @@ const scheduler: HeartbeatUser = {
 	async run(plan) {
 		const leaseMs = 150;
 
-		const renewalMs = 10;
-
-		const control = renewals(plan, leaseMs, renewalMs);
-
-		let completed = false;
-
-		const store: SchedulerLeaseStore = {
-			acquire: async () => true,
-			renew: () => control.renew(),
-			complete: async () => {
-				completed = true;
-
-				return true;
-			},
-			fail: async () => true,
-			release: async () => {},
-		};
+		const control = renewals(plan, leaseMs);
 
 		const schedule = new Schedule().command('* * * * *', 'contract', ({ signal }) =>
 			control.work(signal),
 		);
 
-		await runDueScheduledTasks(schedule, new Date(), {
-			coordination: 'redis',
-			namespace: 'test:lease-heartbeat',
-			leaseStore: store,
-			leaseMs,
-			renewalMs,
-		}).catch(() => 0);
+		const runs = stubRuns({ renew: () => control.renew() });
+
+		// The run counts a task only when it could record it as done.
+		const completed = await runDueScheduledTasks(schedule, new Date(), { runs, leaseMs }).then(
+			(count) => count === 1,
+			() => false,
+		);
 
 		return { ...(await control.finish()), completed };
 	},

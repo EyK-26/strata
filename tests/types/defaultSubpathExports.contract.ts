@@ -5,7 +5,6 @@ import SimpleCache from '#core/cache/simpleCache';
 import SimpleCacheStore from '#core/cache/simpleCacheStore';
 import { TableQuery as RootTableQuery } from '#core/database/ormRuntime';
 import { TableQuery } from '#core/database/tableQuery';
-import ExportAuditLogsJob from '#core/jobs/exportAuditLogsJob';
 import InvalidateCacheTagsJob from '#core/jobs/invalidateCacheTagsJob';
 import FailedJobService from '#core/queue/failedJobService';
 
@@ -15,7 +14,6 @@ for (const value of [
 	CacheRepository,
 	SimpleCache,
 	SimpleCacheStore,
-	ExportAuditLogsJob,
 	InvalidateCacheTagsJob,
 
 	FailedJobService,

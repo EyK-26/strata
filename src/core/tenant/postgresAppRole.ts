@@ -553,6 +553,7 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: PostgresRuntimeGrants = Object.freeze({
 	failed_job: null,
 	framework_migrations: { privileges: ['SELECT'], shared: true },
 	initial_admin_provisioning: null,
+	scheduled_run: null,
 	sessions: { privileges: RUNTIME_PRIVILEGES, forced: true },
 	strata_outbox_delivery: { privileges: ['SELECT', 'INSERT'], forced: true },
 	strata_outbox_event: { privileges: ['SELECT', 'INSERT'], forced: true },

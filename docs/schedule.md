@@ -38,7 +38,7 @@ Use a five-field cron expression (`@hourly`, `@daily`, `@weekly`, `@monthly` and
 | `every.weekOn(1, "08:00")`  | Weekly; 0 is Sunday.                         |
 | `every.monthOn(1, "08:00")` | Monthly. A missing day is skipped.           |
 
-Times use the time zone of the process (`TZ`). Keep it UTC. In a zone with daylight saving, a fixed time runs once a day, and an interval follows real time.
+Times use the time zone of the process (`TZ`). Keep it UTC. In a zone with daylight saving, a fixed time runs once a day; an interval such as `*/20 3` runs one pass of the repeated hour. A time that the clock skips runs as much later as it jumped.
 
 ## Tasks
 
@@ -52,16 +52,13 @@ The handler gets `database` (and `tenant` in `forEachTenant`), `signal`, `occurr
 
 `forEachTenant` goes on past a workspace whose handler fails: each failure is logged with the workspace id, and the run then counts as failed. Only a lost lease ends the walk early: after `SIGTERM` the running task, walk included, has `SHUTDOWN_TIMEOUT_MS` to end. The walk is one workspace after another, so queue a [job](jobs.md#jobs-in-a-workspace) for each workspace when the work is long.
 
-An option `{ catchUpMinutes: 5 }` (0 to 60, with Redis) also runs occurrences missed in those minutes.
+An option `{ catchUpMinutes: 5 }` (0 to 60) also runs the occurrences of those minutes that no run reached, oldest first. A task never goes back behind an occurrence that ran.
 
 ## One run per time
 
-| Setting                                | Meaning                                                                           |
-| -------------------------------------- | --------------------------------------------------------------------------------- |
-| `SCHEDULER_COORDINATION=redis`         | The default in production. Needs `REDIS_URL`. Several hosts may run the schedule. |
-| `SCHEDULER_COORDINATION=single-runner` | The default elsewhere. Run exactly one scheduler.                                 |
+Several hosts may run `schedule:run` every minute. They agree through the table `scheduled_run` of the application's database, one row per task. Leases run by the database's clock, due times by the host's: a host over a minute ahead of the database runs nothing and fails. `schedule:run` opens one connection of its own for it, beside the pool, so a task that uses the whole pool keeps its claim. With workspaces that is the operations login, see [database roles](database-roles.md).
 
-A task that is still running is not started again. A missed or failed occurrence is not repeated. A task can still run twice, after a crash or a Redis failover: make its effects safe to repeat, for example keyed by `occurrenceId`. For long work, check `signal` and call `assertOwnership()` before writing.
+A task that is still running is not started again. A failed occurrence is not repeated, nor a missed one without `catchUpMinutes`. When a run dies, its claim lapses within 30 seconds, and a later run may start an occurrence it did not finish. A claim the database leaves unanswered for 5 seconds fails its task. So a task can run twice: make its effects safe to repeat, for example keyed by `occurrenceId`. It is unique within one application only: prefix it where applications or environments share an external service. For long work, check `signal` and call `assertOwnership()` before writing.
 
 ## Built-in tasks
 
@@ -69,9 +66,10 @@ A task that is still running is not started again. A missed or failed occurrence
 
 ## What goes wrong
 
-| Message                             | Fix                                                                                            |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `No scheduled tasks due.`           | Nothing is due this minute. Check `schedule:list`.                                             |
-| `Scheduled tasks failed: export.`   | Read the logged error. The command exits non-zero; other tasks still ran.                      |
-| A task never runs                   | No cron entry, or it was added to `src/schedule/` without being called from `src/schedule.ts`. |
-| `schedule:run` asks for `REDIS_URL` | Set it, or use `single-runner` with one host.                                                  |
+| Message                           | Fix                                                                                                   |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `No scheduled tasks due.`         | Check `schedule:list`.                                                                                |
+| `Scheduled tasks failed: export.` | Read the logged error. The command exits non-zero; other tasks still ran.                             |
+| A task never runs                 | No cron entry, or it was added to `src/schedule/` without being called from `src/schedule.ts`.        |
+| `This host's clock is ... ahead`  | Synchronise the host's clock.                                                                         |
+| `permission denied` in the log    | With workspaces, grant the operations login `scheduled_run`, see [database roles](database-roles.md). |

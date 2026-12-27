@@ -17,7 +17,7 @@ test('calendar helpers register ordinary schedules using local wall time', () =>
 	}
 
 	const due = (day: number, hour: number, minute: number) =>
-		tasks.dueTasks(new Date(2026, 1, day, hour, minute)).map((t) => t.name);
+		tasks.dueOccurrences(new Date(2026, 1, day, hour, minute)).map(({ task }) => task.name);
 
 	expect(due(2, 9, 15)).toEqual(['tick', 'hour', 'day', 'weekdays', 'week', 'month']);
 	expect(due(1, 9, 15)).toEqual(['tick', 'hour', 'day']);

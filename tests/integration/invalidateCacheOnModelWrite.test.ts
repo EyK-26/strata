@@ -138,7 +138,7 @@ describe('createModelCacheInvalidationEffects', () => {
 		}
 	});
 
-	test('queued invalidation records the cache partition of the tenant that wrote', async () => {
+	test('invalidation left to the queue names the cache partition of the tenant that wrote', async () => {
 		class Organization extends defineModel({
 			table: 'organization',
 			fields: { id: field.number() },
@@ -163,13 +163,16 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const isolated = await createIsolatedPostgres('b4_invalidate');
 
+		const store = new SimpleCacheStore(new SimpleCache(60_000, 20));
+
+		store.flushTags = async () => {
+			throw new Error('cache unavailable');
+		};
+
 		const app = createApplication({
 			providers: [isolatedPostgresProvider(isolated)],
 			services: [
-				valueService(
-					tokens.cache,
-					new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-				),
+				valueService(tokens.cache, new CacheRepository(store)),
 				valueService(tokens.queue, queue),
 				...effects.services,
 				...createDatabaseBindings({

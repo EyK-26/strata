@@ -11,7 +11,6 @@ import { lifecycleEnvSchema } from '#core/lifecycle/gracefulShutdown';
 import { mailEnvSchema } from '#core/mail/mailer';
 import { queueEnvSchema } from '#core/queue/queueConfig';
 import { frontendModeEnvSchema } from '#core/runtime/frontendMode';
-import { schedulerEnvSchema } from '#core/scheduler/schedule';
 import { tokenExpiryEnvSchema } from '#core/security/tokenExpiry';
 import { storageEnvSchema } from '#core/storage/storage';
 import { tracingEnvSchema } from '#core/tracing/tracingMiddleware';
@@ -61,7 +60,6 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	storageEnvSchema,
 	mailEnvSchema,
 	tracingEnvSchema,
-	schedulerEnvSchema,
 	auditExportEnvSchema,
 	lifecycleEnvSchema,
 	bodySizeEnvSchema,

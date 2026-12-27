@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
-import { createAppSchedule, createScheduleRunOptions } from '#bootstrap/schedule';
+import { createAppSchedule } from '#bootstrap/schedule';
 import { type AuditExportSql, createAuditExporter } from '#core/audit/exportAuditLogs';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
+import { runDueScheduledTasks } from '#core/scheduler/schedule';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import {
@@ -14,6 +15,7 @@ import {
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { stubRuns } from '../helpers/scheduledRuns';
 
 // These tests exercise callbacks directly, not scheduler admission/ownership.
 const callbackContext = {
@@ -110,7 +112,8 @@ describe('bootstrap schedule', () => {
 			...options,
 			authCredentialPruning: { tables: [table] },
 		})
-			.dueTasks(due)
+			.dueOccurrences(due)
+			.map(({ task }) => task)
 			.find(({ name }) => name === 'auth-credential-prune');
 
 		if (!task) {
@@ -127,7 +130,8 @@ describe('bootstrap schedule', () => {
 			...options,
 			authCredentialPruning: { invoke, tables: [table] },
 		})
-			.dueTasks(due)
+			.dueOccurrences(due)
+			.map(({ task }) => task)
 			.find(({ name }) => name === task.name);
 
 		if (!guarded) {
@@ -195,8 +199,8 @@ describe('bootstrap schedule', () => {
 				Promise.resolve(new Response('accepted', { status: 200 })),
 			) as unknown as typeof fetch;
 
-			expect(disabled.dueTasks()).toEqual([]);
-			const tasks = schedule(true).dueTasks();
+			expect(disabled.dueOccurrences(new Date())).toEqual([]);
+			const tasks = schedule(true).tasksList();
 
 			expect(tasks.map((task) => task.name)).toEqual(['audit-export']);
 			const [enabledExport] = tasks;
@@ -214,39 +218,24 @@ describe('bootstrap schedule', () => {
 				Promise.resolve(new Response('fail', { status: 503 })),
 			) as unknown as typeof fetch;
 
-			await enabledExport?.run(callbackContext);
-			expect(output.errors.some((line) => line.includes('Audit export failed.'))).toBe(true);
+			const withOther = schedule(true);
+
+			const ran: string[] = [];
+
+			withOther.command('* * * * *', 'other', () => {
+				ran.push('other');
+			});
+
+			await expect(
+				runDueScheduledTasks(withOther, new Date(), { runs: stubRuns() }),
+			).rejects.toMatchObject({
+				failedTasks: ['audit-export'],
+				errors: [new Error('SIEM export failed with status 503.')],
+			});
+			expect(ran).toEqual(['other']);
 		} finally {
 			output.restore();
 			restoreEnvVar('FEATURE_SIEM_EXPORT', previousSiemExport);
 		}
-	});
-});
-
-describe('schedule run options', () => {
-	test('defaults coordination from the environment and namespaces the schedule', () => {
-		const local = createScheduleRunOptions({ APP_ENV: 'local', REDIS_URL: ' redis://cache:6379 ' });
-
-		expect(local.coordination).toBe('single-runner');
-		expect(local.redisUrl).toBe('redis://cache:6379');
-		expect(local.namespace).toBe('strata:schedule');
-		expect(Object.isFrozen(local)).toBe(true);
-
-		const production = createScheduleRunOptions({ APP_ENV: 'production', APP_KEY_PREFIX: 'prod' });
-
-		expect(production.coordination).toBe('redis');
-		expect(production.redisUrl).toBe('');
-		expect(production.namespace).toBe('prod:schedule');
-
-		expect(
-			createScheduleRunOptions({ APP_ENV: 'production', SCHEDULER_COORDINATION: 'single-runner' })
-				.coordination,
-		).toBe('single-runner');
-	});
-
-	test('rejects unsupported coordination', () => {
-		expect(() => createScheduleRunOptions({ SCHEDULER_COORDINATION: 'gossip' })).toThrow(
-			'SCHEDULER_COORDINATION="gossip": expected one of redis, single-runner',
-		);
 	});
 });

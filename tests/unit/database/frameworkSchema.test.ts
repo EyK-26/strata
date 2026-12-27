@@ -26,7 +26,7 @@ describe('framework schema migration', () => {
 
 		const sql = (await statements((database) => schema.up(database))).join('\n');
 
-		for (const table of ['failed_job', 'audit_log', 'strata_outbox_event']) {
+		for (const table of ['failed_job', 'audit_log', 'strata_outbox_event', 'scheduled_run']) {
 			expect(sql).toContain(`CREATE TABLE ${table} (`);
 		}
 

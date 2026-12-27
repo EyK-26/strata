@@ -11,9 +11,9 @@ type Factory = (name: string, options?: { rls?: boolean }) => Migration;
 
 const FEATURES: ReadonlyArray<readonly [feature: string, factory: Factory, tables: string]> = [
 	[
-		'failed jobs, durable listeners and audit events',
+		'failed jobs, durable listeners, audit events and scheduled runs',
 		migrations.createFrameworkSchemaMigration,
-		'audit_log failed_job strata_outbox_delivery strata_outbox_event',
+		'audit_log failed_job scheduled_run strata_outbox_delivery strata_outbox_event',
 	],
 	[
 		'accounts',

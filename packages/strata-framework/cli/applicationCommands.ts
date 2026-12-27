@@ -6,10 +6,10 @@ import type { QueueCommandApplication } from './queueFailed';
 /** What a command boot gives the failed-job, outbox and schedule commands. */
 interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
 	readonly schedule: CommandBootstrappedApp['schedule'];
+	readonly openScheduledRuns: CommandBootstrappedApp['openScheduledRuns'];
 	readonly context: { dispose(): Promise<void> };
 }
 
-import { createScheduleRunOptions } from '#bootstrap/schedule';
 import { resolveShutdownTimeoutMs, resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
 
 import { applicationHandlers } from './commandDefinitions';
@@ -102,17 +102,12 @@ function applicationRuntime(application: StrataAppConfig): ApplicationRuntime {
 				let app: CommandApp | undefined;
 
 				await createScheduleRunCommand(
-					async () => {
-						app = await boot();
-
-						return app.schedule();
-					},
+					async () => (app = await boot()),
 					async () => {
 						await app?.context.dispose();
 					},
 					{
 						listOnly,
-						scheduler: createScheduleRunOptions(environment),
 						timeoutMs: resolveShutdownTimeoutMs(environment),
 						ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
 						supervisorPid: resolveSupervisorPid(environment, process.ppid),

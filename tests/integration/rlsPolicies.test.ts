@@ -22,6 +22,7 @@ const SHARED_TABLES = [
 	'auth_saml_requests',
 	'failed_job',
 	'initial_admin_provisioning',
+	'scheduled_run',
 	'tenant',
 ];
 

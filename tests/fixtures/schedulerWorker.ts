@@ -1,25 +1,17 @@
-import { RedisClient } from 'bun';
+import { SQL } from 'bun';
 
-import {
-	createSchedulerLeaseStore,
-	runDueScheduledTasks,
-	Schedule,
-} from '#core/scheduler/schedule';
+import { createScheduledRuns, runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
 
-const [namespace, date, mode] = process.argv.slice(2);
-if (!namespace || !date || !mode || !process.env.REDIS_URL)
-	throw new Error('Missing scheduler worker configuration.');
-const client = new RedisClient(process.env.REDIS_URL);
+const [url, date, mode] = process.argv.slice(2);
+if (!url || !date || !mode) throw new Error('Missing scheduler worker configuration.');
+const claims = new SQL({ url, max: 1 });
+const effects = new SQL({ url, max: 1 });
 const schedule = new Schedule().command(
 	'* * * * *',
 	'effect',
 	async ({ signal, assertOwnership }) => {
-		if (mode === 'replay') {
-			await assertOwnership();
-		}
-
-		await client.incr(`${namespace}:effects`);
-
+		if (mode === 'replay') await assertOwnership();
+		await effects.unsafe('INSERT INTO effects DEFAULT VALUES');
 		if (mode === 'hold')
 			await new Promise<void>((resolve) =>
 				signal.addEventListener('abort', () => resolve(), { once: true }),
@@ -27,23 +19,13 @@ const schedule = new Schedule().command(
 		else if (mode === 'once') await Bun.sleep(900);
 	},
 );
-const settings = {
-	coordination: 'redis',
-	namespace,
-	redisUrl: process.env.REDIS_URL,
-	leaseMs: 300,
-	commandTimeoutMs: 75,
-} as const;
-const leaseStore = createSchedulerLeaseStore(settings);
 try {
 	const completed = await runDueScheduledTasks(schedule, new Date(date), {
-		...settings,
-		leaseStore,
-		renewalMs: 70,
-		completedRetentionMs: 2000,
+		runs: createScheduledRuns((text, params) => claims.unsafe(text, [...params])),
+		leaseMs: 600,
 	});
 	console.log(JSON.stringify({ completed }));
 } finally {
-	leaseStore?.close();
-	client.close();
+	await claims.close();
+	await effects.close();
 }

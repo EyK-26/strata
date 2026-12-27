@@ -135,7 +135,7 @@ export function createApplicationQueueServices(
 		/** Under RLS, verifies the workspace a job was signed for at dispatch. */
 		handoff?: import('#core/queue/queueHandoff').QueueHandoff;
 		resolveTenant?: DatabaseTenantResolver;
-		jobContext: Readonly<Required<Pick<JobContext, 'cache' | 'auditExport'>>>;
+		jobContext: Readonly<Required<Pick<JobContext, 'cache'>>>;
 	}>,
 ): QueueServices {
 	return createSystemQueueServices(invoke, {
@@ -277,13 +277,13 @@ export function createApplicationServices(
 		}),
 		service(APPLICATION_QUEUE_SERVICES, {
 			lifetime: 'application',
-			dependencies: [CACHE_TOKEN, APPLICATION_AUDIT_EXPORT] as const,
-			create: (cache, auditExport) =>
+			dependencies: [CACHE_TOKEN] as const,
+			create: (cache) =>
 				createApplicationQueueServices(invokeJob, {
 					operations,
 					handoff: workspaceJobs?.handoff,
 					resolveTenant: options.resolveTenant,
-					jobContext: { cache, auditExport },
+					jobContext: { cache },
 				}),
 		}),
 		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, options.webhooks === true)),

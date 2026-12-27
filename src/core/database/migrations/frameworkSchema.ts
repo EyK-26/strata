@@ -19,7 +19,16 @@ const FAILED_JOB_STATEMENTS: readonly string[] = [
 	'CREATE INDEX idx_failed_job_failed_at ON failed_job (failed_at)',
 ];
 
-const TABLES = 'strata_outbox_delivery, strata_outbox_event, audit_log, failed_job';
+/** One row per scheduled task: who runs it, and the last minute that ran. */
+const SCHEDULED_RUN_STATEMENT = `CREATE TABLE scheduled_run (
+    task TEXT PRIMARY KEY,
+    occurrence BIGINT NOT NULL,
+    token UUID NOT NULL,
+    lease_until TIMESTAMPTZ NOT NULL,
+    finished BIGINT NOT NULL DEFAULT 0
+  )`;
+
+const TABLES = 'strata_outbox_delivery, strata_outbox_event, audit_log, failed_job, scheduled_run';
 
 const GUARDED_DROP = whileTablesEmptySql({
 	tables: [...GUARDED_OUTBOX_TABLES, 'audit_log', 'failed_job'],
@@ -28,7 +37,7 @@ const GUARDED_DROP = whileTablesEmptySql({
 	statements: [`DROP TABLE ${TABLES}`],
 });
 
-/** The tables the framework itself writes: failed jobs, the audit log and the outbox. */
+/** The tables the framework itself writes: failed jobs, the audit log, the outbox and scheduled runs. */
 function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean }): Migration {
 	const { rls } = migrationFactoryOptions('createFrameworkSchemaMigration', options, ['rls']);
 
@@ -37,7 +46,11 @@ function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean 
 	return {
 		name,
 		async up(database) {
-			for (const statement of [...FAILED_JOB_STATEMENTS, ...auditLogStatements(rls)]) {
+			for (const statement of [
+				...FAILED_JOB_STATEMENTS,
+				SCHEDULED_RUN_STATEMENT,
+				...auditLogStatements(rls),
+			]) {
 				await database.unsafe(statement);
 			}
 
@@ -49,4 +62,4 @@ function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean 
 	};
 }
 
-export { createFrameworkSchemaMigration };
+export { createFrameworkSchemaMigration, SCHEDULED_RUN_STATEMENT };

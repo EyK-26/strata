@@ -14,7 +14,6 @@ const environment = {
 	APP_ENV: 'local',
 	QUEUE_DRIVER: 'redis',
 	REDIS_URL: 'redis://unused',
-	SCHEDULER_COORDINATION: 'single-runner',
 	FEATURE_SIEM_EXPORT: 'false',
 	QUEUE_METRICS_PORT: undefined,
 };
@@ -58,7 +57,7 @@ export async function boot() {
 		},
 		worker: idle,
 		outboxWorker: idle,
-		schedule: async () => ({ tasksList: () => [], dueOccurrences: () => [], dueTasks: () => [] }),
+		schedule: async () => ({ tasksList: () => [], dueOccurrences: () => [] }),
 	};
 }
 `,

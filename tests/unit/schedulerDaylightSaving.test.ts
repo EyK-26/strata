@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { compileCronExpression, localWallClock, matchesWallClock } from '#core/scheduler/cronMatch';
 import { assertScheduleExpression, isScheduleExpressionDue } from '#core/scheduler/osCron';
-import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
+import { Schedule } from '#core/scheduler/schedule';
 
 /**
- * The scheduler reads the wall clock of the process time zone, as Bun.cron does. Fixed-time
- * tasks run once when daylight saving time skips or repeats their wall-clock time; interval
- * tasks (minute or hour field starting with `*`) follow real time.
+ * The scheduler reads the wall clock of the process time zone, as Bun.cron does. A fixed time
+ * runs once when daylight saving skips or repeats it, a skipped one as much later as the clock
+ * jumped.
  */
 const originalZone = process.env.TZ;
 
@@ -39,14 +38,14 @@ function dueMinutes(expression: string, from: string, to: string): string[] {
 describe('daylight saving time in America/New_York', () => {
 	// 2027-03-14 02:00 EST jumps to 03:00 EDT (07:00Z); 2027-11-07 02:00 EDT goes back to
 	// 01:00 EST (06:00Z), so 01:00-01:59 happens twice.
-	test('a fixed-time task in the skipped hour runs once, at the first minute after the jump', () => {
+	test('a fixed-time task in the skipped hour runs once, an hour later', () => {
 		inZone('America/New_York');
 
 		const window = ['2027-03-14T04:00:00Z', '2027-03-15T04:00:00Z'] as const;
 
-		expect(dueMinutes('30 2 * * *', ...window)).toEqual(['2027-03-14T07:00']);
+		expect(dueMinutes('30 2 * * *', ...window)).toEqual(['2027-03-14T07:30']);
 		expect(dueMinutes('0 2 * * *', ...window)).toEqual(['2027-03-14T07:00']);
-		expect(dueMinutes('59 2 * * *', ...window)).toEqual(['2027-03-14T07:00']);
+		expect(dueMinutes('59 2 * * *', ...window)).toEqual(['2027-03-14T07:59']);
 		expect(dueMinutes('0,30 2 * * *', ...window)).toEqual(['2027-03-14T07:00']);
 		expect(dueMinutes('0 3 * * *', ...window)).toEqual(['2027-03-14T07:00']);
 		expect(dueMinutes('30 3 * * *', ...window)).toEqual(['2027-03-14T07:30']);
@@ -75,6 +74,8 @@ describe('daylight saving time in America/New_York', () => {
 		]);
 		expect(dueMinutes('0 */2 * * *', '2027-03-14T05:00:00Z', '2027-03-14T10:00:00Z')).toEqual([
 			'2027-03-14T05:00',
+			// 02:00 is skipped, so it is due at 03:00.
+			'2027-03-14T07:00',
 			'2027-03-14T08:00',
 		]);
 	});
@@ -92,7 +93,7 @@ describe('daylight saving time in America/New_York', () => {
 		expect(dueMinutes('@daily', ...window)).toEqual(['2027-11-07T04:00']);
 	});
 
-	test('an interval task runs in both passes of the repeated hour', () => {
+	test('an hourly interval runs in both passes of the repeated hour', () => {
 		inZone('America/New_York');
 
 		expect(dueMinutes('30 * * * *', '2027-11-07T04:00:00Z', '2027-11-07T08:00:00Z')).toEqual([
@@ -109,38 +110,41 @@ describe('daylight saving time in America/New_York', () => {
 		]);
 	});
 
-	test('the runner runs a fixed-time task once per day on both transition days', async () => {
+	test('an interval within named hours runs one pass of the repeated hour', () => {
+		inZone('America/New_York');
+
+		expect(dueMinutes('*/20 1 * * *', '2027-11-07T04:00:00Z', '2027-11-07T08:00:00Z')).toEqual([
+			'2027-11-07T05:00',
+			'2027-11-07T05:20',
+			'2027-11-07T05:40',
+		]);
+	});
+
+	test('a run finds a fixed-time task due once per day on both transition days', () => {
 		inZone('America/New_York');
 
 		const runs: Record<string, string[]> = { skipped: [], repeated: [], hourly: [] };
 
 		const schedule = new Schedule()
-			.command('30 2 * * *', 'skipped', ({ scheduledAt }) => {
-				runs.skipped?.push(scheduledAt.toISOString());
-			})
-			.command('30 1 * * *', 'repeated', ({ scheduledAt }) => {
-				runs.repeated?.push(scheduledAt.toISOString());
-			})
-			.command('45 * * * *', 'hourly', ({ scheduledAt }) => {
-				runs.hourly?.push(scheduledAt.toISOString());
-			});
+			.command('30 2 * * *', 'skipped', () => {})
+			.command('30 1 * * *', 'repeated', () => {})
+			.command('45 * * * *', 'hourly', () => {});
 
 		for (const [from, to] of [
 			['2027-03-14T05:00:00Z', '2027-03-14T09:00:00Z'],
 			['2027-11-07T04:00:00Z', '2027-11-07T08:00:00Z'],
 		] as const) {
 			for (let instant = Date.parse(from); instant < Date.parse(to); instant += 60_000) {
-				await runDueScheduledTasks(schedule, new Date(instant + 15_000), {
-					coordination: 'single-runner',
-					namespace: 'test:schedule',
-				});
+				for (const { task, occurrences } of schedule.dueOccurrences(new Date(instant + 15_000))) {
+					runs[task.name]?.push(...occurrences.map((minute) => new Date(minute).toISOString()));
+				}
 			}
 		}
 
 		expect(runs).toEqual({
-			// Once a day on each transition day: the skipped 02:30 at 03:00 EDT, the
+			// Once a day on each change-over day: the skipped 02:30 at 03:30 EDT, the
 			// repeated 01:30 only in its first (EDT) pass.
-			skipped: ['2027-03-14T07:00:00.000Z', '2027-11-07T07:30:00.000Z'],
+			skipped: ['2027-03-14T07:30:00.000Z', '2027-11-07T07:30:00.000Z'],
 			repeated: ['2027-03-14T06:30:00.000Z', '2027-11-07T05:30:00.000Z'],
 			hourly: [
 				'2027-03-14T05:45:00.000Z',
@@ -162,7 +166,7 @@ describe('daylight saving time with a 30-minute shift (Australia/Lord_Howe)', ()
 
 		// 2027-10-03 02:00 (+10:30) jumps to 02:30 (+11) at 15:30Z the day before.
 		expect(dueMinutes('15 2 * * *', '2027-10-02T13:00:00Z', '2027-10-03T13:00:00Z')).toEqual([
-			'2027-10-02T15:30',
+			'2027-10-02T15:45',
 		]);
 		// 2027-04-04 02:00 (+11) goes back to 01:30 (+10:30) at 15:00Z the day before.
 		expect(dueMinutes('45 1 * * *', '2027-04-03T13:00:00Z', '2027-04-04T13:00:00Z')).toEqual([
@@ -176,76 +180,32 @@ describe('daylight saving time with a 30-minute shift (Australia/Lord_Howe)', ()
 	});
 });
 
-describe('cron matching', () => {
-	const expressions = [
-		'* * * * *',
-		'*/7 * * * *',
-		'5/15 * * * *',
-		'1,2-4,10-20/5 * * * *',
-		'0 0-23/6 * * *',
-		'30 9-17 * * 1-5',
-		'0 0 * * 1',
-		'0 0 1 * *',
-		'0 0 */2 * 1',
-		'0 0 1-31 * 1',
-		'0 0 1 * */1',
-		'0 0 2 * mon',
-		'0 12 * JANUARY-march *',
-		'0 0 * * MONDAY-friday',
-		'0 0 * * 0,7',
-		'0 0 * * 7/1',
-		'0 0 * * */2',
-		'0 0 * * mon-fri/2',
-		'0 0 1/10 * *',
-		'0 0 * 2/3 *',
-		'0 0 01 * *',
-		' 15  3 * * * ',
-		'@yearly',
-		'@annually',
-		'@monthly',
-		'@weekly',
-		'@daily',
-		'@midnight',
-		'@HOURLY',
-	];
+describe('on both change-over days', () => {
+	/** Each window covers one day of the zone on which its clock changes. */
+	const days = [
+		['America/New_York', '2027-03-14T05:00:00Z', '2027-03-15T04:00:00Z'],
+		['America/New_York', '2027-11-07T04:00:00Z', '2027-11-08T05:00:00Z'],
+		['Europe/Sofia', '2027-03-27T22:00:00Z', '2027-03-28T21:00:00Z'],
+		['Europe/Sofia', '2027-10-30T21:00:00Z', '2027-10-31T22:00:00Z'],
+		['Australia/Lord_Howe', '2027-10-02T13:30:00Z', '2027-10-03T13:00:00Z'],
+		['Australia/Lord_Howe', '2027-04-03T13:00:00Z', '2027-04-04T13:30:00Z'],
+	] as const;
 
-	test('matches the minutes Bun.cron fires on', () => {
-		inZone('UTC');
+	test('every fixed time of the day runs exactly once', () => {
+		for (const [zone, from, to] of days) {
+			inZone(zone);
 
-		const from = Date.parse('2027-01-01T00:00:00Z');
+			for (const time of ['0 1', '30 1', '45 1', '0 2', '15 2', '30 2', '59 2', '0 3', '30 3']) {
+				const due = dueMinutes(`${time} * * *`, from, to);
 
-		const to = Date.parse('2027-03-01T00:00:00Z');
-
-		for (const expression of expressions) {
-			const matcher = compileCronExpression(expression);
-
-			const bun: number[] = [];
-
-			for (
-				let next = Bun.cron.parse(expression, new Date(from - 1));
-				next && next.getTime() < to;
-				next = Bun.cron.parse(expression, next)
-			) {
-				bun.push(next.getTime());
+				expect({ zone, from, time, runs: due.length }).toEqual({ zone, from, time, runs: 1 });
 			}
-
-			const ours: number[] = [];
-
-			for (let instant = from; instant < to; instant += 60_000) {
-				if (matchesWallClock(matcher, localWallClock(instant))) {
-					ours.push(instant);
-				}
-			}
-
-			expect({ expression, due: ours }).toEqual({ expression, due: bun });
 		}
-
-		expect(compileCronExpression('@yearly')).toMatchObject({ fixedTime: true });
-		expect(compileCronExpression('@hourly')).toMatchObject({ fixedTime: false });
-		expect(compileCronExpression('0 */2 * * *')).toMatchObject({ fixedTime: false });
 	});
+});
 
-	test('refuses syntax it cannot match, at registration', () => {
+describe('expressions', () => {
+	test('refuses what is not a cron expression, at registration', () => {
 		for (const expression of [
 			'0 0 * *',
 			'0 0 1 * * 1',
@@ -257,10 +217,17 @@ describe('cron matching', () => {
 			'0 0 3-1 * *',
 			'60 * * * *',
 			'0 0 +1 * *',
+			'*/+2 * * * *',
+			'0 0 -1 * *',
+			'0 -0 * * *',
+			'0 0 * * -0',
+			'0 0 1,-0 * *',
+			'1_0 * * * *',
+			'0 0 1_5 * *',
+			'5-1_0 * * * *',
 			'0 0 * * tues',
 			'0 0 * foo *',
 		]) {
-			expect(() => compileCronExpression(expression)).toThrow('Unsupported cron expression.');
 			expect(() => assertScheduleExpression(expression)).toThrow(
 				`Unsupported schedule expression "${expression}".`,
 			);

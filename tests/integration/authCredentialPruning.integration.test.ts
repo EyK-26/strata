@@ -4,11 +4,12 @@ import { SQL } from 'bun';
 
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { createAppSchedule } from '#bootstrap/schedule';
-import { runDueScheduledTasks } from '#core/scheduler/schedule';
+import { createScheduledRuns, runDueScheduledTasks } from '#core/scheduler/schedule';
 
 import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { exampleAppFlags } from '../../scripts/exampleApps.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
+import { SCHEDULED_RUN_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -52,6 +53,7 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 		});
 
 		await schema.up(admin);
+		await admin.unsafe(SCHEDULED_RUN_STATEMENT);
 
 		const readIndexes = () =>
 			admin.unsafe<Array<{ indexname: string; indexdef: string }>>(
@@ -143,12 +145,9 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 			authCredentialPruning: { invoke, tables },
 		});
 
-		const run = (now: Date, retryFailed = false) =>
-			runDueScheduledTasks(schedule, now, {
-				coordination: 'single-runner',
-				namespace: 'test:schedule',
-				retryFailed,
-			});
+		const runs = createScheduledRuns((text, params) => admin.unsafe(text, [...params]));
+
+		const run = (now: Date) => runDueScheduledTasks(schedule, now, { runs });
 
 		await admin.unsafe(`REVOKE DELETE ON api_tokens FROM ${operations.role}`);
 		await expect(run(tick)).rejects.toThrow();
@@ -158,15 +157,16 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 			expired,
 		]);
 		await admin.unsafe(`GRANT DELETE ON api_tokens TO ${operations.role}`);
-		// A failed occurrence runs again only as a deliberate retry.
+		// A failed occurrence is not run again: the next quarter hour does the rest.
 		expect(await run(tick)).toBe(0);
+		const next = new Date(tick.getTime() + quarterHour);
 
 		const lock = new SQL(postgresUrlOptions(isolated.url));
 
 		try {
 			await lock.begin(async (transaction) => {
 				await transaction.unsafe("SELECT id FROM sessions WHERE id = 'locked' FOR UPDATE");
-				expect(await run(tick, true)).toBe(1);
+				expect(await run(next)).toBe(1);
 				expect(await remaining()).toEqual({
 					one_time: 1,
 					sessions: 2,
@@ -178,9 +178,9 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 			await lock.close();
 		}
 
-		expect(await run(tick)).toBe(0);
+		expect(await run(next)).toBe(0);
 		// Only credential pruning is enabled. No heartbeat or disabled export may claim a slot.
-		expect(await run(new Date(tick.getTime() + quarterHour))).toBe(1);
+		expect(await run(new Date(next.getTime() + quarterHour))).toBe(1);
 		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2, challenges: 1 });
 		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(1);
 		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2, challenges: 1 });

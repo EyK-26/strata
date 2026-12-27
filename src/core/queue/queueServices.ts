@@ -71,7 +71,7 @@ type QueueTenantResolver = (id: number) => Promise<TenantContext | null>;
 interface QueueInvocationConfig {
 	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
-	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache' | 'auditExport'>>;
+	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache'>>;
 	readonly invoke: QueueInvocation;
 	/** Required for jobs whose verified envelope names a tenant; they fail closed without it. */
 	readonly resolveTenant?: QueueTenantResolver;
@@ -259,10 +259,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 							};
 
 							if (!tenant) {
-								return work(
-									{ ...attempt, database, policy, auditExport: jobContext.auditExport },
-									execution,
-								);
+								return work({ ...attempt, database, policy }, execution);
 							}
 
 							if (!policy) {
@@ -289,7 +286,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 export interface SystemQueueServicesOptions {
 	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
-	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache' | 'auditExport'>>;
+	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache'>>;
 	/** Verifies signed identity handoffs; without one, only unsigned system work runs. */
 	readonly handoff?: QueueHandoff;
 	/** Unsigned jobs admitted when a handoff verifier is configured. */

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
 import { createServiceToken } from '#core/contracts/token';
-import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
 import type { ApplicationAuthServices } from '../../../src/bootstrap/application/compose';
@@ -212,6 +212,6 @@ test('workspace queue identity captures the current tenant only for application 
 		identity.handoff.verify({ ...job, handoff: identity.capture(job.name, job.payload) }),
 	).toEqual({ actor: { kind: 'system', policy: 'queue.job' } });
 	expect(
-		await runWithTenant(tenant, () => identity.capture(ExportAuditLogsJob.jobName, {})),
+		await runWithTenant(tenant, () => identity.capture(InvalidateCacheTagsJob.jobName, {})),
 	).toBeUndefined();
 });

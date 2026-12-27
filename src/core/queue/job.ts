@@ -24,8 +24,6 @@ interface JobAttemptContext {
 	 */
 	readonly tenant?: import('../tenant/tenantContext').TenantContext;
 	readonly policy?: import('../contracts/persistence').ScopedPolicy;
-	/** Application-wide exporter for system work without a tenant. */
-	readonly auditExport?: (signal?: AbortSignal) => Promise<number>;
 	readonly cache?: import('../contracts/cache').CacheLike;
 	/** Owned session for jobs without a tenant. */
 	readonly database?: import('../database/session').DatabaseSession;

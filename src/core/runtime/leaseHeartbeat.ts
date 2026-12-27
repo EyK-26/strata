@@ -12,8 +12,6 @@ interface LeaseHeartbeatOptions {
 	readonly leaseMs: number;
 	/** Monotonic time in milliseconds. */
 	readonly now?: () => number;
-	/** Between renewals; at most a third of the lease, which is the default. */
-	readonly intervalMs?: number;
 	/** Renews the lease: true while this holder owns it, false once another does. */
 	readonly renew: () => Promise<boolean>;
 	/** Called once, on the first loss; the holder aborts its work. */
@@ -38,7 +36,7 @@ interface LeaseHeartbeat {
 const MAX_TIMER_MS = 2_147_483_647;
 
 /**
- * The one lease heartbeat for every leased worker: renews every interval, never two at once,
+ * The one lease heartbeat for every leased worker: renews every third of the lease, never two at once,
  * and reports the lease lost when a renewal answers that another owner holds it, when one
  * fails, or when none confirms it within the lease. The lease is measured from when the
  * confirming renewal was sent, never from when its reply arrived.
@@ -48,14 +46,6 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 	if (!Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > MAX_TIMER_MS) {
 		throw new RangeError('Invalid lease duration.');
-	}
-
-	const maxIntervalMs = Math.max(1, Math.floor(leaseMs / 3));
-
-	const intervalMs = options.intervalMs ?? maxIntervalMs;
-
-	if (!Number.isSafeInteger(intervalMs) || intervalMs < 1 || intervalMs > maxIntervalMs) {
-		throw new RangeError('A lease renewal interval must be at most a third of the lease.');
 	}
 
 	let lost: LeaseLoss | undefined;
@@ -171,7 +161,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 	watchExpiry(startedAt);
 
-	const ticker = setInterval(tick, intervalMs);
+	const ticker = setInterval(tick, Math.max(1, Math.floor(leaseMs / 3)));
 
 	return {
 		get lost() {

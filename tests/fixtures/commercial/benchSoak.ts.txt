@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 
 import { bootApplication, type BootstrappedApp } from '#bootstrap/application';
+import { openScheduledRuns } from '#bootstrap/schedule';
 import type { createBunSqlPool } from '#core/database/bunSql';
 import { Job } from '#core/queue/index';
 import { createApplication } from '#core/runtime/application';
@@ -133,9 +134,13 @@ async function scheduledCommand(environment: SoakContext['environment'], interva
 			);
 		});
 		const now = new Date(Date.UTC(2025, 0, 1, 0, interval));
-		const options = { coordination: 'single-runner', namespace: 'soak.stock' } as const;
-		assert.equal(await runDueScheduledTasks(schedule, now, options), 1);
-		assert.equal(await runDueScheduledTasks(schedule, now, options), 0);
+		const runs = openScheduledRuns({ url: environment.OPERATIONS_DATABASE_URL! });
+		try {
+			assert.equal(await runDueScheduledTasks(schedule, now, { runs }), 1);
+			assert.equal(await runDueScheduledTasks(schedule, now, { runs }), 0);
+		} finally {
+			await runs.close();
+		}
 
 		// Abort after a successful query on the owned pin. The second query must lose admission.
 		const cancel = new AbortController();

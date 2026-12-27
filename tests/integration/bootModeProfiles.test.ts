@@ -272,6 +272,7 @@ const OWN_FIELDS: Record<Mode, readonly string[]> = {
 	command: [
 		'unmetCapabilities',
 		'models',
+		'openScheduledRuns',
 		'services',
 		'commandScope',
 		'schedule',

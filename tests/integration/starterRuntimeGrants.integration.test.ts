@@ -73,6 +73,7 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	// Runtime readiness reads history. Only the migration owner advances its identity.
 	framework_migrations: 'SELECT | framework_migrations_application_order_seq:',
 	initial_admin_provisioning: ' | ',
+	scheduled_run: ' | ',
 	sessions: 'SELECT,INSERT,UPDATE,DELETE | ',
 	strata_outbox_delivery: 'SELECT,INSERT | ',
 	strata_outbox_event: 'SELECT,INSERT | ',

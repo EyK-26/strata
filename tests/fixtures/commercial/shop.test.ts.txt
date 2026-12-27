@@ -5,10 +5,8 @@ import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/ap
 import { hashPassword } from '#core/auth/password';
 import { passwordConfirmCookieName } from '#core/auth/passwordConfirmCookie';
 import { createBunSqlPool } from '#core/database/bunSql';
-import {
-	createSchedulerLeaseStore,
-	runDueScheduledTasks,
-} from '#core/scheduler/schedule';
+import { openScheduledRuns } from '#bootstrap/schedule';
+import { runDueScheduledTasks } from '#core/scheduler/schedule';
 import { generateTotp } from '#core/security/totp';
 
 import { createClient } from '../sdk/typescript/client.ts';
@@ -398,23 +396,18 @@ test('workspace storefront and account recovery', async () => {
 		const enqueue = registerReceipts(app);
 		const schedule = receiptSchedule(app, 1, enqueue);
 		const now = new Date();
-		const settings = {
-			coordination: 'redis' as const,
-			namespace: process.env.APP_KEY_PREFIX ?? '',
-			redisUrl: process.env.REDIS_URL,
-		};
-		const leaseStore = createSchedulerLeaseStore(settings);
-		const config = { ...settings, leaseStore, completedRetentionMs: 30000 };
+		// With workspaces the claims are the operations login's, as for `schedule:run`.
+		const runs = openScheduledRuns({ url: process.env.OPERATIONS_DATABASE_URL! });
 		try {
-			assert.equal(await runDueScheduledTasks(schedule, now, config), 1);
-			assert.equal(await runDueScheduledTasks(schedule, now, config), 0);
+			assert.equal(await runDueScheduledTasks(schedule, now, { runs }), 1);
+			assert.equal(await runDueScheduledTasks(schedule, now, { runs }), 0);
 			assert.deepEqual(
 				Array.from(await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL`),
 				[{ tenant_id: 1 }],
 			);
-			assert.equal(await runDueScheduledTasks(receiptSchedule(app, 2, enqueue), now, config), 1);
+			assert.equal(await runDueScheduledTasks(receiptSchedule(app, 2, enqueue), now, { runs }), 1);
 		} finally {
-			leaseStore?.close();
+			await runs.close();
 		}
 		assert.ok(worker.worker);
 		// Credential writes can enqueue cache invalidation ahead of the receipt.

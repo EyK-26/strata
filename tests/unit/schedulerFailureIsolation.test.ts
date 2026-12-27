@@ -5,12 +5,11 @@ import {
 	Schedule,
 	schedulerFailures,
 	SchedulerLeaseLostError,
-	type SchedulerLeaseStore,
 	SchedulerRunError,
 } from '#core/scheduler/schedule';
 
-import { SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { stubRuns } from '../helpers/scheduledRuns';
 
 const now = new Date('2026-06-15T12:30:00Z');
 
@@ -21,17 +20,11 @@ test('a tick runs every due task in order and reports all original handler failu
 
 	const order: string[] = [];
 
-	const store = new SingleRunnerLeaseStore();
-
-	let attempts = 0;
-
 	const schedule = new Schedule()
 		.command('* * * * *', 'first', () => {
 			order.push('first');
 
-			if (++attempts === 1) {
-				throw first;
-			}
+			throw first;
 		})
 		.command('* * * * *', 'second', async () => {
 			order.push('second');
@@ -45,13 +38,7 @@ test('a tick runs every due task in order and reports all original handler failu
 			throw new Error('not due');
 		});
 
-	const options = {
-		coordination: 'single-runner' as const,
-		namespace: 'test:schedule',
-		leaseStore: store,
-	};
-
-	const failure = await runDueScheduledTasks(schedule, now, options).catch(
+	const failure = await runDueScheduledTasks(schedule, now, { runs: stubRuns() }).catch(
 		(error: unknown) => error,
 	);
 
@@ -60,28 +47,6 @@ test('a tick runs every due task in order and reports all original handler failu
 	expect((failure as AggregateError).errors).toEqual([first, second]);
 	expect((failure as AggregateError).errors[0]).toBe(first);
 	expect((failure as AggregateError).errors[1]).toBe(second);
-
-	order.length = 0;
-	// A failed occurrence was attempted: running the same minute again starts nothing.
-	expect(await runDueScheduledTasks(schedule, now, options)).toBe(0);
-	expect(order).toEqual([]);
-
-	// A deliberate retry runs only the failed tasks; the completed one keeps its record.
-	const retry = await runDueScheduledTasks(schedule, now, { ...options, retryFailed: true }).catch(
-		(error: unknown) => error,
-	);
-
-	expect(order).toEqual(['first', 'second']);
-	expect(retry).toBeInstanceOf(AggregateError);
-	expect((retry as AggregateError).errors).toEqual([second]);
-	order.length = 0;
-	// The retried success is complete; the failure stays retryable.
-	expect(
-		await runDueScheduledTasks(schedule, now, { ...options, retryFailed: true }).catch(
-			(error: unknown) => (error as SchedulerRunError).failedTasks,
-		),
-	).toEqual(['second']);
-	expect(order).toEqual(['second']);
 });
 
 test('claim and cleanup errors do not starve later due tasks', async () => {
@@ -95,45 +60,34 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 
 	const order: string[] = [];
 
-	const completed: string[] = [];
+	const finished: string[] = [];
 
-	const failed: string[] = [];
-
-	const store: SchedulerLeaseStore = {
-		async acquire(lease) {
-			if (lease.taskId === 'blocked') {
-				return false;
-			}
-
-			if (lease.taskId === 'claim') {
+	const runs = stubRuns({
+		async claim(task, due) {
+			if (task === 'claim') {
 				throw claimFailure;
 			}
 
-			return true;
+			return task === 'blocked' ? undefined : { task, occurrence: due[0] as number, token: 'stub' };
 		},
-		renew: async () => true,
-		async complete(lease) {
-			if (lease.taskId === 'completion') {
-				throw completionFailure;
+		async finish({ task }) {
+			finished.push(task);
+
+			// 'handler' cannot be recorded as failed; 'completion' cannot be recorded as done.
+			if (task === 'handler') {
+				throw recordFailure;
 			}
 
-			completed.push(lease.taskId);
-
-			return true;
-		},
-		async fail(lease) {
-			failed.push(lease.taskId);
-
-			if (lease.taskId === 'handler') {
-				throw recordFailure;
+			if (task === 'completion' && finished.filter((name) => name === task).length === 1) {
+				throw completionFailure;
 			}
 
 			return true;
 		},
 		release: async () => {
-			throw new Error('A started occurrence is recorded, not released.');
+			throw new Error('A started occurrence is finished, not released.');
 		},
-	};
+	});
 
 	const schedule = new Schedule();
 
@@ -147,15 +101,12 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 		});
 	}
 
-	const failure = await runDueScheduledTasks(schedule, now, {
-		coordination: 'single-runner',
-		namespace: 'test:schedule',
-		leaseStore: store,
-	}).catch((error: unknown) => error);
+	const failure = await runDueScheduledTasks(schedule, now, { runs }).catch(
+		(error: unknown) => error,
+	);
 
 	expect(order).toEqual(['handler', 'completion', 'later']);
-	expect(completed).toEqual(['later']);
-	expect(failed).toEqual(['handler', 'completion']);
+	expect(finished).toEqual(['handler', 'completion', 'completion', 'later']);
 	expect(failure).toBeInstanceOf(AggregateError);
 	const causes = (failure as AggregateError).errors;
 
@@ -182,23 +133,20 @@ test('lease loss preserves its cause and lets later tasks run', async () => {
 
 	const order: string[] = [];
 
-	const store: SchedulerLeaseStore = {
-		acquire: async () => true,
-		async renew(lease) {
-			if (lease.taskId === 'lost') {
+	const runs = stubRuns({
+		async renew({ task }) {
+			if (task === 'lost') {
 				throw cause;
 			}
 
 			return true;
 		},
-		complete: async () => true,
-		async fail(lease) {
-			order.push(`fail:${lease.taskId}`);
+		async finish({ task }) {
+			order.push(`finish:${task}`);
 
-			return false;
+			return task !== 'lost';
 		},
-		release: async () => {},
-	};
+	});
 
 	let signal: AbortSignal | undefined;
 
@@ -212,13 +160,11 @@ test('lease loss preserves its cause and lets later tasks run', async () => {
 			order.push('later');
 		});
 
-	const failure = await runDueScheduledTasks(schedule, now, {
-		coordination: 'single-runner',
-		namespace: 'test:schedule',
-		leaseStore: store,
-	}).catch((error: unknown) => error);
+	const failure = await runDueScheduledTasks(schedule, now, { runs }).catch(
+		(error: unknown) => error,
+	);
 
-	expect(order).toEqual(['fail:lost', 'later']);
+	expect(order).toEqual(['finish:lost', 'later', 'finish:later']);
 	expect(signal?.aborted).toBe(true);
 	expect(failure).toBeInstanceOf(AggregateError);
 	expect((failure as AggregateError).errors).toHaveLength(1);
@@ -239,19 +185,15 @@ test('cancellation awaits cleanup and stops further admission', async () => {
 
 	const order: string[] = [];
 
-	const store: SchedulerLeaseStore = {
-		acquire: async () => true,
-		renew: async () => true,
-		complete: async () => true,
-		async fail() {
+	const runs = stubRuns({
+		async finish() {
 			releasing.resolve();
 			await release.promise;
 			order.push('released');
 
 			return true;
 		},
-		release: async () => {},
-	};
+	});
 
 	const schedule = new Schedule()
 		.command('* * * * *', 'first', () => {
@@ -265,9 +207,7 @@ test('cancellation awaits cleanup and stops further admission', async () => {
 		});
 
 	const running = runDueScheduledTasks(schedule, now, {
-		coordination: 'single-runner',
-		namespace: 'test:schedule',
-		leaseStore: store,
+		runs,
 		signal: admission.signal,
 	}).catch((error: unknown) => error);
 
@@ -297,11 +237,9 @@ test('diagnostics name each failed task without its error text', async () => {
 			throw new Error('confidential second detail');
 		});
 
-	const failure = await runDueScheduledTasks(schedule, now, {
-		coordination: 'single-runner',
-		namespace: 'test:diagnostics',
-		leaseStore: new SingleRunnerLeaseStore(),
-	}).catch((error: unknown) => error);
+	const failure = await runDueScheduledTasks(schedule, now, { runs: stubRuns() }).catch(
+		(error: unknown) => error,
+	);
 
 	const diagnostics = schedulerFailures(failure);
 

@@ -15,7 +15,7 @@ For account recovery, the buyer follows the signed link delivered over SMTP thro
 
 Checkout publishes the generated `OrderPlaced` event within the transaction that creates the order and adjusts inventory. The test cancels an order after publication and checks that both the order and its outbox delivery roll back. The outbox worker processes committed events in their workspaces and marks orders ready for notification. Each workspace scheduler dispatches the receipt job under the order lock before marking it queued. The test checks a repeated scheduler tick and one healthy Redis-backed delivery to each workspace buyer. Recovery after interruption is covered by the outbox companion check.
 
-The runner removes its generated projects, database, roles, prefixed Redis keys and Mailpit container on exit. Scheduler completion records expire after 30 seconds. The host PostgreSQL and Redis services stay running. The migration credential is used by `db:migrate` and by the test to seed and inspect rows.
+The runner removes its generated projects, database, roles, prefixed Redis keys and Mailpit container on exit. The host PostgreSQL and Redis services stay running. The migration credential is used by `db:migrate` and by the test to seed and inspect rows.
 
 ## Companion checks
 

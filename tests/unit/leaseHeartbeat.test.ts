@@ -4,11 +4,11 @@ import {
 	runDueScheduledTasks,
 	Schedule,
 	SchedulerLeaseLostError,
-	type SchedulerLeaseStore,
 	SchedulerRunError,
 } from '#core/scheduler/schedule';
 
 import { type LeaseLoss, runLeaseHeartbeat } from '../../src/core/runtime/leaseHeartbeat';
+import { stubRuns } from '../helpers/scheduledRuns';
 
 /** Renewals that settle only when the test says so. */
 function controlledRenewals() {
@@ -48,29 +48,23 @@ async function settleReply() {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-test('refuses a lease or interval a timer cannot keep', () => {
+test('refuses a lease a timer cannot keep', () => {
 	const options = { renew: async () => true, onLost: () => {} };
 
 	for (const leaseMs of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
 		expect(() => runLeaseHeartbeat({ ...options, leaseMs })).toThrow('Invalid lease duration.');
-	}
-
-	for (const intervalMs of [0, 1.5, 34]) {
-		expect(() => runLeaseHeartbeat({ ...options, leaseMs: 100, intervalMs })).toThrow(
-			'at most a third of the lease',
-		);
 	}
 });
 
 test('a confirmation waits for the current heartbeat and takes precedence over a deferred tick', async () => {
 	const control = controlledRenewals();
 
-	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, intervalMs: 10 });
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100 });
 
-	jest.advanceTimersByTime(10);
+	jest.advanceTimersByTime(33);
 	const confirmed = heartbeat.confirm();
 
-	jest.advanceTimersByTime(20);
+	jest.advanceTimersByTime(66);
 	expect(control.calls).toHaveLength(1);
 	control.reply(0).resolve(true);
 	await settleReply();
@@ -108,15 +102,15 @@ test.each(['periodic', 'requested'] as const)(
 	async (renewal) => {
 		const control = controlledRenewals();
 
-		const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, intervalMs: 10 });
+		const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100 });
 
 		if (renewal === 'requested') {
 			void heartbeat.confirm();
 		} else {
-			jest.advanceTimersByTime(10);
+			jest.advanceTimersByTime(33);
 		}
 
-		jest.advanceTimersByTime(10);
+		jest.advanceTimersByTime(33);
 		expect(control.calls).toHaveLength(1);
 		control.reply(0).resolve(true);
 		await settleReply();
@@ -327,21 +321,14 @@ test('scheduler assertions serialize and a late assertion cannot authorize the n
 
 	const outcomes: string[] = [];
 
-	const store: SchedulerLeaseStore = {
-		acquire: async () => true,
+	const runs = stubRuns({
 		renew: () => control.renew(),
-		complete: async () => {
-			outcomes.push('completed');
+		finish: async () => {
+			outcomes.push('finished');
 
 			return true;
 		},
-		fail: async () => {
-			outcomes.push('failed');
-
-			return true;
-		},
-		release: async () => {},
-	};
+	});
 
 	const schedule = new Schedule().command('* * * * *', 'fenced', async (context) => {
 		now = 10;
@@ -368,13 +355,11 @@ test('scheduler assertions serialize and a late assertion cannot authorize the n
 	try {
 		await expect(
 			runDueScheduledTasks(schedule, new Date(), {
-				coordination: 'single-runner',
-				namespace: 'test:fenced',
-				leaseStore: store,
+				runs,
 				leaseMs: 100,
 			}),
 		).rejects.toBeInstanceOf(SchedulerRunError);
-		expect(outcomes).toEqual(['confirmed effect', 'failed']);
+		expect(outcomes).toEqual(['confirmed effect', 'finished']);
 		expect(jest.getTimerCount()).toBe(0);
 	} finally {
 		clock.mockRestore();
@@ -493,17 +478,14 @@ test.each([1, 2])(
 
 		let assertionSignal: AbortSignal | undefined;
 
-		const store: SchedulerLeaseStore = {
-			acquire: async () => true,
+		const runs = stubRuns({
 			renew: () => control.renew(),
-			complete: async () => {
-				completed.push('completed');
+			finish: async () => {
+				completed.push('finished');
 
 				return true;
 			},
-			fail: async () => true,
-			release: async () => {},
-		};
+		});
 
 		const schedule = new Schedule().command('* * * * *', 'continuation', async (context) => {
 			const asserted = context.assertOwnership();
@@ -529,16 +511,15 @@ test.each([1, 2])(
 		try {
 			await expect(
 				runDueScheduledTasks(schedule, new Date(), {
-					coordination: 'single-runner',
-					namespace: 'test:continuation',
-					leaseStore: store,
+					runs,
 					leaseMs: 100,
 				}),
 			).rejects.toBeInstanceOf(SchedulerRunError);
 			expect(assertionError).toBeInstanceOf(SchedulerLeaseLostError);
 			expect(assertionSignal?.aborted).toBe(true);
 			expect(assertionSignal?.reason).toBe(assertionError);
-			expect(completed).toEqual([]);
+			// The failed occurrence is finished once, and never counted as done.
+			expect(completed).toEqual(['finished']);
 			expect(jest.getTimerCount()).toBe(0);
 		} finally {
 			clock.mockRestore();

@@ -172,19 +172,14 @@ test('built-in producer names resolve only through an explicitly registered owne
 
 	const { InvalidateCacheTagsJob } = await import('#core/jobs/invalidateCacheTagsJob');
 
-	const { ExportAuditLogsJob } = await import('#core/jobs/exportAuditLogsJob');
-
 	const owned = new JobRegistry(),
 		empty = new JobRegistry();
 
 	registerDefaultJobs(owned);
-	for (const [job, name] of [
-		[new InvalidateCacheTagsJob(), 'cache.invalidate-tags'],
-		[new ExportAuditLogsJob(), 'audit.export'],
-	] as const) {
-		expect(owned.resolveName(job)).toBe(name);
-		expect(empty.resolveName(job)).toBeUndefined();
-	}
+	const job = new InvalidateCacheTagsJob();
+
+	expect(owned.resolveName(job)).toBe('cache.invalidate-tags');
+	expect(empty.resolveName(job)).toBeUndefined();
 });
 
 test('dispatch and replay refuse unregistered jobs and missing replay identities before execution', async () => {
