@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
 import { defineRoutes, get } from '#bootstrap/routes';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
@@ -22,7 +21,6 @@ import {
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	assertThrottlePolicy,
-	createThrottleMiddleware,
 	type ThrottleStore,
 	validateThrottles,
 } from '#core/http/throttleMiddleware';
@@ -34,13 +32,13 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
-import { kernelRoutes } from '../helpers/kernelRoutes';
-import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { routeHandler } from '../helpers/routeHandler';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { startServices } from '../helpers/startServices';
+import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 import { createMockDependencies } from '../unit/testHelpers';
 
 type Phases = string[];
@@ -131,23 +129,10 @@ describe('API throttle composition', () => {
 		}
 	});
 
-	test('a request counts once however many API wrappers a route nests', async () => {
-		const kernel = createHttpKernel(throttledDependencies());
-
-		try {
-			const nested = kernel.route(kernel.route(kernel.route(async () => new Response('ok'))));
-
-			// Counting per wrapper would refuse the second request of a two-per-minute limit.
-			expect(await statuses(nested, 3)).toEqual([200, 200, 429]);
-		} finally {
-			kernel.dispose();
-		}
-	});
-
 	test('a declared route counts once against the API limit, also when it names it', async () => {
 		const respond = () => new Response('ok');
 
-		const routes = buildModuleRoutes(throttledDependencies(), {
+		const routes = moduleRoutes(throttledDependencies(), {
 			modules: [
 				{
 					name: 'application',
@@ -165,39 +150,6 @@ describe('API throttle composition', () => {
 		expect(await statuses(route('/named'), 3, '203.0.113.52')).toEqual([200, 200, 429]);
 	});
 
-	test('route maps count once, also when a handler is already composed', async () => {
-		const container = new ServiceContainer();
-
-		const dependencies = throttledDependencies(container);
-
-		const routes = kernelRoutes(dependencies, (kernel) => ({
-			'/reports/plain': async () => Response.json({ ok: true }),
-			'/reports/wrapped': kernel.route(async () => Response.json({ ok: true })),
-		}));
-
-		const route = (path: string) => routeHandler(routes, path);
-
-		expect(await statuses(route('/reports/wrapped'), 3, '203.0.113.41')).toEqual([200, 200, 429]);
-		// A module route without its own API wrapper is still throttled.
-		expect(await statuses(route('/reports/plain'), 3, '203.0.113.42')).toEqual([200, 200, 429]);
-	});
-
-	test('route maps count against the API limit, as the API group once did', async () => {
-		const kernel = createHttpKernel(throttledDependencies());
-
-		try {
-			const routes = kernel.routes({
-				'/mfa/status': { GET: async () => Response.json({ ok: true }) },
-			});
-
-			expect(await statuses(routeHandler(routes, '/mfa/status'), 3, '203.0.113.43')).toEqual([
-				200, 200, 429,
-			]);
-		} finally {
-			kernel.dispose();
-		}
-	});
-
 	test('a declared route with its own throttle is limited by that one alone', async () => {
 		const container = new ServiceContainer();
 
@@ -206,7 +158,7 @@ describe('API throttle composition', () => {
 			validateThrottles({ ingest: { maxAttempts: 5, decaySeconds: 60 } }),
 		);
 
-		const routes = buildModuleRoutes(throttledDependencies(container), {
+		const routes = moduleRoutes(throttledDependencies(container), {
 			modules: [
 				{
 					name: 'application',
@@ -291,7 +243,7 @@ describe('API throttle composition', () => {
 		}
 	});
 
-	test('disposing the kernel stops its login and registration routes while the shared store stays open', async () => {
+	test('disposing the kernel stops its registration routes while the shared store stays open', async () => {
 		const container = new ServiceContainer();
 
 		const store = createMemoryThrottleStore();
@@ -300,13 +252,11 @@ describe('API throttle composition', () => {
 
 		const kernel = createHttpKernel(throttledDependencies(container));
 
-		const login = kernel.route(async () => new Response('ok'), { throttle: 'login' });
-
 		const register = kernel.route(async () => new Response('ok'), { throttle: 'register' });
 
 		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
-		const post = (route: typeof login) => () =>
+		const post = (route: typeof register) => () =>
 			fromClient(async () =>
 				route(
 					new Request('https://api.test/login', {
@@ -322,10 +272,8 @@ describe('API throttle composition', () => {
 				),
 			);
 
-		expect((await post(login)()).status).toBe(200);
 		expect((await post(register)()).status).toBe(200);
 		kernel.dispose();
-		expect((await post(login)()).status).toBe(503);
 		expect((await post(register)()).status).toBe(503);
 		expect(store.stats().disposed).toBe(false);
 		store.dispose();
@@ -627,19 +575,16 @@ describe('throttles over a shared store', () => {
 		const policy = { store, maxAttempts: 5, decaySeconds: 60 };
 
 		try {
-			for (const middleware of [
-				createThrottleMiddleware(policy),
-				createLoginThrottleMiddleware(policy),
-			]) {
-				const request = () =>
-					fromClient(async () =>
-						middleware(new Request('https://api.test/login'), async () => new Response('ok')),
-					);
+			const middleware = createThrottleMiddleware(policy);
 
-				expect((await request()).status).toBe(200);
-				middleware.dispose();
-				expect((await request()).status).toBe(503);
-			}
+			const request = () =>
+				fromClient(async () =>
+					middleware(new Request('https://api.test/login'), async () => new Response('ok')),
+				);
+
+			expect((await request()).status).toBe(200);
+			middleware.dispose();
+			expect((await request()).status).toBe(503);
 
 			expect(await store.attempt('still-open', api(1))).toBe('allowed');
 		} finally {

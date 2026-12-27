@@ -266,13 +266,12 @@ test('API admission reports throttling unavailability when its application store
 	expect(handle).not.toHaveBeenCalled();
 });
 
-test('composing a browser surface retains handlers already owned by that kernel', async () => {
+test('the kernel refuses a handler that is a route already', () => {
 	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 
 	const page = kernel.route(() => new Response('body'), { surface: 'web' });
 
-	const routes = kernel.routes({ '/page': { GET: page } }, { surface: 'web' });
-
-	expect(routes['/page']).toEqual({ GET: page });
-	expect(await (await page(new Request('https://app.example.test/page'))).text()).toBe('body');
+	for (const route of [page, kernel.document(() => new Response('public'))]) {
+		expect(() => kernel.route(route)).toThrow('A route is composed once');
+	}
 });

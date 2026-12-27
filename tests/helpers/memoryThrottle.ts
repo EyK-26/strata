@@ -1,24 +1,27 @@
 import {
 	createMemoryThrottleStore,
-	type DisposableMemoryThrottle,
-	type MemoryThrottleOptions,
+	type MemoryThrottleStats,
+	type MemoryThrottleStoreOptions,
 } from '#core/http/memoryThrottleMiddleware';
 import {
-	admissionMiddleware,
 	assertThrottlePolicy,
 	createThrottleAdmission,
+	type ThrottlePolicy,
 } from '#core/http/throttleMiddleware';
+
+import { admissionMiddleware, type DisposableThrottle } from './throttleMiddleware';
 
 /** A throttle over its own memory store; `stats()` reports that store. */
 export function createMemoryThrottleMiddleware(
-	options: MemoryThrottleOptions,
-): DisposableMemoryThrottle {
+	options: MemoryThrottleStoreOptions & ThrottlePolicy,
+): DisposableThrottle & { stats(): MemoryThrottleStats } {
 	assertThrottlePolicy(options);
 
 	const store = createMemoryThrottleStore(options);
 
 	const throttle = admissionMiddleware(
-		createThrottleAdmission(store, options, 'memory-throttle'),
+		(closed) =>
+			createThrottleAdmission(store, { keyPrefix: 'memory-throttle', ...options }, closed),
 		() => store.dispose(),
 	);
 

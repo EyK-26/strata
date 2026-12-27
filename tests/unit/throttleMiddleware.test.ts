@@ -6,16 +6,15 @@ import {
 	createRedisThrottleStore,
 } from '#core/http/redisThrottleStore';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 import {
 	createCredentialAdmission,
-	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,
 } from '#core/http/throttleMiddleware';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
-import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
+import { scimOverRedis } from '../helpers/scimThrottle';
+import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 
 describe('resolveThrottleIdentity', () => {
 	test('prefers token id for bearer-authenticated requests', () => {
@@ -491,12 +490,8 @@ describe('Redis throttle ownership', () => {
 		expect(consumer.isDisposed()).toBe(true);
 	});
 
-	test('API, login and SCIM middleware never admit late completion after disposal', async () => {
-		for (const factory of [
-			createThrottleMiddleware,
-			createLoginThrottleMiddleware,
-			createScimThrottleMiddleware,
-		]) {
+	test('API and SCIM middleware never admit late completion after disposal', async () => {
+		for (const factory of [createThrottleMiddleware, scimOverRedis]) {
 			let complete: (value: number) => void = () => {};
 
 			let started: () => void = () => {};

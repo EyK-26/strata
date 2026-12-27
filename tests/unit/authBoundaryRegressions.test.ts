@@ -10,6 +10,7 @@ import { createOidcClient } from '#core/auth/oauth/oidcIdToken';
 import { hashPassword, verifyPassword } from '#core/auth/password';
 import { AuthAccountNotFoundError, type AuthUserRecord } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 import { createScimTokenResolver } from '#core/security/scimTenantTokens';
 
@@ -171,7 +172,10 @@ describe('authentication boundary regressions', () => {
 	});
 
 	test('SCIM tenant resolution failures refuse requests without consuming buckets', async () => {
+		const store = createMemoryThrottleStore();
+
 		const throttle = createScimThrottleMiddleware({
+			store,
 			maxAttempts: 1,
 			decaySeconds: 60,
 			resolveTenant: (token) =>
@@ -195,9 +199,9 @@ describe('authentication boundary regressions', () => {
 				status: '503',
 				detail: 'Service Unavailable',
 			});
-			expect(throttle.stats()?.retainedBuckets).toBe(0);
+			expect(store.stats().retainedBuckets).toBe(0);
 		} finally {
-			throttle.dispose();
+			store.dispose();
 		}
 	});
 

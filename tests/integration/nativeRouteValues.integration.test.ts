@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import type { BunRequest, Server } from 'bun';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { asset, defineRoutes } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
@@ -13,6 +12,7 @@ import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { createApplication } from '#core/runtime/application';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -51,11 +51,11 @@ describe('native route values at the framework server boundary', () => {
 			directory: asset('/directory/*', directory),
 		});
 
-		const api = buildModuleRoutes(dependencies, {
+		const api = moduleRoutes(dependencies, {
 			modules: [{ name: 'native-values', routes: values }],
 		});
 
-		const web = buildModuleRoutes(dependencies, {
+		const web = moduleRoutes(dependencies, {
 			surfaces: ['web'],
 			modules: [{ name: 'native-values', webRoutes: values }],
 		});
@@ -151,18 +151,20 @@ describe('native route values at the framework server boundary', () => {
 				['/mixed', 'GET', 'protected method'],
 				['/mixed', 'POST', 'write'],
 			] as const) {
-				const rejected = await fetch(new URL(path, server.url), { method });
+				// Both requests pass the form check, which runs ahead of the hook.
+				const form = {
+					cookie: csrfCookie,
+					'x-csrf-token': decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)),
+					origin: server.url.origin,
+				};
+
+				const rejected = await fetch(new URL(path, server.url), { method, headers: form });
 
 				expect(rejected.status).toBe(403);
 				expect(await rejected.text()).toBe('denied');
 				const admitted = await fetch(new URL(path, server.url), {
 					method,
-					headers: {
-						'x-admitted': '1',
-						cookie: csrfCookie,
-						'x-csrf-token': decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)),
-						origin: server.url.origin,
-					},
+					headers: { 'x-admitted': '1', ...form },
 				});
 
 				expect(admitted.headers.getSetCookie()).toEqual([]);
@@ -493,19 +495,9 @@ test('public module route composition wraps actual native callbacks and static R
 		return new Response('native middleware', { status: 201 });
 	};
 
-	// kernel.routes classifies each value as the route compiler does, before wrapping any handler.
-	const inert: Readonly<Record<string, unknown>> = { GET: handler, inert: false };
-
-	expect(() => kernel.routes({ '/composed': inert }, { middleware: middleware })).toThrow(
-		'Unsupported route method: inert',
-	);
-
 	const wrapped = {
-		...kernel.routes({ '/composed': { GET: handler } }, { middleware: middleware }),
-		...kernel.routes(
-			{ '/static': new Response('static response', { status: 202 }) },
-			{ middleware: [] },
-		),
+		'/composed': { GET: kernel.route(handler, { middleware }) },
+		'/static': kernel.route(() => new Response('static response', { status: 202 })),
 	};
 
 	let policyAttempts = 0;

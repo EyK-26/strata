@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { type Context, defineRoutes, get } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
@@ -19,6 +18,7 @@ import { PrometheusRegistry } from '#core/metrics/prometheus';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -221,11 +221,11 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 						const routes =
 							format === 'web'
-								? buildModuleRoutes(dependencies, {
+								? moduleRoutes(dependencies, {
 										surfaces: ['web'],
 										modules: [{ name: 'application', webRoutes: declared }],
 									})
-								: buildModuleRoutes(dependencies, {
+								: moduleRoutes(dependencies, {
 										modules: [{ name: 'application', routes: declared }],
 									});
 

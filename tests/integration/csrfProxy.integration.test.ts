@@ -9,10 +9,6 @@ import { AuthManager } from '#core/auth/guard';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -22,6 +18,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { runtimeSettings } from '../helpers/runtimeSettings';
@@ -148,7 +145,7 @@ async function fixture(
 ) {
 	const observations: Observation[] = [];
 
-	let csrf = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+	let csrf = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 	let kernel: ReturnType<typeof createHttpKernel> | undefined;
 
@@ -315,8 +312,8 @@ async function fixture(
 		csrf = async (request, next) =>
 			await ownedKernel.route(async () => next(), { surface: 'web' })(request);
 	} else if (options.targetOrigin) {
-		csrf = createCsrfMiddleware({
-			...csrfMiddlewareOptionsFromEnvironment(process.env),
+		csrf = csrfProtection({
+			...csrfOptionsFromEnvironment(process.env),
 			targetOrigin: publicOrigin,
 		});
 	}

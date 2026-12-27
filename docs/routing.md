@@ -148,13 +148,13 @@ A route without `auth` is open. Routes that need sign-in answer `Cache-Control: 
 unless you set your own; signed-in pages always do. Answers that set cookies are never publicly
 cached.
 
-`asset('/terms', Bun.file('terms.pdf'))` serves a file or folder without sign-in, security headers
-or limits: public files only.
+`asset('/terms', Bun.file('terms.pdf'))` serves public files or folders, without sign-in, security
+headers or limits.
 
 ## Limits
 
-API routes take `RATE_LIMIT_PER_MINUTE` requests (120) per caller, method and route. Declare
-your own in `defineApplication`:
+A route has one limit: its `throttle`, or on API routes `RATE_LIMIT_PER_MINUTE` (120) per
+caller, method and route. Declare your own in `defineApplication`:
 
 ```ts
 import { defineApplication } from '@getstrata/framework/application';
@@ -174,7 +174,7 @@ export default defineRoutes({
 });
 ```
 
-A request body is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES`). For an upload route, set
+A request body is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES`). For uploads, set
 `request: { maxBodyBytes: 5_000_000 }`. A handler has 9 seconds to start its response; set
 `request: { deadlineMs: 30_000 }` for slow ones.
 

@@ -58,8 +58,8 @@ import {
 } from '../config';
 import type { JobManifestEntry } from '../discovery';
 import { createEventBindings } from '../events';
-import { throttleStoreFactory } from '../httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
+import { throttleStoreFactory } from '../httpThrottles';
 import { createBillingService } from '../integrations/billingService';
 import { withApplicationModelScope } from '../modelInvocation';
 import type { HttpPersistenceOptions } from '../persistenceContracts';

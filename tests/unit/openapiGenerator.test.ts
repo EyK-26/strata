@@ -127,7 +127,7 @@ describe('generateOpenApiSpec', () => {
 	test('uses the operation policy independently of route names and HTTP verbs', () => {
 		const spec = generateOpenApiSpec([
 			{ method: 'POST', path: '/auth/login', middleware: ['global', 'api', 'authenticated'] },
-			{ method: 'POST', path: '/auth/me', middleware: ['global', 'api', 'guest', 'login'] },
+			{ method: 'POST', path: '/auth/me', middleware: ['global', 'api', 'guest', 'register'] },
 			{ method: 'GET', path: '/private', middleware: ['global', 'api', 'identity'] },
 		]);
 

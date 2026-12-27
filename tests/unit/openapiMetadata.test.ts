@@ -5,7 +5,7 @@ import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generato
 import type { OpenApiOperation } from '#core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '#core/openapi/validate';
 
-import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
+import { compileMap } from '../helpers/compileRoutes';
 
 const metadata: OpenApiOperation = {
 	summary: 'Create an order',
@@ -40,9 +40,9 @@ describe('application OpenAPI metadata', () => {
 	test('registration preserves operation metadata without changing runtime handlers', () => {
 		const handler = () => new Response('ok');
 
-		const routes = compileRouteMap(
+		const routes = compileMap(
 			{ '/api/v1/orders': { GET: handler, POST: handler } },
-			{ middleware: ['api'], metadata: { '/api/v1/orders': { POST: metadata } } },
+			{ metadata: { '/api/v1/orders': { POST: metadata } } },
 		);
 
 		expect(routes['/api/v1/orders']).toHaveProperty('POST', handler);
@@ -80,7 +80,7 @@ describe('application OpenAPI metadata', () => {
 test('publishes executable route templates once with an origin-relative server', () => {
 	const handler = () => Response.json({ id: 1 });
 
-	const routes = compileRouteMap({
+	const routes = compileMap({
 		'/api/v1/items/:id': { GET: handler },
 		'/directory/:name': { GET: handler, HEAD: handler },
 	});

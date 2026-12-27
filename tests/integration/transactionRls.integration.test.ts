@@ -12,10 +12,6 @@ import type { DatabaseDefinition } from '#core/database/driverPorts';
 import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
-import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
@@ -29,6 +25,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createMockDependencies, defaultTestTenant } from '../unit/testHelpers';
@@ -270,7 +267,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					),
 				);
 
-				const csrf = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+				const csrf = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 				const business = async (
 					request: Request,

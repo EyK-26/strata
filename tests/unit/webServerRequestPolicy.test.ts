@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { type Context, defineRoutes, patch, post, put } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
@@ -12,6 +11,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { withRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -36,7 +36,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 
 	const read = async ({ request }: Context) => new Response(await request.text());
 
-	const routes = buildModuleRoutes(dependencies, {
+	const routes = moduleRoutes(dependencies, {
 		modules: [
 			{
 				name: 'application',

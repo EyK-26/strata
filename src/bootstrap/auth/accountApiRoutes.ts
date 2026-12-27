@@ -11,7 +11,7 @@ import type {
 } from '#core/openapi/registeredRoute';
 
 import type { createHttpKernel } from '../httpKernel';
-import { compileRouteMap } from '../routeCompiler';
+import type { RouteSource } from '../routeCompiler';
 
 import {
 	AccountApiController,
@@ -564,10 +564,7 @@ function workspaceRoutes(
 }
 
 /** The SCIM 2.0 mounting points; the framework's SCIM handler owns request processing. */
-export function scimRoutes(
-	kernel: Kernel,
-	services: AccountServices<AccountConfig>,
-): AppRouteDeclarations {
+export function scimRoutes(kernel: Kernel, services: AccountServices<AccountConfig>): RouteSource {
 	const { scim: handler } = services;
 
 	if (!handler) {
@@ -585,8 +582,10 @@ export function scimRoutes(
 
 	const dispatch = kernel.route(handler, { scim, csrf: 'exempt' });
 
-	return compileRouteMap(
-		{
+	return {
+		name: 'SCIM',
+		metadata: handler.openApi,
+		routes: {
 			'/scim/v2/ServiceProviderConfig': { GET: dispatch },
 			'/scim/v2/Schemas': { GET: dispatch },
 			'/scim/v2/Schemas/:id': { GET: dispatch },
@@ -597,6 +596,5 @@ export function scimRoutes(
 			'/scim/v2/*': dispatch,
 			'/scim/v2': dispatch,
 		},
-		{ metadata: handler.openApi },
-	);
+	};
 }

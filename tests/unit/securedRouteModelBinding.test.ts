@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { AuthUser } from '#core/auth/authContext';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
-import { NotFoundError, PreconditionFailedError, ValidationError } from '#core/errors/http';
+import { NotFoundError, PreconditionFailedError } from '#core/errors/http';
 import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import { etagFromModel } from '#core/http/etag';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
@@ -259,32 +259,31 @@ test('rejects invalid model ports and unchecked actions before resolving data', 
 	}
 });
 
-test('model bindings conceal malformed numeric IDs on browser routes and report validation on API routes', async () => {
-	const resolve = mock(async (id: number) => ({ id }));
+for (const errorFormat of ['web', 'json'] as const) {
+	test(`a malformed numeric id names no record on a ${errorFormat} route`, async () => {
+		const resolve = mock(async (id: number) => ({ id }));
 
-	const handle = mock(async () => new Response('unreachable'));
+		const handle = mock(async () => new Response('unreachable'));
 
-	const bound = securedBindRouteModel(
-		'id',
-		resolve,
-		{ resource: 'widget', action: 'view' },
-		handle,
-		bootstrapPolicyGate(),
-	);
+		const bound = securedBindRouteModel(
+			'id',
+			resolve,
+			{ resource: 'widget', action: 'view' },
+			handle,
+			bootstrapPolicyGate(),
+		);
 
-	const request = Object.assign(new Request('https://example.test/widgets/invalid'), {
-		params: { id: 'invalid' },
+		const request = Object.assign(new Request('https://example.test/widgets/invalid'), {
+			params: { id: 'invalid' },
+		});
+
+		await expect(
+			runWithRequestMeta({ ipAddress: null, userAgent: null, errorFormat }, () => bound(request)),
+		).rejects.toBeInstanceOf(NotFoundError);
+		expect(resolve).not.toHaveBeenCalled();
+		expect(handle).not.toHaveBeenCalled();
 	});
-
-	await expect(
-		runWithRequestMeta({ ipAddress: null, userAgent: null, errorFormat: 'web' }, () =>
-			bound(request),
-		),
-	).rejects.toBeInstanceOf(NotFoundError);
-	await expect(bound(request)).rejects.toBeInstanceOf(ValidationError);
-	expect(resolve).not.toHaveBeenCalled();
-	expect(handle).not.toHaveBeenCalled();
-});
+}
 
 test('an explicit ETag opt-out serves matching conditional requests without a validator', async () => {
 	const model = { id: 1, name: 'Widget', updated_at: '2026-02-01T00:00:00.000Z' };

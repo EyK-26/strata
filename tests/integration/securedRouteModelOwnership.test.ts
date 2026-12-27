@@ -11,7 +11,7 @@ import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { defineTable } from '#core/database/table';
-import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
+import { BadRequestError, ForbiddenError, NotFoundError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
 import type { RouteRequest } from '#core/http/route';
 import {
@@ -263,7 +263,7 @@ for (const kind of ['numeric', 'key'] as const) {
 
 		await assert.rejects(
 			() => invalid(request('GET', {}, kind === 'numeric' ? 'invalid' : ' ')),
-			kind === 'numeric' ? ValidationError : BadRequestError,
+			kind === 'numeric' ? NotFoundError : BadRequestError,
 		);
 		assert.equal(calls, 0);
 		const missing =

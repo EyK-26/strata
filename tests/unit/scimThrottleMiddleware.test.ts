@@ -6,14 +6,20 @@ import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware'
 import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { scimOverRedis } from '../helpers/scimThrottle';
 
 describe('createScimThrottleMiddleware', () => {
 	test('bounds distinct local credentials without evicting lockouts', async () => {
+		const store = createMemoryThrottleStore({ maxBuckets: 1 });
+
+		let closed = false;
+
 		const middleware = createScimThrottleMiddleware({
+			store,
 			maxAttempts: 1,
 			decaySeconds: 60,
-			maxBuckets: 1,
 			resolveTenant: () => 1,
+			closed: () => closed,
 		});
 
 		const request = (secret: string) =>
@@ -26,16 +32,17 @@ describe('createScimThrottleMiddleware', () => {
 		expect((await middleware(request('one'), next)).status).toBe(200);
 		expect((await middleware(request('two'), next)).status).toBe(503);
 		expect((await middleware(request('one'), next)).status).toBe(429);
-		middleware.dispose();
-		expect(middleware.stats()?.retainedBuckets).toBe(0);
+		closed = true;
 		expect((await middleware(request('one'), next)).status).toBe(503);
-		expect(() => createScimThrottleMiddleware({ maxAttempts: -1, decaySeconds: 60 })).toThrow(
-			'limit',
-		);
+		expect(() =>
+			createScimThrottleMiddleware({ store, maxAttempts: -1, decaySeconds: 60 }),
+		).toThrow('limit');
+		store.dispose();
 	});
 
-	test('throttles in memory when Redis is not configured', async () => {
+	test('answers a limited client in the SCIM format', async () => {
 		const middleware = createScimThrottleMiddleware({
+			store: createMemoryThrottleStore(),
 			maxAttempts: 2,
 			decaySeconds: 60,
 		});
@@ -63,6 +70,7 @@ describe('createScimThrottleMiddleware', () => {
 
 	test('keeps separate memory buckets per issued credential', async () => {
 		const middleware = createScimThrottleMiddleware({
+			store: createMemoryThrottleStore(),
 			maxAttempts: 1,
 			decaySeconds: 60,
 			resolveTenant: (token) => (token.startsWith('scim-bucket-') ? 1 : null),
@@ -84,10 +92,12 @@ describe('createScimThrottleMiddleware', () => {
 		expect((await middleware(second, next)).status).toBe(429);
 	});
 	test('counts unissued credentials under the client address, never per guess', async () => {
+		const store = createMemoryThrottleStore({ maxBuckets: 3 });
+
 		const middleware = createScimThrottleMiddleware({
+			store,
 			maxAttempts: 3,
 			decaySeconds: 60,
-			maxBuckets: 3,
 			resolveTenant: (token) => (token === 'issued-scim-token' ? 7 : null),
 		});
 
@@ -114,13 +124,13 @@ describe('createScimThrottleMiddleware', () => {
 			expect(guesses).toEqual([200, 200, 200, 429]);
 			// A missing token is the same unauthenticated class as a guessed one.
 			expect((await from('203.0.113.9')).status).toBe(429);
-			expect(middleware.stats()?.retainedBuckets).toBe(1);
+			expect(store.stats().retainedBuckets).toBe(1);
 			// Another address and the issued credential each keep their own bucket.
 			expect((await from('198.51.100.4', 'Bearer guess-99')).status).toBe(200);
 			expect((await from('203.0.113.9', 'Bearer issued-scim-token')).status).toBe(200);
-			expect(middleware.stats()?.retainedBuckets).toBe(3);
+			expect(store.stats().retainedBuckets).toBe(3);
 		} finally {
-			middleware.dispose();
+			store.dispose();
 		}
 	});
 });
@@ -134,7 +144,8 @@ describe('SCIM distributed failure contracts', () => {
 
 		const keys: string[] = [];
 
-		const throttle = createScimThrottleMiddleware({
+		const throttle = scimOverRedis({
+			redisUrl: 'unused',
 			resolveTenant: (token) => (token === 'trusted-token' ? 2 : null),
 			maxAttempts: 1,
 			decaySeconds: 60,
@@ -180,7 +191,7 @@ describe('SCIM distributed failure contracts', () => {
 			async () => 'invalid',
 			async () => new Promise<never>(() => {}),
 		]) {
-			const throttle = createScimThrottleMiddleware({
+			const throttle = scimOverRedis({
 				redisUrl: 'unused',
 				redisClient: { send },
 				commandTimeoutMs: 5,
@@ -206,16 +217,21 @@ describe('SCIM distributed failure contracts', () => {
 	});
 
 	test('handler failures remain business errors, and zero quotas block the first request', async () => {
-		const options = { redisClient: { send: async () => 1 }, maxAttempts: 1, decaySeconds: 60 };
+		const options = {
+			redisUrl: 'unused',
+			redisClient: { send: async () => 1 },
+			maxAttempts: 1,
+			decaySeconds: 60,
+		};
 
-		const throttle = createScimThrottleMiddleware(options);
+		const throttle = scimOverRedis(options);
 
 		await expect(
 			throttle(new Request('http://example.test/scim/v2/Users'), async () => {
 				throw new Error('business');
 			}),
 		).rejects.toThrow('business');
-		const deny = createScimThrottleMiddleware({ ...options, maxAttempts: 0 });
+		const deny = scimOverRedis({ ...options, maxAttempts: 0 });
 
 		expect(
 			(
@@ -230,12 +246,19 @@ describe('SCIM distributed failure contracts', () => {
 	});
 });
 
-test('SCIM routes share the application throttle store without owning its disposal', async () => {
+test('SCIM routes share the application throttle store, and a closed one counts nothing', async () => {
 	const store = createMemoryThrottleStore({ maxBuckets: 5 });
 
-	const first = createScimThrottleMiddleware({ store, maxAttempts: 1, decaySeconds: 60 });
+	const closed = { first: false };
 
-	const second = createScimThrottleMiddleware({ store, maxAttempts: 1, decaySeconds: 60 });
+	const first = createScimThrottleMiddleware({
+		store,
+		maxAttempts: 2,
+		decaySeconds: 60,
+		closed: () => closed.first,
+	});
+
+	const second = createScimThrottleMiddleware({ store, maxAttempts: 2, decaySeconds: 60 });
 
 	const request = new Request('http://example.test/scim/v2/Users', {
 		headers: { authorization: 'Bearer shared-application-store' },
@@ -243,13 +266,12 @@ test('SCIM routes share the application throttle store without owning its dispos
 
 	try {
 		expect((await first(request, async () => new Response('ok'))).status).toBe(200);
-		first.dispose();
-		expect(store.stats().disposed).toBe(false);
-		expect((await second(request, async () => new Response('ok'))).status).toBe(429);
+		closed.first = true;
 		expect((await first(request, async () => new Response('bypass'))).status).toBe(503);
+		expect(store.stats().disposed).toBe(false);
+		expect((await second(request, async () => new Response('ok'))).status).toBe(200);
+		expect((await second(request, async () => new Response('ok'))).status).toBe(429);
 	} finally {
-		first.dispose();
-		second.dispose();
 		store.dispose();
 	}
 });

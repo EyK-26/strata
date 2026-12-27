@@ -5,7 +5,6 @@ import { runWithAuthUser } from '#core/auth/authContext';
 import { passwordConfirmOptionsFromEnvironment } from '#core/auth/passwordConfirmCookie';
 import { ForbiddenError } from '#core/errors/http';
 import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
-import { createCsrfMiddleware } from '#core/http/csrfMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
 import { createFlashCookie } from '#core/http/flashSession';
@@ -13,6 +12,8 @@ import { composeMiddleware, type Middleware } from '#core/http/middleware';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
+
+import { csrfProtection } from '../helpers/csrf';
 
 describe('bodySizeLimitMiddleware error propagation', () => {
 	test('rethrows handler failures that are unrelated to the body limit', async () => {
@@ -33,9 +34,9 @@ describe('bodySizeLimitMiddleware error propagation', () => {
 	});
 });
 
-describe('csrfMiddleware token configuration', () => {
+describe('CSRF token configuration', () => {
 	test('refuses to mint or verify tokens without explicit token configuration', async () => {
-		const middleware = createCsrfMiddleware({});
+		const middleware = csrfProtection({});
 
 		let reached = false;
 
@@ -70,7 +71,7 @@ describe('csrfMiddleware token configuration', () => {
 
 		const { token, cookie } = createCsrfTokenCookie(options);
 
-		const middleware = createCsrfMiddleware({ token: options });
+		const middleware = csrfProtection({ token: options });
 
 		const submit = (fields: Record<string, string>) =>
 			middleware(

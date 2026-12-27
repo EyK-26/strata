@@ -1,7 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { createDecipheriv } from 'node:crypto';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import {
 	type Context,
@@ -40,6 +39,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 import { createClient } from '../../src/bootstrap/testing/client';
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { useMarkedLanguage } from '../helpers/markedLanguage';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
@@ -313,7 +313,7 @@ function application(signedIn = false) {
 	);
 
 	const handle = createInProcessHandler({
-		routes: buildModuleRoutes(dependencies, {
+		routes: moduleRoutes(dependencies, {
 			surfaces: ['api', 'web'],
 			modules: [{ name: 'application', routes: api, webRoutes: web }],
 		}),

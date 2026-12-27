@@ -1,61 +1,38 @@
 import { expect, test } from 'bun:test';
 
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
-import {
-	compileRouteMap,
-	compileRoutePlan,
-	composeRouteMaps,
-} from '../../src/bootstrap/routeCompiler';
-import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
+import { compileRoutes, type RouteSource } from '../../src/bootstrap/routeCompiler';
 import { getRouteInventory } from '../../src/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
+import { compileMaps } from '../helpers/compileRoutes';
 import { kernelRoutes } from '../helpers/kernelRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
 const handler = () => new Response('ok');
 
-test('nested route compositions inherit their boundary without replacing explicit contracts', () => {
-	const plain = compileRoutePlan([{ name: 'page', routes: { '/login': { GET: handler } } }]);
+/** The compiled map with what it lists. */
+function compile(sources: readonly RouteSource[]) {
+	const routes = compileRoutes(sources);
 
-	const explicit = compileRoutePlan([
-		{ name: 'custom', routes: { '/custom': { GET: handler } }, middleware: ['custom'] },
+	return { routes, inventory: getRouteInventory(routes) };
+}
+
+test('normalizes path and methods and merges disjoint operations in declaration order', () => {
+	const plan = compile([
+		{
+			name: 'read',
+			routes: { items: { get: handler } },
+			metadata: { items: { GET: { summary: 'Read' } } },
+		},
+		{ name: 'write', routes: { '/items': { post: handler } } },
 	]);
 
-	const plan = compileRoutePlan([
-		{ name: 'application web', routes: plain.routes, middleware: ['global', 'web'] },
-		{ name: 'custom web', routes: explicit.routes, middleware: ['global', 'web'] },
-	]);
-
-	expect(plan.inventory.filter((route) => route.path === '/login')).toEqual([
-		{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
-		{ method: 'HEAD', path: '/login', implicitHead: true, middleware: ['global', 'web'] },
-	]);
-	expect(plan.inventory.filter((route) => route.path === '/custom')).toEqual([
-		{ method: 'GET', path: '/custom', middleware: ['custom'] },
-		{ method: 'HEAD', path: '/custom', implicitHead: true, middleware: ['custom'] },
-	]);
-	expect(plain.inventory.every((route) => route.middleware.length === 0)).toBe(true);
-});
-
-test('normalizes prefix, path and methods and merges disjoint operations in declaration order', () => {
-	const plan = compileRoutePlan(
-		[
-			{
-				name: 'read',
-				routes: { items: { get: handler } },
-				metadata: { items: { GET: { summary: 'Read' } } },
-			},
-			{ name: 'write', routes: { '/items': { post: handler } } },
-		],
-		'api/',
-	);
-
-	expect(Object.keys(plan.routes)).toEqual(['/api/items']);
-	expect(Object.keys(plan.routes['/api/items'] ?? {})).toEqual(['GET', 'POST']);
+	expect(Object.keys(plan.routes)).toEqual(['/items']);
+	expect(Object.keys(plan.routes['/items'] ?? {})).toEqual(['GET', 'POST']);
 	expect(plan.inventory.map(({ method }) => method)).toEqual(['GET', 'POST', 'HEAD']);
 });
 
@@ -86,13 +63,13 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 		},
 	);
 
-	const inventory = getRouteInventory(composeRouteMaps(routes, { '/health': { GET: handler } }));
+	const inventory = getRouteInventory(routes);
 
 	const notes = inventory.filter(({ path }) => path === '/notes');
 
 	expect(notes.map(({ method, middleware }) => [method, middleware])).toEqual([
 		['GET', ['global', 'api', 'csrf', 'token:identity', 'authenticated', 'throttle:api']],
-		['POST', ['global', 'api']],
+		['POST', ['global', 'api', 'csrf', 'throttle:api']],
 		['HEAD', ['global', 'api', 'csrf', 'token:identity', 'authenticated', 'throttle:api']],
 	]);
 	expect(Object.isFrozen(notes[0]?.middleware)).toBe(true);
@@ -108,12 +85,11 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 	expect(notes[2]?.implicitHead).toBe(true);
 	expect(notes[2]?.openApi).not.toHaveProperty('operationId');
 	expect(notes[2]?.openApi).not.toHaveProperty('responses.200.content');
-	expect(paths['/notes']?.post).not.toHaveProperty('security');
 	expect(paths['/accepted']?.get).toHaveProperty('responses.202');
 	expect(paths['/session']?.get).toHaveProperty('x-strata-token-access', 'denied');
 });
 
-test('classifies a route once across preparation, publishing and composition', () => {
+test('a compile classifies each route value once', () => {
 	let classifications = 0;
 
 	const bundle = {
@@ -124,42 +100,23 @@ test('classifies a route once across preparation, publishing and composition', (
 		},
 	};
 
-	const plan = compileRoutePlan([
+	const plan = compile([
 		{ name: 'bundle', routes: { '/bundle': bundle } },
 		{ name: 'read', routes: { '/read': { GET: handler } } },
 	]);
 
-	const published = publishRoutePlan(plan, { ...plan.routes });
-
-	const compiled = compileRouteMap(published);
-
-	const merged = composeRouteMaps(compiled, { '/read': { PUT: handler } });
-
-	const prefixed = compileRoutePlan([{ name: 'merged', routes: merged }], 'api');
-
 	expect(classifications).toBe(1);
-	expect(compiled).toBe(published);
-	expect(composeRouteMaps(merged)).toBe(merged);
-	expect<unknown>(prefixed.routes['/api/bundle']).toBe(bundle);
-	expect(prefixed.inventory.map(({ path, method }) => [path, method])).toEqual([
-		['/api/bundle', 'GET'],
-		['/api/bundle', 'HEAD'],
-		['/api/read', 'GET'],
-		['/api/read', 'PUT'],
-		['/api/read', 'HEAD'],
-	]);
+	expect<unknown>(plan.routes['/bundle']).toBe(bundle);
 });
 
 test('reports the declared route and module when rejecting a method handler', () => {
-	expect(() =>
-		compileRoutePlan([{ name: 'orders', routes: { '/items/:id': { PATCH: 7 } } }], 'api'),
-	).toThrow('Invalid route handler: PATCH /api/items/:id (orders)');
+	expect(() => compile([{ name: 'orders', routes: { '/items/:id': { PATCH: 7 } } }])).toThrow(
+		'Invalid route handler: PATCH /items/:id (orders)',
+	);
 });
 
 test('rejects duplicate aliases, method aliases, parameter shapes, invalid handlers and orphan metadata before publication', () => {
-	const published = publishRoutePlan(
-		compileRoutePlan([{ name: 'existing', routes: { '/kept': handler } }]),
-	);
+	const published = compile([{ name: 'existing', routes: { '/kept': handler } }]).routes;
 
 	const before = getRouteInventory(published);
 
@@ -188,7 +145,7 @@ test('rejects duplicate aliases, method aliases, parameter shapes, invalid handl
 			},
 		],
 	]) {
-		expect(() => publishRoutePlan(compileRoutePlan(sources))).toThrow();
+		expect(() => compile(sources)).toThrow();
 		expect(getRouteInventory(published)).toEqual(before);
 	}
 });
@@ -205,17 +162,10 @@ test('copies and deeply freezes inventory without freezing caller-owned metadata
 		},
 	};
 
-	const middleware = ['global', 'api'];
+	const plan = compile([{ name: 'items', routes: { '/items': { POST: handler } }, metadata }]);
 
-	const plan = compileRoutePlan([
-		{ name: 'items', routes: { '/items': { POST: handler } }, metadata, middleware },
-	]);
-
-	publishRoutePlan(plan);
 	schema.properties.id.type = 'string';
-	middleware.push('changed');
 	metadata['/items'].POST.tags.push('changed');
-	expect(plan.inventory[0]?.middleware).toEqual(['global', 'api']);
 	expect(plan.inventory[0]?.openApi?.tags).toEqual(['items']);
 	const storedSchema =
 		plan.inventory[0]?.openApi?.responses?.['200']?.content?.['application/json']?.schema;
@@ -234,7 +184,7 @@ test('rejects executable and cyclic metadata', () => {
 	cycle.self = cycle;
 	for (const schema of [{ default: () => {} }, cycle]) {
 		expect(() =>
-			compileRoutePlan([
+			compile([
 				{
 					name: 'bad',
 					routes: { '/items': handler },
@@ -256,39 +206,8 @@ test('rejects executable and cyclic metadata', () => {
 	}
 });
 
-test('composing compiled maps preserves per-operation middleware, contracts and explicit HEAD override', () => {
-	const read = compileRoutePlan([
-		{
-			name: 'read',
-			routes: { '/items': { GET: handler } },
-			middleware: ['global', 'api'],
-			metadata: { '/items': { GET: { operationId: 'readItems' } } },
-		},
-	]);
-
-	const head = compileRoutePlan([
-		{ name: 'head', routes: { '/items': { HEAD: handler } }, middleware: ['global', 'web'] },
-	]);
-
-	const combined = compileRoutePlan([
-		{ name: 'read', routes: read.routes },
-		{ name: 'head', routes: head.routes },
-	]);
-
-	expect(combined.inventory).toEqual([
-		{
-			method: 'GET',
-			path: '/items',
-			middleware: ['global', 'api'],
-			openApi: { operationId: 'readItems' },
-		},
-		{ method: 'HEAD', path: '/items', middleware: ['global', 'web'] },
-	]);
-	expect(getRouteInventory(combined.routes)).toBe(combined.inventory);
-});
-
 test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAPI operations', () => {
-	const plan = compileRoutePlan([
+	const plan = compile([
 		{
 			name: 'bare',
 			routes: {
@@ -328,7 +247,7 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 	expect(validateOpenApiSpec(spec)).toEqual([]);
 	// A contract for a method the bare handler does not serve has no handler.
 	expect(() =>
-		compileRoutePlan([
+		compile([
 			{
 				name: 'bare',
 				routes: { '/items': handler },
@@ -339,7 +258,7 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 });
 
 test('compiled inventory matches the served method dispatch of bare, fallback, GET and static routes', async () => {
-	const plan = compileRoutePlan([
+	const plan = compile([
 		{
 			name: 'actual',
 			routes: {
@@ -406,24 +325,14 @@ test('a bare handler owns its path and cannot be merged with a method map', () =
 			{ name: 'bare', routes: { '/items': handler } },
 		],
 	]) {
-		expect(() => compileRoutePlan(sources)).toThrow('Duplicate route');
+		expect(() => compile(sources)).toThrow('Duplicate route');
 	}
-
-	// Recompiling a compiled plan keeps the ownership.
-	const compiled = compileRoutePlan([{ name: 'bare', routes: { '/items': handler } }]);
-
-	expect(() =>
-		compileRoutePlan([
-			{ name: 'compiled', routes: compiled.routes },
-			{ name: 'map', routes: { '/items': { POST: handler } } },
-		]),
-	).toThrow('Duplicate route');
 });
 
 test('native directory options are copied and frozen, disabled routes have no inventory', () => {
 	const directory = { dir: '.', statCache: false };
 
-	const plan = compileRoutePlan([
+	const plan = compile([
 		{ name: 'native', routes: { '/public/*': directory, '/disabled': false } },
 	]);
 
@@ -433,7 +342,7 @@ test('native directory options are copied and frozen, disabled routes have no in
 	expect(Object.isFrozen(plan.routes['/public/*'])).toBe(true);
 	expect(plan.inventory).toEqual([{ method: '*', path: '/public/*', middleware: [] }]);
 	expect(() =>
-		compileRoutePlan([
+		compile([
 			{ name: 'one', routes: { '/disabled': false } },
 			{ name: 'two', routes: { '/disabled': handler } },
 		]),
@@ -442,16 +351,16 @@ test('native directory options are copied and frozen, disabled routes have no in
 
 test('rejects malformed paths, primitive handlers and non-JSON metadata objects', () => {
 	for (const path of ['', '/bad?query', '/bad//path', '/bad/../path']) {
-		expect(() => compileRoutePlan([{ name: 'bad', routes: { [path]: handler } }])).toThrow(
+		expect(() => compile([{ name: 'bad', routes: { [path]: handler } }])).toThrow(
 			'Invalid route path',
 		);
 	}
 
-	expect(() => compileRoutePlan([{ name: 'bad', routes: { '/bad': 'bad' } }])).toThrow(
+	expect(() => compile([{ name: 'bad', routes: { '/bad': 'bad' } }])).toThrow(
 		'Invalid route handler',
 	);
 	expect(() =>
-		compileRoutePlan([
+		compile([
 			{
 				name: 'bad',
 				routes: { '/bad': handler },
@@ -475,13 +384,13 @@ test('rejects malformed paths, primitive handlers and non-JSON metadata objects'
 
 test('only a segment-initial colon names a parameter, as Bun routes it', async () => {
 	expect(() =>
-		compileRoutePlan([
+		compile([
 			{ name: 'one', routes: { '/a/:x': handler } },
 			{ name: 'two', routes: { '/a/:y': { POST: handler } } },
 		]),
-	).toThrow('Ambiguous route parameter names: /a/:x and /a/:y');
+	).toThrow('Ambiguous route parameter names: /a/:x (one) and /a/:y (two)');
 
-	const plan = compileRoutePlan([
+	const plan = compile([
 		{
 			name: 'literal',
 			routes: {
@@ -552,7 +461,7 @@ async function nativeRoutePlan() {
 	return {
 		index,
 		file,
-		plan: compileRoutePlan([
+		plan: compile([
 			{ name: 'native', routes: { '/bundle': index, '/file': file, '/docs/*': { dir } } },
 		]),
 	};
@@ -570,7 +479,7 @@ test('native HTML bundles are listed as GET/HEAD and native Bun files and direct
 		{ method: '*', path: '/file', middleware: [] },
 	]);
 	expect(() =>
-		compileRoutePlan([
+		compile([
 			{ name: 'bundle', routes: { '/bundle': index } },
 			{ name: 'method', routes: { '/bundle': { POST: handler } } },
 		]),
@@ -637,7 +546,7 @@ test('named route maps identify both providers of a duplicate method', () => {
 	const handler = () => new Response('ok');
 
 	expect(() =>
-		composeRouteMaps(
+		compileMaps(
 			{ name: 'auth/routes.ts', routes: { '/users': { GET: handler, POST: handler } } },
 			{ name: 'users/routes.ts', routes: { '/users': { GET: handler } } },
 		),

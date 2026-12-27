@@ -19,10 +19,9 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import {
 	dispatchOwnedRoute,
-	identityModes,
+	isScimRoute,
 	ownedHttpRoute,
 	ownedPublicHttpRoute,
-	scimMiddleware,
 } from '../../src/bootstrap/ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
@@ -213,7 +212,6 @@ test('real kernel rejects original malformed handlers before configuration, serv
 					policy: { resource: 'notes', action: 'viewAny' },
 				}),
 		],
-		['login throttle', () => kernel.route(0 as never, { throttle: 'login' })],
 		['register throttle', () => kernel.route({} as never, { throttle: 'register' })],
 		['signature configuration', () => kernel.route(null as never, { signed: true })],
 		['guest closure', () => kernel.route(invalidProxy as never, { surface: 'web', auth: 'guest' })],
@@ -266,10 +264,7 @@ test('owned route constructors and metadata readers reject nonfunctions without 
 		return new Response('entered');
 	};
 
-	for (const reader of [identityModes, scimMiddleware]) {
-		assert.throws(() => reader(invalid), isHandlerError);
-	}
-
+	assert.equal(isScimRoute(invalid), false);
 	assert.throws(() => ownedHttpRoute(invalid as never, enter), isHandlerError);
 	assert.throws(() => ownedHttpRoute(openingRoute(handler), invalid as never), isHandlerError);
 	assert.throws(() => ownedPublicHttpRoute(null as never, enter), isHandlerError);
@@ -303,8 +298,6 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		boundaryTag: 'narrow' as const,
 	});
 
-	let nested = 0;
-
 	const handle = async (original: NarrowRequest, ports: BusinessRequestPorts) => {
 		assert.equal(original, request);
 		assert.equal(original.boundaryTag, 'narrow');
@@ -313,18 +306,8 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 			Array.from(await ports.database.execute({ text: 'SELECT 23 AS value', params: [] })),
 			[{ value: 23 }],
 		);
-		const inner = kernel.route<NarrowRequest>(
-			(sameRequest, samePorts) => {
-				nested++;
-				assert.equal(sameRequest, original);
-				assert.equal(samePorts, ports);
 
-				return new Response('narrow');
-			},
-			{ surface: 'api' },
-		);
-
-		return inner(original, ports);
+		return new Response('narrow');
 	};
 
 	try {
@@ -333,8 +316,7 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		);
 
 		assert.equal(await (await route(request)).text(), 'narrow');
-		assert.equal(nested, 1);
-		assert.equal(counts.invoke, 2, 'Nested branded composition must not enter another invocation');
+		assert.equal(counts.invoke, 2, 'The identity phase and the work, once each');
 		assert.equal(counts.metadata, 1);
 		assert.equal(
 			await (
@@ -348,22 +330,13 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		);
 
 		assert.equal(await (await publicRoute(request)).text(), 'public async');
-		const options: { surface: 'web'; identity: boolean } = { surface: 'web', identity: true };
+		const annotated = kernel.route(handle, { surface: 'web', identity: true });
 
-		const annotated = kernel.route(handle, options);
-
-		options.identity = false;
-		assert.deepEqual(identityModes(annotated), ['identifier']);
-		assert.equal(Object.isFrozen(identityModes(annotated)), true);
-		const scim = kernel.route(handle, { scim: [] });
-
-		assert.deepEqual(scimMiddleware(scim), []);
-		assert.equal(Object.isFrozen(scimMiddleware(scim)), true);
-		assert.throws(
-			() => kernel.route(scim, { surface: 'web', identity: true }),
-			/cannot be combined/,
-		);
-		assert.throws(() => kernel.route(annotated, { scim: [] }), /cannot be combined/);
+		assert.equal(isScimRoute(annotated), false);
+		assert.equal(isScimRoute(kernel.route(handle, { scim: [] })), true);
+		assert.throws(() => kernel.route(handle, { identity: true, scim: [] }), /cannot be combined/);
+		assert.throws(() => kernel.route(annotated), /composed once/);
+		assert.throws(() => kernel.route(publicRoute), /composed once/);
 	} finally {
 		await close();
 	}

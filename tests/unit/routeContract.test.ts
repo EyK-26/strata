@@ -7,8 +7,8 @@ import { generateOpenApiSpec } from '#core/openapi/generator';
 import { rule } from '#core/validation/rules';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { compileMap } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -34,7 +34,7 @@ test('route contracts include pagination, item serialization and overrides for d
 
 	const write = kernel.route(respond, { openApi: { body: Input, resource, status: 201 } });
 
-	const routes = compileRouteMap({ '/orders': { GET: list, POST: write } });
+	const routes = compileMap({ '/orders': { GET: list, POST: write } });
 
 	const inventory = getRouteInventory(routes);
 
@@ -100,7 +100,7 @@ test('route declarations reject ambiguous request bodies and statuses without a 
 
 	const optional = kernel.route(respond, { openApi: { body: Input, bodyRequired: false } });
 
-	const [route] = getRouteInventory(compileRouteMap({ '/orders': { POST: optional } }));
+	const [route] = getRouteInventory(compileMap({ '/orders': { POST: optional } }));
 
 	expect(route?.openApi?.requestBody).toMatchObject({
 		required: false,
@@ -118,29 +118,6 @@ test('route declarations reject ambiguous request bodies and statuses without a 
 	);
 });
 
-test('wrapping a model route preserves its record contract and merges its OpenAPI metadata', () => {
-	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
-
-	const model = kernel.bindModel(
-		'id',
-		async (id) => ({ id }),
-		{ resource: 'orders', action: 'view', conceal: true },
-		respond,
-		{ openApi: { summary: 'Read an order' } },
-	);
-
-	const wrapped = kernel.route(model, { openApi: { operationId: 'readOrder' } });
-
-	const [read, head] = getRouteInventory(compileRouteMap({ '/orders/:id': { GET: wrapped } }));
-
-	expect(read).toMatchObject({
-		method: 'GET',
-		model: { parameter: 'id', action: 'view', conceal: true, etagEnabled: true },
-		openApi: { summary: 'Read an order', operationId: 'readOrder' },
-	});
-	expect(head).toMatchObject({ method: 'HEAD', implicitHead: true, model: read?.model });
-});
-
 test('string-key model bindings preserve the key through route compilation and OpenAPI', () => {
 	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 
@@ -151,7 +128,7 @@ test('string-key model bindings preserve the key through route compilation and O
 		respond,
 	);
 
-	const routes = getRouteInventory(compileRouteMap({ '/items/:sku': { GET: view } }));
+	const routes = getRouteInventory(compileMap({ '/items/:sku': { GET: view } }));
 
 	const operation = generateOpenApiSpec(routes).paths['/items/{sku}']?.get;
 

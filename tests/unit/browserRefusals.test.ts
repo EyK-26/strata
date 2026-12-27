@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 import { authenticatedAuth } from '#core/auth/authOutcome';
@@ -14,6 +13,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -28,7 +28,7 @@ const web = defineRoutes({
 	policy: get('/policy', ok, { policy: { resource: 'things', action: 'viewAny' } }),
 	ability: get('/ability', ok, { ability: 'things:list' }),
 	save: post('/save', ok),
-	limited: post('/limited', ok, { throttle: 'login' }),
+	limited: post('/limited', ok, { throttle: 'register' }),
 	input: get('/input', () => validateObject({}, { name: [rule.required()] })),
 	shown: get('/shown/:id', ok),
 });
@@ -74,7 +74,7 @@ function application() {
 		pageResponses(async () => '<p>unused</p>'),
 	);
 
-	return buildModuleRoutes(dependencies, {
+	return moduleRoutes(dependencies, {
 		surfaces: ['api', 'web'],
 		modules: [{ name: 'application', routes: api, webRoutes: web }],
 	});

@@ -71,19 +71,10 @@ function readRouteRequestPolicy(handler: unknown): RouteRequestPolicy | undefine
 		: undefined;
 }
 
-function inheritRouteRequestPolicy<Wrapped>(handler: unknown, wrapped: Wrapped): Wrapped {
-	const policy = readRouteRequestPolicy(handler);
-
-	return policy && typeof wrapped === 'function'
-		? Object.defineProperty(wrapped, requestPolicyKey, { value: policy })
-		: wrapped;
-}
-
 export type { RouteRequestPolicy };
 export {
 	assertPositiveBodyLimit,
 	assertRequestDeadline,
-	inheritRouteRequestPolicy,
 	MAX_IDLE_TIMEOUT_SECONDS,
 	readRouteRequestPolicy,
 	withRouteRequestPolicy,

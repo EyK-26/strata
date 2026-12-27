@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_HTTP_THROTTLES_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { defineRoutes, del, get, match, patch, post, put } from '#bootstrap/routes';
@@ -12,6 +11,7 @@ import { validateThrottles } from '#core/http/throttleMiddleware';
 import { runWithLogger } from '#core/logging/logger';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -60,7 +60,7 @@ function application() {
 		validateThrottles({ once: { maxAttempts: 1, decaySeconds: 60 } }),
 	);
 
-	const routes = buildModuleRoutes(dependencies, {
+	const routes = moduleRoutes(dependencies, {
 		surfaces: ['api', 'web'],
 		modules: [{ name: 'application', routes: api, webRoutes: web }],
 	});
@@ -111,7 +111,7 @@ describe('the verb of a form post', () => {
 
 		const send = (headers: Record<string, string>, body: Record<string, string>) =>
 			handle(
-				new Request('https://example.test/things/1?_method=PUT', {
+				new Request('https://example.test/things/1?_method=PATCH', {
 					method: 'POST',
 					headers,
 					body: new URLSearchParams(body),
@@ -122,7 +122,7 @@ describe('the verb of a form post', () => {
 
 		expect(await outcome(send({ origin, cookie }, {}))).toEqual({ status: 403, ran: [] });
 		expect(await outcome(send({ origin }, { _token: token }))).toEqual({ status: 403, ran: [] });
-		expect(await outcome(submit('/things/1?_method=PUT', {}, 'https://evil.test'))).toEqual({
+		expect(await outcome(submit('/things/1?_method=PATCH', {}, 'https://evil.test'))).toEqual({
 			status: 403,
 			ran: [],
 		});

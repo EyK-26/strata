@@ -12,7 +12,7 @@ import {
 	createScimThrottleMiddleware,
 	resolveScimIdentity,
 } from '#core/http/scimThrottleMiddleware';
-import { createThrottleMiddleware, redisThrottleKey } from '#core/http/throttleMiddleware';
+import { redisThrottleKey } from '#core/http/throttleMiddleware';
 import type { JobContext } from '#core/queue/job';
 import { JOB_THROTTLE_TOKEN, rateLimited } from '#core/queue/job';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
@@ -21,7 +21,7 @@ import {
 	assertCredentialReservations,
 	assertSeparateCredentialPurposes,
 } from '../helpers/credentialReservationContract';
-import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
+import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -235,84 +235,20 @@ describeRedis('atomic distributed throttles', () => {
 		}
 	});
 
-	test('login admission is shared, normalized, and atomic across clients', async () => {
-		const clients = [
-			new RedisClient(redisUrl),
-			new RedisClient(redisUrl),
-			new RedisClient(redisUrl),
-		] as const;
+	test('an unavailable Redis returns 503 and never admits a request', async () => {
+		const middleware = createThrottleMiddleware({
+			redisUrl: 'redis://127.0.0.1:1',
+			maxAttempts: 100,
+			decaySeconds: 60,
+			commandTimeoutMs: 50,
+		});
 
-		const prefix = `login-test-${crypto.randomUUID()}`;
-
-		const meta = { ipAddress: '203.0.113.61', userAgent: null, routeTemplate: '/auth/login' };
-
-		const request = () =>
-			new Request('http://example.test/auth/login', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ email: ' DEMO@EXAMPLE.TEST ', password: 'password' }),
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			const response = await middleware(new Request('http://example.test/auth/login'), async () => {
+				throw new Error('must not admit');
 			});
 
-		const key = await runWithRequestMeta(meta, () =>
-			redisThrottleKey(request(), prefix, JSON.stringify([meta.ipAddress, 'demo@example.test'])),
-		);
-
-		try {
-			const middleware = clients.map((redisClient) =>
-				createLoginThrottleMiddleware({
-					redisUrl,
-					redisClient,
-					keyPrefix: prefix,
-					maxAttempts: 2,
-					decaySeconds: 60,
-				}),
-			);
-
-			const responses = await runWithRequestMeta(meta, () =>
-				Promise.all(
-					Array.from({ length: 50 }, (_, index) =>
-						middleware[index % 3]?.(request(), async () => new Response('allowed')),
-					),
-				),
-			);
-
-			expect(responses.filter((response) => response?.status === 200)).toHaveLength(2);
-			expect(responses.filter((response) => response?.status === 429)).toHaveLength(48);
-			expect(Number(await clients[0].get(key))).toBe(50);
-			expect(Number(await clients[0].send('PTTL', [key]))).toBeGreaterThan(0);
-		} finally {
-			await clients[0].del(key);
-			for (const client of clients) {
-				client.close();
-			}
-		}
-	});
-
-	test('an unavailable Redis returns 503 and never admits a request', async () => {
-		for (const middleware of [
-			createThrottleMiddleware({
-				redisUrl: 'redis://127.0.0.1:1',
-				maxAttempts: 100,
-				decaySeconds: 60,
-				commandTimeoutMs: 50,
-			}),
-			createLoginThrottleMiddleware({
-				redisUrl: 'redis://127.0.0.1:1',
-				maxAttempts: 100,
-				decaySeconds: 60,
-				commandTimeoutMs: 50,
-			}),
-		]) {
-			for (let attempt = 0; attempt < 2; attempt += 1) {
-				const response = await middleware(
-					new Request('http://example.test/auth/login'),
-					async () => {
-						throw new Error('must not admit');
-					},
-				);
-
-				expect(response?.status).toBe(503);
-			}
+			expect(response?.status).toBe(503);
 		}
 	});
 });
@@ -341,9 +277,8 @@ describeRedis('SCIM atomic ownership', () => {
 
 		const throttles = clients.map((redisClient) =>
 			createScimThrottleMiddleware({
-				redisUrl,
-				redisClient,
-				keyPrefix: prefix,
+				store: createRedisThrottleStore({ redisUrl, redisClient }),
+				namespace: prefix,
 				maxAttempts: 7,
 				decaySeconds: 60,
 				// Explicit trusted adapter: the test establishes each tenant scope before admission.
@@ -357,7 +292,7 @@ describeRedis('SCIM atomic ownership', () => {
 				runWithRequestMeta(meta, async () => {
 					const { identity } = resolveScimIdentity(request, () => 1);
 
-					const key = redisThrottleKey(request, prefix, identity);
+					const key = redisThrottleKey(request, 'scim-throttle', identity, undefined, prefix);
 
 					keys.push(key);
 					const responses = await Promise.all(
@@ -384,7 +319,13 @@ describeRedis('SCIM atomic ownership', () => {
 				await runWithTenant({ id, slug: 'other' }, () =>
 					runWithRequestMeta({ ...meta, routeTemplate }, async () => {
 						keys.push(
-							redisThrottleKey(request, prefix, resolveScimIdentity(request, () => id).identity),
+							redisThrottleKey(
+								request,
+								'scim-throttle',
+								resolveScimIdentity(request, () => id).identity,
+								undefined,
+								prefix,
+							),
 						);
 						expect((await throttles[0]?.(request, async () => new Response('ok')))?.status).toBe(
 							200,
@@ -394,18 +335,10 @@ describeRedis('SCIM atomic ownership', () => {
 			}
 
 			expect(new Set(keys).size).toBe(3);
-			for (const throttle of throttles) {
-				throttle.dispose();
-			}
-
 			expect(await clients[0].ping()).toBe('PONG');
 		} finally {
 			for (const key of keys) {
 				await clients[0].del(key);
-			}
-
-			for (const throttle of throttles) {
-				throttle.dispose();
 			}
 
 			for (const client of clients) {
@@ -415,11 +348,13 @@ describeRedis('SCIM atomic ownership', () => {
 	});
 
 	test('SCIM outages fail closed on successive attempts and disposal', async () => {
+		let closed = false;
+
 		const throttle = createScimThrottleMiddleware({
-			redisUrl: 'redis://127.0.0.1:1',
+			closed: () => closed,
+			store: createRedisThrottleStore({ redisUrl: 'redis://127.0.0.1:1', commandTimeoutMs: 50 }),
 			maxAttempts: 120,
 			decaySeconds: 60,
-			commandTimeoutMs: 50,
 		});
 
 		for (let i = 0; i < 2; i++) {
@@ -433,8 +368,7 @@ describeRedis('SCIM atomic ownership', () => {
 			).toBe(503);
 		}
 
-		throttle.dispose();
-		throttle.dispose();
+		closed = true;
 		expect(
 			(
 				await throttle(

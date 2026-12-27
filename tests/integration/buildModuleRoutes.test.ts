@@ -1,10 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
 import type { AppModule } from '#bootstrap/contracts';
-import { compileRoutePlan } from '#bootstrap/routeCompiler';
-import { publishRoutePlan } from '#bootstrap/routeMetadata';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
@@ -19,7 +16,10 @@ import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#co
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -71,8 +71,10 @@ function served(routes: object) {
 
 describe('buildModuleRoutes', () => {
 	test('composed application browser routes stay outside API-only OpenAPI', async () => {
-		const routes = buildApplicationRoutes(
-			createTestDependencies(),
+		const dependencies = createTestDependencies();
+
+		const sources = buildApplicationRoutes(
+			dependencies,
 			[
 				{
 					name: 'application',
@@ -80,8 +82,10 @@ describe('buildModuleRoutes', () => {
 					webRoutes: defineRoutes({ login: get('/login', () => new Response('login')) }),
 				},
 			],
-			{ frontend: 'react' },
+			{ kernel: createHttpKernel(dependencies), frontend: 'react' },
 		);
+
+		const routes = compileRoutes(sources);
 
 		expect(served(routes).filter((route) => route.path === '/login')).toMatchObject([
 			{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
@@ -98,7 +102,7 @@ describe('buildModuleRoutes', () => {
 		try {
 			const dependencies = createTestDependencies();
 
-			const routes = buildModuleRoutes(dependencies, {
+			const routes = moduleRoutes(dependencies, {
 				modules: [loginModule],
 			});
 
@@ -153,7 +157,7 @@ describe('buildModuleRoutes', () => {
 	test('builds prefixed module routes from supplied modules', () => {
 		const dependencies = createTestDependencies();
 
-		const routes = buildModuleRoutes(dependencies, {
+		const routes = moduleRoutes(dependencies, {
 			modules: [fixtureModule],
 		});
 
@@ -163,11 +167,11 @@ describe('buildModuleRoutes', () => {
 	test('creates independent inventories for separate route maps', () => {
 		const dependencies = createTestDependencies();
 
-		const firstCount = buildModuleRoutes(dependencies, {
+		const firstCount = moduleRoutes(dependencies, {
 			modules: [fixtureModule],
 		});
 
-		const secondCount = buildModuleRoutes(dependencies, {
+		const secondCount = moduleRoutes(dependencies, {
 			modules: [
 				{ name: 'more', routes: defineRoutes({ more: get('/more', () => new Response()) }) },
 			],
@@ -177,7 +181,7 @@ describe('buildModuleRoutes', () => {
 		expect(Object.keys(secondCount).length).toBeGreaterThan(0);
 	});
 	test('carries the contract of a route to its prefixed path', () => {
-		const routes = buildModuleRoutes(createTestDependencies(), {
+		const routes = moduleRoutes(createTestDependencies(), {
 			modules: [
 				{
 					name: 'reports',
@@ -196,7 +200,7 @@ describe('buildModuleRoutes', () => {
 	});
 
 	test('merges disjoint module methods and retains each operation contract', () => {
-		const routes = buildModuleRoutes(createTestDependencies(), {
+		const routes = moduleRoutes(createTestDependencies(), {
 			modules: [
 				{
 					name: 'read',
@@ -222,7 +226,7 @@ describe('buildModuleRoutes', () => {
 	});
 
 	test('rejects a path two modules declare without changing existing inventories', () => {
-		const routes = buildModuleRoutes(createTestDependencies(), { modules: [fixtureModule] });
+		const routes = moduleRoutes(createTestDependencies(), { modules: [fixtureModule] });
 
 		const before = getRouteInventory(routes);
 
@@ -232,7 +236,7 @@ describe('buildModuleRoutes', () => {
 		});
 
 		expect(() =>
-			buildModuleRoutes(createTestDependencies(), {
+			moduleRoutes(createTestDependencies(), {
 				modules: [declaring('first'), declaring('second')],
 			}),
 		).toThrow('Duplicate route');
@@ -240,9 +244,8 @@ describe('buildModuleRoutes', () => {
 	});
 
 	test('serves API and web module routes composed into one map, with their inventory', async () => {
-		const dependencies = createTestDependencies();
-
-		const shared = buildModuleRoutes(dependencies, {
+		const routes = moduleRoutes(createTestDependencies(), {
+			surfaces: ['api', 'web'],
 			modules: [
 				{
 					name: 'read',
@@ -262,12 +265,6 @@ describe('buildModuleRoutes', () => {
 						}),
 					}),
 				},
-			],
-		});
-
-		const pages = buildModuleRoutes(dependencies, {
-			surfaces: ['web'],
-			modules: [
 				{
 					name: 'pages',
 					webRoutes: defineRoutes({
@@ -283,13 +280,6 @@ describe('buildModuleRoutes', () => {
 				},
 			],
 		});
-
-		const plan = compileRoutePlan([
-			{ name: 'web', routes: pages },
-			{ name: 'application', routes: shared },
-		]);
-
-		const routes = publishRoutePlan(plan, plan.routes);
 
 		const api = ['global', 'api', 'csrf', 'guest', 'throttle:api'];
 
@@ -343,7 +333,7 @@ describe('buildModuleRoutes', () => {
 			}
 		}
 
-		const routes = buildModuleRoutes(createTestDependencies(), {
+		const routes = moduleRoutes(createTestDependencies(), {
 			surfaces: ['web'],
 			modules: [
 				{ name: 'api-only', routes: defineRoutes({ only: get('/only', [Counted, 'show']) }) },

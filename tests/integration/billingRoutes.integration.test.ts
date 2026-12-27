@@ -16,6 +16,7 @@ import type { BusinessRequestPorts } from '../../src/bootstrap/persistenceContra
 import { defineModel, field } from '../../src/core/database/model';
 import { jsonResponse } from '../../src/core/http/response';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { declared } from '../helpers/compileRoutes';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	capturePostgresFailure,
@@ -221,7 +222,7 @@ test.each(['none', 'rls'] as const)(
 
 					const open = route({ csrf: 'exempt' });
 
-					return {
+					return declared({
 						'/api/v1/link': post(({ customer }) => services.billing.linkCustomer(customer)),
 						'/api/v1/link-job': post((payload) =>
 							services.queue.dispatch(new LinkJob(), payload, { immediate: true }),
@@ -246,7 +247,7 @@ test.each(['none', 'rls'] as const)(
 							services.queue.dispatch(new LinkJob(), payload, { immediate: true }),
 						),
 						'/api/v1/anonymous-read': open(() => services.billing.subscription()),
-					};
+					});
 				},
 				auth: defineAuth({
 					model: users(rls),

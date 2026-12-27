@@ -78,7 +78,7 @@ test('the declared hook precedes authentication and framework JSON errors retain
 		},
 	);
 
-	const routes = kernel.routes({
+	const routes = {
 		'/items': {
 			GET: kernel.route(() => Response.json({ ok: true }), { auth: 'required' }),
 			POST: kernel.route(
@@ -91,7 +91,7 @@ test('the declared hook precedes authentication and framework JSON errors retain
 				},
 			),
 		},
-	});
+	};
 
 	const handle = createInProcessHandler({
 		routes,

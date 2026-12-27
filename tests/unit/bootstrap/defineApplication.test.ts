@@ -218,8 +218,11 @@ test('the throttles of a definition are checked, frozen and name the throttles o
 	});
 
 	expect(() =>
-		defineApplication({ name: 'shop', throttles: { login: { maxAttempts: 1, decaySeconds: 1 } } }),
-	).toThrow('The "login" throttle is built in and cannot be redefined.');
+		defineApplication({
+			name: 'shop',
+			throttles: { register: { maxAttempts: 1, decaySeconds: 1 } },
+		}),
+	).toThrow('The "register" throttle is built in and cannot be redefined.');
 
 	const limit = { maxAttempts: 1, decaySeconds: 1 };
 

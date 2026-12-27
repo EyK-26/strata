@@ -3,10 +3,10 @@ import { expect, test } from 'bun:test';
 import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowserRoutes';
 import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 import { createHttpKernel } from '../../../src/bootstrap/httpKernel';
-import { compileRouteMap } from '../../../src/bootstrap/routeCompiler';
 import { getRouteInventory } from '../../../src/bootstrap/routePlan';
 import { createInProcessHandler } from '../../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../../src/core/contracts/container';
+import { compileMap } from '../../helpers/compileRoutes';
 import { runtimeSettings } from '../../helpers/runtimeSettings';
 import { createMockDependencies } from '../testHelpers';
 
@@ -30,7 +30,7 @@ test.each(routes)('%s %s is under the request limit', async (method, path) => {
 		}),
 	);
 
-	const app = compileRouteMap(
+	const app = compileMap(
 		accountBrowserRoutes(
 			kernel,
 			{ flash: {}, config: {} } as never,

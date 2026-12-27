@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { Server } from 'bun';
 
 import type { ProviderScope, TransportDefinition } from '#core/contracts/application';
-import type { AppRouteDeclarations } from '#core/contracts/di';
 import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import type { JsonErrorRenderer } from '#core/http/requestMetaContext';
 import {
@@ -20,7 +19,7 @@ import { createHealthRoutes, HEALTH_PROBES_TOKEN } from '../health';
 import { createHttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
-import { composeRouteMaps } from '../routeCompiler';
+import { compileRoutes, type RouteSource } from '../routeCompiler';
 import { recordRouteContract } from '../routeContract';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
 import { webServerResource } from '../web/server';
@@ -39,7 +38,12 @@ interface HttpAssemblyOptions {
 	renderJsonError?: JsonErrorRenderer;
 	serverOptions: BootstrapOptions['server'];
 	createMetrics?: () => MetricsRuntime;
-	buildRoutes: (dependencies: AppDependencies) => AppRouteDeclarations;
+	buildRoutes: (
+		dependencies: AppDependencies,
+		kernel: ReturnType<typeof createHttpKernel>,
+	) => readonly RouteSource[];
+	/** Refuses a compiled map the application's definition does not allow. */
+	assertRoutes?: (routes: AppRouteMap) => void;
 }
 
 function probeResponse(description: string, value: string, json = false): OpenApiResponse {
@@ -78,26 +82,33 @@ const probeContracts: Readonly<Record<string, OpenApiOperation>> = {
 
 function documentRoutes(
 	kernel: ReturnType<typeof createHttpKernel>,
+	name: string,
 	routes: object,
 	contracts: Readonly<Record<string, OpenApiOperation>>,
-) {
-	return Object.fromEntries(
-		Object.entries(routes).map(([path, handler]) => {
-			const route = kernel.document(handler);
+): RouteSource {
+	return {
+		name,
+		routes: Object.fromEntries(
+			Object.entries(routes).map(([path, handler]) => {
+				const route = kernel.document(handler);
 
-			recordRouteContract(route, false, undefined, contracts[path], handler, false);
+				recordRouteContract(route, false, undefined, contracts[path], false);
 
-			return [path, route];
-		}),
-	);
+				return [path, route];
+			}),
+		),
+	};
 }
 
 /** The scripts of the pages that hydrate. */
 function pageAssetRoutes(
 	kernel: ReturnType<typeof createHttpKernel>,
 	asset: (request: Request) => Response,
-): AppRouteDeclarations {
-	return { '/_strata/pages/:file': { GET: kernel.document(asset) } };
+): RouteSource {
+	return {
+		name: 'page scripts',
+		routes: { '/_strata/pages/:file': { GET: kernel.document(asset) } },
+	};
 }
 
 /** Assemble handlers during provider boot. Acquire the listener only in HTTP mode. */
@@ -112,6 +123,7 @@ export function createHttpAssembly({
 	serverOptions,
 	createMetrics,
 	buildRoutes,
+	assertRoutes,
 }: HttpAssemblyOptions) {
 	let kernel!: ReturnType<typeof createHttpKernel>;
 
@@ -143,9 +155,10 @@ export function createHttpAssembly({
 
 		const metricsToken = env.METRICS_TOKEN;
 
-		routes = composeRouteMaps(
+		const compiled = compileRoutes([
 			documentRoutes(
 				kernel,
+				'health probes',
 				createHealthRoutes(dependencies, {
 					pingOnHealth: true,
 					healthFormat: 'text',
@@ -153,7 +166,7 @@ export function createHttpAssembly({
 				}),
 				probeContracts,
 			),
-			buildRoutes(dependencies),
+			...buildRoutes(dependencies, kernel),
 			...(dependencies.container.has(PAGE_ASSETS_TOKEN)
 				? [pageAssetRoutes(kernel, dependencies.container.resolve(PAGE_ASSETS_TOKEN))]
 				: []),
@@ -161,6 +174,7 @@ export function createHttpAssembly({
 				? [
 						documentRoutes(
 							kernel,
+							'metrics',
 							createMetricsRoutes({
 								...metrics.options,
 								registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
@@ -191,7 +205,10 @@ export function createHttpAssembly({
 						),
 					]
 				: []),
-		);
+		]);
+
+		assertRoutes?.(compiled);
+		routes = compiled;
 	}
 
 	const transport: TransportDefinition = {

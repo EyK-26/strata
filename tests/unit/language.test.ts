@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { createCsrfLifecycle } from '#core/http/csrfMiddleware';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { FRAMEWORK_TEXTS } from '#core/language/catalogue';
 import {
@@ -19,6 +18,7 @@ import {
 } from '#core/language/language';
 import { type Language, matchLanguage, translate } from '#core/language/translate';
 
+import { csrfResponses } from '../helpers/csrf';
 import { expectMarked, markedLanguage, useMarkedLanguage } from '../helpers/markedLanguage';
 
 const german: Language = {
@@ -204,7 +204,7 @@ describe('the language in force', () => {
 
 	test('metadata rebuilt for another request keeps the language', async () => {
 		install();
-		const lifecycle = createCsrfLifecycle({});
+		const lifecycle = csrfResponses({});
 
 		const reply = await runWithRequestMeta(
 			{ ipAddress: null, userAgent: null, request, language: german },

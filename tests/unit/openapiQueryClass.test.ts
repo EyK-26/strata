@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { type Context, defineRoutes, get, resource } from '#bootstrap/routes';
@@ -12,6 +11,7 @@ import { renderTypeScriptSdk } from '#core/openapi/sdk';
 import { rule } from '#core/validation/rules';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -45,7 +45,7 @@ test('a query class is documented as the query parameters of its route and SDK m
 		tokenCan: () => true,
 	});
 
-	const app = buildModuleRoutes(createMockDependencies(container), {
+	const app = moduleRoutes(createMockDependencies(container), {
 		modules: [
 			{
 				name: 'application',
@@ -98,7 +98,7 @@ test('a query parameter the route documents itself replaces the one of its query
 		schema: { type: 'string' },
 	} as const;
 
-	const app = buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+	const app = moduleRoutes(createMockDependencies(new ServiceContainer()), {
 		modules: [
 			{
 				name: 'application',

@@ -1,7 +1,6 @@
 /** `redirect(path, { flash })`: the next page shows the message once. */
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { defineRoutes, get, post, redirect, view } from '#bootstrap/routes';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import { absentAuth } from '#core/auth/authOutcome';
@@ -12,6 +11,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -60,7 +60,7 @@ function application() {
 	);
 
 	const handle = createInProcessHandler({
-		routes: buildModuleRoutes(dependencies, {
+		routes: moduleRoutes(dependencies, {
 			surfaces: ['api', 'web'],
 			modules: [{ name: 'application', routes: api, webRoutes: web }],
 		}),

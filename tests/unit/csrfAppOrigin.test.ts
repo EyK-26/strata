@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import { passkeyOrigin } from '#bootstrap/auth/passkeyOrigin';
 import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
 import { resolveHttpResponseSettings } from '#bootstrap/httpResponseComposition';
-import { createCsrfMiddleware } from '#core/http/csrfMiddleware';
 import { createCsrfSourceCheck } from '#core/http/csrfOriginPolicy';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfToken } from '#core/http/csrfToken';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
@@ -11,6 +10,7 @@ import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { csrfProtection } from '../helpers/csrf';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
@@ -21,7 +21,7 @@ const token = csrfTokenOptionsFromEnvironment({
 });
 
 /** A form POST behind TLS offload: the server sees http, the browser sends its https origin. */
-async function submit(options: Parameters<typeof createCsrfMiddleware>[0], origin?: string) {
+async function submit(options: Parameters<typeof csrfProtection>[0], origin?: string) {
 	const issued = resolveCsrfToken(new Request('http://app.example.test/form'), token);
 
 	const cookie = issued.cookie?.split(';')[0] ?? '';
@@ -33,10 +33,7 @@ async function submit(options: Parameters<typeof createCsrfMiddleware>[0], origi
 	});
 
 	try {
-		return await createCsrfMiddleware({ token, ...options })(
-			request,
-			async () => new Response('ok'),
-		);
+		return await csrfProtection({ token, ...options })(request, async () => new Response('ok'));
 	} catch (error) {
 		return error instanceof Error ? error.message : 'unexpected';
 	}
@@ -58,7 +55,7 @@ test('an app origin is accepted alongside the request origin, never instead of a
 	expect(await submit({ appOrigin, targetOrigin: 'https://other.example.test' }, appOrigin)).toBe(
 		'Unrecognized request host.',
 	);
-	expect(() => createCsrfMiddleware({ token, appOrigin: 'https://app.example.test/path' })).toThrow(
+	expect(() => csrfProtection({ token, appOrigin: 'https://app.example.test/path' })).toThrow(
 		'CSRF targetOrigin must be a single HTTP(S) origin',
 	);
 });

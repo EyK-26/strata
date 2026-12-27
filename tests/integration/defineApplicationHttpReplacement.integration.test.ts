@@ -16,7 +16,6 @@ import {
 	buildApplicationRoutes,
 	composeDefinition,
 } from '../../src/bootstrap/application/compose';
-import { composeRouteMaps } from '../../src/bootstrap/routeCompiler';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 const assetContents = 'Native static fixture: Žluťoučký kůň.\n';
@@ -102,8 +101,10 @@ async function fixture(
 					},
 				],
 			},
-			routes: (dependencies, modules, options) =>
-				composeRouteMaps(raw, buildApplicationRoutes(dependencies, modules, options)),
+			routes: (dependencies, modules, options) => [
+				{ name: 'raw routes', routes: raw },
+				...buildApplicationRoutes(dependencies, modules, options),
+			],
 		});
 
 		try {

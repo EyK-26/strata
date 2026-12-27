@@ -9,7 +9,6 @@ import {
 	concealableRefusal,
 	NotFoundError,
 	PreconditionFailedError,
-	ValidationError,
 } from '../errors/http';
 
 import {
@@ -19,7 +18,6 @@ import {
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
 } from './etag';
-import { currentRequestMeta } from './requestMetaContext';
 import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
@@ -109,15 +107,12 @@ function enforceWritePrecondition(
 	return hasCondition;
 }
 
-function modelId(value: string, field: string): number {
+/** A value that is no record id names no record. */
+function modelId(value: string): number {
 	try {
-		return parsePositiveIntParam(value, field);
-	} catch (error) {
-		if (error instanceof ValidationError && currentRequestMeta().errorFormat === 'web') {
-			throw new NotFoundError();
-		}
-
-		throw error;
+		return parsePositiveIntParam(value);
+	} catch {
+		throw new NotFoundError();
 	}
 }
 
@@ -181,8 +176,7 @@ function securedBindRouteModel<
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
 	return bindResolvedModel<RouteRequest<TParams>, TModel>(
-		(request, database) =>
-			resolver(modelId(String(request.params[param]), String(param)), request, database),
+		(request, database) => resolver(modelId(String(request.params[param])), request, database),
 		authorization,
 		handler,
 		ports,

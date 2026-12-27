@@ -65,7 +65,7 @@ async function withCommandFixture(
 				frontend: 'api',
 				tenancy: 'rls',
 
-				routes: () => ({}),
+				routes: () => [],
 				async migrate() {
 					throw new Error('Fixture schema is prepared explicitly.');
 				},

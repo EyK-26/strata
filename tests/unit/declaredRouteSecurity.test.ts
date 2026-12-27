@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
@@ -16,6 +15,7 @@ import { generateOpenApiSpec } from '#core/openapi/generator';
 import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -66,7 +66,7 @@ const rules = {
 	admin: { admin: true },
 	signed: { signed: true },
 	confirm: { auth: 'required', passwordConfirm: true },
-	login: { throttle: 'login' },
+	register: { throttle: 'register' },
 	named: { throttle: 'reports' },
 	policy: { auth: 'required', policy: { resource: 'tasks', action: 'viewAny' } },
 	limited: { middleware: [audit] as Middleware[], request: { maxBodyBytes: 2048 } },
@@ -84,7 +84,7 @@ const declared = defineRoutes({
 	admin: get('/admin', reply, rules.admin),
 	signed: get('/signed', reply, rules.signed),
 	confirm: post('/confirm', reply, rules.confirm),
-	login: post('/login', reply, rules.login),
+	register: post('/register', reply, rules.register),
 	named: get('/named', reply, rules.named),
 	policy: get('/policy', reply, rules.policy),
 	limited: match(['PUT', 'PATCH'], '/limited', reply, rules.limited),
@@ -176,7 +176,7 @@ function security(inventory: readonly RegisteredRoute[]) {
 }
 
 test('declared API routes compile to these labels and options', () => {
-	const compiled = buildModuleRoutes(dependencies(), {
+	const compiled = moduleRoutes(dependencies(), {
 		modules: [{ name: 'application', routes: declared }],
 	});
 
@@ -198,7 +198,6 @@ test('declared API routes compile to these labels and options', () => {
 			'HEAD /api/v1/identityToken: global api csrf token:identity authenticated throttle:api +bearer',
 			'PUT /api/v1/limited: global api csrf throttle:api',
 			'PATCH /api/v1/limited: global api csrf throttle:api',
-			'POST /api/v1/login: global api csrf login',
 			'GET /api/v1/named: global api csrf throttle:reports',
 			'HEAD /api/v1/named: global api csrf throttle:reports',
 			'GET /api/v1/open: global api csrf throttle:api',
@@ -207,6 +206,7 @@ test('declared API routes compile to these labels and options', () => {
 			'HEAD /api/v1/policy: global api csrf token:denied authenticated policy:tasks.viewAny throttle:api',
 			'GET /api/v1/records/:id: global api csrf token:denied throttle:api {parameter=id action=view etagEnabled=true conceal=true}',
 			'HEAD /api/v1/records/:id: global api csrf token:denied throttle:api {parameter=id action=view etagEnabled=true conceal=true}',
+			'POST /api/v1/register: global api csrf register',
 			'GET /api/v1/required: global api csrf token:denied authenticated throttle:api',
 			'HEAD /api/v1/required: global api csrf token:denied authenticated throttle:api',
 			'GET /api/v1/signed: global api csrf signed throttle:api',
@@ -235,11 +235,11 @@ test('declared API routes compile to these labels and options', () => {
 			'get /api/v1/identityToken: security=bearerAuth tokens=identity',
 			'put /api/v1/limited: security=csrfCookieDevelopment+csrfHeader|csrfCookieProduction+csrfHeader',
 			'patch /api/v1/limited: security=csrfCookieDevelopment+csrfHeader|csrfCookieProduction+csrfHeader',
-			'post /api/v1/login: security=csrfCookieDevelopment+csrfHeader|csrfCookieProduction+csrfHeader',
 			'get /api/v1/named:',
 			'get /api/v1/open:',
 			'get /api/v1/policy: tokens=denied',
 			'get /api/v1/records/{id}: tokens=denied',
+			'post /api/v1/register: security=csrfCookieDevelopment+csrfHeader|csrfCookieProduction+csrfHeader',
 			'get /api/v1/required: tokens=denied',
 			'get /api/v1/signed: security=signedUrlAuth',
 			'get /api/v1/tasks: security=bearerAuth tokens=tasks:list',
@@ -255,7 +255,7 @@ test('declared API routes compile to these labels and options', () => {
 });
 
 test('declared web routes compile to these labels and options', () => {
-	const compiled = buildModuleRoutes(dependencies(), {
+	const compiled = moduleRoutes(dependencies(), {
 		surfaces: ['web'],
 		modules: [{ name: 'application', webRoutes: webDeclared }],
 	});
@@ -306,7 +306,7 @@ test('group rules reach every resource action as if written on each', () => {
 		),
 	});
 
-	const compiled = buildModuleRoutes(dependencies(), {
+	const compiled = moduleRoutes(dependencies(), {
 		modules: [{ name: 'application', routes }],
 	});
 
@@ -332,7 +332,7 @@ test('a group ability keeps the token abilities of a resource', () => {
 	});
 
 	const inventory = getRouteInventory(
-		buildModuleRoutes(dependencies(), { modules: [{ name: 'application', routes }] }),
+		moduleRoutes(dependencies(), { modules: [{ name: 'application', routes }] }),
 	);
 
 	for (const [method, ability] of [
@@ -425,8 +425,8 @@ const resourcePlacements = (action: object) => ({
 const labelsOf = (surface: 'api' | 'web', routes: ReturnType<typeof defineRoutes>) => {
 	const built =
 		surface === 'api'
-			? buildModuleRoutes(dependencies(), { modules: [{ name: 'application', routes }] })
-			: buildModuleRoutes(dependencies(), {
+			? moduleRoutes(dependencies(), { modules: [{ name: 'application', routes }] })
+			: moduleRoutes(dependencies(), {
 					surfaces: ['web'],
 					modules: [{ name: 'application', webRoutes: routes }],
 				});
@@ -530,8 +530,8 @@ describe.each(['api', 'web'] as const)('access rules on the %s surface', (surfac
 		for (const routes of trees) {
 			const built =
 				surface === 'api'
-					? buildModuleRoutes(dependencies(), { modules: [{ name: 'application', routes }] })
-					: buildModuleRoutes(dependencies(), {
+					? moduleRoutes(dependencies(), { modules: [{ name: 'application', routes }] })
+					: moduleRoutes(dependencies(), {
 							surfaces: ['web'],
 							modules: [{ name: 'application', webRoutes: routes }],
 						});
@@ -555,7 +555,7 @@ test.each<[string, Access, object]>([
 	['admin', { admin: true }, { admin: false }],
 	['signed', { signed: true }, { signed: ['id'] }],
 	['passwordConfirm', { passwordConfirm: true }, { passwordConfirm: false }],
-	['throttle', { throttle: 'login' }, { throttle: 'reports' }],
+	['throttle', { throttle: 'register' }, { throttle: 'reports' }],
 	['request', { request: { maxBodyBytes: 1 } }, { request: { maxBodyBytes: 2 } }],
 ])('a route cannot replace the %s of its group', (key, outer, own) => {
 	const message =
@@ -594,7 +594,7 @@ test('an extra route keeps its derived token ability, and an ability is added to
 
 test('a signed list naming a parameter its route does not have is refused at boot', () => {
 	const built = (signed: string[]) => () =>
-		buildModuleRoutes(dependencies(), {
+		moduleRoutes(dependencies(), {
 			modules: [
 				{
 					name: 'application',

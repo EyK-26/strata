@@ -5,8 +5,8 @@ import {
 } from '#core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
 import { createCorsResponseHeaders, resolveCorsConfig } from '#core/http/corsMiddleware';
-import { createCsrfMiddleware, createCsrfResponsePolicy } from '#core/http/csrfMiddleware';
 import { createCsrfSourceCheck, type CsrfSourceOrigins } from '#core/http/csrfOriginPolicy';
+import { createCsrfCheck, createCsrfResponsePolicy } from '#core/http/csrfProtection';
 import type { FormRequestOptions } from '#core/http/formState';
 import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
 import type { Middleware } from '#core/http/middleware';
@@ -123,8 +123,6 @@ function resolveHttpResponseSettings(
 		exempt: false,
 	};
 
-	const configuredCsrfMiddleware = createCsrfMiddleware(csrf);
-
 	return {
 		renderError: http?.extensions?.renderError,
 		production: http?.production ?? true,
@@ -133,8 +131,8 @@ function resolveHttpResponseSettings(
 		etagEnabled,
 		responsePolicy,
 		forms: formOptions(http?.flash, csrf),
-		configuredCsrfMiddleware,
-		exemptCsrfMiddleware: createCsrfMiddleware({ ...csrf, exempt: true }),
+		csrfCheck: createCsrfCheck(csrf),
+		exemptCsrfCheck: createCsrfCheck({ ...csrf, exempt: true }),
 		csrfResponse: createCsrfResponsePolicy(csrf),
 	};
 }

@@ -135,7 +135,7 @@ test.each(['none', 'rls'] as const)(
 						billing,
 						webhooks: true,
 						ensureDatabase: async () => {},
-						routes: () => ({}),
+						routes: () => [],
 						auth: defineAuth({
 							model: users(rls),
 							guards: ['api'],

@@ -49,8 +49,7 @@ const routes = {
 		GET: ownedHttpRoute(
 			async () => new Response('unused'),
 			async () => new Response(language()),
-			undefined,
-			[],
+			true,
 		),
 	},
 };

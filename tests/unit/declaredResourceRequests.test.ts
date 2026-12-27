@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import type { RecordPolicyContext } from '#bootstrap/persistenceContracts';
 import { getRouteInventory } from '#bootstrap/routePlan';
@@ -18,6 +17,7 @@ import { rule } from '#core/validation/rules';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 import { createMockDependencies } from './testHelpers';
@@ -232,7 +232,7 @@ test('declared resources share authorization, query and controller scope across 
 				}
 			}
 
-			const app = buildModuleRoutes(dependencies, {
+			const app = moduleRoutes(dependencies, {
 				modules: [
 					{
 						name: 'application',
@@ -349,7 +349,7 @@ test('declared resources share authorization, query and controller scope across 
 			expect((await request('/api/v1/by-slug/hidden', 1)).status).toBe(404);
 			expect((await request('/api/v1/by-slug/absent', 1)).status).toBe(404);
 			expect((await request('/api/v1/tasks/99', 1)).status).toBe(404);
-			expect((await request('/api/v1/tasks/invalid', 1)).status).toBe(422);
+			expect((await request('/api/v1/tasks/invalid', 1)).status).toBe(404);
 			expect((await request('/api/v1/tasks/1', 1, { method: 'DELETE' })).status).toBe(403);
 			const json = { 'content-type': 'application/json' };
 

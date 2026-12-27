@@ -12,10 +12,6 @@ import {
 	readPendingMfaCookie,
 } from '#core/auth/pendingMfaCookie';
 import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
-import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 	resolveCsrfTokenForRequest,
@@ -31,6 +27,7 @@ import {
 } from '#core/security/oauthState';
 
 import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const cookieRequest = (header: string) =>
@@ -157,14 +154,14 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			verifyCsrfToken(csrfRequest(issuedOne.token, csrfTwo.cookieName), issuedOne.token, csrfTwo),
 			false,
 		);
-		const middlewareOne = createCsrfMiddleware({
-			...csrfMiddlewareOptionsFromEnvironment(process.env),
+		const middlewareOne = csrfProtection({
+			...csrfOptionsFromEnvironment(process.env),
 			token: csrfOne,
 			allowDevelopmentHeaders: true,
 		});
 
-		const middlewareTwo = createCsrfMiddleware({
-			...csrfMiddlewareOptionsFromEnvironment(process.env),
+		const middlewareTwo = csrfProtection({
+			...csrfOptionsFromEnvironment(process.env),
 			token: csrfTwo,
 			allowDevelopmentHeaders: false,
 		});

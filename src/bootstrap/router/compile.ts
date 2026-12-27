@@ -546,7 +546,6 @@ function source(compile: CompileOptions, name: string, path: string, value: unkn
 	return {
 		name: `${describeSource(compile.module)} (${name})`,
 		routes: { [path]: value },
-		middleware: ['global', compile.surface],
 	};
 }
 

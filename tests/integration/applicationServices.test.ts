@@ -217,7 +217,7 @@ function definition(root: string): AppDefinition<ApplicationAuthServices> {
 		auth: { create: () => auth, token: createServiceToken('fixture.auth.services') },
 
 		async migrate() {},
-		routes: () => ({}),
+		routes: () => [],
 		tenancy: 'none',
 		frontend: 'api',
 	};

@@ -27,31 +27,39 @@ describe('web routes on the HTTP kernel', () => {
 		);
 	}
 
-	test('web registration route swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
+	test('a browser the registration limit refuses is shown the throttle page, a JSON client is not', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
+		const previousLimit = process.env.REGISTER_RATE_LIMIT_PER_WINDOW;
+
 		process.env.FRONTEND_MODE = 'react';
+		process.env.REGISTER_RATE_LIMIT_PER_WINDOW = '1';
 
 		try {
-			const handler = kernel().route(async () => new Response('json-slow', { status: 429 }), {
+			const handler = kernel().route(async () => new Response('registered'), {
 				surface: 'web',
 				throttle: 'register',
+				identity: true,
 				onThrottled: async () => new Response('html-slow', { status: 429 }),
 			});
 
-			const html = await handler(new Request('http://example.test/register'));
+			const get = (accept: string) =>
+				handler(new Request('http://example.test/register', { headers: { accept } }));
+
+			expect(await (await get('text/html')).text()).toBe('registered');
+
+			const html = await get('text/html');
 
 			expect(html.status).toBe(429);
 			expect(await html.text()).toBe('html-slow');
 
-			const json = await handler(
-				new Request('http://example.test/register', { headers: { accept: 'application/json' } }),
-			);
+			const json = await get('application/json');
 
 			expect(json.status).toBe(429);
-			expect(await json.text()).toBe('json-slow');
+			expect(await json.json()).toMatchObject({ error: 'Too many requests.' });
 		} finally {
 			restoreEnvVar('FRONTEND_MODE', previous);
+			restoreEnvVar('REGISTER_RATE_LIMIT_PER_WINDOW', previousLimit);
 		}
 	});
 
@@ -64,6 +72,7 @@ describe('web routes on the HTTP kernel', () => {
 			const handler = kernel().route(async () => new Response('registered'), {
 				surface: 'web',
 				throttle: 'register',
+				identity: true,
 				onThrottled: async () => new Response('html-slow', { status: 429 }),
 			});
 

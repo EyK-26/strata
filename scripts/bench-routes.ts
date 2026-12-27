@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { createWebServer } from '#bootstrap/web/server';
 
-import { compileRouteMap, composeRouteMaps } from '../src/bootstrap/routeCompiler';
+import { compileRoutes } from '../src/bootstrap/routeCompiler';
 
 // Exercise transport registration as well as the framework compiler. Timing only
 // the declarations misses the cost of handing every callback to the native router.
@@ -15,10 +15,10 @@ async function measure(size: number) {
 
 	const start = performance.now();
 
-	const routes = composeRouteMaps(
-		{ name: 'bench', routes: compileRouteMap(declarations) },
+	const routes = compileRoutes([
+		{ name: 'bench', routes: declarations },
 		{ name: 'health', routes: { '/health': get } },
-	);
+	]);
 
 	const compiled = performance.now();
 

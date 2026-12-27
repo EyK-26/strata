@@ -48,7 +48,7 @@ async function withPages(write: Record<string, string>, run: (build: () => unkno
 			await writeFile(join(directory, `${name}.tsx`), contents);
 		}
 
-		run(() => buildAccountRoutes(stub, stub, features, { frontend: 'react', root }));
+		run(() => buildAccountRoutes(stub, stub, stub, features, { frontend: 'react', root }));
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -67,7 +67,7 @@ test('workspaces need the pages of their invitations and members too', async () 
 		const rls = { ...features, rls: true };
 
 		expect(() =>
-			buildAccountRoutes(stub, stub, rls, { frontend: 'react', root: '/nowhere' }),
+			buildAccountRoutes(stub, stub, stub, rls, { frontend: 'react', root: '/nowhere' }),
 		).toThrow('resources/js/pages/auth/invitation.tsx, resources/js/pages/auth/members.tsx');
 	});
 });

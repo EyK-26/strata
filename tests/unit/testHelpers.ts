@@ -16,7 +16,6 @@ import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
-import { csrfMiddlewareOptionsFromEnvironment } from '#core/http/csrfMiddleware';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
@@ -26,6 +25,7 @@ import { createStorageDriver, StorageManager } from '#core/storage/storage';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import type { ServiceContainer } from '../../src/core/contracts/container';
+import { csrfOptionsFromEnvironment } from '../helpers/csrf';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const defaultTestTenant = {
@@ -174,7 +174,7 @@ function createMockDependencies(
 			cookies: cookieJarOptionsFromEnvironment(environment),
 			...(passwordSecret ? { flash: flashSessionOptionsFromEnvironment(environment) } : {}),
 			...(secret(['SESSION_SECRET', 'CSRF_SECRET'], 'csrf-secret')
-				? { csrf: csrfMiddlewareOptionsFromEnvironment(environment) }
+				? { csrf: csrfOptionsFromEnvironment(environment) }
 				: {}),
 			...(signatureSecret ? { signatureSecret } : {}),
 			...(passwordSecret

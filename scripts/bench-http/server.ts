@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { APPLICATION_SETTINGS } from '#bootstrap/config';
+import { createHttpKernel } from '#bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { compileRoutes } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
 import { CacheRepository } from '#core/cache/repository';
@@ -96,19 +98,22 @@ const server = createWebServer({
 	native: { hostname: '127.0.0.1' },
 	logger,
 	env: { APP_ENV: 'production', FRONTEND_MODE: 'api', APP_URL: 'https://bench.example' },
-	routes: buildModuleRoutes(dependencies, {
-		modules: [
-			{
-				name: 'application',
-				routes: defineRoutes({
-					hello: get('/business', hello),
-					item: get('/business/:id', ({ params }) => Response.json({ id: params.id })),
-					// Anonymous validation workload only. No user or session state is changed.
-					echo: post('/echo', ({ request }) => echo(request), { csrf: 'exempt' }),
-				}),
-			},
-		],
-	}),
+	routes: compileRoutes(
+		buildModuleRoutes(dependencies, {
+			kernel: createHttpKernel(dependencies),
+			modules: [
+				{
+					name: 'application',
+					routes: defineRoutes({
+						hello: get('/business', hello),
+						item: get('/business/:id', ({ params }) => Response.json({ id: params.id })),
+						// Anonymous validation workload only. No user or session state is changed.
+						echo: post('/echo', ({ request }) => echo(request), { csrf: 'exempt' }),
+					}),
+				},
+			],
+		}),
+	),
 });
 
 console.log(server.port);

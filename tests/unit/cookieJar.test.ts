@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { defineRoutes, get, post, redirect } from '#bootstrap/routes';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import { ValidationError } from '#core/errors/http';
@@ -9,6 +8,7 @@ import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/ht
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -233,7 +233,7 @@ describe('cookies of a handler', () => {
 
 	const handler = () =>
 		createInProcessHandler({
-			routes: buildModuleRoutes(pages(), {
+			routes: moduleRoutes(pages(), {
 				surfaces: ['web'],
 				modules: [{ name: 'application', webRoutes: routes() }],
 			}),
@@ -279,7 +279,7 @@ describe('cookies of a handler', () => {
 	test('are dropped when the handler throws', async () => {
 		const handle = createInProcessHandler({
 			environment: {},
-			routes: buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+			routes: moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				surfaces: ['api'],
 				modules: [
 					{
@@ -305,7 +305,7 @@ describe('cookies of a handler', () => {
 	test('need the application’s cookie configuration', async () => {
 		const handle = createInProcessHandler({
 			environment: {},
-			routes: buildModuleRoutes(
+			routes: moduleRoutes(
 				createMockDependencies(new ServiceContainer(), undefined, undefined, undefined, {
 					cookies: undefined,
 				}),
@@ -329,7 +329,7 @@ describe('cookies of a handler', () => {
 	test('are not offered to a cached route', async () => {
 		const handle = createInProcessHandler({
 			environment: {},
-			routes: buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+			routes: moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				surfaces: ['api'],
 				modules: [
 					{

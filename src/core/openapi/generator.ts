@@ -341,19 +341,10 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 	if (
 		middleware.some(
 			(label) =>
-				label === 'login' ||
-				label === 'register' ||
-				(label.startsWith('throttle:') && label !== 'throttle:api'),
+				label === 'register' || (label.startsWith('throttle:') && label !== 'throttle:api'),
 		)
 	) {
 		responses['429'] = { description: 'Too many requests' };
-	}
-
-	if (route.model) {
-		responses['422'] = {
-			description: 'Request validation failed',
-			content: ERROR_CONTENT,
-		};
 	}
 
 	const model = route.model;

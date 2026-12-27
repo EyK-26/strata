@@ -20,6 +20,7 @@ import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accoun
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { declared } from '../helpers/compileRoutes';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -80,11 +81,12 @@ test(
 						publicTenancy: {
 							resolveTenantId: async (host) => hosts.get(host) ?? null,
 						},
-						routes: (dependencies) => ({
-							'/workspace': createHttpKernel(dependencies).route(
-								async (_request, { established }) => Response.json(established.tenant),
-							),
-						}),
+						routes: (dependencies) =>
+							declared({
+								'/workspace': createHttpKernel(dependencies).route(
+									async (_request, { established }) => Response.json(established.tenant),
+								),
+							}),
 						auth: {
 							token: createServiceToken<ApplicationAuthServices>('operations.readiness.auth'),
 							create: (options) =>

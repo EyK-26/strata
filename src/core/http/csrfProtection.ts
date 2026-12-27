@@ -1,6 +1,9 @@
-import { currentAuthUser, currentCredentialSource } from '../auth/authContext';
+import {
+	type CredentialSource,
+	currentAuthUser,
+	currentCredentialSource,
+} from '../auth/authContext';
 import { ForbiddenError } from '../errors/http';
-import { envFlagEnabled } from '../runtime/appEnv';
 
 import {
 	createCsrfOriginPolicy,
@@ -11,13 +14,11 @@ import {
 	CSRF_MISMATCH_CODE,
 	csrfCookieName,
 	type CsrfTokenOptions,
-	csrfTokenOptionsFromEnvironment,
 	readSubmittedCsrfTokenFromBody,
 	resolveCsrfToken,
 	verifyCsrfToken,
 } from './csrfToken';
-import type { Middleware } from './middleware';
-import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
+import { currentRequestMeta } from './requestMetaContext';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -34,34 +35,21 @@ interface CsrfOptions {
 	readonly exempt?: boolean;
 }
 
-function appendSetCookie(response: Response, cookie: string): Response {
-	const headers = new Headers(response.headers);
-
-	headers.append('set-cookie', cookie);
-
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
+/** Who the request was established as, which decides whether it needs a token at all. */
+interface CsrfCaller {
+	readonly user: unknown;
+	readonly credentialSource: CredentialSource | null;
 }
 
-export function csrfMiddlewareOptionsFromEnvironment(
-	env: Readonly<Record<string, string | undefined>>,
-): CsrfOptions {
-	return Object.freeze({
-		token: csrfTokenOptionsFromEnvironment(env),
-		allowDevelopmentHeaders: envFlagEnabled(env.AUTH_DEV_HEADERS),
-	});
-}
-
-function bypassCredentials(production: boolean, allowDevelopmentHeaders: boolean): boolean {
-	const source = currentCredentialSource();
-
+function bypassCredentials(
+	{ user, credentialSource: source }: CsrfCaller,
+	production: boolean,
+	allowDevelopmentHeaders: boolean,
+): boolean {
 	return (
 		source === 'bearer' ||
 		source === 'basic' ||
-		(source === 'guest' && currentAuthUser() !== null && allowDevelopmentHeaders && !production)
+		(source === 'guest' && user !== null && allowDevelopmentHeaders && !production)
 	);
 }
 
@@ -94,7 +82,11 @@ function createCsrfResponsePolicy(options: CsrfOptions) {
 			if (!resolved) {
 				const issued = resolveCsrfToken(request, token);
 
-				resolved = bypassCredentials(token.production, allowDevelopmentHeaders)
+				resolved = bypassCredentials(
+					{ user: currentAuthUser(), credentialSource: currentCredentialSource() },
+					token.production,
+					allowDevelopmentHeaders,
+				)
 					? { token: issued.token }
 					: issued;
 			}
@@ -125,49 +117,11 @@ function createCsrfResponsePolicy(options: CsrfOptions) {
 	};
 }
 
-/** Standalone middleware owns the cookie when no outer response policy does. */
-function createCsrfLifecycle(options: CsrfOptions): Middleware {
-	const prepare = createCsrfResponsePolicy(options);
-
-	return async (request, next) => {
-		const meta = currentRequestMeta();
-
-		if (meta.request === request && meta.resolveCsrfToken) {
-			return next();
-		}
-
-		const state = prepare(request);
-
-		if (!state) {
-			return next();
-		}
-
-		const scopedMeta =
-			meta.request === request
-				? meta
-				: {
-						ipAddress: null,
-						userAgent: request.headers.get('user-agent'),
-						errorFormat: meta.errorFormat,
-						language: meta.language,
-						webErrorView: meta.webErrorView,
-						viewsEnabled: meta.viewsEnabled,
-						webErrorsProduction: meta.webErrorsProduction,
-					};
-
-		const response = await runWithRequestMeta(
-			{ ...scopedMeta, request, resolveCsrfToken: state.demand },
-			next,
-		);
-
-		const cookie = state.cookie(response.headers);
-
-		return cookie ? appendSetCookie(response, cookie) : response;
-	};
-}
-
-/** Standalone protection includes lifecycle ownership when no outer lifecycle exists. */
-function createCsrfMiddleware(options: CsrfOptions): Middleware {
+/**
+ * The refusals alone, for a caller that already owns the token and its cookie. A promise: the
+ * request's body is being read for the token. A refused request throws or rejects.
+ */
+function createCsrfCheck(options: CsrfOptions) {
 	const tokenOptions = options.token ? Object.freeze({ ...options.token }) : undefined;
 
 	const capturedToken = () => {
@@ -177,8 +131,6 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 
 		return tokenOptions;
 	};
-
-	const lifecycle = createCsrfLifecycle({ ...options, token: tokenOptions });
 
 	const production = tokenOptions?.production ?? true;
 
@@ -192,7 +144,7 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 
 	const acceptsSource = createCsrfSourceCheck(options);
 
-	const protect: Middleware = async (request, next) => {
+	const verify = async (request: Request): Promise<void> => {
 		const submitted = await readSubmittedCsrfTokenFromBody(request);
 
 		if (!verifyCsrfToken(request, submitted, capturedToken())) {
@@ -202,32 +154,23 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 		if (!acceptsSource(request, request.headers.get('origin'))) {
 			throw new ForbiddenError('Cross-site cookie requests are not allowed.');
 		}
-
-		return lifecycle(request, next);
 	};
 
-	return (request, next) => {
-		try {
-			policy?.assertHost(request);
+	return (request: Request, caller: CsrfCaller): Promise<void> | undefined => {
+		policy?.assertHost(request);
 
-			if (exempt || bypassCredentials(production, allowDevelopmentHeaders)) {
-				return next();
-			}
-
-			// Safe methods still join the CSRF lifecycle, including token demand
-			// and host checks. Only body verification needs the asynchronous step.
-			if (MUTATING_METHODS.has(request.method.toUpperCase())) {
-				return protect(request, next);
-			}
-
-			const meta = currentRequestMeta();
-
-			return meta.request === request && meta.resolveCsrfToken ? next() : lifecycle(request, next);
-		} catch (error) {
-			return Promise.reject(error);
+		// Only a method that writes needs its token verified.
+		if (
+			exempt ||
+			bypassCredentials(caller, production, allowDevelopmentHeaders) ||
+			!MUTATING_METHODS.has(request.method.toUpperCase())
+		) {
+			return;
 		}
+
+		return verify(request);
 	};
 }
 
-export type { CsrfOptions };
-export { createCsrfLifecycle, createCsrfMiddleware, createCsrfResponsePolicy };
+export type { CsrfCaller, CsrfOptions };
+export { createCsrfCheck, createCsrfResponsePolicy };

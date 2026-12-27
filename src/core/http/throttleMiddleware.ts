@@ -3,8 +3,6 @@ import { HttpError } from '../errors/http';
 import { currentTenant, type TenantContext } from '../tenant/tenantContext';
 
 import { readClientIp, throttleAddressIdentity } from './clientIp';
-import type { Middleware } from './middleware';
-import { type RedisThrottleStoreOptions, selectThrottleStore } from './redisThrottleStore';
 import { currentRequestMeta, requestMethod } from './requestMetaContext';
 import { refusalResponse } from './response';
 import { tooManyRequestsResponse } from './throttleResponse';
@@ -80,9 +78,6 @@ async function attemptOrUnavailable(
 	}
 }
 
-/** A throttle over a shared store, or over a Redis store it owns. */
-type ThrottleOptions = ThrottlePolicy & ({ store: ThrottleStore } | RedisThrottleStoreOptions);
-
 /** Refuses a request with a response, or admits it with undefined. */
 type ThrottleAdmission = (request: Request) => Promise<Response | undefined>;
 
@@ -127,8 +122,6 @@ function resolveThrottleIdentity(): string {
 
 	return address === undefined ? 'unknown' : throttleAddressIdentity(address);
 }
-
-type DisposableThrottle = Middleware & { dispose(): void };
 
 async function throttleUnavailableResponse(): Promise<Response> {
 	const message = 'Rate limiting is temporarily unavailable.';
@@ -187,14 +180,19 @@ function assertThrottlePolicy(policy: ThrottlePolicy): void {
 function createThrottleAdmission(
 	store: ThrottleStore,
 	policy: ThrottlePolicy,
-	defaultKeyPrefix = 'throttle',
+	closed?: () => boolean,
 ): ThrottleAdmission {
 	policy = Object.freeze({ ...policy });
 	assertThrottlePolicy(policy);
 
-	const prefix = policy.keyPrefix ?? defaultKeyPrefix;
+	const prefix = policy.keyPrefix ?? 'throttle';
 
 	return async (request) => {
+		// A closed limit counts nothing.
+		if (closed?.()) {
+			return throttleUnavailableResponse();
+		}
+
 		const identity = resolveThrottleIdentity();
 
 		let maxAttempts: number;
@@ -220,7 +218,8 @@ function createThrottleAdmission(
 			return throttleUnavailableResponse();
 		}
 
-		if (decision === 'unavailable') {
+		// A limit closed while the store decided never admits the request.
+		if (decision === 'unavailable' || closed?.()) {
 			return throttleUnavailableResponse();
 		}
 
@@ -324,33 +323,6 @@ function createCredentialAdmission(
 	};
 }
 
-/** Middleware form of an admission; `release` frees what the middleware owns. */
-function admissionMiddleware(admit: ThrottleAdmission, release: () => void): DisposableThrottle {
-	let disposed = false;
-
-	const middleware: Middleware = async (request, next) => {
-		const refused = await admit(request);
-
-		if (refused) {
-			return refused;
-		}
-
-		// A disposal that lands while the decision travels back must never admit the request.
-		if (disposed) {
-			return throttleUnavailableResponse();
-		}
-
-		return await next();
-	};
-
-	return Object.assign(middleware, {
-		dispose() {
-			disposed = true;
-			release();
-		},
-	});
-}
-
 /**
  * An application's own route throttle: attempts per window, counted for each caller
  * (token, user or client address) on each route and method that names it.
@@ -369,9 +341,6 @@ interface ApplicationThrottles {
 	readonly [name: string]: NamedThrottle | { readonly quota: ThrottleQuotaPolicy } | undefined;
 }
 
-/** Credential throttles the framework owns; an application cannot set them. */
-const CREDENTIAL_THROTTLES: ReadonlySet<string> = new Set(['login', 'register']);
-
 const THROTTLE_NAME = /^[a-z][a-z0-9-]{0,47}$/;
 
 /** Untyped callers can pass anything; read a setting without trusting the shape. */
@@ -388,7 +357,7 @@ function validateApiThrottle(setting: unknown): { readonly quota: ThrottleQuotaP
 
 	if (!isQuota(quota) || Object.keys(Object(setting)).length !== 1) {
 		throw new TypeError(
-			'The "api" throttle takes only a quota function; API_RATE_LIMIT sets its base limit.',
+			'The "api" throttle takes only a quota function; RATE_LIMIT_PER_MINUTE sets its base limit.',
 		);
 	}
 
@@ -402,7 +371,8 @@ function validateNamedThrottle(name: string, setting: unknown): NamedThrottle {
 		);
 	}
 
-	if (CREDENTIAL_THROTTLES.has(name)) {
+	// The framework's own limit on registrations.
+	if (name === 'register') {
 		throw new TypeError(`The "${name}" throttle is built in and cannot be redefined.`);
 	}
 
@@ -455,22 +425,8 @@ function routeThrottleKeyPrefix(name: string): string {
 	return `route-throttle:${name}`;
 }
 
-/** A throttle over a shared store (never disposed here) or over a Redis store it owns. */
-function createThrottleMiddleware(options: ThrottleOptions): DisposableThrottle {
-	assertThrottlePolicy(options);
-
-	const { store, owned } = selectThrottleStore(options);
-
-	return admissionMiddleware(createThrottleAdmission(store, options), () => {
-		if (owned) {
-			store.dispose();
-		}
-	});
-}
-
 export type {
 	CredentialAdmission,
-	DisposableThrottle,
 	ApplicationThrottles,
 	ThrottleAdmission,
 	ThrottleAttempt,
@@ -480,12 +436,10 @@ export type {
 	ThrottleStore,
 };
 export {
-	admissionMiddleware,
 	assertThrottlePolicy,
 	attemptOrUnavailable,
 	createCredentialAdmission,
 	createThrottleAdmission,
-	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,
 	routeThrottleKeyPrefix,

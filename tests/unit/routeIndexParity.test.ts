@@ -8,8 +8,8 @@ import type { BunRequest, Server } from 'bun';
 import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
 import { Logger } from '#core/logging/logger';
 
-import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { indexRoutes, UNDECODABLE } from '../../src/bootstrap/web/routeIndex';
+import { compileMap } from '../helpers/compileRoutes';
 
 const hostname = '127.0.0.1';
 
@@ -41,7 +41,7 @@ function declarations(size: number) {
 		]),
 	);
 
-	return compileRouteMap({ ...fixtures, ...fillers });
+	return compileMap({ ...fixtures, ...fillers });
 }
 
 function frameworkServer(

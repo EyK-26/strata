@@ -1,8 +1,8 @@
 import { getRouteInventory } from '#bootstrap/routePlan';
 
-import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
+import { compileMap } from '../helpers/compileRoutes';
 
-const routes = compileRouteMap({ '/example': { GET: () => new Response() } });
+const routes = compileMap({ '/example': { GET: () => new Response() } });
 
 const inventory = getRouteInventory(routes);
 

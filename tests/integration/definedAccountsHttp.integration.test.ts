@@ -14,6 +14,7 @@ import {
 	csrfTokenOptionsFromEnvironment,
 } from '../../src/core/http/csrfToken';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { declared } from '../helpers/compileRoutes';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -106,13 +107,14 @@ test(
 					migrations: { directory: '.' },
 					// SCIM provisions into the second workspace, so its account signs in there.
 					publicTenancy: { resolveTenantId: async () => (selection.registration ? 1 : 2) },
-					routes: (dependencies: Parameters<typeof createHttpKernel>[0]) => ({
-						'/verified-only': {
-							GET: createHttpKernel(dependencies).route(async () => new Response('admitted'), {
-								auth: 'verified',
-							}),
-						},
-					}),
+					routes: (dependencies: Parameters<typeof createHttpKernel>[0]) =>
+						declared({
+							'/verified-only': {
+								GET: createHttpKernel(dependencies).route(async () => new Response('admitted'), {
+									auth: 'verified',
+								}),
+							},
+						}),
 					auth: defineAuth({ model: User, guards: ['session', 'api'], ...selection } as never),
 				} as never);
 

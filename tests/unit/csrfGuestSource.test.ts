@@ -2,11 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { runWithAuthContext } from '#core/auth/authContext';
 import { ForbiddenError } from '#core/errors/http';
-import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
 
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 for (const [mode, flag, user, source, allowed] of [
@@ -33,7 +30,7 @@ for (const [mode, flag, user, source, allowed] of [
 			SESSION_SECRET: 'csrf-guest-source-fixture-secret-32chars',
 		});
 		try {
-			const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+			const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 			const response = () =>
 				runWithAuthContext(user ? { isActive: true, authVersion: 0, id: 42 } : null, source, () =>

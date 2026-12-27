@@ -14,8 +14,8 @@ import { rule } from '#core/validation/rules';
 
 import { APPLICATION_SETTINGS, CORE_POLICY_GATE_TOKEN } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
-import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { compileMap } from '../helpers/compileRoutes';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
@@ -64,7 +64,7 @@ test('an opaque token needs a named route ability or explicit identity admission
 
 	const protectedRoute = routes.route(handler, { auth: 'required' });
 
-	const identityRoute = routes.route(protectedRoute, { token: 'identity' });
+	const identityRoute = routes.route(handler, { auth: 'required', token: 'identity' });
 
 	const request = new Request('http://example.test/');
 
@@ -185,7 +185,7 @@ test('documents a bearer credential unless the application turned API tokens off
 			token: 'identity',
 		});
 
-		const [route] = getRouteInventory(compileRouteMap({ '/test': { GET: handler } }));
+		const [route] = getRouteInventory(compileMap({ '/test': { GET: handler } }));
 
 		expect(route?.credentials?.bearer).toBe(tokenEnabled !== false);
 	}
@@ -227,7 +227,7 @@ test('describes the request, response and actual credentials together at the rou
 		);
 
 		const spec = generateOpenApiSpec(
-			getRouteInventory(compileRouteMap({ '/test/:id': { POST: handler } })),
+			getRouteInventory(compileMap({ '/test/:id': { POST: handler } })),
 		);
 
 		const expectedSecurity = sessionEnabled
@@ -279,7 +279,7 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 
 	const show = () => Response.json({});
 
-	const compiled = compileRouteMap({
+	const compiled = compileMap({
 		'/composite/:id': {
 			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view' }, show),
 		},
@@ -326,7 +326,6 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 			304: { headers: { ETag: { schema: { type: 'string' } } } },
 			404: { description: 'Record not found' },
 			412: { description: 'If-Match precondition failed' },
-			422: { description: 'Request validation failed' },
 		},
 	});
 	expect(methods?.patch).toHaveProperty('parameters.1.required', true);
@@ -607,13 +606,11 @@ test('identity and guest routes need no workspace membership, unlike other route
 		},
 	);
 
-	// Nothing of a guest route runs for a signed-in visitor, also when it is composed again.
-	for (const route of [guest, routes.route(guest, { surface: 'web' })]) {
-		const redirected = await route(request);
+	// Nothing of a guest route runs for a signed-in visitor.
+	const redirected = await guest(request);
 
-		expect(redirected.status).toBe(302);
-		expect(redirected.headers.get('location')).toBe('/email/verify');
-	}
+	expect(redirected.status).toBe(302);
+	expect(redirected.headers.get('location')).toBe('/email/verify');
 
 	expect(ran).toEqual([]);
 
@@ -715,7 +712,7 @@ test('no exported means gives a business route identifier database access', asyn
 	expect(Object.keys(membershipService).filter((name) => /lookup/i.test(name))).toEqual([]);
 });
 
-test('auth "account" requires a signed-in account, and a wrapper may ask for more', () => {
+test('auth "account" requires a signed-in account and takes no member ability', () => {
 	const routes = kernel({
 		intendedUrl: { cookieName: 'intended', production: false, ttlSeconds: 30 },
 	});
@@ -726,8 +723,6 @@ test('auth "account" requires a signed-in account, and a wrapper may ask for mor
 
 	expect(readHttpRoutePolicy(account)).toContain('account');
 	expect(readHttpRoutePolicy(account)).toContain('authenticated');
-	expect(readHttpRoutePolicy(routes.route(account))).toContain('account');
-	expect(readHttpRoutePolicy(routes.route(account, { auth: 'required' }))).not.toContain('account');
 	expect(() => routes.route(handler, { auth: 'account', ability: 'notes.view' })).toThrow(
 		'cannot require an ability of a member',
 	);
@@ -742,16 +737,13 @@ test('OpenAPI marks what a route asks of a visitor in a workspace application', 
 		'/none': { GET: routes.route(handler) },
 		'/account': { GET: routes.route(handler, { auth: 'account' }) },
 		'/member': { GET: routes.route(handler, { auth: 'required' }) },
-		'/wrapped': {
-			GET: routes.route(routes.route(handler, { auth: 'account' }), { auth: 'required' }),
-		},
 	};
 
-	const spec = generateOpenApiSpec(getRouteInventory(compileRouteMap(map)));
+	const spec = generateOpenApiSpec(getRouteInventory(compileMap(map)));
 
 	expect(
 		Object.keys(map).map((path) => Reflect.get(spec.paths[path]?.get ?? {}, 'x-strata-workspace')),
-	).toEqual(['account', 'account', 'required', 'required']);
+	).toEqual(['account', 'account', 'required']);
 });
 
 test('a route that only confirms the password still asks for membership', async () => {
@@ -825,7 +817,7 @@ test('a token caller of an open route is a visitor whatever scheme carried the t
 	expect(await served.json()).toEqual({ user: null, credentialSource: null });
 });
 
-test('a route with a record policy refuses a token, also when composed again', async () => {
+test('a route with a record policy refuses a token, also behind a limit of its own', async () => {
 	const container = new ServiceContainer();
 
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate({ items: new (class extends Policy {})() }));
@@ -848,7 +840,7 @@ test('a route with a record policy refuses a token, also when composed again', a
 		return Response.json({ ok: true });
 	};
 
-	const bound = (throttle?: 'login') =>
+	const bound = (throttle?: 'register') =>
 		routes.bindModel(
 			'id',
 			async (id: number) => ({ id }),
@@ -857,15 +849,11 @@ test('a route with a record policy refuses a token, also when composed again', a
 			{ throttle },
 		);
 
-	// A named throttle makes the module boundary compose the route a second time.
-	const composed = routes.routes(
-		{
-			'/checked': { GET: routes.route(handler, { policy: { resource: 'items', action: 'use' } }) },
-			'/record/:id': { GET: bound() },
-			'/limited/:id': { GET: bound('login') },
-		},
-		{ surface: 'api' },
-	);
+	const composed: Record<string, object> = {
+		'/checked': { GET: routes.route(handler, { policy: { resource: 'items', action: 'use' } }) },
+		'/record/:id': { GET: bound() },
+		'/limited/:id': { GET: bound('register') },
+	};
 
 	for (const path of ['/checked', '/record/:id', '/limited/:id']) {
 		const route = Reflect.get(Object(composed[path]), 'GET');
@@ -909,7 +897,7 @@ test('OpenAPI says tokens are denied only on the routes that refuse them', () =>
 		},
 	};
 
-	const { paths } = generateOpenApiSpec(getRouteInventory(compileRouteMap(map)));
+	const { paths } = generateOpenApiSpec(getRouteInventory(compileMap(map)));
 
 	expect(
 		['/open', '/open/{id}', '/member', '/checked', '/record/{id}'].map((path) =>

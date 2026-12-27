@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { LINKS_TOKEN } from '#bootstrap/applicationTokens';
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
@@ -9,7 +8,7 @@ import {
 } from '#bootstrap/config';
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import { applicationUrl, createModuleServices } from '#bootstrap/moduleServices';
-import { compileRoutePlan } from '#bootstrap/routeCompiler';
+import { compileRoutes } from '#bootstrap/routeCompiler';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import {
 	asset,
@@ -33,8 +32,11 @@ import { defineModel, field } from '#core/database/model';
 import { defineJsonResource } from '#core/http/resources';
 
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
+import { buildModuleRoutes } from '../../src/bootstrap/buildModuleRoutes';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { readDefinition } from '../../src/bootstrap/router/define';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -102,10 +104,10 @@ function linkedDependencies() {
 }
 
 const api = (modules: readonly AppModule[], shared = dependencies()) =>
-	buildModuleRoutes(shared, { modules });
+	moduleRoutes(shared, { modules });
 
 const web = (modules: readonly AppModule[], shared = dependencies()) =>
-	buildModuleRoutes(shared, { modules, surfaces: ['web'] });
+	moduleRoutes(shared, { modules, surfaces: ['web'] });
 
 const paths = (routes: ReturnType<typeof api>) =>
 	getRouteInventory(routes)
@@ -648,6 +650,7 @@ describe('route definitions', () => {
 
 			expect(() =>
 				buildApplicationRoutes(dependencies(), [{ name: 'shop', webRoutes: routes }], {
+					kernel: createHttpKernel(dependencies()),
 					frontend: 'react',
 				}),
 			).toThrow('Paths under /_strata/ belong to the framework.');
@@ -882,21 +885,25 @@ describe('route definitions', () => {
 		expect(() => api(samePath)).toThrow(
 			'Duplicate route: GET /api/v1/list (the application (api.list) and module "reports" (api.reports))',
 		);
-		// A later composition still names the declaration, not the composed map.
-		const composed = api([samePath[1] as AppModule]);
+		// The sources keep their declaration names until the application compiles them.
+		const later = dependencies();
 
-		expect(() =>
-			compileRoutePlan([
-				{ name: 'account routes', routes: { '/api/v1/list': { GET: () => new Response() } } },
-				{ name: 'application routes', routes: composed },
-			]),
-		).toThrow('(account routes and module "reports" (api.reports))');
-		expect(() =>
-			compileRoutePlan([
-				{ name: 'application routes', routes: composed },
-				{ name: 'account routes', routes: { '/api/v1/list': { GET: () => new Response() } } },
-			]),
-		).toThrow('(module "reports" (api.reports) and account routes)');
+		const declared = buildModuleRoutes(later, {
+			kernel: createHttpKernel(later),
+			modules: [samePath[1] as AppModule],
+		});
+
+		const account = {
+			name: 'account routes',
+			routes: { '/api/v1/list': { GET: () => new Response() } },
+		};
+
+		expect(() => compileRoutes([account, ...declared])).toThrow(
+			'(account routes and module "reports" (api.reports))',
+		);
+		expect(() => compileRoutes([...declared, account])).toThrow(
+			'(module "reports" (api.reports) and account routes)',
+		);
 	});
 
 	test('accepts the same set built twice by one application', () => {
@@ -1172,7 +1179,12 @@ describe('route definitions', () => {
 			{ name: 'application', webRoutes: defineRoutes({ later: get('/later', run) }) },
 		];
 
-		buildApplicationRoutes(linkedDependencies(), modules, { frontend: 'react' });
+		const linked = linkedDependencies();
+
+		buildApplicationRoutes(linked, modules, {
+			kernel: createHttpKernel(linked),
+			frontend: 'react',
+		});
 
 		expect(await Promise.all(seen)).toEqual([
 			'http://app.test/later',
@@ -1281,7 +1293,7 @@ test('a definition error is a boot refusal, wherever it is found', () => {
 	const handler = async () => new Response('x');
 
 	const boot = (routes: AppModule['routes']) => () =>
-		buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+		moduleRoutes(createMockDependencies(new ServiceContainer()), {
 			modules: [{ name: 'application', routes }],
 		});
 
@@ -1294,7 +1306,7 @@ test('a definition error is a boot refusal, wherever it is found', () => {
 
 	expect(
 		refusal(() =>
-			buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+			moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				modules: [
 					{ name: 'one', routes: x },
 					{ name: 'two', routes: x },
@@ -1310,7 +1322,7 @@ test('a module is not named twice before a key that already names it', () => {
 
 	const names = (module: string, key: string) =>
 		getRouteInventory(
-			buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+			moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				modules: [{ name: module, routes: defineRoutes({ [key]: get(`/${key}`, x) }) }],
 			}),
 		).map((route) => route.declared?.name);
@@ -1345,7 +1357,7 @@ test('options are read once, and the inventory is frozen all the way down', () =
 	const routes = defineRoutes({ a: get('/a', () => new Response(), options) });
 
 	const inventory = getRouteInventory(
-		buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+		moduleRoutes(createMockDependencies(new ServiceContainer()), {
 			modules: [{ name: 'application', routes }],
 		}),
 	);
@@ -1373,7 +1385,7 @@ test('an action shadowed by a field of the controller is refused when routes are
 	}
 
 	expect(() =>
-		buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+		moduleRoutes(createMockDependencies(new ServiceContainer()), {
 			modules: [
 				{ name: 'application', routes: defineRoutes({ x: get('/x', [Shadowed, 'index']) }) },
 			],

@@ -12,7 +12,6 @@ import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { ForbiddenError } from '#core/errors/http';
-import { csrfMiddlewareOptionsFromEnvironment } from '#core/http/csrfMiddleware';
 import { createApplication } from '#core/runtime/application';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -149,7 +148,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 	};
 
 	container.set(HTTP_PERSISTENCE_OPTIONS, {
-		csrf: csrfMiddlewareOptionsFromEnvironment(process.env),
+		csrf: csrfOptionsFromEnvironment(process.env),
 		...options,
 	});
 	const kernel = createHttpKernel({
@@ -193,25 +192,6 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		});
 		const handler = async (request: Request, ports: BusinessRequestPorts) => {
 			handlers++;
-			let nestedCalls = 0;
-
-			const nested = kernel.route(
-				(sameRequest, samePorts) => {
-					nestedCalls++;
-					assert.equal(sameRequest, request);
-					assert.equal(samePorts, ports, 'Nested composition forwards the original branded ports');
-					assert.equal(samePorts.database, ports.database);
-					assert.equal(samePorts.auth, ports.auth);
-					assert.equal(samePorts.policy, ports.policy);
-					assert.equal(samePorts.established, ports.established);
-
-					return new Response('nested');
-				},
-				{ surface: 'api' },
-			);
-
-			assert.equal((await nested(request, ports)).status, 200);
-			assert.equal(nestedCalls, 1);
 			await assert.rejects(async () =>
 				ports.policy.run(
 					ports.database,
@@ -305,36 +285,33 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		const beforeIdentity = envelopes.length;
 
 		const identity = kernel.route(
-			kernel.route(
-				async (_request, ports) => {
-					assert.equal(
-						'requestRollback' in ports.database,
-						false,
-						'Identity operation starts on selected root, not normal tenant transaction',
-					);
-					await assert.rejects(async () =>
-						ports.policy.run(ports.database, { kind: 'bypass' } as never, () => {
-							forbiddenPolicyEffects++;
-						}),
-					);
+			async (_request, ports) => {
+				assert.equal(
+					'requestRollback' in ports.database,
+					false,
+					'Identity operation starts on selected root, not normal tenant transaction',
+				);
+				await assert.rejects(async () =>
+					ports.policy.run(ports.database, { kind: 'bypass' } as never, () => {
+						forbiddenPolicyEffects++;
+					}),
+				);
 
-					return ports.policy.run(
-						ports.database,
-						{ kind: 'identifier', identifier: 1 },
-						async (child) => {
-							assert.notEqual(child, ports.database);
-							await assert.rejects(async () =>
-								ports.database.execute({ text: 'SELECT id FROM business_rows', params: [] }),
-							);
-							await child.execute({ text: 'INSERT INTO business_rows VALUES (77)', params: [] });
+				return ports.policy.run(
+					ports.database,
+					{ kind: 'identifier', identifier: 1 },
+					async (child) => {
+						assert.notEqual(child, ports.database);
+						await assert.rejects(async () =>
+							ports.database.execute({ text: 'SELECT id FROM business_rows', params: [] }),
+						);
+						await child.execute({ text: 'INSERT INTO business_rows VALUES (77)', params: [] });
 
-							return Response.json({ identity: true });
-						},
-					);
-				},
-				{ surface: 'web', identity: true },
-			),
-			{ auth: 'required' },
+						return Response.json({ identity: true });
+					},
+				);
+			},
+			{ identity: true, auth: 'required' },
 		);
 
 		const identityResponse = await identity(
@@ -347,7 +324,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		assert.deepEqual(
 			envelopes.slice(beforeIdentity).map((envelope) => envelope.metadata?.phase),
 			['metadata', 'identity-operation'],
-			'Identity declaration survives API wrapping without a second business invocation',
+			'A signed-in identity route enters no business invocation',
 		);
 		const identityEnvelope = envelopes.at(-1);
 
@@ -572,7 +549,7 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 	const container = new ServiceContainer();
 
 	container.set(HTTP_PERSISTENCE_OPTIONS, {
-		csrf: csrfMiddlewareOptionsFromEnvironment(process.env),
+		csrf: csrfOptionsFromEnvironment(process.env),
 		...options,
 	});
 	const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
@@ -843,30 +820,28 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 
 	try {
 		const response = await fixture.kernel.route(
-			fixture.kernel.route(
-				async (_request, ports) => {
-					attempted++;
-					try {
-						return await ports.policy.run(
-							ports.database,
-							{ kind: 'tenant', tenantId: 1 },
-							async (child) => {
-								admitted++;
-								await child.execute({
-									text: 'INSERT INTO composition_rows VALUES (1)',
-									params: [],
-								});
+			async (_request, ports) => {
+				attempted++;
+				try {
+					return await ports.policy.run(
+						ports.database,
+						{ kind: 'tenant', tenantId: 1 },
+						async (child) => {
+							admitted++;
+							await child.execute({
+								text: 'INSERT INTO composition_rows VALUES (1)',
+								params: [],
+							});
 
-								return new Response('unexpected');
-							},
-						);
-					} catch (error) {
-						policyDenial = error;
-						throw error;
-					}
-				},
-				{ surface: 'web', identity: true },
-			),
+							return new Response('unexpected');
+						},
+					);
+				} catch (error) {
+					policyDenial = error;
+					throw error;
+				}
+			},
+			{ surface: 'web', identity: true },
 		)(new Request('http://example.test/identity'));
 
 		assert.equal(response.status, 500);
@@ -1068,7 +1043,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 	const container = new ServiceContainer();
 
 	container.set(HTTP_PERSISTENCE_OPTIONS, {
-		csrf: csrfMiddlewareOptionsFromEnvironment(process.env),
+		csrf: csrfOptionsFromEnvironment(process.env),
 		tenancy: 'none',
 		production: false,
 		allowTenantDevHeaders: false,
@@ -1179,6 +1154,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 import { currentTenant } from '#core/tenant/tenantContext';
 import { DEFAULT_TENANT } from '#core/tenant/tenantMiddleware';
 
+import { csrfOptionsFromEnvironment } from '../helpers/csrf';
 import { openingRoute } from '../helpers/openingRoute';
 
 test('malformed public SCIM metadata never admits business work or substitutes a default tenant', async () => {

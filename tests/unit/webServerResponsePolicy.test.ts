@@ -64,7 +64,7 @@ test('boot resolves the response policy once; opening the server reads no settin
 		logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
 		responsePolicy,
 		serverOptions: undefined,
-		buildRoutes: () => ({}),
+		buildRoutes: () => [],
 	});
 
 	const app = createApplication({ providers: [], transports: [http.transport] });
@@ -165,7 +165,7 @@ test("a page's script carries the document response policy", async () => {
 		logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
 		responsePolicy: resolveHttpResponsePolicy({ APP_ENV: 'test' }),
 		serverOptions: undefined,
-		buildRoutes: () => ({}),
+		buildRoutes: () => [],
 	});
 
 	const container = new ServiceContainer();

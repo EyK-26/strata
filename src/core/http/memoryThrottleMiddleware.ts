@@ -5,8 +5,7 @@ import {
 	type MemoryThrottleStorageOptions,
 } from '../runtime/boundedThrottleStore';
 
-import type { Middleware } from './middleware';
-import type { ThrottleAttempt, ThrottlePolicy, ThrottleStore } from './throttleMiddleware';
+import type { ThrottleAttempt, ThrottleStore } from './throttleMiddleware';
 
 interface MemoryThrottleStoreOptions extends MemoryThrottleStorageOptions {
 	/**
@@ -19,11 +18,7 @@ interface MemoryThrottleStoreOptions extends MemoryThrottleStorageOptions {
 	now?: () => number;
 }
 
-interface MemoryThrottleOptions extends MemoryThrottleStoreOptions, ThrottlePolicy {}
-
 type MemoryThrottleStore = ThrottleStore & { stats(): MemoryThrottleStats };
-
-type DisposableMemoryThrottle = Middleware & { dispose(): void; stats(): MemoryThrottleStats };
 
 /** Distinct limits sharing the overflow of one partition; past this the store refuses. */
 const MAX_OVERFLOW_LIMITS = 1024;
@@ -167,11 +162,5 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 	});
 }
 
-export type {
-	DisposableMemoryThrottle,
-	MemoryThrottleOptions,
-	MemoryThrottleStats,
-	MemoryThrottleStorageOptions,
-	MemoryThrottleStoreOptions,
-};
+export type { MemoryThrottleStats, MemoryThrottleStorageOptions, MemoryThrottleStoreOptions };
 export { assertMemoryThrottleStoreOptions, createMemoryThrottleStore };

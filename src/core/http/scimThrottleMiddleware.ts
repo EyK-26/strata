@@ -3,12 +3,7 @@ import { createHash } from 'node:crypto';
 import { jsonScimError, readScimBearer } from '../auth/scimAuthMiddleware';
 
 import { readClientIp } from './clientIp';
-import {
-	createMemoryThrottleStore,
-	type MemoryThrottleStoreOptions,
-} from './memoryThrottleMiddleware';
 import type { Middleware } from './middleware';
-import { type RedisThrottleClient, selectThrottleStore } from './redisThrottleStore';
 import {
 	assertThrottlePolicy,
 	attemptOrUnavailable,
@@ -17,17 +12,15 @@ import {
 	type ThrottleStore,
 } from './throttleMiddleware';
 
-interface ScimThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdentityPolicy {
-	/** A shared application store; disposing this middleware never disposes the store. */
-	store?: ThrottleStore;
+interface ScimThrottleOptions extends ThrottleIdentityPolicy {
+	/** The application's store, which its owner disposes. */
+	store: ThrottleStore;
+	/** Once true, every request is refused. */
+	closed?: () => boolean;
 	/** Maps an issued token to its tenant. Without it every request is counted per client address. */
 	resolveTenant?: (token: string) => number | null;
-	redisUrl?: string;
 	maxAttempts: number;
 	decaySeconds: number;
-	commandTimeoutMs?: number;
-	redisClient?: RedisThrottleClient;
-	keyPrefix?: string;
 }
 
 /**
@@ -63,22 +56,14 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 	assertThrottlePolicy(options);
 
-	let memory: ReturnType<typeof createMemoryThrottleStore> | undefined;
+	const { store, closed } = options;
 
-	const { store, owned } = selectThrottleStore(options, () => {
-		memory = createMemoryThrottleStore(options);
-
-		return memory;
-	});
-
-	const prefix = options.keyPrefix ?? 'scim-throttle';
-
-	let disposed = false;
+	const prefix = 'scim-throttle';
 
 	const unavailable = () => jsonScimError('Service Unavailable', 503, { 'Retry-After': '1' });
 
 	const middleware: Middleware = async (request, next) => {
-		if (disposed) {
+		if (closed?.()) {
 			return unavailable();
 		}
 
@@ -98,7 +83,7 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 			decaySeconds: options.decaySeconds,
 		});
 
-		if (disposed || decision === 'unavailable') {
+		if (closed?.() || decision === 'unavailable') {
 			return unavailable();
 		}
 
@@ -111,20 +96,7 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 		return await next();
 	};
 
-	return Object.assign(middleware, {
-		dispose: () => {
-			if (disposed) {
-				return;
-			}
-
-			disposed = true;
-
-			if (owned) {
-				store.dispose();
-			}
-		},
-		stats: () => memory?.stats(),
-	});
+	return middleware;
 }
 
 export type { ScimThrottleOptions };

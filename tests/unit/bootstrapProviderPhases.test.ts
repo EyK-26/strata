@@ -182,7 +182,7 @@ test('metrics drain before any resource is flushed or closed', async () => {
 		logger: appLogger,
 		responsePolicy: {} as never,
 		serverOptions: undefined,
-		buildRoutes: () => ({}),
+		buildRoutes: () => [],
 		createMetrics: () => ({
 			options: {},
 			close: async () => void events.push('metrics drain'),

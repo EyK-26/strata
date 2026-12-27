@@ -8,6 +8,7 @@ import { SQL } from 'bun';
 import type { Application } from '#core/contracts/application';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { declared } from '../helpers/compileRoutes';
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 
 const fixtures: DefinedApplication[] = [];
@@ -66,7 +67,9 @@ async function serve(environment: Record<string, string | undefined>) {
 			frontend: 'react',
 			// A web route: a page for a browser, JSON for a client that asks for it.
 			routes: (dependencies) =>
-				createHttpKernel(dependencies).routes({ '/boom': () => fail() }, { surface: 'web' }),
+				declared({
+					'/boom': createHttpKernel(dependencies).route(() => fail(), { surface: 'web' }),
+				}),
 			database: () => ({ url: connectionUrl, max: 2 }),
 		},
 		'error_exposure',

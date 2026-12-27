@@ -9,9 +9,9 @@ import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { bootRefusal } from '../bootRefusal';
-import type { AppDependencies, AppRouteMap } from '../contracts';
-import { createHttpKernel } from '../httpKernel';
-import { composeRouteMaps } from '../routeCompiler';
+import type { AppDependencies } from '../contracts';
+import type { HttpKernel } from '../httpKernel';
+import type { RouteSource } from '../routeCompiler';
 
 import { accountApiRoutes, scimRoutes } from './accountApiRoutes';
 import { accountBrowserRoutes, accountPages } from './accountBrowserRoutes';
@@ -58,24 +58,23 @@ function assertAccountPages(root: string, features: AccountRouteFeatures): void 
 
 export function buildAccountRoutes(
 	dependencies: AppDependencies,
+	kernel: HttpKernel,
 	services: AccountServices<AccountConfig>,
 	features: AccountRouteFeatures,
 	{ frontend, root }: AccountRouteOptions,
-): AppRouteMap {
+): RouteSource[] {
 	const pages = features.htmlAuth && isViewsMode(frontend);
 
 	if (pages) {
 		assertAccountPages(root, features);
 	}
 
-	const kernel = createHttpKernel(dependencies);
-
-	const maps = [
+	const sources: RouteSource[] = [
 		{ name: 'account API', routes: accountApiRoutes(kernel, services, features) },
 		...(features.passkeys
 			? [{ name: 'passkeys', routes: passkeyRoutes(kernel, services, features) }]
 			: []),
-		...(features.scim ? [{ name: 'SCIM', routes: scimRoutes(kernel, services) }] : []),
+		...(features.scim ? [scimRoutes(kernel, services)] : []),
 	];
 
 	if (pages) {
@@ -89,18 +88,18 @@ export function buildAccountRoutes(
 				}),
 		};
 
-		maps.push({
+		sources.push({
 			name: 'account pages',
 			routes: accountBrowserRoutes(kernel, services, features, views),
 		});
 
 		if (features.passkeys) {
-			maps.push({
+			sources.push({
 				name: 'passkey script',
 				routes: passkeyScriptRoutes(kernel, services.config.appUrl, features.rls),
 			});
 		}
 	}
 
-	return composeRouteMaps(...maps);
+	return sources;
 }

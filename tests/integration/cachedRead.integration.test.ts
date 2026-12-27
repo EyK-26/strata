@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_HTTP_CLEANUP_TOKEN } from '#bootstrap/config';
 import type { AppModule } from '#bootstrap/contracts';
 import { defineRoutes, get } from '#bootstrap/routes';
@@ -12,6 +11,7 @@ import { setLanguages, t } from '#core/language/language';
 import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -42,7 +42,7 @@ async function withModuleServer(
 	let stopServer: (() => Promise<void>) | undefined;
 
 	try {
-		const built = buildModuleRoutes(dependencies, { modules: [module] });
+		const built = moduleRoutes(dependencies, { modules: [module] });
 
 		const server = Bun.serve({
 			hostname: '127.0.0.1',

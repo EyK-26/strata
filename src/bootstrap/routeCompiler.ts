@@ -1,6 +1,5 @@
 import type {
 	AppRouteCallback,
-	AppRouteDeclarations,
 	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
@@ -25,57 +24,22 @@ import {
 	ROUTE_METHODS,
 } from './routeValues';
 
+const NO_LABELS: readonly string[] = Object.freeze([]);
+
 const OPENAPI_METHODS = new Set<string>([...ROUTE_METHODS, 'TRACE']);
 
 /** Ownership marker for a path claimed by a callable, file or directory route; never a method. */
 const EXCLUSIVE_OWNER = '#exclusive';
 
-// The symbol identifies a property on an owned route map. It holds no process-level state.
-// Symbol.for preserves identity across independently bundled bootstrap entrypoints.
-const inventoryKey = Symbol.for('@getstrata/owned-route-inventory');
+/** What each compiled map serves. Only the compiler writes it. */
+const inventories = new WeakMap<object, readonly RegisteredRoute[]>();
 
-interface RouteMapIndex {
-	inventory: readonly RegisteredRoute[];
-	methodsByPath: Readonly<Record<string, readonly string[] | undefined>>;
-	/** Which source declared each method of a path, so a later collision still names it. */
-	ownersByPath: Readonly<Record<string, ReadonlyMap<string, string> | undefined>>;
-	inventoryByPath: Readonly<Record<string, readonly RegisteredRoute[] | undefined>>;
-}
-
-/**
- * An index as attached to one frozen map. `routes` is that map, typed: the compiler attaches an
- * index only to a map whose values it has classified, so reading it back needs no second pass.
- */
-interface AttachedRouteMapIndex extends RouteMapIndex {
-	routes: AppRouteMap;
-}
-
-function readRouteMapIndex(routes: object): AttachedRouteMapIndex | undefined {
-	const index: AttachedRouteMapIndex | undefined = Object.getOwnPropertyDescriptor(
-		routes,
-		inventoryKey,
-	)?.value;
-
-	return index?.routes === routes ? index : undefined;
-}
-
-function readCompiledRoutePlan(routes: object): CompiledRoutePlan | undefined {
-	const index = readRouteMapIndex(routes);
-
-	return index && Object.freeze({ routes: index.routes, inventory: index.inventory });
-}
-
+/** The routes of one declarer, whose name a refused declaration reports. */
 interface RouteSource {
 	name: string;
 	/** Checked value by value: module route hooks are user code, typed or not. */
 	routes: Readonly<Record<string, unknown>>;
 	metadata?: OpenApiRouteMap;
-	middleware?: string[];
-}
-
-interface CompiledRoutePlan {
-	routes: AppRouteMap;
-	inventory: readonly RegisteredRoute[];
 }
 
 interface ClassifiedRoute {
@@ -83,12 +47,8 @@ interface ClassifiedRoute {
 	handler: AppRouteEntry;
 }
 
-function normalizeRoutePath(path: string, prefix = '', source?: string): string {
-	const normalizedPrefix = prefix.replace(/\/+$/, '');
-
-	const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-
-	const result = `${normalizedPrefix ? (normalizedPrefix.startsWith('/') ? normalizedPrefix : `/${normalizedPrefix}`) : ''}${normalizedPath}`;
+function normalizeRoutePath(path: string, source: string): string {
+	const result = path.startsWith('/') ? path : `/${path}`;
 
 	if (
 		!path ||
@@ -96,7 +56,7 @@ function normalizeRoutePath(path: string, prefix = '', source?: string): string 
 		result.includes('//') ||
 		result.split('/').some((part) => part === '.' || part === '..')
 	) {
-		throw bootRefusal(`Invalid route path: ${path}${source ? ` (${source})` : ''}`);
+		throw bootRefusal(`Invalid route path: ${path} (${source})`);
 	}
 
 	return result;
@@ -190,9 +150,10 @@ function operationHandler(handler: unknown, method: string): unknown {
 		: handler;
 }
 
-function operationPolicy(handler: unknown, middleware: readonly string[]) {
+function operationPolicy(handler: unknown) {
 	return {
-		middleware: readHttpRoutePolicy(handler) ?? middleware,
+		// A value the kernel did not compose, such as a served file, carries no labels.
+		middleware: readHttpRoutePolicy(handler) ?? NO_LABELS,
 		...readRouteContract(handler),
 		...(handler instanceof Response ? { responseStatus: handler.status } : {}),
 	};
@@ -219,43 +180,21 @@ function implicitHeadContract(
 	return immutableCopy(head);
 }
 
-/** A single validation pass shared by module builders and final route composition. */
-function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): CompiledRoutePlan {
-	const [onlySource] = sources;
-
-	if (
-		sources.length === 1 &&
-		onlySource &&
-		!prefix &&
-		onlySource.metadata === undefined &&
-		onlySource.middleware === undefined
-	) {
-		const compiled = readCompiledRoutePlan(onlySource.routes);
-
-		if (compiled) {
-			return compiled;
-		}
-	}
-
+/** Check every declared route of every source and build the one map the server serves. */
+function compileRoutes(sources: readonly RouteSource[]): AppRouteMap {
 	const routes: Record<string, AppRouteEntry> = Object.create(null);
 
 	const owners = new Map<string, Map<string, string>>();
 
 	const inventory: RegisteredRoute[] = [];
 
-	const canonicalPaths = new Map<string, string>();
+	const canonicalPaths = new Map<string, { path: string; source: string }>();
 
 	const implicitHeads = new Map<string, RegisteredRoute>();
 
 	const explicitHeads = new Set<string>();
 
-	const emptyInventory: readonly RegisteredRoute[] = [];
-
 	for (const source of sources) {
-		const index = readRouteMapIndex(source.routes);
-
-		const middleware = Object.freeze(source.middleware ? immutableCopy(source.middleware) : []);
-
 		for (const path of Object.keys(source.metadata ?? {})) {
 			if (!Object.hasOwn(source.routes, path)) {
 				throw bootRefusal(`OpenAPI metadata has no API route: ${source.name} ${path}`);
@@ -263,22 +202,13 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 		}
 
 		for (const [rawPath, rawHandler] of Object.entries(source.routes)) {
-			const compiledMethods = index?.methodsByPath[rawPath];
-
-			// A compiled map's values were classified when it was compiled: read them back typed.
-			const compiledHandler = index?.routes[rawPath];
-
-			const path =
-				compiledMethods && !prefix ? rawPath : normalizeRoutePath(rawPath, prefix, source.name);
+			const path = normalizeRoutePath(rawPath, source.name);
 
 			const declaration = `${path} (${source.name})`;
 
-			const { methods, handler } =
-				compiledMethods && compiledHandler !== undefined
-					? { methods: compiledMethods, handler: compiledHandler }
-					: routeMethods(rawHandler, declaration, path);
+			const { methods, handler } = routeMethods(rawHandler, declaration, path);
 
-			if (!compiledMethods && isDirectoryRoute(handler) && !isFallbackPath(path)) {
+			if (isDirectoryRoute(handler) && !isFallbackPath(path)) {
 				throw bootRefusal(`Directory route must end in /*: ${path} (${source.name})`);
 			}
 
@@ -289,16 +219,16 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			// Only a `:` that starts a segment is a parameter; Bun reads `/files:batchGet` literally.
 			const collisionPath = path.replace(/(?<=\/):[^/]+/g, ':parameter');
 
-			const canonicalPath = canonicalPaths.get(collisionPath);
+			const canonical = canonicalPaths.get(collisionPath);
 
-			if (canonicalPath && canonicalPath !== path) {
-				throw bootRefusal(`Ambiguous route parameter names: ${canonicalPath} and ${path}`);
+			if (canonical && canonical.path !== path) {
+				throw bootRefusal(
+					`Ambiguous route parameter names: ${canonical.path} (${canonical.source}) and ${declaration}`,
+				);
 			}
 
-			canonicalPaths.set(collisionPath, path);
+			canonicalPaths.set(collisionPath, { path, source: source.name });
 			const previous = owners.get(path) ?? new Map<string, string>();
-
-			const declaredBy = index?.ownersByPath[rawPath];
 
 			// Callable, file and directory routes own their path outright: they cannot be merged
 			// with a method map, so they conflict with any other declaration for the path.
@@ -311,10 +241,8 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 					previous.has(EXCLUSIVE_OWNER) ||
 					(exclusive && previous.size)
 				) {
-					const incoming = declaredBy?.get(method) ?? source.name;
-
 					throw bootRefusal(
-						`Duplicate route: ${method} ${path} (${previous.get(method) ?? [...previous.values()][0]} and ${incoming})`,
+						`Duplicate route: ${method} ${path} (${previous.get(method) ?? [...previous.values()][0]} and ${source.name})`,
 					);
 				}
 			}
@@ -336,79 +264,55 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 				}
 			}
 
-			// Preserve contracts and explicit middleware; unclassified compositions inherit their boundary.
-			const inherited = index ? (index.inventoryByPath[rawPath] ?? emptyInventory) : undefined;
+			for (const method of methods) {
+				const openApi = operations.get(method);
 
-			if (inherited) {
-				inventory.push(
-					...inherited
-						.filter(
-							(entry) =>
-								entry.method !== 'HEAD' || !methods.includes('GET') || methods.includes('HEAD'),
-						)
-						.map((entry) => ({
-							...entry,
-							path,
-							middleware: entry.middleware.length ? entry.middleware : middleware,
-						})),
-				);
-			} else {
-				for (const method of methods) {
-					const openApi = operations.get(method);
+				const policy = operationPolicy(operationHandler(handler, method));
 
-					const policy = operationPolicy(operationHandler(handler, method), middleware);
+				inventory.push({
+					method,
+					path,
+					...policy,
+					...(openApi ? { openApi: immutableCopy({ ...policy.openApi, ...openApi }) } : {}),
+				});
+			}
 
+			if (methods.includes('*')) {
+				for (const [method, openApi] of Object.entries(metadata ?? {})) {
 					inventory.push({
 						method,
 						path,
-						...policy,
-						...(openApi ? { openApi: immutableCopy({ ...policy.openApi, ...openApi }) } : {}),
+						...operationPolicy(handler),
+						...(openApi ? { openApi } : {}),
 					});
-				}
-
-				if (methods.includes('*')) {
-					for (const [method, openApi] of Object.entries(metadata ?? {})) {
-						inventory.push({
-							method,
-							path,
-							...operationPolicy(handler, middleware),
-							...(openApi ? { openApi } : {}),
-						});
-					}
 				}
 			}
 
 			if (methods.includes('GET') && !methods.includes('HEAD')) {
-				const inheritedGet = inherited?.find((entry) => entry.method === 'GET');
-
-				const get = inheritedGet ?? operationPolicy(operationHandler(handler, 'GET'), middleware);
-
-				const inheritedHead = inherited?.find((entry) => entry.method === 'HEAD');
+				const get = operationPolicy(operationHandler(handler, 'GET'));
 
 				const openApi =
-					metadata?.HEAD ??
-					inheritedHead?.openApi ??
-					implicitHeadContract(operations.get('GET') ?? get.openApi);
+					metadata?.HEAD ?? implicitHeadContract(operations.get('GET') ?? get.openApi);
 
 				implicitHeads.set(path, {
 					method: 'HEAD',
 					path,
-					implicitHead: !metadata?.HEAD && (inheritedHead?.implicitHead ?? true),
+					implicitHead: !metadata?.HEAD,
 					...(get.credentials ? { credentials: get.credentials } : {}),
 					...(get.model ? { model: get.model } : {}),
 					...(get.declared ? { declared: get.declared } : {}),
-					middleware: get.middleware.length ? get.middleware : middleware,
+					middleware: get.middleware,
 					...(get.responseStatus !== undefined ? { responseStatus: get.responseStatus } : {}),
 					...(openApi ? { openApi } : {}),
 				});
 			}
 
 			for (const method of methods) {
-				previous.set(method, declaredBy?.get(method) ?? source.name);
+				previous.set(method, source.name);
 			}
 
 			if (exclusive) {
-				previous.set(EXCLUSIVE_OWNER, declaredBy?.get(EXCLUSIVE_OWNER) ?? source.name);
+				previous.set(EXCLUSIVE_OWNER, source.name);
 			}
 
 			owners.set(path, previous);
@@ -435,130 +339,29 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 		}
 	}
 
-	const inventoryByPath: Record<string, RegisteredRoute[]> = Object.create(null);
+	const compiled: AppRouteMap = Object.freeze(routes);
 
-	for (const entry of inventory) {
-		const entries = inventoryByPath[entry.path];
-
-		if (entries) {
-			entries.push(Object.freeze(entry));
-		} else {
-			inventoryByPath[entry.path] = [Object.freeze(entry)];
-		}
-	}
-
-	for (const entries of Object.values(inventoryByPath)) {
-		Object.freeze(entries);
-	}
-
-	const snapshot = Object.freeze(
-		inventory.sort((left, right) => left.path.localeCompare(right.path)),
+	inventories.set(
+		compiled,
+		Object.freeze(
+			inventory
+				.map((entry) => Object.freeze(entry))
+				.sort((left, right) => left.path.localeCompare(right.path)),
+		),
 	);
 
-	const methodsByPath: Record<string, readonly string[]> = Object.create(null);
-
-	for (const [path, methods] of owners) {
-		methodsByPath[path] = Object.freeze(
-			[...methods.keys()].filter((key) => key !== EXCLUSIVE_OWNER),
-		);
-	}
-
-	const index = Object.freeze({
-		inventory: snapshot,
-		methodsByPath: Object.freeze(methodsByPath),
-		ownersByPath: Object.freeze(Object.fromEntries(owners)),
-		inventoryByPath: Object.freeze(inventoryByPath),
-	});
-
-	return Object.freeze({ routes: attachRouteMapIndex(routes, index), inventory: snapshot });
-}
-
-function attachRouteMapIndex(routes: AppRouteMap, index: RouteMapIndex): AppRouteMap {
-	const attached: AttachedRouteMapIndex = Object.freeze({
-		inventory: index.inventory,
-		methodsByPath: index.methodsByPath,
-		ownersByPath: index.ownersByPath,
-		inventoryByPath: index.inventoryByPath,
-		routes,
-	});
-
-	Object.defineProperty(routes, inventoryKey, { value: attached, enumerable: false });
-
-	return Object.freeze(routes);
-}
-
-function attachRouteInventory(routes: AppRouteMap, compiledRoutes: AppRouteMap): AppRouteMap {
-	if (routes === compiledRoutes) {
-		return routes;
-	}
-
-	const index = readRouteMapIndex(compiledRoutes);
-
-	if (!index) {
-		throw new Error('Route map has not been compiled');
-	}
-
-	for (const [path, methods] of Object.entries(index.methodsByPath)) {
-		const value = routes[path];
-
-		if (typeof value === 'object' && methods?.some(isRouteMethod)) {
-			Object.freeze(value);
-		}
-	}
-
-	return attachRouteMapIndex(routes, index);
+	return compiled;
 }
 
 function getRouteInventory(routes: object): readonly RegisteredRoute[] {
-	const index = readRouteMapIndex(routes);
+	const inventory = inventories.get(routes);
 
-	if (!index) {
+	if (!inventory) {
 		throw new Error('Route map has not been compiled');
 	}
 
-	return index.inventory;
+	return inventory;
 }
 
-export type { CompiledRoutePlan, RouteSource };
-export {
-	attachRouteInventory,
-	compileRoutePlan,
-	routeMethods as classifyRouteValue,
-	getRouteInventory,
-	immutableCopy,
-	isFallbackPath,
-	readCompiledRoutePlan,
-};
-
-/** Validate and snapshot an owned route map, preserving any existing attached contracts. */
-export function compileRouteMap(
-	routes: AppRouteDeclarations,
-	options: { middleware?: string[]; metadata?: OpenApiRouteMap } = {},
-): AppRouteMap {
-	if (
-		(options.middleware !== undefined || options.metadata !== undefined) &&
-		readCompiledRoutePlan(routes)
-	) {
-		throw new Error('Cannot replace contracts or middleware on an already compiled route map');
-	}
-
-	return compileRoutePlan([{ name: 'routes', routes, ...options }]).routes;
-}
-
-interface NamedRouteMap {
-	readonly name: string;
-	readonly routes: AppRouteDeclarations;
-}
-
-function isNamedRouteMap(map: AppRouteDeclarations | NamedRouteMap): map is NamedRouteMap {
-	return typeof map.name === 'string';
-}
-
-/** Compose raw or compiled maps. Supply source names for diagnostics on conflicting routes. */
-export function composeRouteMaps(...maps: (AppRouteDeclarations | NamedRouteMap)[]): AppRouteMap {
-	return compileRoutePlan(
-		maps.map((map, index) =>
-			isNamedRouteMap(map) ? map : { name: `routes ${index + 1}`, routes: map },
-		),
-	).routes;
-}
+export type { RouteSource };
+export { compileRoutes, getRouteInventory, immutableCopy, isFallbackPath };

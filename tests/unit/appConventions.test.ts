@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { applicationRoutes } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { testEnvironment } from '../../src/bootstrap/testDatabase';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -45,7 +47,11 @@ test('app and module routes share API prefixes while only React apps mount brows
 	const modules = [{ name: 'shop', routes: defineRoutes({ shop: get('/shop', handler) }) }];
 
 	for (const frontend of ['api', 'react'] as const) {
-		const map = routes(createMockDependencies(new ServiceContainer()), modules, { frontend });
+		const dependencies = createMockDependencies(new ServiceContainer());
+
+		const map = compileRoutes(
+			routes(dependencies, modules, { kernel: createHttpKernel(dependencies), frontend }),
+		);
 
 		expect(Object.keys(map).some((path) => path.endsWith('/item'))).toBe(true);
 		expect(Object.keys(map).some((path) => path.endsWith('/shop'))).toBe(true);

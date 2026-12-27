@@ -70,6 +70,7 @@ import {
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
+import { declared } from '../helpers/compileRoutes';
 import { defined } from '../helpers/defined';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
@@ -455,13 +456,14 @@ test.each([false, true])(
 		}
 
 		const { app, database } = await fixture({
-			routes: (dependencies) => ({
-				'/dispatch': createHttpKernel(dependencies).route(async () => {
-					await dependencies.container.resolve(QUEUE_TOKEN).dispatch(new RetryJob(), {});
+			routes: (dependencies) =>
+				declared({
+					'/dispatch': createHttpKernel(dependencies).route(async () => {
+						await dependencies.container.resolve(QUEUE_TOKEN).dispatch(new RetryJob(), {});
 
-					return new Response('accepted');
+						return new Response('accepted');
+					}),
 				}),
-			}),
 			register: { jobs: [RetryJob] },
 		});
 
@@ -677,16 +679,17 @@ test('explicit boot environments isolate concurrent apps and discard later input
 
 			return { url: databaseUrl, max: 2 };
 		},
-		routes: (dependencies) => ({
-			'/owner': createHttpKernel(dependencies).route(async (_request, { database }) => {
-				const rows = await database.execute<{ name: string }>({
-					text: 'SELECT name FROM boot_owner',
-					params: [],
-				});
+		routes: (dependencies) =>
+			declared({
+				'/owner': createHttpKernel(dependencies).route(async (_request, { database }) => {
+					const rows = await database.execute<{ name: string }>({
+						text: 'SELECT name FROM boot_owner',
+						params: [],
+					});
 
-				return Response.json(rows[0]);
+					return Response.json(rows[0]);
+				}),
 			}),
-		}),
 	});
 
 	for (const [name, database] of Object.entries(owned)) {
@@ -1002,7 +1005,7 @@ test('canonical provider boot completes before application route factories', asy
 		routes() {
 			expect(ready).toBe(true);
 
-			return {};
+			return [];
 		},
 	});
 
@@ -1043,12 +1046,12 @@ test('each boot renders pages and errors of the application with its own setting
 		routes(dependencies) {
 			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
-			return {
+			return declared({
 				'/home': createHttpKernel(dependencies).route(
 					(request) => renderer.render('home', {}, { request }),
 					{ surface: 'web' },
 				),
-			};
+			});
 		},
 	});
 
@@ -1144,11 +1147,11 @@ test('declared services are opened per boot from its environment, before native 
 		routes(dependencies) {
 			const owner = dependencies.container.resolve(label);
 
-			return {
+			return declared({
 				'/context-owner': createHttpKernel(dependencies).route(async () =>
 					Response.json({ owner }),
 				),
-			};
+			});
 		},
 	});
 
@@ -1214,7 +1217,7 @@ test('a declared service that fails to start is cleaned up before route assembly
 		routes() {
 			events.push('routes');
 
-			return {};
+			return [];
 		},
 	});
 
@@ -1292,11 +1295,11 @@ test('a consuming service shares the instance routes read and closes before it',
 
 			expect(consumed.has(resource)).toBe(true);
 
-			return {
+			return declared({
 				'/context-service': createHttpKernel(dependencies).route(async () =>
 					Response.json(resource),
 				),
-			};
+			});
 		},
 	});
 
@@ -1504,7 +1507,7 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 				{ scim: [] },
 			);
 
-			return { '/directory': { GET: route, POST: route } };
+			return declared({ '/directory': { GET: route, POST: route } });
 		},
 	});
 
@@ -1585,12 +1588,13 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 				},
 			],
 		},
-		routes: (dependencies) => ({
-			'/directory': createHttpKernel(dependencies).route(
-				async (_request, { established }) => Response.json(established.tenant),
-				{ scim: [] },
-			),
-		}),
+		routes: (dependencies) =>
+			declared({
+				'/directory': createHttpKernel(dependencies).route(
+					async (_request, { established }) => Response.json(established.tenant),
+					{ scim: [] },
+				),
+			}),
 	});
 
 	await createOutboxTables(database, true);
@@ -1884,11 +1888,12 @@ async function startPublicTenantServer(
 ) {
 	const { definition, operationsUrl } = await fixture({
 		tenancy: 'rls',
-		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
-				Response.json({ tenant: established.tenant.id }),
-			),
-		}),
+		routes: (dependencies) =>
+			declared({
+				'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
+					Response.json({ tenant: established.tenant.id }),
+				),
+			}),
 	});
 
 	Object.assign(process.env, {
@@ -1971,11 +1976,12 @@ test('starter guest metadata resolves the tenant directory through operations', 
 				}),
 		},
 		publicTenancy: { resolveTenantId: async (host) => domains.get(host) ?? null },
-		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
-				Response.json(established.tenant),
-			),
-		}),
+		routes: (dependencies) =>
+			declared({
+				'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
+					Response.json(established.tenant),
+				),
+			}),
 	});
 
 	const { role } = await rlsConfiguration(database);
@@ -2073,11 +2079,12 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				};
 			},
 		},
-		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
-				Response.json({ tenant: established.tenant.id }),
-			),
-		}),
+		routes: (dependencies) =>
+			declared({
+				'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
+					Response.json({ tenant: established.tenant.id }),
+				),
+			}),
 	});
 
 	const start = (name: 'one' | 'two', trustProxy: boolean, devHeaders = false) =>
@@ -3121,13 +3128,14 @@ test('plain application route handlers run inside the HTTP kernel with request p
 	let received: BusinessRequestPorts | undefined;
 
 	const { app } = await fixture({
-		routes: () => ({
-			'/plain': (_request: Request, ports?: BusinessRequestPorts) => {
-				received = ports;
+		routes: () =>
+			declared({
+				'/plain': (_request: Request, ports?: BusinessRequestPorts) => {
+					received = ports;
 
-				return new Response('plain');
-			},
-		}),
+					return new Response('plain');
+				},
+			}),
 	});
 
 	const boot = await app.boot({
@@ -3405,8 +3413,8 @@ test.each(['default', 'replacement'] as const)(
 
 		const { app, database } = await fixture({
 			frontend: 'react',
-			routes: (dependencies) =>
-				buildApplicationRoutes(dependencies, [module], { frontend: 'react' }),
+			routes: (dependencies, _modules, { kernel }) =>
+				buildApplicationRoutes(dependencies, [module], { kernel, frontend: 'react' }),
 			register: { jobs: [ControllerJob] },
 		});
 
@@ -3589,7 +3597,7 @@ test('application policy registration snapshots its map and shares authorization
 		routes: (dependencies) => {
 			const kernel = createHttpKernel(dependencies);
 
-			return {
+			return declared({
 				'/notes': kernel.route(async () => new Response('visible'), {
 					policy: { resource: 'notes', action: 'viewAny' },
 				}),
@@ -3599,7 +3607,7 @@ test('application policy registration snapshots its map and shares authorization
 				'/module': kernel.route(async () => new Response('module'), {
 					policy: { resource: 'module', action: 'viewAny' },
 				}),
-			};
+			});
 		},
 	});
 
@@ -3719,15 +3727,16 @@ test('a listed kind is not discovered, even when its list is empty', async () =>
 
 test('boot owns filtered HTTP and command logs through flush and explicit sink closure', async () => {
 	const { definition } = await fixture({
-		routes: (dependencies) => ({
-			'/log-probe': createHttpKernel(dependencies).route(async () => {
-				await Promise.resolve();
-				appLogger.debug('filtered request');
-				appLogger.warn('request warning');
+		routes: (dependencies) =>
+			declared({
+				'/log-probe': createHttpKernel(dependencies).route(async () => {
+					await Promise.resolve();
+					appLogger.debug('filtered request');
+					appLogger.warn('request warning');
 
-				return new Response('ok');
+					return new Response('ok');
+				}),
 			}),
-		}),
 	});
 
 	const lines: string[] = [];

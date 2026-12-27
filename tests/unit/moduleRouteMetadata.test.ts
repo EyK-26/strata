@@ -3,14 +3,10 @@ import { expect, test } from 'bun:test';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 
-import {
-	attachRouteInventory,
-	compileRouteMap,
-	composeRouteMaps,
-} from '../../src/bootstrap/routeCompiler';
+import { compileMap, compileMaps } from '../helpers/compileRoutes';
 
 test('route inventory requires compiled input and omits unsupported OpenAPI methods', () => {
-	expect(() => attachRouteInventory({}, {})).toThrow('Route map has not been compiled');
+	expect(() => getRouteInventory({})).toThrow('Route map has not been compiled');
 	const routes = [
 		{ method: 'CONNECT', path: '/transport', middleware: [] },
 		{ method: 'GET', path: '/application', middleware: [] },
@@ -30,12 +26,9 @@ test('route plans preserve plain handlers and normalize executable method maps',
 		POST: () => new Response('write', { status: 201 }),
 	};
 
-	const middleware = ['global', 'api'];
-
-	const result = compileRouteMap(
+	const result = compileMap(
 		{ '/plain': plain, '/methods': methods },
 		{
-			middleware,
 			metadata: {
 				'/plain': { GET: { summary: 'Plain contract' } },
 				'/methods': { GET: { summary: 'Read contract' }, POST: { summary: 'Write contract' } },
@@ -47,49 +40,52 @@ test('route plans preserve plain handlers and normalize executable method maps',
 	expect(result['/methods']).toEqual({ GET: methods.get, POST: methods.POST });
 	expect(Object.keys(methods)).toEqual(['get', 'POST']);
 	expect(getRouteInventory(result)).toEqual([
-		{ method: 'GET', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
-		{ method: 'POST', path: '/methods', middleware, openApi: { summary: 'Write contract' } },
+		{ method: 'GET', path: '/methods', middleware: [], openApi: { summary: 'Read contract' } },
+		{ method: 'POST', path: '/methods', middleware: [], openApi: { summary: 'Write contract' } },
 		{
 			method: 'HEAD',
 			path: '/methods',
 			implicitHead: true,
-			middleware,
+			middleware: [],
 			openApi: { summary: 'Read contract' },
 		},
-		{ method: 'GET', path: '/plain', middleware, openApi: { summary: 'Plain contract' } },
+		{ method: 'GET', path: '/plain', middleware: [], openApi: { summary: 'Plain contract' } },
 		{
 			method: 'HEAD',
 			path: '/plain',
 			implicitHead: true,
-			middleware,
+			middleware: [],
 			openApi: { summary: 'Plain contract' },
 		},
 	]);
 });
 
 test("independent route maps cannot overwrite another application's metadata", () => {
-	const first = compileRouteMap({ '/shared': () => new Response('one') }, { middleware: ['api'] });
+	const first = compileMap(
+		{ '/shared': { GET: () => new Response('one') } },
+		{ metadata: { '/shared': { GET: { summary: 'First' } } } },
+	);
 
 	const before = getRouteInventory(first);
 
-	const second = compileRouteMap(
+	const second = compileMap(
 		{ '/shared': { GET: () => new Response('two') } },
-		{ middleware: ['web'] },
+		{ metadata: { '/shared': { GET: { summary: 'Second' } } } },
 	);
 
 	expect(getRouteInventory(first)).toBe(before);
-	expect(getRouteInventory(second)).toEqual([
-		{ method: 'GET', path: '/shared', middleware: ['web'] },
-		{ method: 'HEAD', path: '/shared', implicitHead: true, middleware: ['web'] },
+	expect(getRouteInventory(second).map((route) => route.openApi?.summary)).toEqual([
+		'Second',
+		'Second',
 	]);
-	expect(() => composeRouteMaps(first, second)).toThrow('Duplicate route');
+	expect(() => compileMaps(first, second)).toThrow('Duplicate route');
 	expect(getRouteInventory(first)).toBe(before);
 });
 
 test('route plans lower static responses to supported methods', () => {
 	const response = new Response('static');
 
-	const result = compileRouteMap({ '/static': response }, { middleware: ['global'] });
+	const result = compileMap({ '/static': response });
 
 	expect(Object.keys(result['/static'] as object)).toEqual([
 		'GET',
@@ -111,31 +107,14 @@ test('route plans lower static responses to supported methods', () => {
 	]);
 });
 
-test('route-plan metadata is hidden on an immutable owned map and input maps remain unmodified', () => {
+test('the inventory belongs to the compiled map, which is frozen and leaves its input alone', () => {
 	const input = { '/plain': () => new Response('ok') };
 
-	const result = compileRouteMap(input);
+	const result = compileMap(input);
 
-	expect(Object.getOwnPropertySymbols(input)).toHaveLength(0);
-	const symbols = Object.getOwnPropertySymbols(result);
-
-	expect(symbols).toHaveLength(1);
-	const [symbol] = symbols;
-
-	if (!symbol) {
-		throw new Error('Missing route inventory symbol');
-	}
-
-	const descriptor = Object.getOwnPropertyDescriptor(result, symbol);
-
-	expect(descriptor?.enumerable).toBe(false);
-	expect(descriptor?.writable).toBe(false);
-	expect(descriptor?.configurable).toBe(false);
-	expect(Object.keys(result)).toEqual(['/plain']);
+	expect(Object.isFrozen(input)).toBe(false);
+	expect(Reflect.ownKeys(result)).toEqual(['/plain']);
 	expect(Object.isFrozen(result)).toBe(true);
-	expect(getRouteInventory(compileRouteMap(result))).toEqual(getRouteInventory(result));
-	expect(() => compileRouteMap(result, { middleware: ['web'] })).toThrow('already compiled');
-	expect(() =>
-		compileRouteMap(result, { metadata: { '/plain': { GET: { summary: 'replacement' } } } }),
-	).toThrow('already compiled');
+	expect(getRouteInventory(result)).toHaveLength(2);
+	expect(() => getRouteInventory({ ...result })).toThrow('not been compiled');
 });

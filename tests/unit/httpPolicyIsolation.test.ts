@@ -7,7 +7,6 @@ import { createCorsMiddleware } from '#core/http/corsMiddleware';
 import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { withMiddleware } from '#core/http/routeMiddleware';
-import { createThrottleMiddleware } from '#core/http/throttleMiddleware';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -16,6 +15,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 
 import { createMockDependencies } from './testHelpers';
 

@@ -114,35 +114,6 @@ function storedKey(prefix: string, routeTemplate: string, identity: string): str
 const ok = async () => new Response('ok');
 
 describe('built-in route throttles keep their limits and stored keys', () => {
-	test('login counts per address and email under login-throttle', async () => {
-		const { store, attempts } = recordingStore();
-
-		const kernel = kernelWith(store);
-
-		try {
-			const login = kernel.route(ok, { throttle: 'login', csrf: 'exempt' });
-
-			const statuses: number[] = [];
-
-			for (let index = 0; index < 4; index += 1) {
-				statuses.push((await fromClient('/login', async () => login(post('/login')))).status);
-			}
-
-			expect(statuses).toEqual([200, 200, 200, 429]);
-			const identity = JSON.stringify([throttleAddressIdentity(ADDRESS), EMAIL]);
-
-			expect(attempts.map(({ key, attempt }) => ({ key, attempt }))).toEqual(
-				Array(4).fill({
-					key: storedKey('login-throttle', '/login', identity),
-					attempt: { scope: 'login-throttle', maxAttempts: 3, decaySeconds: 120 },
-				}),
-			);
-		} finally {
-			kernel.dispose();
-			store.dispose();
-		}
-	});
-
 	test('register counts per caller under register-throttle:', async () => {
 		const { store, attempts } = recordingStore();
 
@@ -209,7 +180,7 @@ describe('applications register named route throttles', () => {
 						scope: 'route-throttle:uploads',
 						maxAttempts: 2,
 						decaySeconds: 30,
-						overflow: false,
+						overflow: true,
 					},
 				}),
 			);
@@ -222,13 +193,7 @@ describe('applications register named route throttles', () => {
 	test('named throttles share no counters with the built-in throttles, whatever their name', async () => {
 		const store = createMemoryThrottleStore();
 
-		const names = [
-			'throttle',
-			'login-throttle',
-			'register-throttle',
-			'scim-throttle',
-			'credential-v3',
-		];
+		const names = ['throttle', 'register-throttle', 'scim-throttle', 'credential-v3'];
 
 		const kernel = kernelWith(store, {}, (container) =>
 			container.set(
@@ -249,13 +214,11 @@ describe('applications register named route throttles', () => {
 			}
 
 			// Every named budget on this route is spent; the built-in ones are untouched.
-			const login = kernel.route(ok, { throttle: 'login', csrf: 'exempt' });
-
 			const register = kernel.route(ok, { throttle: 'register', csrf: 'exempt' });
 
 			const api = kernel.route(ok, { csrf: 'exempt' });
 
-			for (const route of [login, register, api]) {
+			for (const route of [register, api]) {
 				expect((await fromClient('/shared', async () => route(post('/shared')))).status).toBe(200);
 			}
 		} finally {
@@ -300,14 +263,14 @@ describe('applications register named route throttles', () => {
 		}
 
 		const invalid = kernelWith(store, {}, (owned) =>
-			owned.set(CORE_HTTP_THROTTLES_TOKEN, { login: { maxAttempts: 1, decaySeconds: 1 } }),
+			owned.set(CORE_HTTP_THROTTLES_TOKEN, { register: { maxAttempts: 1, decaySeconds: 1 } }),
 		);
 
 		try {
 			// Built-ins resolve without the application map; a named route validates it.
-			expect(() => invalid.route(ok, { throttle: 'login' })).not.toThrow();
+			expect(() => invalid.route(ok, { throttle: 'register' })).not.toThrow();
 			expect(() => invalid.route(ok, { throttle: 'uploads' })).toThrow(
-				'The "login" throttle is built in and cannot be redefined.',
+				'The "register" throttle is built in and cannot be redefined.',
 			);
 		} finally {
 			invalid.dispose();
@@ -344,17 +307,32 @@ describe('applications register named route throttles', () => {
 		}
 	});
 
-	test('a disposed kernel refuses requests on its named routes', async () => {
-		const store = createMemoryThrottleStore();
+	test('a disposed kernel refuses requests on its routes and counts none', async () => {
+		const { store, attempts } = recordingStore();
 
 		const kernel = kernelWith(store, {}, uploads);
 
 		const route = kernel.route(ok, { throttle: 'uploads', csrf: 'exempt' });
 
+		const api = kernel.route(ok, { csrf: 'exempt' });
+
+		const scim = kernel.scimThrottle({ maxAttempts: 5, decaySeconds: 60 });
+
+		const provision = () => scim(post('/scim/v2/Users'), ok);
+
+		const signIn = () => fromClient('/login', () => kernel.admitCredential(post('/login')));
+
+		expect((await provision()).status).toBe(200);
+		expect(await signIn()).toBeUndefined();
 		kernel.dispose();
+		attempts.length = 0;
 
 		try {
 			expect((await fromClient('/uploads', async () => route(post('/uploads')))).status).toBe(503);
+			expect((await fromClient('/api', async () => api(post('/api')))).status).toBe(503);
+			expect((await provision()).status).toBe(503);
+			expect((await signIn())?.status).toBe(503);
+			expect(attempts).toEqual([]);
 			expect(() => kernel.route(ok, { throttle: 'uploads' })).toThrow('HTTP kernel is disposed.');
 		} finally {
 			store.dispose();
@@ -379,7 +357,7 @@ describe('validateThrottles', () => {
 
 		for (const setting of [limit, { quota: 1 }, { quota: () => 1, decaySeconds: 1 }, null]) {
 			expect(() => validateThrottles({ api: setting as never })).toThrow(
-				'The "api" throttle takes only a quota function; API_RATE_LIMIT sets its base limit.',
+				'The "api" throttle takes only a quota function; RATE_LIMIT_PER_MINUTE sets its base limit.',
 			);
 		}
 
@@ -387,11 +365,9 @@ describe('validateThrottles', () => {
 
 		expect(validateThrottles({ api: { quota } })).toEqual({ api: { quota } });
 
-		for (const name of ['login', 'register']) {
-			expect(() => validateThrottles({ [name]: limit })).toThrow(
-				`The "${name}" throttle is built in and cannot be redefined.`,
-			);
-		}
+		expect(() => validateThrottles({ register: limit })).toThrow(
+			'The "register" throttle is built in and cannot be redefined.',
+		);
 
 		for (const name of ['', 'Uploads', '1uploads', 'up:loads', 'up loads', 'a'.repeat(49)]) {
 			expect(() => validateThrottles({ [name]: limit })).toThrow(

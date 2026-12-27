@@ -4,10 +4,6 @@ import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { runWithAuthContext } from '#core/auth/authContext';
 import { AuthManager } from '#core/auth/guard';
 import { ForbiddenError } from '#core/errors/http';
-import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
 import { createApplicationSettings } from '../../src/bootstrap/application/services';
@@ -15,6 +11,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -76,8 +73,8 @@ function submission(
 test('explicit target origin admits an HTTPS form on an HTTP upstream without transforming Request', async () => {
 	const request = submission();
 
-	const middleware = createCsrfMiddleware({
-		...csrfMiddlewareOptionsFromEnvironment(process.env),
+	const middleware = csrfProtection({
+		...csrfOptionsFromEnvironment(process.env),
 		targetOrigin,
 	});
 
@@ -116,8 +113,8 @@ for (const value of [
 ]) {
 	test(`configured target origin fails before request admission: ${JSON.stringify(value)}`, () => {
 		expect(() =>
-			createCsrfMiddleware({
-				...csrfMiddlewareOptionsFromEnvironment(process.env),
+			csrfProtection({
+				...csrfOptionsFromEnvironment(process.env),
 				targetOrigin: value,
 			}),
 		).toThrow(TypeError);
@@ -143,7 +140,7 @@ for (const host of [
 		const request = new Request('http://forms.example.test/form', { headers: { Host: host } });
 
 		await expect(
-			createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+			csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 				request,
 				async () => {
 					called = true;
@@ -162,7 +159,7 @@ test('missing Host and conflicts between Host and URL are rejected', async () =>
 		submission(targetOrigin, 'forms.example.test', 'http://evil.example.test/submit'),
 	]) {
 		await expect(
-			createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+			csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 				request,
 				async () => new Response('bad'),
 			),
@@ -185,7 +182,7 @@ for (const origin of [
 ]) {
 	test(`configured policy refuses browser Origin ${JSON.stringify(origin)}`, async () => {
 		await expect(
-			createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+			csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 				submission(origin),
 				async () => new Response('bad'),
 			),
@@ -199,7 +196,7 @@ test('all existing token requirements remain active with a configured target', a
 
 		request.headers.delete(missing);
 		await expect(
-			createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+			csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 				request,
 				async () => new Response('bad'),
 			),
@@ -210,7 +207,7 @@ test('all existing token requirements remain active with a configured target', a
 
 	wrong.headers.set('x-csrf-token', 'invalid');
 	await expect(
-		createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+		csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 			wrong,
 			async () => new Response('bad'),
 		),
@@ -222,7 +219,7 @@ test('all existing token requirements remain active with a configured target', a
 		createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env)).cookie.split(';')[0] ?? '',
 	);
 	await expect(
-		createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+		csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 			mismatch,
 			async () => new Response('bad'),
 		),
@@ -233,8 +230,8 @@ test('host admission still applies to verified credentials and exempt routes', a
 	for (const source of ['bearer', 'basic'] as const) {
 		await expect(
 			runWithAuthContext({ isActive: true, authVersion: 0, id: 1 }, source, () =>
-				createCsrfMiddleware({
-					...csrfMiddlewareOptionsFromEnvironment(process.env),
+				csrfProtection({
+					...csrfOptionsFromEnvironment(process.env),
 					targetOrigin,
 				})(submission(targetOrigin, 'evil.example.test'), async () => new Response('bad')),
 			),
@@ -242,8 +239,8 @@ test('host admission still applies to verified credentials and exempt routes', a
 	}
 
 	await expect(
-		createCsrfMiddleware({
-			...csrfMiddlewareOptionsFromEnvironment(process.env),
+		csrfProtection({
+			...csrfOptionsFromEnvironment(process.env),
 			targetOrigin,
 			exempt: true,
 		})(
@@ -254,8 +251,8 @@ test('host admission still applies to verified credentials and exempt routes', a
 });
 
 test('equivalent target authority casing and default ports are normalized without widening host admission', async () => {
-	const response = await createCsrfMiddleware({
-		...csrfMiddlewareOptionsFromEnvironment(process.env),
+	const response = await csrfProtection({
+		...csrfOptionsFromEnvironment(process.env),
 		targetOrigin: 'https://FORMS.example.test:443/',
 	})(
 		submission(targetOrigin, 'FORMS.example.test:443', 'http://forms.example.test:443/submit'),
@@ -266,9 +263,9 @@ test('equivalent target authority casing and default ports are normalized withou
 });
 
 test('the validated target is captured instead of following later caller mutation', async () => {
-	const options = { ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin };
+	const options = { ...csrfOptionsFromEnvironment(process.env), targetOrigin };
 
-	const middleware = createCsrfMiddleware(options);
+	const middleware = csrfProtection(options);
 
 	options.targetOrigin = 'https://evil.example.test';
 	expect((await middleware(submission(), async () => new Response('ok'))).status).toBe(200);
@@ -338,8 +335,8 @@ for (const host of [
 ]) {
 	test(`invalid DNS target authority is rejected: ${host}`, () => {
 		expect(() =>
-			createCsrfMiddleware({
-				...csrfMiddlewareOptionsFromEnvironment(process.env),
+			csrfProtection({
+				...csrfOptionsFromEnvironment(process.env),
 				targetOrigin: `https://${host}`,
 			}),
 		).toThrow(TypeError);
@@ -356,8 +353,8 @@ for (const origin of [
 
 		expect(
 			(
-				await createCsrfMiddleware({
-					...csrfMiddlewareOptionsFromEnvironment(process.env),
+				await csrfProtection({
+					...csrfOptionsFromEnvironment(process.env),
 					targetOrigin: origin,
 				})(request, async () => new Response('ok'))
 			).status,
@@ -370,7 +367,7 @@ test('custom transports with invalid request URL metadata fail closed', async ()
 
 	Object.defineProperty(request, 'url', { value: 'invalid' });
 	await expect(
-		createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+		csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 			request,
 			async () => new Response('bad'),
 		),
@@ -382,7 +379,7 @@ test('custom transports with invalid request URL metadata fail closed', async ()
 	);
 
 	await expect(
-		createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+		csrfProtection({ ...csrfOptionsFromEnvironment(process.env), targetOrigin })(
 			otherProtocol,
 			async () => new Response('bad'),
 		),

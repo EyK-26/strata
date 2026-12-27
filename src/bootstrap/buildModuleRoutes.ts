@@ -1,15 +1,15 @@
 import { API_PREFIX } from '#core/http/apiPrefix';
 
-import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
-import { createHttpKernel } from './httpKernel';
-import { compileRoutePlan, composeRouteMaps } from './routeCompiler';
-import { publishRoutePlan } from './routeMetadata';
+import type { AppDependencies, AppModule } from './contracts';
+import type { HttpKernel } from './httpKernel';
+import type { RouteSource } from './routeCompiler';
 import { compileRouteSet, registerRouteSet } from './router/compile';
 
 /** `api` serves `routes` as JSON under the API prefix; `web` serves `webRoutes` as HTML. */
 type RouteSurface = 'api' | 'web';
 
 interface BuildModuleRoutesOptions {
+	kernel: HttpKernel;
 	modules: readonly AppModule[];
 	/** What to build; the API alone by default. */
 	surfaces?: readonly RouteSurface[];
@@ -39,35 +39,27 @@ function routeSets(
 	});
 }
 
-/** Compile the routes of the modules through one kernel. */
+/** The routes of the modules, composed by the kernel, ready to compile. */
 function buildModuleRoutes(
 	dependencies: AppDependencies,
 	options: BuildModuleRoutesOptions,
-): AppRouteMap {
-	const surfaces = (options.surfaces ?? ['api']).map(
-		(surface) => [surface, routeSets(dependencies, options, surface)] as const,
+): RouteSource[] {
+	const { kernel } = options;
+
+	const surfaces = (options.surfaces ?? ['api']).map((surface) =>
+		routeSets(dependencies, options, surface),
 	);
 
 	// Every name of both surfaces is known before the first controller is constructed.
-	for (const [, sets] of surfaces) {
+	for (const sets of surfaces) {
 		for (const { routes, compile } of sets) {
 			registerRouteSet(routes, compile);
 		}
 	}
 
-	const kernel = createHttpKernel(dependencies);
-
-	const maps = surfaces.map(([, sets]) => {
-		const plan = compileRoutePlan(
-			sets.flatMap(({ routes, compile }) => compileRouteSet(routes, { kernel, ...compile })),
-		);
-
-		return publishRoutePlan(plan);
-	});
-
-	const [only, ...others] = maps;
-
-	return only && !others.length ? only : composeRouteMaps(...maps);
+	return surfaces.flatMap((sets) =>
+		sets.flatMap(({ routes, compile }) => compileRouteSet(routes, { kernel, ...compile })),
+	);
 }
 
 export { buildModuleRoutes };

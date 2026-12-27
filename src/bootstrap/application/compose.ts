@@ -8,7 +8,6 @@ import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
 import { clearSessionCookie, sessionBrowserCookieName } from '#core/auth/sessionCookie';
 import { composeEnvSchemas, type EnvSchema } from '#core/config/envSchema';
 import type { Application, ProviderDefinition } from '#core/contracts/application';
-import type { AppRouteDeclarations } from '#core/contracts/di';
 import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
 import {
 	CACHE_TOKEN,
@@ -127,6 +126,7 @@ import { rotateEncryption } from '../encryptionRotation';
 import { frameworkEnvSchema } from '../env';
 import { LISTENER_SERVICES_TOKEN } from '../eventBusToken';
 import { createHealthProbeBindings } from '../health';
+import type { HttpKernel } from '../httpKernel';
 import type { IntegrationSelection } from '../integrations/compose';
 import { composeIntegrations } from '../integrations/compose';
 import { installLanguages, type LanguageSetting } from '../language';
@@ -150,6 +150,7 @@ import type {
 import { createPersistenceInvocation } from '../persistenceInvocation';
 import { SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { assertRedisServerVersion } from '../redisServerVersion';
+import type { RouteSource } from '../routeCompiler';
 import { getRouteInventory } from '../routePlan';
 import { resourceTokenAbilities } from '../router/define';
 import { linkMethod, routeUrls } from '../router/registry';
@@ -533,8 +534,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> extends Applic
 	readonly routes?: (
 		dependencies: import('../contracts').AppDependencies,
 		modules: readonly AppModule[],
-		options: { frontend: FrontendMode },
-	) => AppRouteDeclarations;
+		options: { kernel: HttpKernel; frontend: FrontendMode },
+	) => readonly RouteSource[];
 	readonly outbox?: {
 		readonly maxAttempts?: number;
 		readonly retryDelayMs?: number;
@@ -1045,15 +1046,15 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			responsePolicy,
 			renderJsonError: httpExtensions.renderError,
 			serverOptions: options.server,
-			buildRoutes: (dependencies) => {
-				const routes = integrations.routes(
-					dependencies,
-					buildRoutes(dependencies, modules, {
-						frontend: frontendMode,
-						inspecting: inspection !== undefined,
-					}),
-				);
-
+			buildRoutes: (dependencies, kernel) => [
+				...integrations.routes(dependencies, kernel),
+				...buildRoutes(dependencies, modules, {
+					kernel,
+					frontend: frontendMode,
+					inspecting: inspection !== undefined,
+				}),
+			],
+			assertRoutes: (routes) => {
 				if (definition.signIn === false) {
 					assertNoSignInRoutes(getRouteInventory(routes));
 				}
@@ -1063,8 +1064,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						tokens: Boolean(auth.config.tokenEnabled),
 					});
 				}
-
-				return routes;
 			},
 			createMetrics: definition.metrics
 				? () => {
@@ -1860,11 +1859,12 @@ function describedOnly(declaration: ServiceDeclaration): ServiceDeclaration {
 export function buildApplicationRoutes(
 	dependencies: import('../contracts').AppDependencies,
 	modules: readonly AppModule[],
-	options: { frontend: FrontendMode; inspecting?: boolean },
-): AppRouteMap {
+	options: { kernel: HttpKernel; frontend: FrontendMode; inspecting?: boolean },
+): RouteSource[] {
 	const views = isViewsMode(options.frontend);
 
 	return buildModuleRoutes(dependencies, {
+		kernel: options.kernel,
 		modules,
 		surfaces: views ? ['web', 'api'] : ['api'],
 		inspecting: options.inspecting,

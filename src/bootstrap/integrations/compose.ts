@@ -1,4 +1,3 @@
-import type { AppRouteDeclarations } from '#core/contracts/di';
 import { LOGGER_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 /**
  * What `billing` and `webhooks` in `defineApplication` add to an application: routes, the durable
@@ -10,8 +9,8 @@ import { BILLING_TOKEN } from '../applicationTokens';
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies } from '../contracts';
 import type { JobManifestEntry } from '../discovery';
-import { createHttpKernel } from '../httpKernel';
-import { composeRouteMaps } from '../routeCompiler';
+import type { HttpKernel } from '../httpKernel';
+import type { RouteSource } from '../routeCompiler';
 import { APPLICATION_WEBHOOKS, DispatchOutboundWebhookJob } from '../webhooks';
 
 import { type BillingOptions, billingRoutes } from './billing';
@@ -82,17 +81,11 @@ export function composeIntegrations(
 			...(billing === false ? {} : BILLING_RUNTIME_GRANTS),
 			...(webhooks ? WEBHOOK_RUNTIME_GRANTS : {}),
 		},
-		/** The application's routes, with the routes of what is on. */
-		routes(dependencies: AppDependencies, application: AppRouteDeclarations): AppRouteDeclarations {
-			if (billing === false && !webhooks) {
-				return application;
-			}
-
-			const kernel = createHttpKernel(dependencies);
-
+		/** The routes of what is on. */
+		routes(dependencies: AppDependencies, kernel: HttpKernel): RouteSource[] {
 			const logger = () => dependencies.container.resolve(LOGGER_TOKEN);
 
-			return composeRouteMaps(
+			return [
 				...(billing === false
 					? []
 					: [
@@ -120,8 +113,7 @@ export function composeIntegrations(
 							},
 						]
 					: []),
-				{ name: 'application routes', routes: application },
-			);
+			];
 		},
 	});
 }

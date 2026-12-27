@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { defineRoutes, post } from '#bootstrap/routes';
 import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -84,7 +84,7 @@ test('transports an in-process request cannot serve fail explicitly', async () =
 test("a route's own body limit holds in process as on the server, above the default", async () => {
 	const limit = 2 * 1024 * 1024;
 
-	const app = buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+	const app = moduleRoutes(createMockDependencies(new ServiceContainer()), {
 		modules: [
 			{
 				name: 'application',

@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { defineRoutes, get } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
 import type { Application } from '#core/contracts/application';
 
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 import { redisTest } from '../helpers/infrastructure';
 
@@ -46,7 +46,7 @@ async function boot(environment: Record<string, string | undefined>) {
 
 /** One cached read of the application, answered by its own server. */
 async function cachedRead(context: Awaited<ReturnType<typeof boot>>, value: number) {
-	const routes = buildModuleRoutes(context.dependencies, {
+	const routes = moduleRoutes(context.dependencies, {
 		modules: [
 			{
 				name: 'response-policy',

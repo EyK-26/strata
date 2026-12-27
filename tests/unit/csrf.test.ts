@@ -3,10 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { runWithAuthContext } from '#core/auth/authContext';
 import { ForbiddenError } from '#core/errors/http';
 import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
-import {
 	createCsrfTokenCookie,
 	csrfCookieName,
 	csrfTokenOptionsFromEnvironment,
@@ -17,6 +13,7 @@ import {
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { appCookieName } from '#core/runtime/appKeyPrefix';
 
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('csrfToken', () => {
@@ -110,9 +107,9 @@ describe('csrfToken', () => {
 	});
 });
 
-describe('createCsrfMiddleware', () => {
+describe('CSRF protection', () => {
 	test('allows safe methods without minting an unused csrf cookie', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const response = await middleware(
 			new Request('http://example.test/login'),
@@ -124,7 +121,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('rejects mutating requests without a csrf token', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -140,7 +137,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('accepts mutating requests with matching form token', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -163,7 +160,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('successful bearer or basic skips CSRF', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const bearer = await runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 9 },
@@ -196,7 +193,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('failed Bearer header does not skip CSRF when credentialSource is null', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		await expect(
 			runWithAuthContext(null, null, () =>
@@ -228,13 +225,13 @@ describe('createCsrfMiddleware', () => {
 			const request = new Request(`http://example.test${path}`, { method: 'POST' });
 
 			await expect(
-				createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env))(
+				csrfProtection(csrfOptionsFromEnvironment(process.env))(
 					request,
 					async () => new Response('must not run'),
 				),
 			).rejects.toThrow(ForbiddenError);
-			const response = await createCsrfMiddleware({
-				...csrfMiddlewareOptionsFromEnvironment(process.env),
+			const response = await csrfProtection({
+				...csrfOptionsFromEnvironment(process.env),
 				exempt: true,
 			})(request, async () => new Response('explicit protocol route'));
 
@@ -244,7 +241,7 @@ describe('createCsrfMiddleware', () => {
 	}
 
 	test('rejects guest mutating requests without a csrf token', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		await expect(
 			middleware(
@@ -255,7 +252,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('accepts guest JSON mutating requests with a matching CSRF header', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -277,7 +274,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('rejects a foreign Origin on cookie mutating requests after CSRF verifies', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -299,7 +296,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('rejects an unparsable Origin on cookie mutating requests', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -321,7 +318,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('allows a same-origin Origin after CSRF verifies', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -343,7 +340,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('rejects a missing Origin on cookie mutating requests after CSRF verifies', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -364,7 +361,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('does not require Origin on GET', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const response = await middleware(
 			new Request('http://example.test/login'),
@@ -375,7 +372,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('requires a token after cookie login', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		await expect(
 			runWithAuthContext({ isActive: true, authVersion: 0, id: 3 }, 'session', () =>
@@ -388,7 +385,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('nested GET CSRF reuses the first issued token instead of minting a second cookie', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		const request = new Request('http://example.test/api/v1/auth/csrf');
 
@@ -425,7 +422,7 @@ describe('createCsrfMiddleware', () => {
 	});
 
 	test('does not skip CSRF for an unused Authorization header', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+		const middleware = csrfProtection(csrfOptionsFromEnvironment(process.env));
 
 		await expect(
 			runWithAuthContext(null, null, () =>
@@ -441,10 +438,10 @@ describe('createCsrfMiddleware', () => {
 	});
 });
 
-test("GET CSRF scopes the explicit request without mutating or relabeling another request's metadata", async () => {
-	const options = csrfMiddlewareOptionsFromEnvironment(process.env);
+test("GET CSRF scopes the explicit request without mutating another request's metadata", async () => {
+	const options = csrfOptionsFromEnvironment(process.env);
 
-	const middleware = createCsrfMiddleware(options);
+	const middleware = csrfProtection(options);
 
 	const policy = csrfTokenOptionsFromEnvironment(process.env);
 
@@ -470,9 +467,9 @@ test("GET CSRF scopes the explicit request without mutating or relabeling anothe
 	await runWithRequestMeta(outer, async () => {
 		const response = await middleware(requestA, async () => {
 			expect(currentRequestMeta().request).toBe(requestA);
+			expect(currentRequestMeta().csrfToken).toBeUndefined();
 			expect(resolveCsrfTokenForRequest(requestA, policy)).toBe(first.token);
-			expect(currentRequestMeta().resolveCspNonce).toBeUndefined();
-			expect(currentRequestMeta().flash).toBeUndefined();
+			expect(currentRequestMeta().resolveCspNonce?.()).not.toBe('nonce-b');
 
 			return middleware(requestA, async () => {
 				expect(currentRequestMeta().request).toBe(requestA);

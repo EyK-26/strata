@@ -6,7 +6,7 @@ import {
 	resolveHtmlContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from './contentSecurityPolicy';
-import type { createCsrfResponsePolicy } from './csrfMiddleware';
+import type { createCsrfResponsePolicy } from './csrfProtection';
 import type { Middleware } from './middleware';
 import {
 	currentRequestMeta,

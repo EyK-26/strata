@@ -214,54 +214,5 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 	});
 }
 
-interface ThrottleStoreSelection {
-	/** A shared application store; the caller never disposes it. */
-	readonly store?: ThrottleStore;
-	readonly redisUrl?: string;
-	readonly redisClient?: RedisThrottleClient;
-	readonly commandTimeoutMs?: number;
-}
-
-/** The chosen store, and whether the caller owns (and so disposes) it. */
-interface SelectedThrottleStore {
-	readonly store: ThrottleStore;
-	readonly owned: boolean;
-}
-
-/**
- * The one store-selection rule for every throttle: a shared store wins; otherwise a Redis store
- * when a URL or client is configured; otherwise the caller's fallback. Without a fallback a
- * throttle needs Redis, and a missing URL fails here rather than on the first request.
- */
-function selectThrottleStore(
-	options: ThrottleStoreSelection,
-	fallback?: () => ThrottleStore,
-): SelectedThrottleStore {
-	if (options.store !== undefined) {
-		return { store: options.store, owned: false };
-	}
-
-	const redisUrl = options.redisUrl?.trim() ?? '';
-
-	if (redisUrl || options.redisClient) {
-		return {
-			store: createRedisThrottleStore({
-				redisUrl,
-				...(options.commandTimeoutMs === undefined
-					? {}
-					: { commandTimeoutMs: options.commandTimeoutMs }),
-				...(options.redisClient === undefined ? {} : { redisClient: options.redisClient }),
-			}),
-			owned: true,
-		};
-	}
-
-	if (!fallback) {
-		throw new TypeError('A throttle needs a shared store, a Redis URL or a Redis client.');
-	}
-
-	return { store: fallback(), owned: true };
-}
-
 export type { RedisThrottleClient, RedisThrottleStoreOptions };
-export { createRedisThrottleConsumer, createRedisThrottleStore, selectThrottleStore };
+export { createRedisThrottleConsumer, createRedisThrottleStore };

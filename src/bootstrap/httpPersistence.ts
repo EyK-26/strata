@@ -17,10 +17,9 @@ import {
 	NOT_A_MEMBER,
 } from '#core/errors/http';
 import { receiveBody } from '#core/http/bodySizeLimitMiddleware';
+import { requestPrefersJson } from '#core/http/contentNegotiation';
 import { mapDatabaseHttpError } from '#core/http/databaseError';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
-import { errorResponse } from '#core/http/response';
-import { webErrorResponse } from '#core/http/webErrorResponse';
 import { type ApplicationConfig, prepareExecutionMetadata } from '#core/runtime/application';
 import { createPublicTenantSelector, publicTenantHostname } from '#core/tenant/publicTenantHost';
 import {
@@ -36,8 +35,7 @@ import {
 } from '#core/tenant/tenantMiddleware';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
-import type { GuestRedirect, RouteAudience } from './httpRoutePolicy';
-import { businessPorts } from './ownedHttpRoute';
+import type { FormCheck, GuestRedirect, RouteAudience } from './httpRoutePolicy';
 import type {
 	BusinessRequestPorts,
 	EstablishedRequest,
@@ -98,7 +96,9 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
  * does not admit, or one whose credential was not accepted, which counts as an anonymous visitor.
  */
 type Admission = EstablishedRequest & {
-	readonly refusal?: HttpError | Response | undefined;
+	readonly refusal?: HttpError | undefined;
+	/** The refusal says that the session of the request has ended. */
+	readonly sessionEnded?: boolean;
 };
 
 /**
@@ -248,6 +248,17 @@ export function createHttpPersistence(
 		? Object.freeze({ ...options.invalidSessionCookie })
 		: undefined;
 
+	/** What the request is refused for. The cookie of an ended session goes with the answer that says so. */
+	const refusalOf = ({ refusal, sessionEnded }: Admission) => {
+		const { presentation } = currentRequestMeta();
+
+		if (sessionEnded && invalidSessionCookie && presentation) {
+			presentation.expiredSession = invalidSessionCookie;
+		}
+
+		return refusal;
+	};
+
 	// A custom factory may authenticate by other means, even without HTTP headers.
 	const anonymous: EstablishedRequest | undefined =
 		options.tenancy === 'none' &&
@@ -310,13 +321,19 @@ export function createHttpPersistence(
 		entry: RouteEntry<T>,
 		identity?: readonly IdentityPolicyMode[],
 		scim = false,
-		admit?: (request: T) => Promise<Response | undefined>,
+		limit?: {
+			readonly admit: (request: T) => Promise<Response | undefined>;
+			/** What a browser is shown instead of the refusal, on an identity route. */
+			readonly page?: RouteEntry<T> | undefined;
+		},
 		verifiedTenant?: VerifiedTenantResolver<T>,
 		route: {
 			readonly audience?: RouteAudience;
 			readonly tokens?: RouteTokens;
 			readonly guestRedirect?: GuestRedirect;
 			readonly signInRequired?: boolean;
+			/** The cross-site form check. A request it refuses is not counted. */
+			readonly formCheck?: FormCheck;
 		} = {},
 	): Promise<Response> => {
 		const meta = currentRequestMeta();
@@ -407,6 +424,8 @@ export function createHttpPersistence(
 
 					let refusal: Admission['refusal'];
 
+					let sessionEnded = false;
+
 					if (
 						outcome.status === 'invalid' &&
 						outcome.credentialSource === 'session' &&
@@ -416,13 +435,13 @@ export function createHttpPersistence(
 							?.split(';')
 							.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
 					) {
-						if (presentation && meta.errorFormat !== 'json') {
+						// A page clears the cookie with any answer. For JSON only the refusal does, so that
+						// no answer before it turns the next write of the user into a guest's.
+						if (meta.errorFormat === 'json') {
+							refusal = new InvalidCredentialsError();
+							sessionEnded = true;
+						} else if (presentation) {
 							presentation.expiredSession = invalidSessionCookie;
-						} else {
-							const error = new InvalidCredentialsError();
-
-							refusal = (await webErrorResponse(error, request)) ?? errorResponse(error);
-							refusal.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
 						}
 
 						outcome = absentAuth;
@@ -551,6 +570,7 @@ export function createHttpPersistence(
 						memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
 						workspaceHostname,
 						refusal,
+						sessionEnded,
 					});
 				},
 			);
@@ -589,24 +609,41 @@ export function createHttpPersistence(
 			correlation.tenantId = established.tenant.id;
 		}
 
+		// Ahead of the limit, so a request the form check refuses is not counted. A refused
+		// `Authorization` credential is the one exception: that request is refused for it, and counts.
+		const refusedAuthorization =
+			established.refusal && !established.auth.user && request.headers.has('authorization');
+
+		if (route.formCheck && !refusedAuthorization) {
+			try {
+				const checked = route.formCheck(request, established.auth);
+
+				if (checked) {
+					await checked;
+				}
+			} catch (error) {
+				// A client that is told to fetch a new form token sends its request again as a guest:
+				// one whose session has ended is told that instead.
+				throw established.sessionEnded ? refusalOf(established) : error;
+			}
+		}
+
 		// Count the request once its identity and tenant are known, before the business
 		// invocation opens a transaction: a refused request costs no tenant work.
-		const refused = admit
+		const refused = limit
 			? await runWithEstablishedAuth(request, established.auth, () =>
-					runWithTenant(established.tenant, () => admit(request)),
+					runWithTenant(established.tenant, () => limit.admit(request)),
 				)
 			: undefined;
 
-		if (refused) {
+		const page = refused?.status === 429 && !requestPrefersJson(request) ? limit?.page : undefined;
+
+		if (refused && !page) {
 			return refused;
 		}
 
-		if (established.refusal instanceof Response) {
-			return established.refusal;
-		}
-
 		if (established.refusal) {
-			throw established.refusal;
+			throw refusalOf(established);
 		}
 
 		let claims: Record<string, string | number | boolean | readonly string[] | null> | undefined;
@@ -701,7 +738,7 @@ export function createHttpPersistence(
 					const execute = (database: BusinessRequestPorts['database']) =>
 						work(
 							request,
-							businessPorts({
+							Object.freeze({
 								database,
 								auth: establishedAuthReader,
 								established,
@@ -743,7 +780,7 @@ export function createHttpPersistence(
 					return arriving.then(() => run(work));
 				};
 
-				return within(() => entry(request, open));
+				return within(() => (page ?? entry)(request, open));
 			},
 		);
 	};

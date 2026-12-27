@@ -6,7 +6,6 @@ import { heapStats } from 'bun:jsc';
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { defineRoutes, get, post } from '#bootstrap/routes';
@@ -28,6 +27,7 @@ import { rule } from '#core/validation/rules';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 const REQUESTS = 100;
@@ -109,7 +109,7 @@ const routes = convertAppRoutesToBunRoutes(
 				{ csrf: 'exempt' },
 			),
 		},
-		...buildModuleRoutes(dependencies, {
+		...moduleRoutes(dependencies, {
 			modules: [
 				{
 					name: 'application',

@@ -12,7 +12,7 @@ import {
 	renderTypeScriptSdk,
 } from '#core/openapi/generator';
 
-import { compileRoutePlan } from '../../../src/bootstrap/routeCompiler';
+import { compileRoutes } from '../../../src/bootstrap/routeCompiler';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
@@ -21,12 +21,12 @@ const tempDirectories: string[] = [];
 
 // Exercise the public command factories without booting a checked-in application.
 const bootstrap = async () => ({
-	routes: compileRoutePlan([
+	routes: compileRoutes([
 		{
 			name: 'acceptance',
 			routes: { '/api/acceptance': { GET: async () => Response.json({ ok: true }) } },
 		},
-	]).routes,
+	]),
 });
 
 let cleanupRuns = 0;

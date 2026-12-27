@@ -4,7 +4,7 @@ import { hasVerifiedEmail } from '#core/auth/emailVerification';
 import { RECORD_POLICY_ACTIONS, type RoutePolicy } from '#core/auth/policy';
 import { resolveAbilityChecker } from '#core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
-import { requestPrefersJson } from '#core/http/contentNegotiation';
+import type { createCsrfCheck } from '#core/http/csrfProtection';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
 import type { Middleware } from '#core/http/middleware';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
@@ -19,7 +19,6 @@ import { createValidateSignatureMiddleware } from '#core/http/signedUrl';
 import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
 import type { RouteTokens } from './httpPersistence';
-import { readRouteEntry } from './ownedHttpRoute';
 import type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
@@ -37,8 +36,8 @@ type RouteAudience = 'identity' | 'account' | 'member' | 'visitor';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
-/** `api`, `login`, `register` or an application's registered throttle name. */
-type RouteThrottleName = 'api' | 'login' | 'register' | (string & {});
+/** `api`, `register` or an application's registered throttle name. */
+type RouteThrottleName = 'api' | 'register' | (string & {});
 
 interface HttpRouteOptions<T extends Request = Request> {
 	/** Choose HTML behavior for a browser route or JSON behavior for an API route. */
@@ -69,11 +68,14 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly signed?: boolean | readonly string[];
 	readonly passwordConfirm?: boolean;
 	/**
-	 * A named throttle: the built-in `api` request limit or the credential throttles `login` and
-	 * `register`, or one the
+	 * A named throttle: the built-in `api` request limit or `register` limit, or one the
 	 * application declares in the `throttles` of `defineApplication`.
 	 */
 	readonly throttle?: RouteThrottleName;
+	/**
+	 * What a browser is shown, with status 429, when the limit of an `identity` route refuses it.
+	 * The renderer runs without a workspace.
+	 */
 	readonly onThrottled?: BusinessRouteHandler<T>;
 	readonly scim?: readonly Middleware[];
 	/** Bypass cookie CSRF protection for an independently authenticated integration. */
@@ -83,15 +85,15 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly middleware?: readonly Middleware[];
 }
 
+type FormCheck = ReturnType<typeof createCsrfCheck>;
+
 interface RouteServices {
 	readonly dependencies: AppDependencies;
 	readonly http?: HttpPersistenceOptions;
 	readonly viewsEnabled: boolean;
 	readonly emailVerificationRequired: boolean;
-	readonly csrf: Middleware;
-	readonly exempt: Middleware;
-	/** Resolves a throttle name when the route is declared; an unknown name throws. */
-	readonly throttle: (name: string) => Middleware;
+	readonly csrf: FormCheck;
+	readonly exempt: FormCheck;
 }
 
 const metadataKey = Symbol.for('@getstrata/http-route-policy');
@@ -112,18 +114,11 @@ function routePolicyCheck(policy: RoutePolicy): { resource: string; action: stri
 	return { resource, action };
 }
 
-/** A value recorded on a compiled route handler. */
-function readRouteRecord(handler: unknown, key: symbol) {
+function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
 	return typeof handler === 'function'
-		? Object.getOwnPropertyDescriptor(handler, key)?.value
+		? Object.getOwnPropertyDescriptor(handler, metadataKey)?.value
 		: undefined;
 }
-
-function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
-	return readRouteRecord(handler, metadataKey);
-}
-
-const guestKey: unique symbol = Symbol('http.route.guest');
 
 /** Where a guest route sends a visitor who is already signed in. */
 type GuestRedirect = (user: AuthUser) => Promise<string>;
@@ -131,10 +126,8 @@ type GuestRedirect = (user: AuthUser) => Promise<string>;
 function recordHttpRoutePolicy<T extends Request>(
 	handler: BusinessRouteHandler<T>,
 	labels: readonly string[],
-	guest?: GuestRedirect,
 ): void {
 	Object.defineProperty(handler, metadataKey, { value: Object.freeze([...new Set(labels)]) });
-	Object.defineProperty(handler, guestKey, { value: guest });
 }
 
 function guestRedirect(home: WebGuestHome, verification: boolean): GuestRedirect {
@@ -151,7 +144,6 @@ function compileHttpRoute<T extends Request>(
 	services: RouteServices,
 	handler: BusinessRouteHandler<T>,
 	options: HttpRouteOptions<T>,
-	owned: boolean,
 	/** A policy decides for the record the route binds. */
 	checksRecord: boolean,
 ) {
@@ -185,18 +177,17 @@ function compileHttpRoute<T extends Request>(
 
 	const web = surface === 'web';
 
-	const inherited = owned ? readHttpRoutePolicy(handler) : undefined;
-
 	const stateless = !web && http?.features?.sessionEnabled === false;
 
-	const exempt = inherited
-		? inherited.includes('csrf-exempt')
-		: options.csrf === 'exempt' || stateless;
+	const exempt = options.csrf === 'exempt' || stateless;
 
 	const labels = ['global', surface, exempt ? 'csrf-exempt' : 'csrf'];
 
-	// `gate` answers from the request alone. `checks` may query, so they run with the work.
+	// `gate` and `abilities` answer before the work transaction. `checks` may query, so they run
+	// with the work.
 	const gate: Middleware[] = [];
+
+	const abilities: Middleware[] = [];
 
 	const checks: Middleware[] = [];
 
@@ -210,9 +201,7 @@ function compileHttpRoute<T extends Request>(
 		throw new Error('Signed routes need a signed URL key: set SIGNED_URL_SECRET.');
 	}
 
-	// `auth: 'account'` on a handler holds until a wrapper names a sign-in requirement of its own.
-	const account =
-		options.auth === 'account' || (options.auth === undefined && inherited?.includes('account'));
+	const account = options.auth === 'account';
 
 	// Only a member holds abilities from a role.
 	if (account && options.ability !== undefined) {
@@ -235,7 +224,7 @@ function compileHttpRoute<T extends Request>(
 		);
 	}
 
-	if (web && viewsEnabled && !inherited?.includes('web')) {
+	if (web && viewsEnabled) {
 		if (!flash) {
 			throw new TypeError('Explicit flash configuration is required for web routes.');
 		}
@@ -243,42 +232,27 @@ function compileHttpRoute<T extends Request>(
 		gate.push(createFlashMiddleware(flash));
 	}
 
-	if (!inherited) {
-		gate.push(exempt ? services.exempt : services.csrf);
-	}
-
 	if (options.token !== undefined && options.token !== 'identity') {
 		throw new TypeError('Invalid opaque token policy.');
 	}
 
-	const tokenIdentity = options.token === 'identity' || inherited?.includes('token:identity');
+	const tokenIdentity = options.token === 'identity';
 
-	const scoped =
-		options.ability !== undefined ||
-		options.tokenAbility !== undefined ||
-		inherited?.some((label) => /^(token-)?ability:/.test(label));
+	const scoped = options.ability !== undefined || options.tokenAbility !== undefined;
 
 	if (tokenIdentity) {
 		labels.push('token:identity');
 	}
 
-	const signedIn =
-		required ||
-		options.passwordConfirm ||
-		inherited?.includes('authenticated') ||
-		inherited?.includes('password-confirm');
+	const signedIn = required || options.passwordConfirm;
 
 	const audience: RouteAudience = account ? 'account' : signedIn ? 'member' : 'visitor';
 
 	// A route that decides something from who is calling refuses a token it does not admit.
-	// Composed again, it keeps refusing: the record check is known only to the first composition.
 	const tokens: RouteTokens =
-		tokenIdentity || scoped || options.scim || inherited?.includes('scim')
+		tokenIdentity || scoped || options.scim
 			? 'admit'
-			: checksRecord ||
-				  options.policy ||
-				  audience !== 'visitor' ||
-				  inherited?.includes('token:denied')
+			: checksRecord || options.policy || audience !== 'visitor'
 				? 'refuse'
 				: 'ignore';
 
@@ -290,9 +264,7 @@ function compileHttpRoute<T extends Request>(
 	const guest =
 		options.auth === 'guest'
 			? guestRedirect(options.home ?? '/', emailVerificationRequired)
-			: owned
-				? readRouteRecord(handler, guestKey)
-				: undefined;
+			: undefined;
 
 	if (options.auth === 'guest') {
 		labels.push('guest');
@@ -343,14 +315,14 @@ function compileHttpRoute<T extends Request>(
 		labels.push(`ability:${options.ability}`);
 		const check = resolveAbilityChecker(dependencies.container);
 
-		gate.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
+		abilities.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
 	}
 
 	if (options.tokenAbility !== undefined) {
 		labels.push(`token-ability:${options.tokenAbility}`);
 		const check = resolveAbilityChecker(dependencies.container);
 
-		gate.push(
+		abilities.push(
 			createRequireAbilityMiddleware(check, viewsEnabled)(options.tokenAbility, {
 				tokensOnly: true,
 			}),
@@ -385,46 +357,25 @@ function compileHttpRoute<T extends Request>(
 
 	const checked = withMiddleware(...checks);
 
-	// A route around another one asks both sets of questions before the work of either.
-	const inner = owned ? readRouteEntry<T>(handler) : undefined;
-
 	const work = checked(handler);
 
-	let entry: RouteEntry<T> = inner
-		? (request, open) => inner(request, (nested) => open(checked(nested)))
-		: (_request, open) => open(work);
+	const entry: RouteEntry<T> = (_request, open) => open(work);
 
-	const { throttle, onThrottled } = options;
-
-	// `api` is the request limit, which the route counts once it knows the caller and workspace.
-	if (throttle && throttle !== 'api') {
-		// Built-in credential throttles are labelled by name; registered ones by `throttle:<name>`.
-		labels.push(
-			throttle === 'login' || throttle === 'register' ? throttle : `throttle:${throttle}`,
-		);
-		const limited = withMiddleware(services.throttle(throttle))(entry);
-
-		entry = onThrottled
-			? async (request, open) => {
-					const result = await limited(request, open);
-
-					return result.status === 429 && !requestPrefersJson(request) ? open(onThrottled) : result;
-				}
-			: limited;
-	}
-
-	if (inherited) {
-		labels.push(
-			...inherited.slice(3).filter((label) => label !== 'token:denied' && label !== 'account'),
-		);
-	}
+	const { onThrottled } = options;
 
 	if (account) {
 		labels.push('account');
 	}
 
+	const behind = (middleware: readonly Middleware[], inner: RouteEntry<T>) =>
+		middleware.length ? withMiddleware(...middleware)(inner) : inner;
+
 	return {
-		entry: gate.length ? withMiddleware(...gate)(entry) : entry,
+		// Runs ahead of the route's limit, so a request it refuses is not counted.
+		formCheck: exempt ? services.exempt : services.csrf,
+		entry: behind([...gate, ...abilities], entry),
+		// Shown to a browser the limit refuses; no ability, policy or route middleware runs for it.
+		refusedPage: onThrottled && behind(gate, (_request, open) => open(onThrottled)),
 		labels,
 		guest,
 		audience,
@@ -447,6 +398,7 @@ function assertRouteAbilities(
 }
 
 export type {
+	FormCheck,
 	GuestRedirect,
 	HttpRouteOptions,
 	RouteAudience,

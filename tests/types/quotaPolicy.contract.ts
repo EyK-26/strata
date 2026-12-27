@@ -1,7 +1,7 @@
 import { defineApplication } from '#bootstrap/application';
 /** Checked against source and packed packages; never executed. */
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
-import { createThrottleMiddleware, type ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
+import type { ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
 import type { TenantContext } from '#core/tenant/tenantContext';
 import type { TenantResolver } from '#core/tenant/tenantMiddleware';
 
@@ -38,19 +38,8 @@ export function quotaContracts(): void {
 	const anonymous: TenantResolver = async () => ({ slug: 'bad' });
 
 	void anonymous;
-	createThrottleMiddleware({
-		redisUrl: 'redis://local',
-		maxAttempts: 1,
-		decaySeconds: 60,
-		quotaPolicy: policy,
-	});
-	createThrottleMiddleware({
-		redisUrl: 'redis://local',
-		maxAttempts: 1,
-		decaySeconds: 60,
-		// @ts-expect-error Strings are not quotas.
-		quotaPolicy: () => 'high',
-	});
+	// @ts-expect-error Strings are not quotas.
+	defineApplication({ name: 'quota', throttles: { api: { quota: () => 'high' } } });
 }
 
 export function boundedMemoryContracts(): void {
@@ -64,7 +53,6 @@ export function boundedMemoryContracts(): void {
 	createMemoryThrottleStore({ maxBuckets: 'unbounded' });
 }
 
-import * as login from '#core/http/loginThrottleMiddleware';
 import { createRedisThrottleConsumer } from '#core/http/redisThrottleStore';
 import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 
@@ -76,10 +64,12 @@ export function redisOwnershipContracts(): void {
 		commandTimeoutMs: 1000,
 	};
 
-	createThrottleMiddleware(options).dispose();
-	// @ts-expect-error Raw login middleware is not a public route policy.
-	login.createLoginThrottleMiddleware(options);
-	createScimThrottleMiddleware(options).dispose();
+	createScimThrottleMiddleware({
+		store: createMemoryThrottleStore(),
+		maxAttempts: 1,
+		decaySeconds: 60,
+		closed: () => false,
+	});
 	const consumer = createRedisThrottleConsumer(options);
 
 	const closed: boolean = consumer.isDisposed();

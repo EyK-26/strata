@@ -171,12 +171,9 @@ function recordRouteContract(
 	admitsTokens: boolean,
 	http: HttpPersistenceOptions | undefined,
 	declared: HttpRouteContract | undefined,
-	inherited: unknown,
 	/** Only a member of the workspace is admitted. */
 	member: boolean,
 ): void {
-	const previous = readRouteContract(inherited);
-
 	const {
 		body,
 		bodyRequired,
@@ -189,7 +186,7 @@ function recordRouteContract(
 		...metadata
 	} = declared ?? {};
 
-	const openApi: OpenApiOperation = { ...previous?.openApi, ...metadata };
+	const openApi: OpenApiOperation = { ...metadata };
 
 	if (body) {
 		const schema = body.schema;
@@ -300,10 +297,6 @@ function recordRouteContract(
 			...(http ? { credentials } : {}),
 		}),
 	});
-
-	if (previous?.model) {
-		recordModelRouteContract(handler, previous.model);
-	}
 }
 
 function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {

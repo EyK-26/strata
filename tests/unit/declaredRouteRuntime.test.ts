@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
@@ -47,6 +46,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 import { createMockDependencies } from './testHelpers';
@@ -189,7 +189,7 @@ class NotePolicy extends Policy {
 interface Harness {
 	request(path: string, user?: number, init?: RequestInit): Promise<Response>;
 	json(path: string, user: number, method: string, body: unknown): Promise<Response>;
-	routes: ReturnType<typeof buildModuleRoutes>;
+	routes: ReturnType<typeof moduleRoutes>;
 	transactions: string[];
 	statements: string[];
 	inventory: ReturnType<typeof getRouteInventory>;
@@ -340,7 +340,7 @@ async function serve(
 				},
 			);
 
-			const compiled = buildModuleRoutes(dependencies, {
+			const compiled = moduleRoutes(dependencies, {
 				modules: [{ name: 'application', routes }],
 			});
 
@@ -808,7 +808,7 @@ describe('declared routes at runtime', () => {
 		});
 
 		const handle = createInProcessHandler({
-			routes: buildModuleRoutes(dependencies, {
+			routes: moduleRoutes(dependencies, {
 				surfaces: ['web'],
 				modules: [{ name: 'application', webRoutes: web }],
 			}),
@@ -874,7 +874,7 @@ describe('declared routes at runtime', () => {
 		});
 
 		const handle = createInProcessHandler({
-			routes: buildModuleRoutes(dependencies, {
+			routes: moduleRoutes(dependencies, {
 				surfaces: ['web'],
 				modules: [{ name: 'application', webRoutes: web }],
 			}),
@@ -1040,7 +1040,7 @@ describe('declared routes at runtime', () => {
 
 	test('fails the boot when a controller cannot be constructed', () => {
 		const boot = (controller: typeof Broken) => () =>
-			buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+			moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				modules: [
 					{ name: 'application', routes: defineRoutes({ x: get('/x', [controller, 'show']) }) },
 				],
@@ -1100,7 +1100,7 @@ describe('declared routes at runtime', () => {
 		});
 
 		const inventory = getRouteInventory(
-			buildModuleRoutes(mocked, {
+			moduleRoutes(mocked, {
 				modules: [{ name: 'application', routes }],
 			}),
 		);

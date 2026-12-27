@@ -1,23 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import {
-	compileRouteMap,
-	compileRoutePlan,
-	composeRouteMaps,
-	getRouteInventory,
-} from '../../src/bootstrap/routeCompiler';
-import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
-import { ServiceContainer } from '../../src/core/contracts/container';
+import { compileMap } from '../helpers/compileRoutes';
 import { routeHandler } from '../helpers/routeHandler';
 
-import { createMockDependencies } from './testHelpers';
-
 const handler = () => new Response('ok');
-
-const kernel = () => createHttpKernel(createMockDependencies(new ServiceContainer()));
-
-const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
 
 /** One value per input class the route compiler rejects, with the error it reports. */
 const INVALID_VALUES: readonly (readonly [unknown, string])[] = [
@@ -37,117 +23,12 @@ const INVALID_VALUES: readonly (readonly [unknown, string])[] = [
 	[{ dir: '' }, 'Invalid route method map or native route declaration'],
 ];
 
-describe('kernel.routes', () => {
-	test('wraps executable entries and keeps native values and disabled routes', async () => {
-		const { default: bundle } = await import('../fixtures/native/index.html');
-
-		const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
-
-		const directory = { dir: '.', statCache: false };
-
-		const routes = kernel().routes({
-			'/static': new Response('static'),
-			'/bare': handler,
-			'/methods': { GET: handler, POST: new Response('posted') },
-			'/bundle': bundle,
-			'/file': file,
-			'/public/*': directory,
-			'/disabled': false,
-		});
-
-		const statics = routes['/static'];
-
-		expect(Object.keys(statics ?? {})).toEqual(METHODS);
-		expect(Object.values(statics ?? {}).every((entry) => typeof entry === 'function')).toBe(true);
-		expect(typeof routes['/bare']).toBe('function');
-		expect<unknown>(routes['/bare']).not.toBe(handler);
-		expect(Object.keys(routes['/methods'] ?? {})).toEqual(['GET', 'POST']);
-		expect(
-			Object.values(routes['/methods'] ?? {}).every((entry) => typeof entry === 'function'),
-		).toBe(true);
-		expect<unknown>(routes['/bundle']).toBe(bundle);
-		expect<unknown>(routes['/file']).toBe(file);
-		expect(routes['/public/*']).toEqual(directory);
-		expect(routes['/disabled']).toBe(false);
-		expect(Object.keys(compileRouteMap(routes))).toEqual(Object.keys(routes));
-	});
-
-	test('normalizes method names as the route compiler does', () => {
-		const routes = kernel().routes({ '/items': { get: handler, post: handler } as never });
-
-		expect(Object.keys(routes['/items'] ?? {})).toEqual(['GET', 'POST']);
-	});
-
-	test('rejects each invalid entry before wrapping, as the compiler would', () => {
-		for (const [value, message] of INVALID_VALUES) {
-			// A JavaScript caller can pass any value; the declaration type would reject these.
-			const routes = { '/items/*': value } as never;
-
-			expect(() => kernel().routes(routes)).toThrow(message);
-			expect(() => compileRouteMap(routes)).toThrow(message);
-		}
-	});
-
-	test('reads an already compiled map without classifying its values again', () => {
-		let classifications = 0;
-
-		const bundle = {
-			get [Symbol.toStringTag]() {
-				classifications++;
-
-				return 'HTMLBundle';
-			},
-		};
-
-		const compiled = compileRoutePlan([{ name: 'bundle', routes: { '/bundle': bundle } }]).routes;
-
-		expect(classifications).toBe(1);
-
-		const wrapped = kernel().routes(compiled);
-
-		expect(classifications).toBe(1);
-		expect<unknown>(wrapped['/bundle']).toBe(bundle);
-	});
-});
-
 describe('compiled route maps', () => {
-	test('recompiling or composing a single compiled map returns it unchanged', () => {
-		const compiled = compileRouteMap({ '/items': { GET: handler } });
-
-		expect(compileRouteMap(compiled)).toBe(compiled);
-		expect(compileRoutePlan([{ name: 'compiled', routes: compiled }]).routes).toBe(compiled);
-		expect(composeRouteMaps(compiled, { '/other': handler })).toEqual({
-			'/items': { GET: handler },
-			'/other': handler,
-		});
-	});
-
-	test('an index copied onto another map does not vouch for its values', () => {
-		const compiled = compileRouteMap({ '/items': { GET: handler } });
-
-		const inventoryKey = Symbol.for('@getstrata/owned-route-inventory');
-
-		const forged: Record<string, unknown> = { '/items': 42 };
-
-		Object.defineProperty(forged, inventoryKey, {
-			value: Object.getOwnPropertyDescriptor(compiled, inventoryKey)?.value,
-		});
-
-		expect(() => getRouteInventory(forged)).toThrow('not been compiled');
-		expect(() => compileRoutePlan([{ name: 'forged', routes: forged }])).toThrow(
-			'Invalid route handler: /items (forged)',
-		);
-		expect(() => kernel().routes(forged as never)).toThrow('Invalid route handler: /items');
-	});
-
-	test('a published map carries its own index', () => {
-		const plan = compileRoutePlan([{ name: 'items', routes: { '/items': { GET: handler } } }]);
-
-		const published = publishRoutePlan(plan, { ...plan.routes });
-
-		expect(published).not.toBe(plan.routes);
-		expect(getRouteInventory(published)).toBe(plan.inventory);
-		expect(compileRouteMap(published)).toBe(published);
+	test('rejects each invalid value, naming the path and the source', () => {
+		for (const [value, message] of INVALID_VALUES) {
+			expect(() => compileMap({ '/items/*': value })).toThrow(message);
+			expect(() => compileMap({ '/items/*': value })).toThrow('/items/* (routes)');
+		}
 	});
 });
 
@@ -157,7 +38,7 @@ describe('routeHandler', () => {
 	test('reads a bare handler for GET and HEAD, and for every method on a wildcard path', async () => {
 		const seen: unknown[][] = [];
 
-		const routes = compileRouteMap({
+		const routes = compileMap({
 			'/bare': (...args: unknown[]) => {
 				seen.push(args);
 
@@ -174,7 +55,7 @@ describe('routeHandler', () => {
 	});
 
 	test('reads method handlers and serves a fresh copy of a static response per call', async () => {
-		const routes = compileRouteMap({
+		const routes = compileMap({
 			'/items': {
 				GET: () => new Response('list'),
 				POST: new Response('created', { status: 201, headers: { 'x-static': 'yes' } }),
@@ -205,7 +86,7 @@ describe('routeHandler', () => {
 	test('refuses absent paths, native values, disabled routes and handlers without a response', async () => {
 		const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
 
-		const routes = compileRouteMap({
+		const routes = compileMap({
 			'/file': file,
 			'/disabled': false,
 			'/upgrade': () => undefined,
@@ -221,7 +102,7 @@ describe('routeHandler', () => {
 	});
 
 	test('reports a thrown handler error as a rejection', async () => {
-		const routes = compileRouteMap({
+		const routes = compileMap({
 			'/throws': () => {
 				throw new Error('handler failed');
 			},

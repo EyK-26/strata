@@ -128,7 +128,7 @@ export interface HttpPersistenceOptions {
 		loginRateLimit?: import('./rateLimit').LoginRateLimitConfig;
 		registerRateLimit?: import('./rateLimit').LoginRateLimitConfig;
 	}>;
-	readonly csrf?: import('#core/http/csrfMiddleware').CsrfOptions;
+	readonly csrf?: import('#core/http/csrfProtection').CsrfOptions;
 	readonly scim?: (
 		request: Request,
 		database: DatabaseSession,

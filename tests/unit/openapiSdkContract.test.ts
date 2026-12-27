@@ -4,14 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ValidationError } from '#core/errors/http';
-import {
-	createCsrfMiddleware,
-	csrfMiddlewareOptionsFromEnvironment,
-} from '#core/http/csrfMiddleware';
 import { defineJsonResource, paginatedResourceSchema } from '#core/http/resources';
 import { errorResponse } from '#core/http/response';
 import { renderTypeScriptSdk } from '#core/openapi/generator';
 import type { OpenApiSchema } from '#core/openapi/registeredRoute';
+
+import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 
 const directory = await mkdtemp(join(tmpdir(), 'strata-sdk-contract-'));
 
@@ -622,8 +620,8 @@ describe('calls', () => {
 });
 
 describe('CSRF', () => {
-	const middleware = createCsrfMiddleware(
-		csrfMiddlewareOptionsFromEnvironment({ APP_ENV: 'local', APP_KEY: 'k'.repeat(32) }),
+	const middleware = csrfProtection(
+		csrfOptionsFromEnvironment({ APP_ENV: 'local', APP_KEY: 'k'.repeat(32) }),
 	);
 
 	/** The framework's own refusal of a request that carries a stale token. */

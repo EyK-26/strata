@@ -18,7 +18,7 @@ export function routeHandlerContracts(
 ): void {
 	kernel.route(
 		withJsonErrorHandling(async (req) => new Response(req.url)),
-		{ throttle: 'login' },
+		{ throttle: 'register' },
 	);
 	kernel.route(withJsonErrorHandling(async (req) => new Response(req.url)));
 	kernel.route(withErrorHandling(async (req) => new Response(req.url)));
@@ -44,11 +44,11 @@ export function routeHandlerContracts(
 		kernel.route(handler, { auth: 'required', admin: true }),
 		kernel.route(handler, { auth: 'required', ability: 'items:read' }),
 		kernel.route(handler, { policy: { resource: 'item', action: 'viewAny' } }),
-		kernel.route(handler, { throttle: 'login' }),
+		kernel.route(handler, { throttle: 'register' }),
 		kernel.route(handler, { signed: true }),
 		kernel.route(handler, { throttle: 'register' }),
-		kernel.route(handler, { surface: 'web', throttle: 'login', onThrottled: handler }),
-		kernel.route(handler, { surface: 'web', throttle: 'register', onThrottled: handler }),
+		kernel.route(handler, { surface: 'web', identity: true, onThrottled: handler }),
+		kernel.route(handler, { surface: 'web', identity: true, onThrottled: handler }),
 		kernel.route(withJsonErrorHandling(handler), { auth: 'account' }),
 	] as const;
 
@@ -84,7 +84,6 @@ export function routeHandlerContracts(
 	);
 
 	native(plain, server);
-	native(plain, ports);
 	const bunHandler: (
 		request: Request,
 		server: Bun.Server<{ session: string }>,

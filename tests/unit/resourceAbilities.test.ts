@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { defineRoutes, get, resource } from '#bootstrap/routes';
@@ -12,6 +11,7 @@ import { defineModel, field } from '#core/database/model';
 import { resourceAbilities } from '#core/http/resources';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -91,7 +91,7 @@ function harness() {
 		}),
 	});
 
-	const app = buildModuleRoutes(dependencies, {
+	const app = moduleRoutes(dependencies, {
 		surfaces: ['api', 'web'],
 		modules: [
 			{

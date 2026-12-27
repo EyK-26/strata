@@ -32,9 +32,9 @@ import { notFoundHtmlResponse, type WebErrorView } from '#core/view/webErrorView
 import type { AppNativeRouteValue } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { readHttpRoutePolicy } from '../httpRoutePolicy';
-import { dispatchOwnedRoute, readOwnedRouteDispatch, scimMiddleware } from '../ownedHttpRoute';
+import { dispatchOwnedRoute, isScimRoute, readOwnedRouteDispatch } from '../ownedHttpRoute';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
-import { compileRouteMap } from '../routeCompiler';
+import { compileRoutes } from '../routeCompiler';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
 import { assertIdleConnectionGrace, closeIdleConnections } from './idleConnections';
@@ -346,7 +346,7 @@ function wrapRouteHandler<T>(
 	track: TrackRequest = (work) => work(),
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
-	scim = scimMiddleware(handler) !== undefined,
+	scim = isScimRoute(handler),
 	formMethod?: string,
 ): BunRouteHandler<T> {
 	const dispatch = readOwnedRouteDispatch(handler);
@@ -604,12 +604,7 @@ function convertRoutes<T>(
 			methods.set('OPTIONS', preflight);
 		}
 
-		const scim =
-			handler &&
-			typeof handler === 'object' &&
-			Object.values(handler).some(
-				(method) => typeof method === 'function' && scimMiddleware(method) !== undefined,
-			);
+		const scim = handler && typeof handler === 'object' && Object.values(handler).some(isScimRoute);
 
 		const rejected = methodNotAllowed([...methods.keys()].join(', '), Boolean(scim));
 
@@ -1078,7 +1073,7 @@ export function createInProcessHandler(options: {
 	/** Where the excerpts of the development error page are read from; the working directory. */
 	readonly applicationRoot?: string;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
-	const declarations = compileRouteMap(options.routes);
+	const declarations = compileRoutes([{ name: 'routes', routes: options.routes }]);
 
 	for (const [path, value] of Object.entries(declarations)) {
 		if (isNativeRouteValue(value)) {

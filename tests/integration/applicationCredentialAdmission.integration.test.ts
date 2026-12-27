@@ -18,6 +18,7 @@ import {
 	composeDefinition,
 } from '../../src/bootstrap/application/compose';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { declared } from '../helpers/compileRoutes';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { routeHandler } from '../helpers/routeHandler';
@@ -90,9 +91,10 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 					};
 				},
 			},
-			routes: (dependencies) => ({
-				'/basic': createHttpKernel(dependencies).route(business, { auth: 'required' }),
-			}),
+			routes: (dependencies) =>
+				declared({
+					'/basic': createHttpKernel(dependencies).route(business, { auth: 'required' }),
+				}),
 		};
 
 		const app = composeDefinition(definition);

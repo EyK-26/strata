@@ -1,12 +1,9 @@
 import { createServiceToken } from '#core/contracts/token';
-import type { Middleware } from '#core/http/middleware';
 
 import type {
 	BusinessRequestPorts,
 	HttpPersistenceOptions,
-	IdentityPolicyMode,
 	RouteEntry,
-	VerifiedTenantResolver,
 } from './persistenceContracts';
 
 export const HTTP_PERSISTENCE_OPTIONS = createServiceToken<HttpPersistenceOptions>(
@@ -15,7 +12,6 @@ export const HTTP_PERSISTENCE_OPTIONS = createServiceToken<HttpPersistenceOption
 
 export interface ComposedRouteHandler<T extends Request = Request> {
 	(request: T): Response | Promise<Response>;
-	(request: T, ports: BusinessRequestPorts): Response | Promise<Response>;
 	<TData>(request: T, server: Bun.Server<TData>): Response | Promise<Response>;
 }
 
@@ -35,73 +31,22 @@ export function assertHttpHandler(
 	}
 }
 
-const portsBrand: unique symbol = Symbol('http.business.ports');
+const scimRoute: unique symbol = Symbol('http.route.scim');
 
-const scimPolicy: unique symbol = Symbol('http.scim.policy');
-
-export function scimMiddleware(handler: unknown): readonly Middleware[] | undefined {
-	assertHttpHandler(handler);
-
-	return Object.getOwnPropertyDescriptor(handler, scimPolicy)?.value;
-}
-
-const identityPolicy: unique symbol = Symbol('http.identity.policy');
-
-export function identityModes(handler: unknown): readonly IdentityPolicyMode[] | undefined {
-	assertHttpHandler(handler);
-
-	return Object.getOwnPropertyDescriptor(handler, identityPolicy)?.value;
-}
-
-const verifiedTenantPolicy: unique symbol = Symbol('http.verified-tenant.policy');
-
-export function verifiedTenantResolver<T extends Request>(
-	handler: unknown,
-): VerifiedTenantResolver<T> | undefined {
-	assertHttpHandler(handler);
-
-	return Object.getOwnPropertyDescriptor(handler, verifiedTenantPolicy)?.value;
-}
-
-const throttlePolicy: unique symbol = Symbol('http.throttle.policy');
-
-/** Whether the route counts each request against the application's request throttle. */
-export function isThrottled(handler: unknown): boolean {
-	assertHttpHandler(handler);
-
-	return Object.getOwnPropertyDescriptor(handler, throttlePolicy)?.value === true;
+/** Whether the route speaks SCIM, whose refusals are in the shape of its protocol. */
+export function isScimRoute(handler: unknown): boolean {
+	return (
+		typeof handler === 'function' &&
+		Object.getOwnPropertyDescriptor(handler, scimRoute)?.value === true
+	);
 }
 
 const routeDispatch: unique symbol = Symbol('http.owned.route');
 
-const routeEntry: unique symbol = Symbol('http.route.entry');
-
-/** The entry of a route, so that a route around it asks its questions before the work opens. */
-export function readRouteEntry<T extends Request>(handler: unknown): RouteEntry<T> | undefined {
-	assertHttpHandler(handler);
-
-	return Object.getOwnPropertyDescriptor(handler, routeEntry)?.value;
-}
-
-export function businessPorts(value: BusinessRequestPorts): BusinessRequestPorts {
-	return Object.freeze(Object.defineProperty(value, portsBrand, { value }));
-}
-
-function isBusinessPorts(value: unknown): value is BusinessRequestPorts {
-	return (
-		!!value &&
-		typeof value === 'object' &&
-		Object.getOwnPropertyDescriptor(value, portsBrand)?.value === value
-	);
-}
-
 export function ownedHttpRoute<T extends Request>(
 	entry: RouteEntry<T>,
 	enter: (request: T, entry: RouteEntry<T>) => Promise<Response>,
-	modes?: readonly IdentityPolicyMode[],
-	scim?: readonly Middleware[],
-	throttled = false,
-	verifiedTenant?: VerifiedTenantResolver<T>,
+	scim = false,
 ): ComposedRouteHandler<T> {
 	assertHttpHandler(entry);
 	assertHttpHandler(enter);
@@ -120,17 +65,9 @@ export function ownedHttpRoute<T extends Request>(
 					}),
 				);
 
-	const route = (request: T, ports?: unknown) =>
-		isBusinessPorts(ports) ? within(request, ports) : dispatch(request);
+	const route = (request: T) => dispatch(request);
 
-	return Object.assign(route, {
-		[routeDispatch]: dispatch,
-		[routeEntry]: entry,
-		...(modes ? { [identityPolicy]: Object.freeze([...modes]) } : {}),
-		...(scim ? { [scimPolicy]: Object.freeze([...scim]) } : {}),
-		...(throttled ? { [throttlePolicy]: true } : {}),
-		...(verifiedTenant ? { [verifiedTenantPolicy]: verifiedTenant } : {}),
-	});
+	return Object.assign(route, { [routeDispatch]: dispatch, [scimRoute]: scim });
 }
 
 export async function dispatchOwnedRoute(

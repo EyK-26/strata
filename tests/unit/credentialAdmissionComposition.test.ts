@@ -110,6 +110,24 @@ describe('kernel credential admission ownership', () => {
 		}
 	});
 
+	test('a client past the bucket bound is refused, never given a shared overflow bucket', async () => {
+		const store = createMemoryThrottleStore({ maxBuckets: 1 });
+
+		const kernel = createHttpKernel(fixture({ resolve: () => store }));
+
+		try {
+			expect(
+				await fromAddress('203.0.113.1', () => kernel.admitCredential(request())),
+			).toBeUndefined();
+			expect(
+				await fromAddress('203.0.113.2', () => kernel.admitCredential(request())),
+			).toBeDefined();
+		} finally {
+			kernel.dispose();
+			store.dispose();
+		}
+	});
+
 	test('an unresolved application store refuses rather than verifying credentials', async () => {
 		const resolve = mock((): ThrottleStore => {
 			throw new Error('Application is closing.');

@@ -126,10 +126,10 @@ test('CSRF deployment guidance and env example describe the optional public targ
 	const unset = createApplicationSettings('https://owner.test', {});
 
 	expect(unset.csrfTargetOrigin).toBeUndefined();
-	const { createCsrfMiddleware } = await import('#core/http/csrfMiddleware');
+	const { createCsrfCheck } = await import('#core/http/csrfProtection');
 
 	expect(() =>
-		createCsrfMiddleware({
+		createCsrfCheck({
 			token: {
 				secret: 'csrf-fixture-secret-of-sufficient-length',
 				cookieName: 'fixture_csrf',

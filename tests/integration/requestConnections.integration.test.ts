@@ -103,7 +103,7 @@ beforeAll(() => {
 
 	const refused = () => store('refused');
 
-	const routes = kernel.routes({
+	const routes = {
 		'/json': { POST: kernel.route(json, open) },
 		'/checked': {
 			POST: kernel.route(json, {
@@ -168,14 +168,12 @@ beforeAll(() => {
 		'/refused/signature': { POST: kernel.route(refused, { signed: true }) },
 		'/refused/password': { POST: kernel.route(refused, { ...open, passwordConfirm: true }) },
 		'/refused/inner': {
-			POST: kernel.route(kernel.route(refused, { ability: 'note:write' }), {
-				middleware: [record],
-			}),
+			POST: kernel.route(refused, { ability: 'note:write', middleware: [record] }),
 		},
 		'/refused/page': {
 			POST: kernel.route(refused, { surface: 'web', auth: 'required', csrf: 'exempt' }),
 		},
-	});
+	};
 
 	server = createWebServer({
 		port: 0,

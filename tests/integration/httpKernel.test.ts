@@ -31,7 +31,7 @@ import { createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
@@ -150,7 +150,7 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('API quota DI works in local mode without weakening login/register protection', async () => {
+	test('API quota DI works in local mode without weakening registration protection', async () => {
 		const config = runtimeSettings();
 
 		config.redisUrl = '';
@@ -164,13 +164,6 @@ describe('HttpKernel', () => {
 		);
 
 		expect(response.status).toBe(429);
-		expect(
-			(
-				await kernel.route(async () => new Response('ok'), { throttle: 'login' })(
-					new Request('http://example.test/login'),
-				)
-			).status,
-		).toBe(200);
 		expect(
 			(
 				await kernel.route(async () => new Response('ok'), { throttle: 'register' })(
@@ -205,40 +198,6 @@ describe('HttpKernel', () => {
 			kernel.dispose();
 		}
 		expect((await users(request, next)).status).toBe(503);
-	});
-
-	test('kernel cleanup completes even if a custom throttle cleanup fails', () => {
-		const kernel = createHttpKernel(createKernelDependencies());
-
-		let cleaned = 0;
-
-		const middleware = async (_request: Request, next: () => Promise<Response>) => await next();
-
-		kernel.ownThrottle(
-			Object.assign(middleware.bind(null), {
-				dispose: () => {
-					cleaned++;
-				},
-			}),
-		);
-		kernel.ownThrottle(
-			Object.assign(middleware.bind(null), {
-				dispose: () => {
-					throw new Error('custom');
-				},
-			}),
-		);
-		expect(() => kernel.dispose()).toThrow('HTTP throttle cleanup failed');
-		expect(cleaned).toBe(1);
-		kernel.dispose();
-		const late = Object.assign(middleware.bind(null), {
-			dispose: () => {
-				cleaned++;
-			},
-		});
-
-		expect(() => kernel.ownThrottle(late)).toThrow('disposed');
-		expect(cleaned).toBe(2);
 	});
 
 	test.skipIf(!process.env.REDIS_URL)(
@@ -292,168 +251,9 @@ describe('HttpKernel', () => {
 
 		kernel.dispose();
 		expect((await handler(request)).status).toBe(503);
-		expect(() => kernel.route(async () => new Response('bypass'), { throttle: 'login' })).toThrow(
-			'disposed',
-		);
-	});
-
-	test('global response policy observes one explicit authentication before business work', async () => {
-		const dependencies = createKernelDependencies();
-
-		let calls = 0;
-
-		dependencies.container.set(CORE_AUTH_TOKEN, {
-			...establishedAuthReader,
-			authenticate: async () => {
-				calls++;
-
-				return {
-					status: 'authenticated',
-					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
-					credentialSource: 'session',
-				};
-			},
-			resolveWithSource: async () => {
-				calls++;
-
-				return {
-					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
-					credentialSource: 'session',
-				};
-			},
-		});
-		const kernel = createHttpKernel(dependencies);
-
-		const response = await kernel.route(async () => new Response('ok'), {
-			surface: 'web',
-			auth: 'verified',
-			admin: true,
-		})(
-			new Request('http://example.test/admin', {
-				headers: { 'x-request-id': 'kernel-owned-request' },
-			}),
-		);
-
-		expect(response.status).toBe(200);
-		expect(response.headers.get('x-request-id')).toBe('kernel-owned-request');
-		expect(calls).toBe(1);
-	});
-
-	test('replaces a client request id that is not a short visible-ASCII token', async () => {
-		const kernel = createHttpKernel(createKernelDependencies());
-
-		const route = kernel.route(async () => new Response('ok'), { surface: 'web' });
-
-		const accepted = ['abc-123', 'trace.42:7_x', 'dGVzdA+/=', 'kong#1@edge', 'a'.repeat(200)];
-
-		const replaced = ['', ' ', 'a'.repeat(201), 'two words', 'line\tbreak', 'say"hi', 'a\\b', 'é'];
-
-		for (const value of [...accepted, ...replaced]) {
-			const response = await route(
-				new Request('http://example.test/public', { headers: { 'x-request-id': value } }),
-			);
-
-			const echoed = response.headers.get('x-request-id');
-
-			expect(response.status).toBe(200);
-
-			if (accepted.includes(value)) {
-				expect(echoed).toBe(value);
-			} else {
-				expect(echoed).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-			}
-		}
-	});
-
-	test('the api group holds only CSRF; the route, not the group, carries the API throttle', () => {
-		const config = runtimeSettings();
-
-		config.redisUrl = '';
-
-		for (const kernel of [
-			createHttpKernel(createKernelDependencies()),
-			createHttpKernel(createKernelDependencies(config)),
-		]) {
-			try {
-				// A throttle inside the group would count once per nested wrap of the same request.
-				expect(
-					readHttpRoutePolicy(kernel.route(() => new Response('ok')))?.filter(
-						(name) => name === 'csrf',
-					),
-				).toHaveLength(1);
-			} finally {
-				kernel.dispose();
-			}
-		}
-	});
-
-	test('login route keys JSON login on parsed email, not a missing body', async () => {
-		const previousMax = process.env.LOGIN_RATE_LIMIT_PER_WINDOW;
-
-		const previousWindow = process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS;
-
-		process.env.LOGIN_RATE_LIMIT_PER_WINDOW = '1';
-		process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS = '60';
-
-		try {
-			const kernel = createHttpKernel(createKernelDependencies());
-
-			// Isolate email-keyed credential admission; CSRF is tested on web login routes below.
-			const handler = kernel.route(
-				async (request) => {
-					const body = (await request.json()) as { email?: string };
-
-					return Response.json({ ok: true, email: body.email ?? null });
-				},
-				{ throttle: 'login', csrf: 'exempt' },
-			);
-
-			await runWithRequestMeta({ ipAddress: '203.0.113.41', userAgent: null }, async () => {
-				const missing = await handler(
-					new Request('http://example.test/api/v1/auth/login', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: JSON.stringify({}),
-					}),
-				);
-
-				expect(missing.status).toBe(200);
-				expect(await missing.json()).toEqual({ ok: true, email: null });
-
-				const demo = await handler(
-					new Request('http://example.test/api/v1/auth/login', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: JSON.stringify({ email: 'demo@example.com' }),
-					}),
-				);
-
-				expect(demo.status).toBe(200);
-
-				const demoAgain = await handler(
-					new Request('http://example.test/api/v1/auth/login', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: JSON.stringify({ email: 'demo@example.com' }),
-					}),
-				);
-
-				expect(demoAgain.status).toBe(429);
-
-				const other = await handler(
-					new Request('http://example.test/api/v1/auth/login', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: JSON.stringify({ email: 'other@example.com' }),
-					}),
-				);
-
-				expect(other.status).toBe(200);
-			});
-		} finally {
-			restoreEnvVar('LOGIN_RATE_LIMIT_PER_WINDOW', previousMax);
-			restoreEnvVar('LOGIN_RATE_LIMIT_WINDOW_SECONDS', previousWindow);
-		}
+		expect(() =>
+			kernel.route(async () => new Response('bypass'), { throttle: 'register' }),
+		).toThrow('disposed');
 	});
 
 	test('web routes defer CSRF cookies until a token is used and still guard unsafe requests', async () => {
@@ -617,7 +417,75 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('web login route applies the web group so CSRF failures become HTML 403', async () => {
+	test('global response policy observes one explicit authentication before business work', async () => {
+		const dependencies = createKernelDependencies();
+
+		let calls = 0;
+
+		dependencies.container.set(CORE_AUTH_TOKEN, {
+			...establishedAuthReader,
+			authenticate: async () => {
+				calls++;
+
+				return {
+					status: 'authenticated',
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
+					credentialSource: 'session',
+				};
+			},
+			resolveWithSource: async () => {
+				calls++;
+
+				return {
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
+					credentialSource: 'session',
+				};
+			},
+		});
+		const kernel = createHttpKernel(dependencies);
+
+		const response = await kernel.route(async () => new Response('ok'), {
+			surface: 'web',
+			auth: 'verified',
+			admin: true,
+		})(
+			new Request('http://example.test/admin', {
+				headers: { 'x-request-id': 'kernel-owned-request' },
+			}),
+		);
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('x-request-id')).toBe('kernel-owned-request');
+		expect(calls).toBe(1);
+	});
+
+	test('replaces a client request id that is not a short visible-ASCII token', async () => {
+		const kernel = createHttpKernel(createKernelDependencies());
+
+		const route = kernel.route(async () => new Response('ok'), { surface: 'web' });
+
+		const accepted = ['abc-123', 'trace.42:7_x', 'dGVzdA+/=', 'kong#1@edge', 'a'.repeat(200)];
+
+		const replaced = ['', ' ', 'a'.repeat(201), 'two words', 'line\tbreak', 'say"hi', 'a\\b', 'é'];
+
+		for (const value of [...accepted, ...replaced]) {
+			const response = await route(
+				new Request('http://example.test/public', { headers: { 'x-request-id': value } }),
+			);
+
+			const echoed = response.headers.get('x-request-id');
+
+			expect(response.status).toBe(200);
+
+			if (accepted.includes(value)) {
+				expect(echoed).toBe(value);
+			} else {
+				expect(echoed).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+			}
+		}
+	});
+
+	test('web registration route applies the web group so CSRF failures become HTML 403', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
@@ -627,7 +495,8 @@ describe('HttpKernel', () => {
 
 			const handler = kernel.route(async () => new Response('ok'), {
 				surface: 'web',
-				throttle: 'login',
+				throttle: 'register',
+				identity: true,
 				onThrottled: async () => new Response('slow', { status: 429 }),
 			});
 
@@ -637,56 +506,6 @@ describe('HttpKernel', () => {
 
 			expect(postResponse.status).toBe(403);
 			expect(await postResponse.text()).toContain('Invalid or missing CSRF token.');
-		} finally {
-			restoreEnvVar('FRONTEND_MODE', previous);
-		}
-	});
-
-	test('web login route replaces JSON 429 with the HTML throttle handler', async () => {
-		const previous = process.env.FRONTEND_MODE;
-
-		process.env.FRONTEND_MODE = 'react';
-
-		try {
-			const kernel = createHttpKernel(createKernelDependencies());
-
-			const handler = kernel.route(async () => new Response('json-slow', { status: 429 }), {
-				surface: 'web',
-				throttle: 'login',
-				onThrottled: async () => new Response('html-slow', { status: 429 }),
-			});
-
-			const response = await handler(new Request('http://example.test/login'));
-
-			expect(response.status).toBe(429);
-			expect(await response.text()).toBe('html-slow');
-		} finally {
-			restoreEnvVar('FRONTEND_MODE', previous);
-		}
-	});
-
-	test('web login route keeps JSON 429 for JSON login clients', async () => {
-		const previous = process.env.FRONTEND_MODE;
-
-		process.env.FRONTEND_MODE = 'react';
-
-		try {
-			const kernel = createHttpKernel(createKernelDependencies());
-
-			const handler = kernel.route(async () => new Response('json-slow', { status: 429 }), {
-				surface: 'web',
-				throttle: 'login',
-				onThrottled: async () => new Response('html-slow', { status: 429 }),
-			});
-
-			const response = await handler(
-				new Request('http://example.test/login', {
-					headers: { accept: 'application/json' },
-				}),
-			);
-
-			expect(response.status).toBe(429);
-			expect(await response.text()).toBe('json-slow');
 		} finally {
 			restoreEnvVar('FRONTEND_MODE', previous);
 		}
@@ -703,10 +522,10 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(
-				kernel.route(async () => new Response('ok'), { signed: true }),
-				{ surface: 'web' },
-			);
+			const handler = kernel.route(async () => new Response('ok'), {
+				signed: true,
+				surface: 'web',
+			});
 
 			const unsigned = await handler(new Request('http://example.test/reset-password'));
 

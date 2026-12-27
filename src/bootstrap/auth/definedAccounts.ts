@@ -1,4 +1,3 @@
-import type { AppRouteDeclarations } from '#core/contracts/di';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import { modelFieldKind } from '#core/database/model';
 /**
@@ -8,8 +7,9 @@ import { modelFieldKind } from '#core/database/model';
 import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 
 import { bootRefusal } from '../bootRefusal';
-import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';
-import { composeRouteMaps } from '../routeCompiler';
+import type { AppDependencies, AppModule } from '../contracts';
+import type { HttpKernel } from '../httpKernel';
+import type { RouteSource } from '../routeCompiler';
 
 import { type AccountModels, defineAccountDirectory } from './accountDirectory';
 import { ApiToken, AuthOneTimeToken, WorkspaceApiToken } from './accountModels';
@@ -40,8 +40,8 @@ export function isAuthDefinition(auth: unknown): auth is AuthDefinition {
 type RouteFactory = (
 	dependencies: AppDependencies,
 	modules: readonly AppModule[],
-	options: { frontend: FrontendMode; inspecting?: boolean },
-) => AppRouteDeclarations;
+	options: { kernel: HttpKernel; frontend: FrontendMode; inspecting?: boolean },
+) => readonly RouteSource[];
 
 export function composeDefinedAccounts(
 	definition: AuthDefinition,
@@ -128,8 +128,9 @@ export function composeDefinedAccounts(
 			(dependencies, modules, options) => {
 				const services = dependencies.container.resolve(provider.token);
 
-				const account: AppRouteMap = buildAccountRoutes(
+				const account = buildAccountRoutes(
 					dependencies,
+					options.kernel,
 					services,
 					{
 						cookie,
@@ -144,13 +145,7 @@ export function composeDefinedAccounts(
 					{ frontend: options.frontend, root },
 				);
 
-				return composeRouteMaps(
-					{ name: 'account routes', routes: account },
-					{
-						name: 'application routes',
-						routes: applicationRouteFactory(dependencies, modules, options),
-					},
-				);
+				return [...account, ...applicationRouteFactory(dependencies, modules, options)];
 			},
 	});
 }

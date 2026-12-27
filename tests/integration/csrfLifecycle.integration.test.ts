@@ -5,7 +5,6 @@ import { createHmac } from 'node:crypto';
 import { createLayoutData } from '#bootstrap/layoutData';
 import { runWithAuthContext } from '#core/auth/authContext';
 import { ValidationError } from '#core/errors/http';
-import { createCsrfLifecycle, createCsrfMiddleware } from '#core/http/csrfMiddleware';
 import {
 	createCsrfTokenCookie,
 	resolveCsrfTokenForRequest,
@@ -15,6 +14,7 @@ import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { createWebErrorMiddleware } from '#core/http/response';
 
+import { csrfProtection, csrfResponses } from '../helpers/csrf';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
 const options = {
@@ -55,11 +55,11 @@ function cookieToken(response: Response) {
 }
 
 async function fixture(work: (origin: string) => Promise<void>) {
-	const lifecycle = createCsrfLifecycle({ token: options });
+	const lifecycle = csrfResponses({ token: options });
 
-	const middleware = createCsrfMiddleware({ token: options });
+	const middleware = csrfProtection({ token: options });
 
-	const exempt = createCsrfMiddleware({ token: options, exempt: true });
+	const exempt = csrfProtection({ token: options, exempt: true });
 
 	const layout = createLayoutData(
 		{ csrf: options, flash: flashSessionOptionsFromEnvironment({ APP_ENV: 'test' }) },
@@ -292,7 +292,7 @@ test('only explicit route policy exempts protocol POSTs', async () => {
 });
 
 test('outer lifecycle honors established proofs and public responses', async () => {
-	const lifecycle = createCsrfLifecycle({ token: options });
+	const lifecycle = csrfResponses({ token: options });
 
 	for (const source of ['bearer', 'basic'] as const) {
 		const request = new Request('http://example.test/api/token');
@@ -308,7 +308,7 @@ test('outer lifecycle honors established proofs and public responses', async () 
 	}
 
 	for (const exempt of [false, true]) {
-		const response = await createCsrfLifecycle({ exempt })(
+		const response = await csrfResponses({ exempt })(
 			new Request('http://example.test/health'),
 			async () => new Response('ok'),
 		);
