@@ -4,9 +4,9 @@ import { SQL } from 'bun';
 
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
-import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
 import { assertOwnedSession, DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
@@ -29,13 +29,9 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: {
-					main: isolatedConnection(fixture, 1),
-					operations: isolatedConnection(fixture, 1),
-				},
+				main: isolatedConnection(fixture, 1),
+				operations: { connection: isolatedConnection(fixture, 1), token },
 				models: [IsolatedEntry],
-				isolated: { connection: 'operations', token },
 			}),
 		});
 
@@ -76,9 +72,6 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 				expect(() => assertOwnedSession(isolatedOwner, isolated)).not.toThrow();
 				expect(() => assertOwnedSession(mainOwner, isolated)).toThrow();
 				expect(() => assertOwnedSession(isolatedOwner, normal)).toThrow();
-				expect(() => normal.connection('operations')).toThrow();
-				expect(() => scope.resolve(DATABASE_MANAGER_TOKEN).connection('operations')).toThrow();
-				expect(() => isolated.connection('main')).toThrow();
 				await normal.execute({
 					text: 'CREATE TABLE isolated_entries(id INTEGER PRIMARY KEY,value TEXT NOT NULL)',
 					params: [],

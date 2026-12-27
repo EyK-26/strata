@@ -17,7 +17,7 @@ test('the readiness queries are cancelled when startup is aborted', async () => 
 		},
 	};
 
-	const [declaration] = createDatabaseReadinessBindings('main', {
+	const [declaration] = createDatabaseReadinessBindings({
 		TENANCY_DRIVER: 'rls',
 		DATABASE_URL: 'postgres://app:secret@localhost/app',
 	});
@@ -26,7 +26,7 @@ test('the readiness queries are cancelled when startup is aborted', async () => 
 		declaration as unknown as {
 			create(manager: unknown): { open(signal: AbortSignal): Promise<unknown> };
 		}
-	).create({ connection: () => pool });
+	).create({ pool });
 
 	const { signal } = new AbortController();
 

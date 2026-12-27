@@ -6,7 +6,8 @@ import type {
 	AfterCommitModelContext as RootAfterCommitContext,
 	AfterCommitModelListener,
 } from '#core/database/definitions';
-import { defineModel, field, type ModelAttributes } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { BoundModel } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -71,8 +71,7 @@ async function withModels(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [WidgetModelBase, TinyModel],
 			},
 			connection: widgetConnection,

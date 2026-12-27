@@ -28,7 +28,7 @@ import {
 } from '#core/contracts/serviceTokens';
 import { service, type ServiceDeclaration, valueService } from '#core/contracts/services';
 import { createServiceToken, type ServiceToken, serviceTokenName } from '#core/contracts/token';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { MailSender } from '#core/mail/mailer';
 import { Job, type JobContext, rateLimited, withoutOverlapping } from '#core/queue/job';
 import { JOB_LOCK_TOKEN } from '#core/queue/jobMiddleware';

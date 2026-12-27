@@ -12,12 +12,8 @@ import type {
 	ClassModelKey,
 	ClassModelRow,
 } from './modelAuthoring';
-import type {
-	ModelQuery,
-	ModelRelationFor,
-	ModelRelationInput,
-	ModelRelationName,
-} from './modelQuery';
+import type { ModelQuery } from './modelQuery';
+import type { ModelRelationFor, ModelRelationInput, ModelRelationName } from './modelRelationTypes';
 import type { DatabaseSession } from './session';
 import type { TableDefinition } from './table';
 import type { AfterCommitBatch, TransactionSession } from './transactionSession';
@@ -70,7 +66,6 @@ interface ModelAttributeOptions<R extends object> {
 
 /** The moments of a record's life an observer can watch. */
 export const MODEL_EVENTS = [
-	'retrieved',
 	'creating',
 	'created',
 	'updating',

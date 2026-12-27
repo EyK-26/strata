@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { defineAccountModel, field, modelColumns, modelTable } from '../../src/core/database/model';
-import { createModelDefinition } from '../../src/core/database/modelAuthoring';
+import {
+	createModelDefinition,
+	defineAccountModel,
+	field,
+	modelColumns,
+	modelTable,
+} from '../../src/core/database/modelAuthoring';
 
 test('the account model holds the framework columns and the application adds its own', () => {
 	class User extends defineAccountModel({ fields: { nickname: field.string() } }) {}

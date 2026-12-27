@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineAccountModel, field } from '#core/database/model';
+import { defineAccountModel, field } from '#core/database/modelAuthoring';
 import { Job, type JobContext } from '#core/queue/index';
 
 import {

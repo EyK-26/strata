@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { DB, defineModel, field, op } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -50,7 +52,7 @@ class StaticItem extends defineModel({
 test('static model operations hydrate subclasses and use the selected table and transaction', async () => {
 	await withIsolatedBoundDatabase(
 		'model_statics',
-		{ definition: { default: 'main', models: [StaticCategory, StaticItem] } },
+		{ definition: { models: [StaticCategory, StaticItem] } },
 		async (database) => {
 			await database.execute({
 				text: 'CREATE TABLE static_categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL)',
@@ -169,7 +171,7 @@ test.each(['all', 'firstWhere'] as const)(
 		await withIsolatedBoundDatabase(
 			'model_terminal_args',
 			{
-				definition: { default: 'main', models: [StaticItem] },
+				definition: { models: [StaticItem] },
 				observe: ({ text }) => statements.push(text),
 			},
 			async (database) => {
@@ -205,7 +207,7 @@ test.each(['firstOrNew', 'firstOrCreate', 'updateOrCreate'] as const)(
 		await withIsolatedBoundDatabase(
 			'model_match_args',
 			{
-				definition: { default: 'main', models: [StaticItem] },
+				definition: { models: [StaticItem] },
 				observe: ({ text }) => statements.push(text),
 			},
 			async (database) => {
@@ -265,7 +267,7 @@ test('creation helpers require identity and never turn operator objects into sto
 	await withIsolatedBoundDatabase(
 		'model_match_writes',
 		{
-			definition: { default: 'main', models: [Document] },
+			definition: { models: [Document] },
 			observe: ({ text }) => statements.push(text),
 		},
 		async (db) =>

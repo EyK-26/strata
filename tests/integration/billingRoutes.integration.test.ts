@@ -13,7 +13,7 @@ import type { StripeWebhookEvent } from '../../src/bootstrap/integrations/billin
 import { defineJob } from '../../src/bootstrap/jobs';
 import { createModuleServices } from '../../src/bootstrap/moduleServices';
 import type { BusinessRequestPorts } from '../../src/bootstrap/persistenceContracts';
-import { defineModel, field } from '../../src/core/database/model';
+import { defineModel, field } from '../../src/core/database/modelAuthoring';
 import { jsonResponse } from '../../src/core/http/response';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { declared } from '../helpers/compileRoutes';

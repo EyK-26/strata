@@ -1,4 +1,7 @@
-import * as Query from '#core/database/query';
+import { buildSelectQuery, EAGER_ROW_NUMBER } from '#core/database/querySelect';
+import { parseQualifiedColumn } from '#core/database/querySql';
+import { resolveSoftDeleteColumn } from '#core/database/queryWhere';
+import { buildInsertQuery } from '#core/database/queryWrite';
 import { buildHasManyThroughQuery, buildPivotLookupQuery } from '#core/database/relationQueries';
 import { defineTable } from '#core/database/table';
 
@@ -10,11 +13,11 @@ export function explicitCompilerContracts() {
 		columns: ['id', 'label'],
 	});
 
-	const selected: { text: string; params: unknown[] } = Query.buildSelectQuery(table, {
+	const selected: { text: string; params: unknown[] } = buildSelectQuery(table, {
 		where: { id: 1 },
 	});
 
-	const inserted: { text: string; params: unknown[] } = Query.buildInsertQuery(table, {
+	const inserted: { text: string; params: unknown[] } = buildInsertQuery(table, {
 		label: 'ready',
 	});
 
@@ -30,11 +33,11 @@ export function explicitCompilerContracts() {
 		[1],
 	);
 
-	const parsed = Query.parseQualifiedColumn('widgets.id');
+	const parsed = parseQualifiedColumn('widgets.id');
 
-	const deleted: string | null = Query.resolveSoftDeleteColumn(table);
+	const deleted: string | null = resolveSoftDeleteColumn(table);
 
-	const eager: '__strata_eager_row_number' = Query.EAGER_ROW_NUMBER;
+	const eager: '__strata_eager_row_number' = EAGER_ROW_NUMBER;
 
 	return { selected, inserted, through, pivot, parsed, deleted, eager };
 }

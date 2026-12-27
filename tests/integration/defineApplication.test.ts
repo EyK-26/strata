@@ -30,7 +30,8 @@ import {
 	valueService,
 } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { DB, defineModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { BadRequestError } from '#core/errors/http';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { appLogger } from '#core/logging/logger';

@@ -1,7 +1,6 @@
 import { detectPlaintextModels } from '../runtime/storedValues';
 
-import { Model } from './model.ts';
-import { getModelBinding, loadedRelations } from './modelAccess.ts';
+import { getModelBinding, isModel, loadedRelations } from './modelAccess.ts';
 
 /** Whether a value holds a model with encrypted columns, itself or in a loaded relation. */
 function holdsEncrypted(value: unknown, seen: Set<unknown>): boolean {
@@ -11,7 +10,7 @@ function holdsEncrypted(value: unknown, seen: Set<unknown>): boolean {
 
 	seen.add(value);
 
-	if (value instanceof Model) {
+	if (isModel(value)) {
 		return (
 			getModelBinding(value).table.cipher != null || holdsEncrypted(loadedRelations(value), seen)
 		);

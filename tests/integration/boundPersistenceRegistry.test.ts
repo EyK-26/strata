@@ -2,8 +2,10 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { modelEffects } from '#core/database/definitions';
-import { defineModel, field, type Model, modelTable } from '#core/database/model';
+import type { Model } from '#core/database/model';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
 import { DATABASE_OWNERSHIP_TOKEN } from '#core/database/ormInternal';
+import type { DatabaseSession } from '#core/database/session';
 
 import {
 	createIsolatedPostgres,
@@ -26,6 +28,8 @@ function declaration(name = 'BoundNotes') {
 		static $timestamps = false;
 	};
 }
+
+const otherPool = createServiceToken<DatabaseSession>('registry.other');
 
 test('BP1 declarations copy mutable metadata without building a record', () => {
 	const fields = { id: field.number(), title: field.string() };
@@ -57,8 +61,7 @@ test('BP1 the registry takes model classes only', () => {
 		assert.throws(
 			() =>
 				createDatabaseBindings({
-					default: 'main',
-					connections: { main: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 					models: [impostor as never],
 				}),
 			TypeError,
@@ -89,12 +92,9 @@ test('BP1 identical declarations bind private state and exact facade caches per 
 
 	const bindingsFor = (index: number) =>
 		createDatabaseBindings({
-			default: 'main',
 			models: [Notes],
-			connections: {
-				main: isolatedConnection(present(databases[index])),
-				other: UNOPENED_POSTGRES,
-			},
+			main: isolatedConnection(present(databases[index])),
+			operations: { connection: UNOPENED_POSTGRES, token: otherPool },
 		});
 
 	const apps = [0, 1].map((index) =>
@@ -134,14 +134,14 @@ test('BP1 identical declarations bind private state and exact facade caches per 
 				app.run(async (scope) => {
 					const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
-					assert.equal(db.connection('main'), db);
 					const model = db.model(Notes);
 
 					const entity = model.hydrate({ id: index + 1, title: '' });
 
 					assert.equal(db.model(Notes), model);
-					assert.notEqual(db.connection('other').model(Notes), model);
-					db.connection('other')
+					assert.notEqual(scope.resolve(otherPool).model(Notes), model);
+					scope
+						.resolve(otherPool)
 						.model(Notes)
 						.hydrate({ id: index + 1, title: '' });
 					await db.execute({
@@ -183,9 +183,9 @@ test('BP1 reused declarations still create a fresh immutable identity and pool p
 	const notes = declaration('ReusedNotes');
 
 	const sharedBindings = createDatabaseBindings({
-		default: 'main',
 		models: [notes],
-		connections: { main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
+		operations: { connection: UNOPENED_POSTGRES, token: otherPool },
 	});
 
 	const apps = [0, 1].map(() => createApplication({ providers: [], services: sharedBindings }));
@@ -206,7 +206,7 @@ test('BP1 reused declarations still create a fresh immutable identity and pool p
 			secondIdentity.connections.main,
 			'Configured pool identity belongs to each application, not declaration closure',
 		);
-		assert.notEqual(firstIdentity.connections.other, secondIdentity.connections.other);
+		assert.notEqual(firstIdentity.connections.operations, secondIdentity.connections.operations);
 		assert.equal(Object.isFrozen(firstIdentity), true);
 		assert.equal(Object.isFrozen(firstIdentity.connections.main), true);
 	} finally {
@@ -267,8 +267,7 @@ test('BP1 catalog listeners validate registered classes and dependency lifetime 
 	const original = modelEffects(notes, [{ action: 'created', transactional: Tx }]);
 
 	const connection = {
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 		models: [notes],
 	};
 
@@ -325,10 +324,9 @@ test('BP1 catalog listeners validate registered classes and dependency lifetime 
 			await assert.rejects(
 				async () => {
 					const bindings = createDatabaseBindings({
-						default: 'main',
 						models: [notes],
 						modelEffects: [effects],
-						connections: { main: UNOPENED_POSTGRES },
+						main: UNOPENED_POSTGRES,
 					});
 
 					const app = createApplication({
@@ -449,8 +447,7 @@ test('public declarations reject inert metadata violations before getters or nat
 					const selection = candidate();
 
 					const bindings = createDatabaseBindings({
-						default: 'main',
-						connections: { main: UNOPENED_POSTGRES },
+						main: UNOPENED_POSTGRES,
 						...selection,
 					});
 
@@ -499,8 +496,7 @@ test('public soft-delete metadata is copied and a model is registered once', () 
 		assert.throws(
 			() =>
 				createDatabaseBindings({
-					default: 'main',
-					connections: { main: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 					models,
 				}),
 			failure,
@@ -546,8 +542,8 @@ test('a model constructor cannot substitute a foreign selected binding or a plai
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
+			main: isolatedConnection(database),
+			operations: { connection: UNOPENED_POSTGRES, token: otherPool },
 			models: [Proper, Wrong, Shape],
 		}),
 	});
@@ -557,7 +553,7 @@ test('a model constructor cannot substitute a foreign selected binding or a plai
 		await app.run(async (scope) => {
 			const selected = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			misplaced = selected.connection('other').model(Proper).hydrate({ id: 5, title: 'foreign' });
+			misplaced = scope.resolve(otherPool).model(Proper).hydrate({ id: 5, title: 'foreign' });
 			assert.throws(() => selected.model(Wrong).newRecord({}), /wrong binding/);
 			assert.throws(() => selected.model(Shape).newRecord({}), /wrong binding/);
 			assert.equal(constructions, 2);

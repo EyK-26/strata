@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
-import { defineModel } from '#core/database/model';
+import { defineModel } from '#core/database/modelAuthoring';
 import type { MailMessage } from '#core/mail/mailer';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';

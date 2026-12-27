@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { type Diagnostic, runDiagnostic } from '#cli/commands/diagnostics';
 import { runTool } from '#cli/commands/tools';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { startFakeRedisServer } from '../../helpers/fakeRedisServer';
 

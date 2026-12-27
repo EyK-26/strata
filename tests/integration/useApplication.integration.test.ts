@@ -22,7 +22,8 @@ import {
 	valueService,
 } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { DB, defineAccountModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineAccountModel, field } from '#core/database/modelAuthoring';
 import { Notification } from '#core/notifications/index';
 import { Job } from '#core/queue/index';
 import * as queueFactory from '#core/queue/queueFactory';

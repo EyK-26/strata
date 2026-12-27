@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -30,8 +30,6 @@ async function fixture(work: (database: DatabaseSession) => Promise<void>) {
 		'b1_scopes',
 		{
 			definition: {
-				default: 'main',
-
 				models: [Visible],
 			},
 		},

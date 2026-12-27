@@ -25,60 +25,56 @@ function selected(records: TableQuery<Row, 'id'>, where: ModelWhere<Row> = {}) {
 }
 
 test('Postgres explicit predicates constrain reads, aggregates, writes, deletes and restores', () =>
-	withIsolatedBoundDatabase(
-		'explicit_scope',
-		{ definition: { default: 'main' } },
-		async (database) => {
-			await database.execute({
-				text: 'CREATE TABLE explicit_scope_rows(id INTEGER PRIMARY KEY,tenant_id INTEGER,qty INTEGER,deleted_at TEXT)',
-				params: [],
-			});
-			const records = database.table(table);
+	withIsolatedBoundDatabase('explicit_scope', { definition: {} }, async (database) => {
+		await database.execute({
+			text: 'CREATE TABLE explicit_scope_rows(id INTEGER PRIMARY KEY,tenant_id INTEGER,qty INTEGER,deleted_at TEXT)',
+			params: [],
+		});
+		const records = database.table(table);
 
-			for (const row of [
-				{ id: 1, tenant_id: 7, qty: 10, deleted_at: null },
-				{ id: 2, tenant_id: 8, qty: 20, deleted_at: null },
-				{ id: 3, tenant_id: 7, qty: 30, deleted_at: null },
-				{ id: 4, tenant_id: 8, qty: 40, deleted_at: '2026-01-01' },
-			]) {
-				await records.create(row);
-			}
+		for (const row of [
+			{ id: 1, tenant_id: 7, qty: 10, deleted_at: null },
+			{ id: 2, tenant_id: 8, qty: 20, deleted_at: null },
+			{ id: 3, tenant_id: 7, qty: 30, deleted_at: null },
+			{ id: 4, tenant_id: 8, qty: 40, deleted_at: '2026-01-01' },
+		]) {
+			await records.create(row);
+		}
 
-			expect(
-				(await selected(records, { id: 1 }).orWhere({ id: 2 }).get()).map((row) => row.id),
-			).toEqual([1]);
-			expect(await selected(records).count()).toBe(2);
-			expect(await selected(records).sum('qty')).toBe(40);
-			expect(await selected(records, { id: 2 }).update({ qty: 99 })).toBe(0);
-			expect(await selected(records, { id: 1 }).update({ qty: 11 })).toBe(1);
-			expect(await selected(records, { id: 1 }).orWhere({ id: 2 }).update({ qty: 12 })).toBe(1);
-			expect(await selected(records, { id: 2 }).delete()).toBe(0);
-			expect(await selected(records, { id: 3 }).delete()).toBe(1);
-			expect(
-				await records
-					.clone()
-					.withOptions({ where: { id: 4, tenant_id: 7 }, onlyTrashed: true })
-					.update({ deleted_at: null }),
-			).toBe(0);
-			expect(
-				await records
-					.clone()
-					.withOptions({ where: { id: 3, tenant_id: 7 }, onlyTrashed: true })
-					.update({ deleted_at: null }),
-			).toBe(1);
-			expect(
-				await records
-					.clone()
-					.withOptions({
-						withTrashed: true,
-						orderBy: { id: 'ASC' },
-					})
-					.get(),
-			).toEqual([
-				{ id: 1, tenant_id: 7, qty: 12, deleted_at: null },
-				{ id: 2, tenant_id: 8, qty: 20, deleted_at: null },
-				{ id: 3, tenant_id: 7, qty: 30, deleted_at: null },
-				{ id: 4, tenant_id: 8, qty: 40, deleted_at: '2026-01-01' },
-			]);
-		},
-	));
+		expect(
+			(await selected(records, { id: 1 }).orWhere({ id: 2 }).get()).map((row) => row.id),
+		).toEqual([1]);
+		expect(await selected(records).count()).toBe(2);
+		expect(await selected(records).sum('qty')).toBe(40);
+		expect(await selected(records, { id: 2 }).update({ qty: 99 })).toBe(0);
+		expect(await selected(records, { id: 1 }).update({ qty: 11 })).toBe(1);
+		expect(await selected(records, { id: 1 }).orWhere({ id: 2 }).update({ qty: 12 })).toBe(1);
+		expect(await selected(records, { id: 2 }).delete()).toBe(0);
+		expect(await selected(records, { id: 3 }).delete()).toBe(1);
+		expect(
+			await records
+				.clone()
+				.withOptions({ where: { id: 4, tenant_id: 7 }, onlyTrashed: true })
+				.update({ deleted_at: null }),
+		).toBe(0);
+		expect(
+			await records
+				.clone()
+				.withOptions({ where: { id: 3, tenant_id: 7 }, onlyTrashed: true })
+				.update({ deleted_at: null }),
+		).toBe(1);
+		expect(
+			await records
+				.clone()
+				.withOptions({
+					withTrashed: true,
+					orderBy: { id: 'ASC' },
+				})
+				.get(),
+		).toEqual([
+			{ id: 1, tenant_id: 7, qty: 12, deleted_at: null },
+			{ id: 2, tenant_id: 8, qty: 20, deleted_at: null },
+			{ id: 3, tenant_id: 7, qty: 30, deleted_at: null },
+			{ id: 4, tenant_id: 8, qty: 40, deleted_at: '2026-01-01' },
+		]);
+	}));

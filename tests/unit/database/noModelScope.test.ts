@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
 

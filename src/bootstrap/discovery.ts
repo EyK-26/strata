@@ -12,7 +12,7 @@ import { isServiceDeclaration, type ServiceDeclaration } from '#core/contracts/s
 import type { ServiceResolver } from '#core/contracts/token';
 import { serviceTokenName } from '#core/contracts/token';
 import type { DatabaseDefinition } from '#core/database/bindings';
-import { isModelClass } from '#core/database/model';
+import { isModelClass } from '#core/database/modelAuthoring';
 import type { DurableListener } from '#core/events/outbox/index';
 import { canonicalLanguageTag } from '#core/language/language';
 import { type Language, PLACEHOLDER } from '#core/language/translate';

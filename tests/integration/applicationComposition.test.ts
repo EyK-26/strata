@@ -107,14 +107,13 @@ function recordingInvoke() {
 			const owner = createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'main',
-					connections: { main: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 				}),
 			});
 
 			await owner.start();
 			try {
-				return await createPersistenceInvocation(owner, 'main')(envelope, work, options);
+				return await createPersistenceInvocation(owner)(envelope, work, options);
 			} finally {
 				await owner.stop();
 			}

@@ -17,10 +17,14 @@ import {
 	seekOrder,
 	validateKeyset,
 } from './keyset.ts';
-import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue, op } from './queryExpression.ts';
-import { WITH_TIES } from './querySelect.ts';
+import {
+	buildLimitedHasManyQuery,
+	buildSelectQuery,
+	EAGER_ROW_NUMBER,
+	WITH_TIES,
+} from './querySelect.ts';
 import { attachNested } from './relationPlan.ts';
 import { countRowsWhere } from './tableAggregates.ts';
 import {
@@ -241,7 +245,7 @@ export async function findAllRows<
 	});
 }
 
-function paginationOffset(page: number, perPage: number): number {
+export function paginationOffset(page: number, perPage: number): number {
 	if (!Number.isSafeInteger(page) || page < 1) {
 		throw new RangeError('Page must be a positive safe integer.');
 	}

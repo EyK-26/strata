@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
-import { buildSelectQuery } from '#core/database/query';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { buildSelectQuery } from '#core/database/querySelect';
 import { defineTable } from '#core/database/table';
 
-import { tablePlan } from '../../../src/core/database/modelQuery';
+import { tablePlan } from '../../../src/core/database/modelQueryPlan';
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -21,8 +21,6 @@ class Stock extends defineModel({
 }) {}
 
 const definition = {
-	default: 'test',
-
 	models: [Stock],
 };
 
@@ -122,13 +120,10 @@ describe('typed row locks', () => {
 			});
 		}));
 	test('unlocked queries do not acquire a transaction or lock', () =>
-		withBoundDatabase(
-			{ definition: { ...definition, connections: { test: UNOPENED_POSTGRES } } },
-			(database) => {
-				expect(buildSelectQuery(table).text).not.toInclude(' FOR ');
-				const stockQuery = database.table(table);
+		withBoundDatabase({ definition: { ...definition, main: UNOPENED_POSTGRES } }, (database) => {
+			expect(buildSelectQuery(table).text).not.toInclude(' FOR ');
+			const stockQuery = database.table(table);
 
-				expect(stockQuery.clone().lockForUpdate().getOptions().lock?.mode).toBe('update');
-			},
-		));
+			expect(stockQuery.clone().lockForUpdate().getOptions().lock?.mode).toBe('update');
+		}));
 });

@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import type { DatabaseSession } from '#core/database/session';
 
 import { IN_ARRAY_THRESHOLD } from '../../../src/core/database/queryMembership';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
-import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 class ExactRow extends defineModel({
 	table: 'exact_rows',
@@ -29,9 +29,6 @@ async function fixture(work: (db: DatabaseSession) => Promise<void>): Promise<vo
 		'b_exact_operands',
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
-
 				models: [ExactRow],
 			},
 		},

@@ -1,4 +1,4 @@
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '#core/tenant/enableTenantRls';
 

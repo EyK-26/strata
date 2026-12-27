@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { BoundModel } from '#core/database/definitions';
 import { PersistenceError } from '#core/database/errors';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { ConflictError } from '#core/errors/http';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
@@ -68,8 +68,7 @@ async function withGraph<T>(
 	return withBoundDatabase(
 		{
 			definition: {
-				default: 'test',
-				connections: { test: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [MemberModelClass, SquadModelClass],
 			},

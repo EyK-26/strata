@@ -415,11 +415,6 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 				async ({ database, policy }) => {
 					expect(await identity(database)).toEqual({ role: mainRole, read_only: 'off' });
 					await expect(
-						Promise.resolve().then(() =>
-							database.connection('operations').execute({ text: 'SELECT 1', params: [] }),
-						),
-					).rejects.toThrow();
-					await expect(
 						database.execute({ text: 'SELECT id FROM failed_job', params: [] }),
 					).rejects.toThrow();
 					await policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {

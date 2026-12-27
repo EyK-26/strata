@@ -1,7 +1,7 @@
 import type { TableBinding } from './definitions.ts';
-import { EAGER_ROW_NUMBER } from './query.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { membership } from './queryExpression.ts';
+import { EAGER_ROW_NUMBER } from './querySelect.ts';
 import { assertRelationOwnerAlias, attachNested } from './relationPlan.ts';
 import {
 	buildHasManyThroughQuery,

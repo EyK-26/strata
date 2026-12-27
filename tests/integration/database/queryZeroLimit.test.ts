@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 
 import { RecordNotFoundError } from '#core/database/errors';
-import { DB, defineModel, field, type ModelAttributes, modelTable } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import { hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 
@@ -56,7 +58,7 @@ function populated(work: (db: DatabaseSession, selects: string[]) => Promise<voi
 	return withIsolatedBoundDatabase(
 		'zero_limits',
 		{
-			definition: { default: 'main', models: [Workspace, Project, Task] },
+			definition: { models: [Workspace, Project, Task] },
 			observe: (statement) => {
 				if (statement.text.startsWith('SELECT')) {
 					selects.push(statement.text);

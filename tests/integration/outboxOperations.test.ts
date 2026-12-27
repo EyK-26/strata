@@ -1,11 +1,15 @@
 import { expect, test } from 'bun:test';
 
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
 import { createApplication } from '#core/runtime/application';
 
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
+const operationsSession = createServiceToken<DatabaseSession>('outbox.operations');
 
 test('an RLS outbox refuses to start without an explicit operations binding', () => {
 	const invoke = async () => {
@@ -49,10 +53,11 @@ for (const mode of ['missing-operations', 'single-operations'] as const) {
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			invoke: (envelope, work) => createPersistenceInvocation(app, 'main')(envelope, work),
+			invoke: (envelope, work) => createPersistenceInvocation(app)(envelope, work),
 			operations: {
 				connection: 'operations',
-				invoke: (envelope, work) => createPersistenceInvocation(app, 'operations')(envelope, work),
+				invoke: (envelope, work) =>
+					createPersistenceInvocation(app, operationsSession)(envelope, work),
 			},
 			tenancy: 'rls',
 			listeners: [],
@@ -63,13 +68,15 @@ for (const mode of ['missing-operations', 'single-operations'] as const) {
 			services: [
 				...bindings.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: {
-						main: { ...UNOPENED_POSTGRES, max: 1 },
-						...(mode === 'single-operations'
-							? { operations: { ...UNOPENED_POSTGRES, max: 1 } }
-							: {}),
-					},
+					main: { ...UNOPENED_POSTGRES, max: 1 },
+					...(mode === 'single-operations'
+						? {
+								operations: {
+									connection: { ...UNOPENED_POSTGRES, max: 1 },
+									token: operationsSession,
+								},
+							}
+						: {}),
 					preparation: [bindings.token],
 				}),
 			],

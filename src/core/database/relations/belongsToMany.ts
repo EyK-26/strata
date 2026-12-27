@@ -1,30 +1,22 @@
 import { getBindingPorts } from '../ormInternal';
 import type { Session } from '../ormInternal';
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { buildInClause } from '../queryMembership.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
-import { assertExactParameter } from '../querySql.ts';
+import { assertExactParameter, qualifyColumn, quoteIdentifier } from '../querySql.ts';
 import type { BelongsToManyRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
-import type { QueryOptions, QueryWhere } from '../types.ts';
 
+import { Relation, type RelationModelQuery } from './relation.ts';
 import {
-	asWhere,
 	executeRows,
 	type ExistsClause,
-	pluckFromQuery,
 	relatedConditions,
 	type RelatedModelClass,
 	relatedOptions,
-	relatedRead,
 	type RelatedRecord,
 	relationBinding,
-	relationFilter,
 	type RelationHost,
 	type RelationKind,
-	runtimeColumn,
-	snapshotHost,
-	thenGet,
 } from './shared.ts';
 
 function pivotIdKey(id: unknown): unknown {
@@ -83,16 +75,29 @@ class BelongsToManyRelationQuery<
 	TRelated extends object,
 	RelatedKey extends keyof TRelated & string,
 	Pivot extends object,
+> extends Relation<
+	TParent,
+	ParentKey,
+	TRelated,
+	RelatedKey,
+	BelongsToManyRelation<
+		TParent,
+		TRelated,
+		Pivot,
+		ParentKey,
+		RelatedKey,
+		keyof Pivot & string,
+		keyof Pivot & string
+	>,
+	RelatedRecord[]
 > {
 	readonly kind: RelationKind = 'belongsToMany';
-	private extraWhere: QueryWhere<TRelated>[] = [];
-	private extraOptions: Omit<QueryOptions<TRelated>, 'where'> = {};
 	private pivotValues: Record<string, unknown> = {};
 
 	constructor(
-		private readonly parent: RelationHost<TParent, ParentKey>,
+		parent: RelationHost<TParent, ParentKey>,
 		private readonly related: RelatedModelClass<TRelated, RelatedKey>,
-		readonly relation: BelongsToManyRelation<
+		relation: BelongsToManyRelation<
 			TParent,
 			TRelated,
 			Pivot,
@@ -101,58 +106,16 @@ class BelongsToManyRelationQuery<
 			keyof Pivot & string,
 			keyof Pivot & string
 		>,
-	) {}
-
-	snapshot(): BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot> {
-		const copy = new BelongsToManyRelationQuery(
-			snapshotHost(this.parent),
-			this.related,
-			snapshotQueryPlan(this.relation),
-		);
-
-		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
-		copy.extraOptions = snapshotQueryPlan(this.extraOptions);
-		copy.pivotValues = snapshotQueryPlan(this.pivotValues);
-
-		return copy;
+	) {
+		super(parent, relation);
 	}
 
-	private terminal<V, A>(
-		work: (
-			plan: BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot>,
-			input: A,
-		) => Promise<V>,
-		input: A,
-	): Promise<V> {
-		const binding = relationBinding(this.parent);
-
-		let plan: BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot>;
-
-		let captured: A;
-
-		try {
-			getBindingPorts(binding).assertActive();
-			plan = this.snapshot();
-			captured = snapshotQueryPlan(input);
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return binding.run(() => work(plan, captured));
+	protected model(): RelatedModelClass<TRelated, RelatedKey> {
+		return this.related;
 	}
 
-	where(where: QueryWhere<TRelated>): this {
-		this.extraWhere.push(relationFilter(where));
-
-		return this;
-	}
-
-	orderBy(orderBy: QueryOptions<TRelated>['orderBy']): this {
-		this.extraOptions = { ...this.extraOptions, orderBy };
-
-		return this;
+	protected override detached(): Record<string, unknown> {
+		return { ...super.detached(), pivotValues: snapshotQueryPlan(this.pivotValues) };
 	}
 
 	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
@@ -160,7 +123,7 @@ class BelongsToManyRelationQuery<
 			alias,
 			this.relation,
 			new TableQuery(this.related.binding),
-			relatedOptions(this.related, this.extraWhere, this.extraOptions),
+			relatedOptions(this.related, this.filters, this.options),
 		);
 	}
 
@@ -171,19 +134,14 @@ class BelongsToManyRelationQuery<
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
-		const value = row[alias] ?? [];
-
-		// The eager loader stores the related rows it loaded under the alias.
-		const rows: readonly object[] = Array.isArray(value) ? value : [];
-
-		return rows.map((item) => this.related.newFromTrustedRecord(item));
+		return this.models(row, alias);
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
 		const extra = relatedConditions(
 			this.related,
-			this.extraWhere,
-			this.extraOptions,
+			this.filters,
+			this.options,
 			[],
 			[parentTable, this.relation.pivotTable],
 		);
@@ -202,91 +160,29 @@ class BelongsToManyRelationQuery<
 	}
 
 	get(): Promise<RelatedRecord[]> {
-		return this.terminal(async (plan, _input) => {
-			const query = await plan.relatedQuery();
-
-			const rows = query ? await query.get() : [];
-
-			return rows.map((row) => plan.related.newFromRecord(row));
-		}, {});
+		return this.all();
 	}
 
-	first(): Promise<RelatedRecord | null> {
-		return this.terminal(async (plan, _input) => {
-			const row = await (await plan.relatedQuery())?.first();
-
-			return row ? plan.related.newFromRecord(row) : null;
-		}, {});
-	}
-
-	count(): Promise<number> {
-		return this.terminal(async (plan, _input) => {
-			const query = await plan.relatedQuery();
-
-			return query ? query.count() : 0;
-		}, {});
-	}
-
-	async pluck(column: string): Promise<unknown[]>;
-	async pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
-	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
-		return this.terminal(
-			async (plan, _input) => {
-				return pluckFromQuery(await plan.relatedQuery(), _input.column, _input.keyBy);
-			},
-			{ column, keyBy },
-		);
-	}
-
-	value(column: string): Promise<unknown> {
-		return this.terminal(
-			async (plan, _input) => {
-				const query = await plan.relatedQuery();
-
-				return query ? query.value(runtimeColumn<TRelated>(_input.column)) : null;
-			},
-			{ column },
-		);
-	}
-
-	private async relatedQuery(): Promise<TableQuery<TRelated, RelatedKey> | null> {
-		const filters = this.extraWhere.map((where) => ({ ...where }));
-
-		const options = { ...this.extraOptions };
-
+	protected constrain(query: RelationModelQuery<TRelated, RelatedKey>): boolean {
 		const parentId = this.parent.get(this.relation.parentKey);
 
 		if (parentId === null || parentId === undefined) {
-			return null;
+			return false;
 		}
 
 		const relatedTable = this.related.binding.table.name;
-
-		const query = relatedRead(
-			this.related,
-			relationBinding(this.parent),
-			asWhere<TRelated>({}),
-			filters,
-			options,
-		);
 
 		const alias =
 			relatedTable === 'strata_relation_pivot' ? 'strata_pivot_link' : 'strata_relation_pivot';
 
 		// A semijoin keeps duplicate pivot links from duplicating related records and
 		// binds only the parent, regardless of how many links the parent owns.
-		return query.whereExists(
+		query.whereExists(
 			`SELECT 1 FROM ${quoteIdentifier(this.relation.pivotTable)} AS ${quoteIdentifier(alias)} WHERE ${qualifyColumn(alias, this.relation.foreignPivotKey)} = $1 AND ${qualifyColumn(alias, this.relation.relatedPivotKey)} = ${qualifyColumn(relatedTable, this.relation.relatedKey)}`,
 			[parentId],
 		);
-	}
 
-	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await user.applications()`).
-	then(
-		onfulfilled?: ((value: RelatedRecord[]) => unknown) | null,
-		onrejected?: ((reason: unknown) => unknown) | null,
-	): Promise<unknown> {
-		return thenGet(() => this.get(), onfulfilled, onrejected);
+		return true;
 	}
 
 	private requireParentKey(): void {

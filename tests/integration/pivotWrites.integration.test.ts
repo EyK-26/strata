@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 
 import {
@@ -32,8 +32,7 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 		}
 
 		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: { test: { url } },
+			main: { url },
 
 			models: [Tag, Owner],
 		});
@@ -55,7 +54,7 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 	});
 	test('an explicitly selected configured pool also preserves outer rollback', () =>
 		native.run(async (database) => {
-			const selected = database.connection('test');
+			const selected = database;
 
 			const db = sessionSql(selected);
 

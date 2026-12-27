@@ -385,8 +385,7 @@ test('pool settings are validated and copied from the application environment', 
 		).toThrow('poolTimeout');
 		expect(() =>
 			createDatabaseBindings({
-				default: 'main',
-				connections: { main: { url: env.DATABASE_URL, poolTimeout } },
+				main: { url: env.DATABASE_URL, poolTimeout },
 			}),
 		).toThrow();
 	}

@@ -10,7 +10,7 @@ import {
 	post,
 	view,
 } from '#bootstrap/routes';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { ConflictError, NotFoundError, ValidationError } from '#core/errors/http';
 import { FormRequest } from '#core/http/formRequest';
 import { parsePaginationQuery } from '#core/http/pagination';

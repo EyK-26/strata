@@ -5,10 +5,10 @@ import type {
 	AfterCommitModelContext,
 	AfterCommitModelRegistration,
 } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
-import { defineModelListener } from '../../../src/bootstrap/listeners';
+import { defineModelListener, defineObserver } from '../../../src/bootstrap/listeners';
 
 class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
 
@@ -40,4 +40,39 @@ test.each([undefined, 7])('a change made in workspace %p is heard there', async 
 	await runWithTenant({ id: 99, slug: 'other' }, async () => commit?.());
 
 	expect(heard).toEqual([changedIn]);
+});
+
+test('an observer that names a hook no model has is refused', () => {
+	const declare = () =>
+		defineObserver(Note, {
+			created: () => {},
+			// @ts-expect-error No model has this hook.
+			craeted: () => {},
+		});
+
+	expect(declare).toThrow('Unknown observer hook: craeted. The hooks are creating, created');
+});
+
+test('an observer object of a class is checked by the methods of its class', () => {
+	class Misspelled {
+		created() {}
+		craeted() {}
+	}
+
+	class Inherited extends Misspelled {}
+
+	class Overriding extends Misspelled {
+		override craeted() {}
+	}
+
+	for (const observer of [new Misspelled(), new Inherited(), new Overriding()]) {
+		expect(() => defineObserver(Note, observer)).toThrow('Unknown observer hook: craeted.');
+	}
+
+	class Spelled {
+		readonly label = 'kept';
+		created() {}
+	}
+
+	expect(() => defineObserver(Note, new Spelled())).not.toThrow();
 });

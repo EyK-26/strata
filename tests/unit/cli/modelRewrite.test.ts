@@ -19,7 +19,9 @@ const shape = (fields: ModelShape['fields']): ModelShape => ({
 	fields,
 });
 
-const source = (fields: string) => `import { defineModel, field } from "#core/database/model";
+const source = (
+	fields: string,
+) => `import { defineModel, field } from "#core/database/modelAuthoring";
 
 // defineModel({ table: "notes", fields: { commented: field.string() } })
 const pattern = /defineModel\\(\\{[}]/;

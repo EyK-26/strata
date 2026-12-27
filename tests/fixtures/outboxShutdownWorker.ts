@@ -42,7 +42,7 @@ let settled = false;
 let app!: ReturnType<typeof createApplication>;
 const operations = createServiceToken<DatabaseSession>('fixture.shutdown.operations');
 const bindings = createSqlOutboxBindings({
-	invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
+	invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 	connection: 'main',
 	tenancy: 'rls',
 	operations: {
@@ -71,9 +71,8 @@ const bindings = createSqlOutboxBindings({
 });
 const worker = createOutboxWorkerTransport(bindings.token);
 const database = createDatabaseBindings({
-	default: 'main',
-	connections: { main: isolatedConnection(isolated), operations: isolatedConnection(isolated) },
-	isolated: { connection: 'operations', token: operations },
+	main: isolatedConnection(isolated),
+	operations: { connection: isolatedConnection(isolated), token: operations },
 	preparation: [bindings.token],
 });
 const pools = database.filter((declaration) => declaration.kind === 'resource');
@@ -144,7 +143,7 @@ app = createApplication({
 await runOutboxWorkerCommand({
 	boot: async () => {
 		await app.start();
-		const invoke = createPersistenceInvocation(app, 'main');
+		const invoke = createPersistenceInvocation(app);
 		const outbox = await app.run((scope) => scope.resolve(bindings.token));
 		await invoke({ kind: 'command', tenant: { id: tenant.id } }, async ({ database, policy }) => {
 			await createOutboxMigration('outbox').up({

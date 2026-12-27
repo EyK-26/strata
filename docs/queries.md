@@ -23,7 +23,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-Controllers query the same way, without `withDatabase`. With workspaces, a command uses `withWorkspace(id, ...)`.
+Controllers need no `withDatabase`. With workspaces, a command uses `withWorkspace(id, ...)`.
 
 ## Filters
 
@@ -37,9 +37,9 @@ Controllers query the same way, without `withDatabase`. With workspaces, a comma
 | `whereFullText(['name'], text)`, `orWhereFullText`   | PostgreSQL text search. Index the same columns with `table.fullText`. |
 | `withTrashed()`, `onlyTrashed()`                     | Include soft-deleted rows.                                            |
 
-`op` combines comparisons for one column: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `notIn`, `isNull`, `ilike`, `tsMatch`, `json`, `array`. `escapeLike` makes user text safe inside an `ilike` pattern. `null` means `IS NULL`.
+`op` compares one column: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `notIn`, `isNull`, `ilike`, `tsMatch`, `json`, `array`. `escapeLike` makes user text safe inside an `ilike` pattern. `null` means `IS NULL`.
 
-Awaiting runs a query: an `async` function returning one returns rows.
+A query changes as you chain: `where` returns it. Awaiting runs it, so `async` functions return rows.
 
 Never pass `undefined`: build optional filters with `when` or `if`. A missing workspace or owner id must fail the request, not widen the query.
 
@@ -122,7 +122,7 @@ export default {
 
 `notNull` lets deep keyset pages use indexes; NULLs there lose rows or fail pages.
 
-`DB.table` bypasses your model: casts, `$fillable` and observers. It shows soft-deleted rows unless the table declares `softDeletes: true`.
+`DB.table` bypasses model casts, `$fillable` and observers. It shows soft-deleted rows unless the table declares `softDeletes: true`.
 
 ## Transactions
 

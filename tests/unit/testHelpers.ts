@@ -126,8 +126,7 @@ function createMockDependencies(
 				owner.application = createApplication({
 					providers: [],
 					services: createDatabaseBindings({
-						default: 'main',
-						connections: { main: UNOPENED_POSTGRES },
+						main: UNOPENED_POSTGRES,
 					}),
 				});
 				const application = owner.application;
@@ -137,7 +136,7 @@ function createMockDependencies(
 
 			await owner.start;
 
-			return createPersistenceInvocation(owner.application, 'main')(envelope, work);
+			return createPersistenceInvocation(owner.application)(envelope, work);
 		});
 
 	if (!container.has(HTTP_PERSISTENCE_OPTIONS)) {

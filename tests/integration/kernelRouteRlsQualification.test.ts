@@ -17,8 +17,7 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			}),
 		});
 
@@ -26,7 +25,7 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 
 		const appliedTenants: Array<string | undefined> = [];
 
-		const invoke = createPersistenceInvocation(app, 'main');
+		const invoke = createPersistenceInvocation(app);
 
 		const kernel = createHttpKernel(
 			createMockDependencies(

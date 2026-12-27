@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
 import { hashPassword } from '#core/auth/password';
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 
 import { startPostgresWire } from './benchWire.ts';

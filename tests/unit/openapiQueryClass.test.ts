@@ -4,7 +4,7 @@ import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/c
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { type Context, defineRoutes, get, resource } from '#bootstrap/routes';
 import { Policy, PolicyGate } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { QueryFormRequest } from '#core/http/formRequest';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import { renderTypeScriptSdk } from '#core/openapi/sdk';

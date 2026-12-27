@@ -1,4 +1,4 @@
-import { createBunSqlPool } from '../database/bunSql';
+import { createBunSqlPool } from '../database/postgresNative';
 import {
 	assertSupportedPostgresVersion,
 	POSTGRES_SERVER_VERSION_SQL,

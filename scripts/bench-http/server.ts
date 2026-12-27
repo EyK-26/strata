@@ -57,15 +57,14 @@ container.set(HTTP_PERSISTENCE_OPTIONS, options);
 const owner = createApplication({
 	providers: [],
 	services: createDatabaseBindings({
-		default: 'main',
-		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
+		main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' },
 	}),
 });
 
 await owner.start();
 const dependencies = {
 	container,
-	invoke: createPersistenceInvocation(owner, 'main'),
+	invoke: createPersistenceInvocation(owner),
 	cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 32))),
 	storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 };

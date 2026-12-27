@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createBunSqlPool, type CreateBunSqlPoolOptions } from '#core/database/bunSql';
+import { createBunSqlPool, type CreateBunSqlPoolOptions } from '#core/database/postgresNative';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

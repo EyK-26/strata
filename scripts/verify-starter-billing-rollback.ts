@@ -156,7 +156,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '#core/database/schema/index';import {buildApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';const {migrations}=await buildApplication(definition,{root:process.cwd()});await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import { Schema } from '#core/database/schema/schema';import {buildApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';const {migrations}=await buildApplication(definition,{root:process.cwd()});await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);

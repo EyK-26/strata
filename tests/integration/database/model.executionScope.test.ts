@@ -11,7 +11,8 @@ import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperat
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { DB, defineModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
@@ -53,95 +54,69 @@ const models = [ScopeFolder, ScopeDocument];
 const NO_SCOPE = 'Queries require an active model scope';
 
 test('model selection checks live execution authority before invoking the callback', async () => {
-	const definition = { default: 'main', models };
+	const definition = { models };
 
-	await withIsolatedBoundDatabase(
-		'model_authority',
-		{ definition, extraConnections: ['secondary'] },
-		async (database, invoke) => {
-			const secondary = database.connection('secondary');
+	await withIsolatedBoundDatabase('model_authority', { definition }, async (database, invoke) => {
+		await database.execute({
+			text: 'CREATE TABLE scope_folders (id INTEGER PRIMARY KEY, name TEXT)',
+			params: [],
+		});
+		await database.execute({
+			text: "INSERT INTO scope_folders VALUES (1, 'main')",
+			params: [],
+		});
+		let invoked = false;
 
-			for (const selected of [database, secondary]) {
-				await selected.execute({
-					text: 'CREATE TABLE scope_folders (id INTEGER PRIMARY KEY, name TEXT)',
-					params: [],
-				});
-			}
+		const work = () => {
+			invoked = true;
+		};
 
-			await database.execute({
-				text: "INSERT INTO scope_folders VALUES (1, 'main')",
-				params: [],
-			});
-			await secondary.execute({
-				text: "INSERT INTO scope_folders VALUES (1, 'secondary')",
-				params: [],
-			});
+		// A structural copy has exactly the same callable properties, with no identity.
+		await expect(DB.run({ ...database }, work)).rejects.toThrow('scope is not active');
+		await expect(Reflect.apply(DB.run, DB, [database, null])).rejects.toThrow(
+			'Model scope callback must be a function',
+		);
 
-			let invoked = false;
+		const expired = await invoke((root) => root);
 
-			const work = () => {
-				invoked = true;
-			};
+		await expect(DB.run(expired, work)).rejects.toThrow();
+		await invoke(async () => {
+			await expect(DB.run(database, work)).rejects.toThrow();
+		});
+		expect(invoked).toBe(false);
 
-			// A structural copy has exactly the same callable properties, with no identity.
-			await expect(DB.run({ ...database }, work)).rejects.toThrow('scope is not active');
-			await expect(Reflect.apply(DB.run, DB, [database, null])).rejects.toThrow(
-				'Model scope callback must be a function',
-			);
+		await DB.run(database, async () => {
+			const main = ScopeFolder.query();
 
-			const expired = await invoke((root) => root);
-
-			await expect(DB.run(expired, work)).rejects.toThrow();
-			await invoke(async () => {
-				await expect(DB.run(database, work)).rejects.toThrow();
-			});
-			expect(invoked).toBe(false);
-
-			await DB.run(database, async () => {
-				const main = ScopeFolder.query();
-
-				await DB.run(secondary, async () => {
-					expect((await ScopeFolder.findOrFail(1)).data.name).toBe('secondary');
-					expect((await main.first())?.data.name).toBe('main');
-				});
-				await expect(
-					DB.run(secondary, () => {
-						throw new Error('selection callback failed');
-					}),
-				).rejects.toThrow('selection callback failed');
+			await database.transaction(async () => {
 				expect((await ScopeFolder.findOrFail(1)).data.name).toBe('main');
-
-				await database.transaction(async () => {
-					expect((await ScopeFolder.findOrFail(1)).data.name).toBe('main');
-					await expect(DB.run(secondary, work)).rejects.toThrow('scope is not active');
-					await expect(main.first()).rejects.toThrow('scope is not active');
-				});
+				await expect(main.first()).rejects.toThrow('scope is not active');
 			});
-			expect(invoked).toBe(false);
+		});
+		expect(invoked).toBe(false);
 
-			await database.transaction(async (tx) => {
-				expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
-				const selected = await DB.run(tx, () => ScopeFolder.findOrFail(1));
-
-				expect(selected.data.name).toBe('main');
-			});
+		await database.transaction(async (tx) => {
 			expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
+			const selected = await DB.run(tx, () => ScopeFolder.findOrFail(1));
 
-			const detached = Promise.withResolvers<void>();
+			expect(selected.data.name).toBe('main');
+		});
+		expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
 
-			await DB.run(database, () => {
-				queueMicrotask(() => {
-					try {
-						expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
-						detached.resolve();
-					} catch (error) {
-						detached.reject(error);
-					}
-				});
+		const detached = Promise.withResolvers<void>();
+
+		await DB.run(database, () => {
+			queueMicrotask(() => {
+				try {
+					expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
+					detached.resolve();
+				} catch (error) {
+					detached.reject(error);
+				}
 			});
-			await detached.promise;
-		},
-	);
+		});
+		await detached.promise;
+	});
 });
 
 test('independent applications suspend caller authority and native delivery restores only its owner', async () => {
@@ -150,8 +125,7 @@ test('independent applications suspend caller authority and native delivery rest
 			createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'main',
-					connections: { main: { url: postgres.url } },
+					main: { url: postgres.url },
 					models,
 				}),
 			});
@@ -259,9 +233,8 @@ test('independent RLS transactions select only the verified tenant and reject pr
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: { url: runtime.href }, operations: { url: postgres.url } },
-				isolated: { connection: 'operations', token: operations },
+				main: { url: runtime.href },
+				operations: { connection: { url: postgres.url }, token: operations },
 				models,
 			}),
 		});
@@ -296,7 +269,7 @@ test('independent RLS transactions select only the verified tenant and reject pr
 			`);
 			await app.start();
 
-			const invoke = createPersistenceInvocation(app, 'main');
+			const invoke = createPersistenceInvocation(app);
 
 			const invokeOperations = createPersistenceInvocation(app, operations);
 

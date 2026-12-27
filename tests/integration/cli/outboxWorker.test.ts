@@ -52,7 +52,7 @@ async function ownedWorker(
 				throw options.runtimeFailure;
 			}
 
-			const result = await createPersistenceInvocation(application, 'main')(input, work);
+			const result = await createPersistenceInvocation(application)(input, work);
 
 			if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
 				claimed.resolve();
@@ -100,8 +100,7 @@ async function ownedWorker(
 		services: [
 			...bindings.services,
 			...createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 				preparation: [bindings.token],
 			}),
 		],
@@ -114,15 +113,12 @@ async function ownedWorker(
 		claimed,
 		async boot() {
 			await application.start();
-			await createPersistenceInvocation(application, 'main')(
-				{ kind: 'command' },
-				async ({ database }) => {
-					await createOutboxMigration('cli').up({
-						unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
-							Array.from(await database.execute<T>({ text, params })),
-					});
-				},
-			);
+			await createPersistenceInvocation(application)({ kind: 'command' }, async ({ database }) => {
+				await createOutboxMigration('cli').up({
+					unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
+						Array.from(await database.execute<T>({ text, params })),
+				});
+			});
 
 			return { application, outboxWorker };
 		},

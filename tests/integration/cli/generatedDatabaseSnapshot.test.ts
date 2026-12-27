@@ -106,7 +106,7 @@ await migrate(snapshot);
 await seedGeneratedApp(import.meta.dir, snapshot);
 await seedGeneratedApp(import.meta.dir, snapshot);
 assert.ok((await status(snapshot)).every((row) => row.status === "up"));
-const runtime=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:databaseOptions(snapshot)}})});
+const runtime=createApplication({providers:[],services:createDatabaseBindings({main:databaseOptions(snapshot)})});
 try {
  await runtime.start();
  await runtime.run(async scope=>{const rows=await scope.resolve(DATABASE_SESSION_TOKEN).execute({text:countSql,params:[]});assert.equal(rows[0]?.count,1);});

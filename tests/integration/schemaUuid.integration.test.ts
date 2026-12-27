@@ -4,8 +4,8 @@ import { SQL } from 'bun';
 
 import { rollbackDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
-import { defineModel, field } from '#core/database/model';
-import { Schema } from '#core/database/schema/index';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
@@ -109,10 +109,7 @@ for (const driver of ['pgsql'] as const) {
 				await withBoundDatabase(
 					{
 						definition: {
-							default: 'test',
-							connections: {
-								test: { url: defined(persistenceUrl) },
-							},
+							main: { url: defined(persistenceUrl) },
 							models: [DocumentModel],
 						},
 					},

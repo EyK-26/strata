@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, modelColumns } from '#core/database/model';
+import { defineModel, field, modelColumns } from '#core/database/modelAuthoring';
 import { defineTable } from '#core/database/table';
 
 import { withTables } from '../../helpers/boundTableHarness';

@@ -17,8 +17,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated) },
+				main: isolatedConnection(isolated),
 			}),
 		});
 
@@ -39,7 +38,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 
 		await app.start();
 		try {
-			const invoke = createPersistenceInvocation(app, 'main');
+			const invoke = createPersistenceInvocation(app);
 
 			await invoke({ kind: 'command' }, async ({ database, policy }) => {
 				await database.execute({
@@ -124,14 +123,13 @@ test('database sessions rotate, isolate devices and never renew past either dead
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated) },
+				main: isolatedConnection(isolated),
 			}),
 		});
 
 		await app.start();
 		try {
-			const invoke = createPersistenceInvocation(app, 'main');
+			const invoke = createPersistenceInvocation(app);
 
 			await invoke({ kind: 'command' }, async ({ database, policy }) => {
 				const sql = (text: string, ...params: unknown[]) => database.execute({ text, params });

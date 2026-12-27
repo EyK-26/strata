@@ -1,14 +1,13 @@
 import type { TableBinding } from '../definitions';
 /** Helpers and types shared by every relation query. */
-import { Model } from '../model.ts';
-import { acceptRelationRecord, followModel } from '../modelAccess.ts';
+import type { Model } from '../model.ts';
+import { acceptRelationRecord, followModel, isModel } from '../modelAccess.ts';
+import type { ModelQuery } from '../modelQuery.ts';
 import { getBindingPorts, type Session } from '../ormInternal';
-import { buildQueryWhereClause, quoteIdentifier } from '../query.ts';
 import { buildReturningColumns } from '../queryClauses';
-import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
-import { assertDefinedWhere } from '../queryWhere.ts';
-import { assertRelatedTable } from '../tablePorts.ts';
+import { quoteIdentifier } from '../querySql.ts';
+import { assertDefinedWhere, buildQueryWhereClause } from '../queryWhere.ts';
 import type { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
@@ -48,11 +47,10 @@ function snapshotHost<R extends object, K extends keyof R & string>(
 
 	const id = snapshotQueryPlan(host.id);
 
-	const acceptRelatedWrite =
-		host instanceof Model
-			? (record: R, foreignKey: keyof R & string) =>
-					acceptRelationRecord<R, K>(host, record, foreignKey)
-			: host.acceptRelatedWrite;
+	const acceptRelatedWrite = isModel<R, K>(host)
+		? (record: R, foreignKey: keyof R & string) =>
+				acceptRelationRecord<R, K>(host, record, foreignKey)
+		: host.acceptRelatedWrite;
 
 	return {
 		id,
@@ -82,6 +80,8 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 	newFromTrustedRecord(record: object, exists?: boolean): RelatedRecord;
 	/** A query of the related model's table, with nothing selected yet. */
 	tableQuery(): TableQuery<TRelated, RelatedKey>;
+	/** A model query of the related model, to constrain and read. */
+	newQuery(): ModelQuery<Model<TRelated, RelatedKey>>;
 	/** This model on `session`: a transaction writes through its own model, not the relation's. */
 	on(session: Session): RelatedModelClass<TRelated, RelatedKey>;
 	/** A copy of `record`, loaded on another session of this database, bound to this one. */
@@ -101,7 +101,7 @@ type RelationHost<R extends object, K extends keyof R & string> =
 function relationBinding<R extends object, K extends keyof R & string>(
 	host: RelationHost<R, K>,
 ): TableBinding<R, K> {
-	return host instanceof Model ? followModel<R, K>(host) : host.binding;
+	return isModel<R, K>(host) ? followModel<R, K>(host) : host.binding;
 }
 
 type RelationKind =
@@ -149,20 +149,6 @@ function ownerId(owner: { id?: unknown } | RelatedRecord, ownerKey: string): unk
 	throw new TypeError('belongsTo.associate() requires a related model or { id }.');
 }
 
-function thenGet<T>(
-	get: () => Promise<T>,
-	onfulfilled?: ((value: T) => unknown) | null,
-	onrejected?: ((reason: unknown) => unknown) | null,
-): Promise<unknown> {
-	const result = implicitLoadBlocked()
-		? Promise.reject<T>(
-				new Error('Implicit relation loading disabled. Use with() or an explicit get().'),
-			)
-		: get();
-
-	return result.then(onfulfilled ?? undefined, onrejected ?? undefined);
-}
-
 /**
  * Claims a column name that is only known at runtime as a key of `T`: a foreign-key or morph
  * column derived by naming convention, or a column passed as a plain string to a relation's
@@ -172,20 +158,6 @@ function thenGet<T>(
  */
 function runtimeColumn<T extends object>(column: string): keyof T & string {
 	return column as keyof T & string;
-}
-
-function pluckFromQuery<T extends object, K extends keyof T & string>(
-	query: TableQuery<T, K> | null | undefined,
-	column: string,
-	keyBy?: string,
-): Promise<unknown[] | Map<unknown, unknown>> {
-	if (!query) {
-		return Promise.resolve(keyBy === undefined ? [] : new Map());
-	}
-
-	return keyBy === undefined
-		? query.pluck(runtimeColumn<T>(column))
-		: query.pluck(runtimeColumn<T>(column), runtimeColumn<T>(keyBy));
 }
 
 function relatedOptions<T extends object, K extends keyof T & string>(
@@ -200,37 +172,6 @@ function relatedOptions<T extends object, K extends keyof T & string>(
 	}
 
 	return { ...query.getOptions(), ...options };
-}
-
-function relatedRead<
-	T extends object,
-	K extends keyof T & string,
-	R extends object,
-	B extends keyof R & string,
->(
-	model: RelatedModelClass<T, K>,
-	owner: TableBinding<R, B>,
-	binding: QueryWhere<T>,
-	filters: QueryWhere<T>[],
-	options: Omit<QueryOptions<T>, 'where'> = {},
-): TableQuery<T, K> {
-	assertRelatedTable(owner, model.binding);
-	const query = model.tableQuery();
-
-	query.withOptions({ where: binding });
-	for (const filter of filters) {
-		query.withOptions({ where: filter });
-	}
-
-	if (options.orderBy) {
-		query.orderBy(options.orderBy);
-	}
-
-	if (options.limit !== undefined) {
-		query.limit(options.limit);
-	}
-
-	return query;
 }
 
 function relatedConditions<T extends object, K extends keyof T & string>(
@@ -283,6 +224,7 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 	};
 }
 
+/** A relation of any kind, with its row types erased. */
 type AnyRelationQuery = {
 	kind: RelationKind;
 	snapshot(): AnyRelationQuery;
@@ -309,13 +251,10 @@ export {
 	asWhere,
 	executeRows,
 	ownerId,
-	pluckFromQuery,
 	relatedConditions,
 	relatedOptions,
-	relatedRead,
 	relationBinding,
 	requireRelationKey,
 	runtimeColumn,
 	snapshotHost,
-	thenGet,
 };

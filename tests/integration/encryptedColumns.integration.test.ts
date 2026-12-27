@@ -6,7 +6,8 @@ import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { CommandScope } from '#core/contracts/application';
 import { createFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, encrypted, field, modelTable, op } from '#core/database/model';
+import { defineModel, encrypted, field, modelTable } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -75,9 +76,8 @@ async function withCustomers(work: (scope: CommandScope) => Promise<void>) {
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
 				models: [Customer, Visit, Shop, Membership],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 				fieldKeys: () => keyring,
 			}),
 		});
@@ -372,9 +372,8 @@ test('an encrypted column without a keyring refuses to start', async () => {
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
 				models: [Visit],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			}),
 		});
 
@@ -394,9 +393,8 @@ test('two models that declare one column differently are refused at start', asyn
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
 				models: [Customer, Archive],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 				fieldKeys: () => keyring,
 			}),
 		});

@@ -4,7 +4,8 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
 import type { SqlStatement } from '#core/database/driverPorts';
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -69,8 +70,7 @@ async function fixture(
 
 		const native = await createNativePersistenceApplication(
 			{
-				default: 'main',
-				connections: { main: isolatedConnection(postgres) },
+				main: isolatedConnection(postgres),
 
 				models: [Item, Child],
 				modelEffects: [modelObserverEffects(Item, observer)],

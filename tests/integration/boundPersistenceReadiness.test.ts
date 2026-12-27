@@ -33,8 +33,7 @@ import {
 test('database readiness verifies every named migration', () =>
 	withIsolatedPostgres(async (database) => {
 		const app = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		});
 
 		const check = migrationInventoryCheck([{ name: '001_accounts' }, { name: '002_members' }]);
@@ -74,14 +73,9 @@ test('database readiness refuses a reachable unisolated relation before admittin
 				providers: [],
 				services: [
 					...createDatabaseBindings({
-						default: 'main',
-						connections: { main: { url: database.runtimeUrl } },
+						main: { url: database.runtimeUrl },
 					}),
-					...createDatabaseReadinessBindings(
-						'main',
-						environment,
-						createTenantSchemaCheck(environment),
-					),
+					...createDatabaseReadinessBindings(environment, createTenantSchemaCheck(environment)),
 				],
 				transports: [
 					{
@@ -140,8 +134,7 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 	const failure = new Error('Settled readiness query failure');
 
 	const bindings = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const resource = bindings.find((declaration) => declaration.kind === 'resource');
@@ -167,7 +160,7 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 
 	const app = createApplication({
 		providers: [],
-		services: [...bindings, ...createDatabaseReadinessBindings('main', {})],
+		services: [...bindings, ...createDatabaseReadinessBindings({})],
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
 				lifetime: 'application',
@@ -219,8 +212,7 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 	let transports = 0;
 
 	const bindings = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const resource = bindings.find((declaration) => declaration.kind === 'resource');
@@ -241,7 +233,7 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 
 	const app = createApplication({
 		providers: [],
-		services: [...bindings, ...createDatabaseReadinessBindings('main', {})],
+		services: [...bindings, ...createDatabaseReadinessBindings({})],
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
 				lifetime: 'application',

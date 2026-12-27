@@ -1,3 +1,4 @@
+import type { ServiceToken } from '#core/contracts/token';
 import type { DatabaseSession } from '#core/database/session';
 
 import type { DatabaseDefinition } from '../../src/core/database/driverPorts';
@@ -15,20 +16,15 @@ import {
 } from './isolatedPostgres';
 
 type IsolatedBoundFixture = Omit<BoundDatabaseFixture, 'definition'> & {
-	/**
-	 * The definition; its `connections` are replaced, each connection name getting its own
-	 * database.
-	 */
-	readonly definition: Omit<DatabaseDefinition, 'connections'> &
-		Partial<Pick<DatabaseDefinition, 'connections'>>;
-	/** Further connection names, each backed by its own isolated database. */
-	readonly extraConnections?: readonly string[];
+	/** The definition without its pools: each gets its own database. */
+	readonly definition: Omit<DatabaseDefinition, 'main' | 'operations'>;
+	/** Adds an operations pool under this token, on a database of its own. */
+	readonly operations?: ServiceToken<DatabaseSession>;
 };
 
 /**
- * Runs `work` against a bound database whose default connection (and any `extraConnections`)
- * is a throwaway PostgreSQL database. The application is stopped, closing its pools, before the
- * databases drop.
+ * Runs `work` against a bound database whose pools are throwaway PostgreSQL databases. The
+ * application is stopped, closing its pools, before the databases drop.
  */
 async function withIsolatedBoundDatabase<T>(
 	label: string,
@@ -39,9 +35,9 @@ async function withIsolatedBoundDatabase<T>(
 		policy: Parameters<Parameters<typeof withBoundDatabase>[1]>[2],
 	) => T | Promise<T>,
 ): Promise<T> {
-	const names = [fixture.definition.default, ...(fixture.extraConnections ?? [])];
+	const { operations } = fixture;
 
-	const databases = await createIsolatedPostgresDatabases(names.map(() => label));
+	const databases = await createIsolatedPostgresDatabases(operations ? [label, label] : [label]);
 
 	let result!: T;
 
@@ -53,9 +49,15 @@ async function withIsolatedBoundDatabase<T>(
 				...fixture,
 				definition: {
 					...fixture.definition,
-					connections: Object.fromEntries(
-						names.map((name, index) => [name, isolatedConnection(defined(databases[index]))]),
-					),
+					main: isolatedConnection(defined(databases[0])),
+					...(operations
+						? {
+								operations: {
+									connection: isolatedConnection(defined(databases[1])),
+									token: operations,
+								},
+							}
+						: {}),
 				},
 			},
 			work,

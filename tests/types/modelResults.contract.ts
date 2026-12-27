@@ -1,6 +1,7 @@
 import type { BoundModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
 /** Compiled against source and packed public declarations; not executed. */
-import { defineModel, field, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 interface ProductRecord {
 	id: number;

@@ -1,12 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import { DB, defineModel, field, op } from '#core/database/model';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { assertRelatedTable } from '../../../src/core/database/tablePorts';
 import { getTableBinding } from '../../../src/core/database/tableQuery';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type C = { id: number; parent_id: number; active: number; deleted_at: string | null };
 
@@ -180,8 +187,6 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 		'b1_relscopes',
 		{
 			definition: {
-				default: 'main',
-
 				models: [ParentEntity, ChildEntity, TagEntity, BridgeEntity, FarEntity, ImageEntity],
 			},
 			observe: (statement) => {
@@ -744,7 +749,10 @@ describe('relation query terminals', () => {
 				expect(() => relation.where(where)).toThrow('Query plans cannot contain accessors.');
 				// Other plan inputs still undergo the terminal's asynchronous snapshot check.
 				Object.defineProperty(relation.relation, 'name', { enumerable: true, get: getter });
-				await expect(relation.get()).rejects.toThrow('Query plans cannot contain accessors.');
+				await expect(relation.paginate({ page: 1, perPage: 1 })).rejects.toThrow(
+					'Query plans cannot contain accessors.',
+				);
+				expect(() => relation.orderBy(where)).toThrow('Query plans cannot contain accessors.');
 			}
 
 			expect(trace.calls).toBe(0);
@@ -832,19 +840,31 @@ describe('relation query terminals', () => {
 		});
 	});
 	test('related reads refuse bindings from an independent session', async () => {
-		await withIsolatedBoundDatabase(
-			'relation_bindings',
-			{ definition: { default: 'main' }, extraConnections: ['secondary'] },
-			async (database) => {
-				const owner = getTableBinding(database.table(children));
+		const operations = createServiceToken<DatabaseSession>('relation_bindings.operations');
 
-				const other = getTableBinding(database.connection('secondary').table(children));
+		// Neither pool is opened: the refusal is decided from the bindings alone.
+		const app = createApplication({
+			providers: [],
+			services: createDatabaseBindings({
+				main: UNOPENED_POSTGRES,
+				operations: { connection: UNOPENED_POSTGRES, token: operations },
+			}),
+		});
+
+		await app.start();
+		try {
+			await app.run((scope) => {
+				const owner = getTableBinding(scope.resolve(DATABASE_SESSION_TOKEN).table(children));
+
+				const other = getTableBinding(scope.resolve(operations).table(children));
 
 				expect(() => assertRelatedTable(owner, other)).toThrow(
 					'Related tables must belong to the exact same live session.',
 				);
-			},
-		);
+			});
+		} finally {
+			await app.stop();
+		}
 	});
 });
 

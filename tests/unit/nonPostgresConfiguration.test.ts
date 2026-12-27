@@ -13,8 +13,7 @@ describe('configuration for another engine is refused', () => {
 
 		try {
 			createDatabaseBindings({
-				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } as never },
+				main: { driver: 'sqlite', filename: ':memory:' } as never,
 			});
 		} catch (error) {
 			failure = error;

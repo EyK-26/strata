@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 import { defineTable } from '#core/database/table';
 import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 

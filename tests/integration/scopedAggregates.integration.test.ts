@@ -54,8 +54,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 			});
 
 			native = await createNativePersistenceApplication({
-				default: 'test',
-				connections: { test: { url: r.href } },
+				main: { url: r.href },
 			});
 			const [role] = await native.run((database) =>
 				database.execute<{ role: string; rolsuper: boolean; rolbypassrls: boolean }>({

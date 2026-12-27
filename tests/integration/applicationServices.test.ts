@@ -94,11 +94,7 @@ test('application dispatch facade keeps captured retries and remains closed afte
 		QUEUE_BACKOFF_MS: '0',
 	};
 
-	const services = applicationServices(
-		env,
-		createPersistenceInvocation(fixture.application, 'test'),
-		root,
-	);
+	const services = applicationServices(env, createPersistenceInvocation(fixture.application), root);
 
 	env.QUEUE_MAX_ATTEMPTS = '1';
 	env.QUEUE_DRIVER = 'unsupported';
@@ -307,11 +303,7 @@ test('sync queue resource drains admitted jobs before its application finishes s
 
 	const env = { CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync', QUEUE_MAX_ATTEMPTS: '1' };
 
-	const services = applicationServices(
-		env,
-		createPersistenceInvocation(fixture.application, 'test'),
-		root,
-	);
+	const services = applicationServices(env, createPersistenceInvocation(fixture.application), root);
 
 	env.QUEUE_DRIVER = 'unsupported';
 	const app = createApplication({
@@ -471,11 +463,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 					TOKEN_HASH_PEPPER: 'fixture'.repeat(8),
 					SIEM_EXPORT_URL: 'https://93.184.216.34/ingest',
 				},
-				createPersistenceInvocation(fixture.application, 'test'),
+				createPersistenceInvocation(fixture.application),
 				root,
-				tenancy === 'rls'
-					? { operations: createPersistenceInvocation(fixture.application, 'test') }
-					: {},
+				tenancy === 'rls' ? { operations: createPersistenceInvocation(fixture.application) } : {},
 			),
 			providers: [
 				{

@@ -4,7 +4,7 @@ import { SQL } from 'bun';
 
 import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -19,8 +19,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: { test: configured },
+			main: configured,
 		});
 
 		const token = process.env.METRICS_TOKEN;
@@ -29,7 +28,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 		let runtime: ReturnType<typeof createMetricsRuntime> | undefined;
 
 		try {
-			const observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test');
+			const observeReadOnly = createOwnedReadOnlyObservation(native.application);
 
 			await Schema.run(admin, (schema) => {
 				schema.create('failed_job', (table) => {

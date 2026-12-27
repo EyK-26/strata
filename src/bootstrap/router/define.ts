@@ -5,7 +5,7 @@
  */
 
 import { COLLECTION_POLICY_ACTIONS, RECORD_POLICY_ACTIONS } from '#core/auth/policy';
-import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/model';
+import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/modelAuthoring';
 
 import { bootRefusal } from '../bootRefusal';
 import { isNativeRouteValue } from '../routeValues';

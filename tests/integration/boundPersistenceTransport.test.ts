@@ -45,7 +45,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 	let app: Application;
 
 	const invoke: PersistenceInvocation = (envelope, work) => {
-		const actual = createPersistenceInvocation(app, 'main')(envelope, work);
+		const actual = createPersistenceInvocation(app)(envelope, work);
 
 		return envelope.metadata?.phase === 'metadata'
 			? actual.then(async (result) => {
@@ -92,8 +92,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 	const database = await createIsolatedPostgres('b3_transport');
 
 	const bindings = createDatabaseBindings({
-		default: 'main',
-		connections: { main: isolatedConnection(database) },
+		main: isolatedConnection(database),
 	});
 
 	const pool = bindings.find((declaration) => declaration.kind === 'resource');
@@ -212,7 +211,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 	let app: Application;
 
 	const invoke: PersistenceInvocation = (envelope, work) =>
-		createPersistenceInvocation(app, 'main')(envelope, work);
+		createPersistenceInvocation(app)(envelope, work);
 
 	const container = new ServiceContainer();
 
@@ -239,8 +238,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 	});
 
 	const bindings = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const pool = bindings.find((declaration) => declaration.kind === 'resource');

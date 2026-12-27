@@ -29,6 +29,8 @@ import {
 	tableCipher,
 } from './encryptedColumns';
 import { registerEncryptedTables } from './encryptedModels';
+import { Model } from './model';
+import { getModelBinding } from './modelAccess';
 import type {
 	AnyModelClass,
 	AuthoredModelClass,
@@ -36,23 +38,17 @@ import type {
 	ClassModelKey,
 	ClassModelRow,
 } from './modelAuthoring';
+import { createModelDefinition } from './modelAuthoring';
+import { createBoundModel, modelStatics } from './modelFacade';
 import {
 	attachBindingPorts,
 	attachSessionIdentity,
 	type BindingPorts,
 	createMutationPorts,
 } from './ormInternal';
-import {
-	createBoundModel,
-	createModelDefinition,
-	getModelBinding,
-	getTableBinding,
-	Model,
-	modelStatics,
-	TableQuery,
-} from './ormRuntime';
 import type { DatabaseSession } from './session';
 import type { TableDefinition } from './table';
+import { getTableBinding, TableQuery } from './tableQuery';
 import type { TransactionSession } from './transactionSession';
 
 type Row = Record<string, unknown>;
@@ -734,6 +730,5 @@ function createBoundRegistryFactory(
 	};
 }
 
-export type { ModelObserver } from './definitions';
 export type { AttachedSession, BoundRegistry, PreparedRegistry, SessionAuthority };
 export { createBoundRegistryFactory, prepareRegistry, snapshotRegistry };

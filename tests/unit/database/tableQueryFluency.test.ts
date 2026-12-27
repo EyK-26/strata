@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '#core/database/model';
+import { op } from '#core/database/queryExpression';
 import { hasMany, morphTo } from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 

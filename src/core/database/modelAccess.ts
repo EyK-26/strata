@@ -4,6 +4,9 @@ import type { LoadedAttributes } from './modelAttributes.ts';
 
 /** Private-field accessors that Model's static initializer installs exactly once. */
 interface ModelAccess {
+	isModel(value: unknown): boolean;
+	isSubclass(type: { readonly prototype: unknown }): boolean;
+	prototype(): object;
 	binding<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelBinding<R, K>;
 	follow<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelBinding<R, K>;
 	hold<R extends object, K extends keyof R & string>(entity: Model<R, K>): void;
@@ -43,6 +46,27 @@ let access: ModelAccess;
 
 function installModelAccess(installed: ModelAccess): void {
 	access = installed;
+}
+
+/**
+ * Whether `value` is a model record; the row types are the caller's claim, as with `instanceof`.
+ * No record exists before model.ts has loaded.
+ */
+function isModel<
+	R extends object = Record<string, unknown>,
+	K extends keyof R & string = keyof R & string,
+>(value: unknown): value is Model<R, K> {
+	return access?.isModel(value) === true;
+}
+
+/** What every record inherits from: a name found on it is Model's own, not a relation. */
+function modelPrototype(): object {
+	return access.prototype();
+}
+
+/** Whether `type` is a subclass of Model, as opposed to a thunk that returns one. */
+function isModelSubclass(type: { readonly prototype: unknown }): boolean {
+	return access?.isSubclass(type) === true;
 }
 
 function getModelBinding<R extends object, K extends keyof R & string>(
@@ -106,6 +130,9 @@ export {
 	holdModel,
 	inspectModelState,
 	installModelAccess,
+	isModel,
+	isModelSubclass,
+	modelPrototype,
 	loadedRelations,
 	saveRelatedModel,
 };

@@ -1,5 +1,5 @@
 import type { Migration } from '#core/database/migrations/types';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 const migration: Migration = {
 	name: '9999_combination',

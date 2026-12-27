@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import CacheRepository from '#core/cache/repository';
 import SimpleCache from '#core/cache/simpleCache';
 import SimpleCacheStore from '#core/cache/simpleCacheStore';
-import { TableQuery as RootTableQuery } from '#core/database/ormRuntime';
 import { TableQuery } from '#core/database/tableQuery';
 import InvalidateCacheTagsJob from '#core/jobs/invalidateCacheTagsJob';
 import FailedJobService from '#core/queue/failedJobService';
@@ -20,7 +19,3 @@ for (const value of [
 ]) {
 	assert.equal(typeof value, 'function');
 }
-
-const queryConstructor: typeof TableQuery = TableQuery;
-
-assert.equal(queryConstructor, RootTableQuery);

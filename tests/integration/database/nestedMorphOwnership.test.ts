@@ -1,11 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { service } from '#core/contracts/services';
-import { createServiceToken } from '#core/contracts/token';
-import { modelObserverEffects } from '#core/database/definitions';
-import type { ModelObserver } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
-import { Schema } from '#core/database/schema/index';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { Schema } from '#core/database/schema/schema';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -47,7 +43,7 @@ const comments = defineTable<Comment, 'id'>({
 	columns: ['id', 'subject_type', 'subject_id'],
 });
 
-function declarations(enableObservers: boolean) {
+function declarations() {
 	class ArticleOwner extends defineModel({
 		table: 'nested_article_owners',
 		fields: { id: field.number(), name: field.string(), hidden_at: field.nullable(field.string()) },
@@ -119,44 +115,7 @@ function declarations(enableObservers: boolean) {
 		}
 	}
 
-	const observers: {
-		Article?: ModelObserver<Article>;
-		CommentModel?: ModelObserver<CommentModel>;
-	} = {};
-
-	const articleObserver = createServiceToken<ModelObserver<Article>>('Article.observer');
-
-	const commentObserver = createServiceToken<ModelObserver<CommentModel>>('Comment.observer');
-
 	return {
-		observers,
-		modelEffects: enableObservers
-			? [
-					modelObserverEffects(Article, articleObserver),
-					modelObserverEffects(CommentModel, commentObserver),
-				]
-			: [],
-		services: [
-			service(articleObserver, {
-				lifetime: 'application',
-				dependencies: [] as const,
-				create: () => ({
-					get retrieved() {
-						return observers.Article?.retrieved;
-					},
-				}),
-			}),
-			service(commentObserver, {
-				lifetime: 'application',
-				dependencies: [] as const,
-				create: () => ({
-					get retrieved() {
-						return observers.CommentModel?.retrieved;
-					},
-				}),
-			}),
-		],
-
 		models: [
 			ArticleOwner,
 			VideoOwner,
@@ -185,7 +144,6 @@ function declarations(enableObservers: boolean) {
 
 function bindGraph(database: DatabaseSession, graph: ReturnType<typeof declarations>) {
 	return {
-		observers: graph.observers,
 		ArticleOwner: database.model(graph.articleownerDefinition),
 		ArticleOwnerClass: graph.ArticleOwner,
 		VideoOwner: database.model(graph.videoownerDefinition),
@@ -208,9 +166,8 @@ async function fixture<T>(
 		graph: ReturnType<typeof bindGraph> & { queries: string[]; database: DatabaseSession },
 	) => T | Promise<T>,
 	restrictVisibility = false,
-	enableObservers = false,
 ) {
-	const graph = declarations(enableObservers);
+	const graph = declarations();
 
 	const queries: string[] = [];
 
@@ -218,12 +175,8 @@ async function fixture<T>(
 		'b1_nestedmorph',
 		{
 			definition: {
-				default: 'test',
-
 				models: graph.models,
-				modelEffects: graph.modelEffects,
 			},
-			services: graph.services,
 			observe: (statement) => queries.push(statement.text),
 		},
 		async (database) => {
@@ -478,123 +431,4 @@ test('an already eager morph target can load a nested owner without being read a
 		expect(owner?.get('name')).toBe('article-1');
 		expect(f.queries).toHaveLength(1);
 	});
-});
-
-test('retrieved observers can invalidate a present eager relation before ordinary nested traversal', async () => {
-	await fixture(
-		async (f) => {
-			f.observers.Article = {
-				retrieved(model) {
-					model.setLoaded('owner', undefined);
-				},
-			};
-			const rows = await f.Article.query().with('owner.children').orderBy({ column: 'id' }).get();
-
-			expect(
-				rows.map((row) =>
-					row
-						.loaded<InstanceType<typeof f.ArticleOwnerClass>>('owner')
-						?.loaded<Array<InstanceType<typeof f.ArticleClass>>>('children')
-						?.map((child) => child.id),
-				),
-			).toEqual([[1], [2]]);
-			expect(f.queries).toHaveLength(4);
-		},
-		false,
-		true,
-	);
-});
-
-test('retrieved observers can invalidate a present morph target before nested traversal', async () => {
-	await fixture(
-		async (f) => {
-			f.observers.CommentModel = {
-				retrieved(model) {
-					model.setLoaded('subject', undefined);
-				},
-			};
-			const rows = await f.CommentModel.query()
-				.with('subject.owner')
-				.orderBy({ column: 'id' })
-				.get();
-
-			const names = rows.map((row) =>
-				row
-					.loaded<InstanceType<typeof f.ArticleClass> | InstanceType<typeof f.VideoClass>>(
-						'subject',
-					)
-					?.loaded<
-						InstanceType<typeof f.ArticleOwnerClass> | InstanceType<typeof f.VideoOwnerClass>
-					>('owner')
-					?.get('name'),
-			);
-
-			expect(names).toEqual(['article-1', 'video-1', 'article-2', 'video-2']);
-			expect(f.queries).toHaveLength(7);
-		},
-		false,
-		true,
-	);
-});
-
-test('retrieved observers can materialize an initially absent morph target', async () => {
-	await fixture(
-		async (f) => {
-			await f.database.execute({ text: 'DELETE FROM nested_articles WHERE id = 2', params: [] });
-			f.observers.CommentModel = {
-				async retrieved(model) {
-					if (Number(model.id) === 3) {
-						await f.database.table(f.Article.definition.table).create({ id: 2, owner_id: 2 });
-						model.setLoaded('subject', undefined);
-					}
-				},
-			};
-			const rows = await f.CommentModel.query()
-				.with('subject.owner')
-				.orderBy({ column: 'id' })
-				.get();
-
-			expect(
-				rows.map((row) =>
-					row
-						.loaded<InstanceType<typeof f.ArticleClass> | InstanceType<typeof f.VideoClass>>(
-							'subject',
-						)
-						?.loaded<
-							InstanceType<typeof f.ArticleOwnerClass> | InstanceType<typeof f.VideoOwnerClass>
-						>('owner')
-						?.get('name'),
-				),
-			).toEqual(['article-1', 'video-1', 'article-2', 'video-2']);
-		},
-		false,
-		true,
-	);
-});
-
-test('retrieved observer accessors are evaluated once for each normal model hydration', async () => {
-	await fixture(
-		async (f) => {
-			let reads = 0;
-
-			let calls = 0;
-
-			f.observers.CommentModel = {
-				get retrieved() {
-					reads++;
-
-					return () => {
-						calls++;
-					};
-				},
-			};
-			const rows = await f.CommentModel.query().orderBy({ column: 'id' }).get();
-
-			expect(rows).toHaveLength(4);
-			expect(calls).toBe(4);
-			expect(reads).toBe(4);
-		},
-		false,
-		true,
-	);
 });

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, op } from '#core/database/model';
-import { buildSelectQuery } from '#core/database/query';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
+import { buildSelectQuery } from '#core/database/querySelect';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 import type { QueryOrder } from '#core/database/types';
@@ -90,8 +91,6 @@ test('PostgreSQL executes nullable table ordering with stable ties and limits', 
 		'b1_nullorder',
 		{
 			definition: {
-				default: 'test',
-
 				models: [ReceiptModel],
 			},
 		},
@@ -126,8 +125,7 @@ test('Postgres executes nullable ordering on a transaction-owned connection', as
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'test',
-				connections: { test: { url } },
+				main: { url },
 
 				models: [ReceiptModel],
 			},

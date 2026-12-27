@@ -4,7 +4,7 @@ import { service, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
-import { defineModel, field, modelTable } from '#core/database/model';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -27,8 +27,7 @@ class Entity extends defineModel({
 }
 
 const config = {
-	default: 'main',
-	connections: { main: UNOPENED_POSTGRES },
+	main: UNOPENED_POSTGRES,
 };
 
 /** Settings and a provider for an application on its own database, dropped when it stops. */
@@ -38,7 +37,7 @@ async function isolated() {
 	return {
 		database,
 		providers: [isolatedPostgresProvider(database)],
-		settings: { ...config, connections: { main: isolatedConnection(database) } },
+		settings: { main: isolatedConnection(database) },
 	};
 }
 

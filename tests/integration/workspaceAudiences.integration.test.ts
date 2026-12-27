@@ -11,7 +11,7 @@ import { SQL } from 'bun';
 import type { AuthUser } from '#core/auth/authContext';
 import { isWorkspaceAdmin } from '#core/auth/membershipContext';
 import { Policy } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { rule } from '#core/validation/rules';
 
 import { applicationRoutes, composeDefinition } from '../../src/bootstrap/application/compose';

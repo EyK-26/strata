@@ -10,7 +10,8 @@ import {
 import type { ScopedPolicy, SelectedSession } from '#core/contracts/persistence';
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { encryptedColumnsOf, type TableCipher, tableCipher } from '#core/database/encryptedColumns';
-import type { AnyModelClass, AuthoredModelClass, Model } from '#core/database/model';
+import type { Model } from '#core/database/model';
+import type { AnyModelClass, AuthoredModelClass } from '#core/database/modelAuthoring';
 import { modelEncryptedColumns } from '#core/database/modelAuthoring';
 
 // Only the model identity and the columns consumed by this adapter are required.

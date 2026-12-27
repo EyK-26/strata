@@ -51,8 +51,7 @@ const logger = new Logger('probe', { level: 'error' });
 const application = createApplication({
 	providers: [],
 	services: createDatabaseBindings({
-		default: 'main',
-		connections: { main: { url: 'postgres://probe@127.0.0.1:1/unopened_test' } },
+		main: { url: 'postgres://probe@127.0.0.1:1/unopened_test' },
 	}),
 });
 
@@ -86,7 +85,7 @@ container.set(HTTP_PERSISTENCE_OPTIONS, {
 
 const dependencies = {
 	container,
-	invoke: createPersistenceInvocation(application, 'main'),
+	invoke: createPersistenceInvocation(application),
 	cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 32))),
 	storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 };

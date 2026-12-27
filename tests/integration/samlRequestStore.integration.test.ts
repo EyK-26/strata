@@ -10,8 +10,7 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 test('PostgreSQL SAML requests share scoped, atomic consumption and expire with the starter schema', () =>
 	withIsolatedPostgres(async (fixture) => {
 		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(fixture) },
+			main: isolatedConnection(fixture),
 		});
 
 		try {

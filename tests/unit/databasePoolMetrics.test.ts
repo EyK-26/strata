@@ -301,8 +301,7 @@ test('custom pools without observations report unavailable instead of synthetic 
 	const { metrics: _metrics, ...custom } = pool;
 
 	const declarations = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const resource = declarations.find((item) => item.kind === 'resource');

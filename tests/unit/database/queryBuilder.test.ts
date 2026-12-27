@@ -1,14 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '#core/database/model';
-import {
-	buildAdvancedWhereClause,
-	buildCountQuery,
-	buildJoinClause,
-	buildSelectQuery,
-	parseQualifiedColumn,
-	resolveQualifiedColumn,
-} from '#core/database/query';
+import { buildJoinClause } from '#core/database/queryClauses';
+import { op } from '#core/database/queryExpression';
+import { buildCountQuery, buildSelectQuery } from '#core/database/querySelect';
+import { parseQualifiedColumn, resolveQualifiedColumn } from '#core/database/querySql';
+import { buildAdvancedWhereClause } from '#core/database/queryWhere';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 

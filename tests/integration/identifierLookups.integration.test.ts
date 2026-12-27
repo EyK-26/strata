@@ -11,13 +11,11 @@ const url = process.env.APP_DATABASE_URL ?? '';
 async function onOneConnection(
 	work: (database: DatabaseSession, policy: ScopedPolicy) => Promise<void>,
 ) {
-	await withBoundDatabase(
-		{ definition: { default: 'main', connections: { main: { url, max: 1 } } } },
-		(_root, invoke) =>
-			invoke(work, {
-				kind: 'command',
-				actor: { kind: 'system', policy: 'integration.identifier-lookups' },
-			}),
+	await withBoundDatabase({ definition: { main: { url, max: 1 } } }, (_root, invoke) =>
+		invoke(work, {
+			kind: 'command',
+			actor: { kind: 'system', policy: 'integration.identifier-lookups' },
+		}),
 	);
 }
 

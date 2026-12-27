@@ -87,9 +87,10 @@ export const GENERATOR_DIRECTION = layer('packages/create-strata', ['core', 'boo
 /** The ORM's internals bypass tenant scoping, so few modules may reach them. */
 export const ORM_INTERNALS: ImportRule = {
 	name: 'orm-internals',
-	message: 'ormInternal and ormRuntime are for core/database, core/tenant and core/events/outbox',
+	message:
+		'ormInternal, modelFacade, modelMapper and tableQuery are for core/database, core/tenant and core/events/outbox',
 	forbids: (specifier, file) =>
-		/(^|\/)orm(Internal|Runtime)(\.ts)?$/.test(specifier) &&
+		/(^|\/)(ormInternal|modelFacade|modelMapper|tableQuery)(\.ts)?$/.test(specifier) &&
 		!/^src\/core\/(database|tenant|events\/outbox)\//.test(file),
 };
 
@@ -314,6 +315,71 @@ async function sourceFiles(directory: string): Promise<string[]> {
 	}
 
 	return files;
+}
+
+/**
+ * The first runtime import cycle among the files under `root`, as the files it runs through, or
+ * undefined. Type-only and dynamic imports do not run while a module loads; `#name/` is
+ * `src/name/`.
+ */
+export async function importCycle(base: string, root: string): Promise<string[] | undefined> {
+	const graph = new Map<string, string[]>();
+
+	for (const path of (await sourceFiles(join(base, root))).sort()) {
+		const file = relative(base, path).replaceAll('\\', '/');
+
+		graph.set(
+			file,
+			moduleImports(await readFile(path, 'utf8'), file)
+				.filter(({ kind }) => kind === 'import-statement' || kind === 'require-call')
+				.map(({ path }) =>
+					path.startsWith('.') ? posix.join(posix.dirname(file), path) : path.replace(/^#/, 'src/'),
+				),
+		);
+	}
+
+	const done = new Set<string>();
+
+	const trail: string[] = [];
+
+	const visit = (file: string): string[] | undefined => {
+		if (trail.includes(file)) {
+			return [...trail.slice(trail.indexOf(file)), file];
+		}
+
+		if (done.has(file)) {
+			return undefined;
+		}
+
+		trail.push(file);
+
+		for (const target of graph.get(file) ?? []) {
+			const next = [target, `${target}.ts`, `${target}.tsx`, `${target}/index.ts`].find((name) =>
+				graph.has(name),
+			);
+
+			const cycle = next ? visit(next) : undefined;
+
+			if (cycle) {
+				return cycle;
+			}
+		}
+
+		trail.pop();
+		done.add(file);
+
+		return undefined;
+	};
+
+	for (const file of graph.keys()) {
+		const cycle = visit(file);
+
+		if (cycle) {
+			return cycle;
+		}
+	}
+
+	return undefined;
 }
 
 /** Apply each scope's rules under `base`. A missing or empty root is a violation. */

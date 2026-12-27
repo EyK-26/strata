@@ -24,7 +24,7 @@ const modes = (database: Pick<DatabaseSession, 'execute'>) =>
 test('native isolation and access modes do not leak to the next transaction', async () => {
 	await withIsolatedPostgres(async (isolated) => {
 		await withBoundDatabase(
-			{ definition: { default: 'main', connections: { main: isolatedConnection(isolated, 1) } } },
+			{ definition: { main: isolatedConnection(isolated, 1) } },
 			async (database) => {
 				const defaults = await database.transaction(modes);
 
@@ -83,37 +83,32 @@ test('RLS policy SQL and its internal savepoint inherit root characteristics', a
 	const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 	assert.ok(url, 'A restricted PostgreSQL fixture URL is required.');
-	await withBoundDatabase(
-		{ definition: { default: 'main', connections: { main: { url, max: 1 } } } },
-		async (_database, invoke) => {
-			await invoke(
-				(database, policy) =>
-					database.transaction(
-						(root) =>
-							policy.run(root, { kind: 'tenant', tenantId: 7 }, async (child) => {
-								expect(await modes(child)).toEqual([
-									{ isolation: 'serializable', read_only: 'on' },
-								]);
-								expect(
-									await child.execute({
-										text: `SELECT current_setting('app.tenant_id') AS tenant,
+	await withBoundDatabase({ definition: { main: { url, max: 1 } } }, async (_database, invoke) => {
+		await invoke(
+			(database, policy) =>
+				database.transaction(
+					(root) =>
+						policy.run(root, { kind: 'tenant', tenantId: 7 }, async (child) => {
+							expect(await modes(child)).toEqual([{ isolation: 'serializable', read_only: 'on' }]);
+							expect(
+								await child.execute({
+									text: `SELECT current_setting('app.tenant_id') AS tenant,
 											rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
-										params: [],
-									}),
-								).toEqual([{ tenant: '7', rolsuper: false, rolbypassrls: false }]);
-							}),
-						{ isolation: 'serializable', readOnly: true },
-					),
-				{ kind: 'command', tenant: { id: 7 } },
-			);
-		},
-	);
+									params: [],
+								}),
+							).toEqual([{ tenant: '7', rolsuper: false, rolbypassrls: false }]);
+						}),
+					{ isolation: 'serializable', readOnly: true },
+				),
+			{ kind: 'command', tenant: { id: 7 } },
+		);
+	});
 });
 
 test('raw controls cannot commit or replace managed transactions', async () => {
 	await withIsolatedPostgres(async (isolated) => {
 		await withBoundDatabase(
-			{ definition: { default: 'main', connections: { main: isolatedConnection(isolated) } } },
+			{ definition: { main: isolatedConnection(isolated) } },
 			async (database) => {
 				await database.execute({ text: 'CREATE TABLE controlled (id INTEGER)', params: [] });
 				for (const text of [
@@ -180,7 +175,7 @@ test('raw controls cannot commit or replace managed transactions', async () => {
 test('transaction options snapshot and reject invalid inputs before admission', async () => {
 	await withIsolatedPostgres(async (isolated) => {
 		await withBoundDatabase(
-			{ definition: { default: 'main', connections: { main: isolatedConnection(isolated, 1) } } },
+			{ definition: { main: isolatedConnection(isolated, 1) } },
 			async (database) => {
 				const options: { isolation: 'serializable'; readOnly: boolean } = {
 					isolation: 'serializable',
@@ -237,8 +232,7 @@ test('native pre-COMMIT loss proves rollback after physical disposal', async () 
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated, 1) },
+				main: isolatedConnection(isolated, 1),
 			}),
 		});
 

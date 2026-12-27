@@ -2,7 +2,8 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
-import { Model, modelColumns, modelFieldKind, modelTable } from '#core/database/model';
+import { Model } from '#core/database/model';
+import { modelColumns, modelFieldKind, modelTable } from '#core/database/modelAuthoring';
 
 import { findModelSources, type ModelSource } from '../modelFiles.ts';
 

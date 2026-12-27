@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { defineModel } from '#core/database/model';
+import { defineModel } from '#core/database/modelAuthoring';
 
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';

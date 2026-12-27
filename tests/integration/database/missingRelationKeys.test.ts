@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import { RecordNotFoundError } from '#core/database/errors';
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -80,8 +81,7 @@ for (const missing of [undefined, null]) {
 		await withBoundDatabase(
 			{
 				definition: {
-					default: 'main',
-					connections: { main: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 
 					models: [ParentEntity, ChildEntity, BridgeRecord],
 				},
@@ -196,8 +196,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [ParentEntity, ChildEntity, BridgeRecord],
 			},
@@ -247,8 +246,6 @@ test('through existence and absence work when the bridge has no soft-delete colu
 		'plain_through_exists',
 		{
 			definition: {
-				default: 'main',
-
 				models: [ParentEntity, ChildEntity, BridgeRecord],
 			},
 		},

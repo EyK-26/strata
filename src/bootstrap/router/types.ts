@@ -1,7 +1,7 @@
 /** The types of the route declarations: what a handler receives and what a route set can name. */
 import type { AuthUser } from '#core/auth/authContext';
 import type { RoutePolicy } from '#core/auth/policy';
-import type { AnyModelClass } from '#core/database/model';
+import type { AnyModelClass } from '#core/database/modelAuthoring';
 import type { FormRequestClass } from '#core/http/formRequest';
 import type { Middleware } from '#core/http/middleware';
 import type { PaginationQuery } from '#core/http/pagination';

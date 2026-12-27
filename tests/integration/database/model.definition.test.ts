@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
@@ -42,8 +42,7 @@ class Product extends defineModel({
 }
 
 const config = {
-	default: 'main',
-	connections: { main: UNOPENED_POSTGRES },
+	main: UNOPENED_POSTGRES,
 
 	models: [Product],
 };
@@ -56,7 +55,7 @@ async function isolatedApplication(supplied?: IsolatedPostgres) {
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			...config,
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 

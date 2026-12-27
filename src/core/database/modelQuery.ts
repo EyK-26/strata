@@ -10,16 +10,13 @@ import { RecordNotFoundError } from './errors';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import type { Model } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
-import { modelStatics } from './modelFacade.ts';
-import { runObservers } from './modelObservers.ts';
+import { mapperOf } from './modelMapper.ts';
 import { prepareModelUpdate } from './modelPersistence.ts';
+import { installTablePlan, type RawModelQuery } from './modelQueryPlan.ts';
 import {
 	eagerLoadOnModels,
 	flattenRelationNames,
 	isLoadableModel,
-	type LoadableModel,
-	loadNested,
-	type RelationNameInput,
 	resolveModelRelation,
 } from './modelRelationLoader';
 import type {
@@ -27,15 +24,21 @@ import type {
 	ModelRelationInput,
 	ModelRelationName,
 } from './modelRelationTypes.ts';
-import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from './ormInternal';
-import { qualifyColumn, resolveSoftDeleteColumn } from './query.ts';
+import { getBindingPorts } from './ormInternal';
 import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
+import { qualifyColumn } from './querySql.ts';
+import { resolveSoftDeleteColumn } from './queryWhere.ts';
 import { BelongsToRelationQuery } from './relations/belongsTo.ts';
 import type { AnyRelationQuery } from './relations/shared.ts';
 import { openRow } from './tablePorts.ts';
-import { type SelectedFields, snapshotTableQuery, TableQuery } from './tableQuery.ts';
+import {
+	admitTerminals,
+	type SelectedFields,
+	snapshotTableQuery,
+	TableQuery,
+} from './tableQuery.ts';
 import type {
 	ModelInput,
 	ModelWhere,
@@ -110,7 +113,7 @@ function primaryKeyWhere(primaryKey: string, id: unknown): QueryWhere<object> {
 }
 
 function castPluckedValue(modelClass: object, column: string, value: unknown): unknown {
-	const cast = modelStatics(modelClass).$casts?.[column];
+	const cast = mapperOf(modelClass).$casts?.[column];
 
 	return cast ? hydrateValue(value, cast) : value;
 }
@@ -138,12 +141,6 @@ class ModelProjection<
 		return this.firstValue();
 	}
 }
-
-type RawModelQuery = TableQuery<Record<string, unknown>, 'id'>;
-
-let tablePlan: <M extends object, C extends string, V extends object>(
-	query: ModelQuery<M, C, V>,
-) => RawModelQuery;
 
 function assertSynchronous(result: unknown): void {
 	// Relation builders are themselves thenable. Do not trigger an implicit load.
@@ -191,7 +188,7 @@ class ModelFilters<TModel extends object = AnyModel> {
 			return this;
 		}
 
-		const rows = new TableQuery(modelStatics(this.modelClass).binding);
+		const rows = new TableQuery(mapperOf(this.modelClass).binding);
 
 		assertSynchronous(input(new ModelFilters<TModel>(this.modelClass, rows)));
 
@@ -354,7 +351,7 @@ class ModelFilters<TModel extends object = AnyModel> {
 
 	/** Calls the relation method `name` on a throwaway model to obtain its relation query. */
 	protected relationQuery(dummy: AnyModel, name: string): AnyRelationQuery {
-		return resolveModelRelation(dummy, name, modelStatics(this.modelClass).name);
+		return resolveModelRelation(dummy, name, mapperOf(this.modelClass).name);
 	}
 
 	/** Filter by whether a related record matches; returns the relation query it asked. */
@@ -363,9 +360,9 @@ class ModelFilters<TModel extends object = AnyModel> {
 		constrain: ((query: never) => void) | undefined,
 		not: boolean,
 	): AnyRelationQuery {
-		const statics = modelStatics(this.modelClass);
+		const statics = mapperOf(this.modelClass);
 
-		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
+		const relationQuery = this.relationQuery(statics.hydrate({}), name);
 
 		if (constrain) {
 			assertSynchronous(Reflect.apply(constrain, undefined, [relationQuery]));
@@ -402,11 +399,11 @@ class ModelQuery<
 	}
 
 	static {
-		tablePlan = (query) => query.#query;
 		snapshotModelQuery = (query) => query.snapshot();
+		installTablePlan((query) => query.#query);
 	}
 	private snapshot(): ModelQuery<TModel, TCounts, Values> {
-		getBindingPorts(modelStatics(this.modelClass).binding).assertActive();
+		getBindingPorts(mapperOf(this.modelClass).binding).assertActive();
 		const plan = new ModelQuery<TModel, TCounts, Values>(
 			this.modelClass,
 			snapshotTableQuery(this.#query),
@@ -432,13 +429,7 @@ class ModelQuery<
 		work: (plan: ModelQuery<TModel, TCounts, Values>, input: A | undefined) => Promise<V>,
 		input?: A,
 	): Promise<V> {
-		const facade = modelStatics(this.modelClass);
-
-		const run = ormTerminalRun(
-			this,
-			facade.binding.run,
-			getBindingPorts(facade.binding).assertActive,
-		);
+		const facade = mapperOf(this.modelClass);
 
 		let plan: ModelQuery<TModel, TCounts, Values>;
 
@@ -448,17 +439,19 @@ class ModelQuery<
 			getBindingPorts(facade.binding).assertActive();
 			captured = snapshotQueryPlan(input);
 			plan = this.snapshot();
+			// The plan is this run's own copy, and its statements belong to this operation.
+			admitTerminals(plan.#query);
 		} catch (error) {
-			return run(() => {
+			return facade.binding.run(() => {
 				throw error;
 			});
 		}
 
-		return run(() => work(plan, captured));
+		return facade.binding.run(() => work(plan, captured));
 	}
 
 	with(...relations: ModelRelationInput<TModel>[]): this {
-		const dummy = modelStatics(this.modelClass).newFromRecord({}, false);
+		const dummy = mapperOf(this.modelClass).newRecord({});
 
 		for (const path of flattenRelationNames(relations)) {
 			const name = path.split('.')[0] ?? path;
@@ -496,7 +489,7 @@ class ModelQuery<
 			plan: ModelQuery<TModel, TCounts, Values>,
 			row: Record<string, unknown>,
 		): Pick<ModelAttributes<TModel>, K> =>
-			applyCasts(row, modelStatics(plan.modelClass).$casts, 'hydrate') as Pick<
+			applyCasts(row, mapperOf(plan.modelClass).$casts, 'hydrate') as Pick<
 				ModelAttributes<TModel>,
 				K
 			>;
@@ -505,13 +498,7 @@ class ModelQuery<
 			(limit) =>
 				source.terminal(
 					async (plan, captured) => {
-						const rows = await delegateOrmTerminal(
-							plan.#query,
-							plan.#query.project,
-							TableQuery.prototype.project,
-							captured.columns,
-							captured.limit,
-						);
+						const rows = await plan.#query.project(captured.columns, captured.limit);
 
 						return rows.map((row) => hydrate(plan, row));
 					},
@@ -520,10 +507,7 @@ class ModelQuery<
 			(options) =>
 				source.terminal(
 					async (plan, captured) => {
-						const page = await delegateOrmTerminal(
-							plan.#query,
-							plan.#query.projectKeyset,
-							TableQuery.prototype.projectKeyset,
+						const page = await plan.#query.projectKeyset(
 							captured.columns,
 							erasedKeysetOptions(captured.options),
 						);
@@ -538,15 +522,7 @@ class ModelQuery<
 			() =>
 				source.terminal(
 					async (plan, captured) => {
-						const row = (
-							await delegateOrmTerminal(
-								plan.#query,
-								plan.#query.project,
-								TableQuery.prototype.project,
-								captured.columns,
-								1,
-							)
-						)[0];
+						const row = (await plan.#query.project(captured.columns, 1))[0];
 
 						return row ? hydrate(plan, row) : null;
 					},
@@ -620,12 +596,7 @@ class ModelQuery<
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
-			const { data, meta } = await delegateOrmTerminal(
-				plan.#query,
-				plan.#query.paginate,
-				TableQuery.prototype.paginate,
-				captured,
-			);
+			const { data, meta } = await plan.#query.paginate(captured);
 
 			return paginated(await plan.hydrateRows(data, eager), meta);
 		}, options);
@@ -675,11 +646,11 @@ class ModelQuery<
 		return this.terminal(async (plan, values) => {
 			plan.assertNoWriteEagerLoads();
 
-			const payload = await prepareModelUpdate(modelStatics(plan.modelClass), values);
+			const payload = await prepareModelUpdate(mapperOf(plan.modelClass), values);
 
 			const affected = await plan.#query.update(payload);
 
-			await getBindingPorts(modelStatics(plan.modelClass).binding).publishBulk('updated', affected);
+			await getBindingPorts(mapperOf(plan.modelClass).binding).publishBulk('updated', affected);
 
 			return affected;
 		}, changes);
@@ -690,7 +661,7 @@ class ModelQuery<
 		return this.terminal(async (plan) => {
 			plan.assertNoWriteEagerLoads();
 
-			const { binding } = modelStatics(plan.modelClass);
+			const { binding } = mapperOf(plan.modelClass);
 
 			const ports = getBindingPorts(binding);
 
@@ -715,10 +686,7 @@ class ModelQuery<
 		return this.terminal(async (plan) => {
 			const eager = [...plan.eager];
 
-			return await plan.hydrateRows(
-				await delegateOrmTerminal(plan.#query, plan.#query.get, TableQuery.prototype.get),
-				eager,
-			);
+			return await plan.hydrateRows(await plan.#query.get(), eager);
 		});
 	}
 
@@ -730,13 +698,7 @@ class ModelQuery<
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
-			delegateOrmTerminal(
-				plan.#query,
-				plan.#query.chunk,
-				TableQuery.prototype.chunk,
-				count,
-				async (rows) => callback(await plan.hydrateRows(rows)),
-			),
+			plan.#query.chunk(count, async (rows) => callback(await plan.hydrateRows(rows))),
 		);
 	}
 
@@ -748,13 +710,7 @@ class ModelQuery<
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
-			delegateOrmTerminal(
-				plan.#query,
-				plan.#query.chunkById,
-				TableQuery.prototype.chunkById,
-				count,
-				async (rows) => callback(await plan.hydrateRows(rows)),
-			),
+			plan.#query.chunkById(count, async (rows) => callback(await plan.hydrateRows(rows))),
 		);
 	}
 
@@ -763,7 +719,7 @@ class ModelQuery<
 
 		const rows = plan.#query.lazy(count);
 
-		const binding = modelStatics(plan.modelClass).binding;
+		const binding = mapperOf(plan.modelClass).binding;
 
 		return (async function* () {
 			let batch: Record<string, unknown>[] = [];
@@ -783,16 +739,25 @@ class ModelQuery<
 		})();
 	}
 
+	/** The next page by primary key, after `cursor`. */
+	cursorPaginate(options: { perPage: number; cursor?: unknown }): Promise<{
+		data: ModelQueryResult<TModel, TCounts, Values>[];
+		meta: { per_page: number; next_cursor: unknown; current_cursor: unknown; has_more: boolean };
+	}> {
+		return this.terminal(async (plan, { perPage, cursor }) => {
+			const eager = [...plan.eager];
+
+			const page = await plan.#query.cursorPaginate({ perPage, cursor });
+
+			return { data: await plan.hydrateRows(page.data, eager), meta: page.meta };
+		}, options);
+	}
+
 	keysetPaginate(options: KeysetOptions<ModelAttributes<TModel>>) {
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
-			const page = await delegateOrmTerminal(
-				plan.#query,
-				plan.#query.keysetPaginate,
-				TableQuery.prototype.keysetPaginate,
-				erasedKeysetOptions(captured),
-			);
+			const page = await plan.#query.keysetPaginate(erasedKeysetOptions(captured));
 
 			return { ...page, data: await plan.hydrateRows(page.data, eager) };
 		}, options);
@@ -802,25 +767,18 @@ class ModelQuery<
 		rows: readonly Record<string, unknown>[],
 		eager = [...this.eager],
 	): Promise<ModelQueryResult<TModel, TCounts, Values>[]> {
-		const statics = modelStatics(this.modelClass);
+		const statics = mapperOf(this.modelClass);
 
 		const ports = getBindingPorts(statics.binding);
 
-		const hasObservers = ports.observers.length > 0;
-
 		const models: AnyModel[] = [];
-
-		const knownAbsentMorphRoots = new Map<object, Set<string>>();
 
 		const nested: string[] = [];
 
-		const nestedRoots = new Set<string>();
-
-		for (const { name, paths } of eager) {
+		for (const { paths } of eager) {
 			for (const path of paths) {
 				if (path.includes('.')) {
 					nested.push(path);
-					nestedRoots.add(name);
 				}
 			}
 		}
@@ -833,46 +791,25 @@ class ModelQuery<
 				delete attributes[name];
 			}
 
-			const model = statics.newFromRecord(attributes, true);
-
-			let absentMorphRoots: Set<string> | undefined;
+			const model = statics.hydrate(attributes);
 
 			for (const { name, relationQuery } of eager) {
-				const value = relationQuery.hydrateEager(row, name);
-
-				model.setLoaded(name, value);
-
-				// Observers may invalidate a loaded relation before nested traversal.
-				if (
-					nestedRoots.has(name) &&
-					!hasObservers &&
-					relationQuery.kind === 'morphTo' &&
-					value === undefined
-				) {
-					absentMorphRoots ??= new Set();
-					absentMorphRoots.add(name);
-				} else {
-					absentMorphRoots?.delete(name);
-				}
-			}
-
-			if (absentMorphRoots?.size) {
-				knownAbsentMorphRoots.set(model, absentMorphRoots);
+				model.setLoaded(name, relationQuery.hydrateEager(row, name));
 			}
 
 			models.push(model);
 		}
 
-		// The prepared constructor verifies that every model uses this binding. An
-		// empty observer list only needs the post-construction authority check once.
-		if (hasObservers) {
-			await Promise.all(models.map((model) => runObservers(model, 'retrieved')));
-		} else if (models.length > 0) {
+		if (models.length > 0) {
 			ports.assertActive();
 		}
 
 		if (nested.length > 0) {
-			await eagerLoadOnModels(models.filter(isLoadableModel), nested, knownAbsentMorphRoots);
+			await eagerLoadOnModels(
+				models.filter(isLoadableModel),
+				nested,
+				new Set(eager.map(({ name }) => name)),
+			);
 		}
 
 		// Existential recovery: modelClass is erased to `object`, and TModel/TCounts are fixed by
@@ -881,21 +818,19 @@ class ModelQuery<
 	}
 
 	first(): Promise<ModelQueryResult<TModel, TCounts, Values> | null> {
-		return this.terminal(async (plan) => {
-			const row = await delegateOrmTerminal(
-				plan.#query,
-				plan.#query.first,
-				TableQuery.prototype.first,
-			);
+		return this.terminal((plan) => plan.firstModel());
+	}
 
-			if (row === null) {
-				return null;
-			}
+	private async firstModel(): Promise<ModelQueryResult<TModel, TCounts, Values> | null> {
+		const row = await this.#query.first();
 
-			const [model] = await plan.hydrateRows([row]);
+		if (row === null) {
+			return null;
+		}
 
-			return model ?? null;
-		});
+		const [model] = await this.hydrateRows([row]);
+
+		return model ?? null;
 	}
 
 	async firstOr<F>(
@@ -908,11 +843,7 @@ class ModelQuery<
 	sole(): Promise<ModelQueryResult<TModel, TCounts, Values>> {
 		return this.terminal(async (plan) => {
 			plan.limit(capQueryLimit(plan.#query.getOptions().limit, 2));
-			const rows = await delegateOrmTerminal(
-				plan.#query,
-				plan.#query.get,
-				TableQuery.prototype.get,
-			);
+			const rows = await plan.#query.get();
 
 			if (rows.length > 1) {
 				throw new RangeError('Expected one record, found multiple.');
@@ -938,7 +869,7 @@ class ModelQuery<
 
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
-			return delegateOrmTerminal(plan.#query, plan.#query.count, TableQuery.prototype.count);
+			return plan.#query.count();
 		});
 	}
 
@@ -989,27 +920,22 @@ class ModelQuery<
 
 	value(column: string): Promise<unknown> {
 		return this.terminal(async (plan) => {
-			const value = await delegateOrmTerminal(
-				plan.#query,
-				plan.#query.value,
-				TableQuery.prototype.value,
-				column,
-			);
+			const value = await plan.#query.value(column);
 
 			return castPluckedValue(plan.modelClass, column, value);
 		});
 	}
 
 	find(id: ModelIdentifier<TModel>): Promise<ModelQueryResult<TModel, TCounts, Values> | null> {
-		return this.terminal(async (plan, captured) => {
-			const primaryKey = modelStatics(plan.modelClass).binding.table.primaryKey;
+		return this.terminal((plan, captured) => plan.findModel(captured), id);
+	}
 
-			// A key narrows the entire predicate, including all earlier OR branches.
-			plan.#query.protectWhere();
-			plan.whereDynamic(primaryKeyWhere(primaryKey, captured));
+	private findModel(id: unknown): Promise<ModelQueryResult<TModel, TCounts, Values> | null> {
+		// A key narrows the entire predicate, including all earlier OR branches.
+		this.#query.protectWhere();
+		this.whereDynamic(primaryKeyWhere(mapperOf(this.modelClass).binding.table.primaryKey, id));
 
-			return delegateOrmTerminal(plan, plan.first, ModelQuery.prototype.first);
-		}, id);
+		return this.firstModel();
 	}
 
 	findOrFail(
@@ -1018,12 +944,7 @@ class ModelQuery<
 	): Promise<ModelQueryResult<TModel, TCounts, Values>> {
 		return this.terminal(
 			async (plan, captured) => {
-				const model = await delegateOrmTerminal(
-					plan,
-					plan.find,
-					ModelQuery.prototype.find,
-					captured.id,
-				);
+				const model = await plan.findModel(captured.id);
 
 				if (model) {
 					return model;
@@ -1032,7 +953,7 @@ class ModelQuery<
 				throw (
 					captured.errorFactory?.(captured.id) ??
 					new RecordNotFoundError({
-						model: modelStatics(plan.modelClass).name,
+						model: mapperOf(plan.modelClass).name,
 						id: String(captured.id),
 					})
 				);
@@ -1085,7 +1006,7 @@ class ModelQuery<
 		alias?: TAlias,
 	): ModelQuery<TModel, TCounts | TAlias, Values>;
 	withCount(name: string, alias = `${name}_count`): this {
-		const statics = modelStatics(this.modelClass);
+		const statics = mapperOf(this.modelClass);
 
 		const cast = statics.$casts?.[alias];
 
@@ -1101,13 +1022,13 @@ class ModelQuery<
 		operation: 'COUNT' | 'AVG' | 'SUM' | 'EXISTS',
 		column?: string,
 	): this {
-		const statics = modelStatics(this.modelClass);
+		const statics = mapperOf(this.modelClass);
 
 		if (operation !== 'COUNT' && statics.$casts?.[alias]) {
 			throw new TypeError('Aggregate aliases cannot use model casts.');
 		}
 
-		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
+		const relationQuery = this.relationQuery(statics.hydrate({}), name);
 
 		const exists = relationQuery.toExistsClause(statics.binding.table.name);
 
@@ -1155,25 +1076,5 @@ class ModelQuery<
 	}
 }
 
-export type {
-	AnyModel,
-	LoadableModel,
-	ModelAttributes,
-	ModelIdentifier,
-	ModelQueryResult,
-	ModelRelationFor,
-	ModelRelationInput,
-	ModelRelationName,
-	RelationNameInput,
-};
-export {
-	flattenRelationNames,
-	loadNested,
-	ModelFilters,
-	ModelProjection,
-	ModelQuery,
-	primaryKeyWhere,
-	resolveModelRelation,
-	tablePlan,
-	snapshotModelQuery,
-};
+export type { AnyModel, ModelAttributes, ModelIdentifier, ModelQueryResult };
+export { ModelFilters, ModelProjection, ModelQuery, primaryKeyWhere, snapshotModelQuery };

@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 
 import { defineJob } from '#bootstrap/jobs';
 import { Policy } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { FormRequest } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
 import { rule } from '#core/validation/rules';

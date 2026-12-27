@@ -2,7 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import * as nativePostgres from '#core/database/bunSql';
+import * as nativePostgres from '#core/database/postgresNative';
 
 import {
 	ensureDatabase,

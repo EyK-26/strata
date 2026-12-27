@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { DB, defineModel, encrypted } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, encrypted } from '#core/database/modelAuthoring';
 
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';

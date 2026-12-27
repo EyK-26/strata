@@ -7,9 +7,10 @@ import type {
 } from './definitions';
 import { modelDefinition } from './definitions';
 import type { EncryptedColumn, EncryptedColumns } from './encryptedColumns';
+import { Model } from './model';
 import type { CastType } from './modelAttributes';
+import { modelStatics } from './modelFacade';
 import { currentModelSession, getBindingPorts } from './ormInternal';
-import { Model, modelStatics } from './ormRuntime';
 import type { TableDefinition } from './table';
 
 const fieldBrand: unique symbol = Symbol('database.model.field');

@@ -4,11 +4,12 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { modelObserverEffects } from '#core/database/definitions';
 import type { BoundModel, ModelObserver } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
-import { createBoundModel, getTableBinding } from '../../../src/core/database/ormRuntime';
+import { createBoundModel } from '../../../src/core/database/modelFacade';
+import { getTableBinding } from '../../../src/core/database/tableQuery';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Post = { id: number; title: string; subject_type: string | null; subject_id: number | null };
@@ -77,8 +78,6 @@ async function fixture(
 		'b1_terminals',
 		{
 			definition: {
-				default: 'main',
-
 				models: [PostEntity, ShelfEntity],
 				modelEffects: [modelObserverEffects(PostEntity, PostObserver)],
 			},

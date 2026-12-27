@@ -143,8 +143,7 @@ export async function boot(options) {
     context: { dispose() {} },
     invoke: (_, work) => withBoundDatabase(
       { definition: {
-        default: "main",
-        connections: { main: UNOPENED_POSTGRES },
+        main: UNOPENED_POSTGRES,
         models: models.filter((model) => typeof model === "function"),
       } },
       (database) => work({ database: {

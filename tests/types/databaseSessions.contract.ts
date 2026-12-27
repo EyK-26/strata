@@ -26,9 +26,7 @@ export function databaseSessionContracts(
 
 	const declarations: readonly ServiceDeclaration[] = createDatabaseBindings(definition);
 
-	const named: DatabaseSession = db.connection('analytics');
-
-	const rows: Promise<readonly { id: number }[]> = named.execute<{ id: number }>(statement);
+	const rows: Promise<readonly { id: number }[]> = db.execute<{ id: number }>(statement);
 
 	const transaction: Promise<number> = db.transaction(async (tx) => {
 		const child: TransactionSession = tx;
@@ -42,8 +40,6 @@ export function databaseSessionContracts(
 		const nested: Promise<string> = child.transaction(() => 'child');
 
 		void [registration, rollback, nested];
-		// @ts-expect-error Transactions cannot switch connection/pool.
-		tx.connection('other');
 		// @ts-expect-error Transactions expose no physical release authority.
 		tx.release();
 		// @ts-expect-error Rollback is explicit no-argument intent, not an error/reason heuristic.
@@ -76,28 +72,20 @@ export function databaseSessionContracts(
 	db.transaction(() => 1, { isolation: 'snapshot' });
 	// @ts-expect-error String flags cannot change the transaction mode.
 	db.transaction(() => 1, { readOnly: 'false' });
-	// @ts-expect-error Named binding definitions require explicit default selection.
+	// @ts-expect-error A definition names its main pool.
+	createDatabaseBindings({});
 	createDatabaseBindings({
-		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
-	});
-	createDatabaseBindings({
-		default: 'main',
-		connections: {
-			main: {
-				url: 'postgres://strata@127.0.0.1:1/unopened_test',
-				// @ts-expect-error A PostgreSQL connection has no file fields.
-				filename: ':memory:',
-			},
+		main: {
+			url: 'postgres://strata@127.0.0.1:1/unopened_test',
+			// @ts-expect-error A PostgreSQL connection has no file fields.
+			filename: ':memory:',
 		},
 	});
 	createDatabaseBindings({
-		default: 'main',
-		connections: {
-			main: {
-				url: 'postgres://strata@127.0.0.1:1/unopened_test',
-				// @ts-expect-error A connection names no driver: PostgreSQL is the only engine.
-				driver: 'pgsql',
-			},
+		main: {
+			url: 'postgres://strata@127.0.0.1:1/unopened_test',
+			// @ts-expect-error A connection names no driver: PostgreSQL is the only engine.
+			driver: 'pgsql',
 		},
 	});
 	// @ts-expect-error Config snapshot remains readonly at public boundary.

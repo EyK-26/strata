@@ -72,11 +72,10 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 
 		operations = await createOperationsRole(isolated.url);
 		owner = await createNativePersistenceApplication({
-			default: 'maintenance',
-			connections: { maintenance: { url: operations.url } },
+			main: { url: operations.url },
 		});
 
-		const invoke = createPersistenceInvocation(owner.application, 'maintenance');
+		const invoke = createPersistenceInvocation(owner.application);
 
 		await invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'fixture.verify-role' } },

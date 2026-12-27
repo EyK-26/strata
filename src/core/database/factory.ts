@@ -1,6 +1,5 @@
 import { foreignKeyFromTable } from './inflection.ts';
-import { Model } from './model.ts';
-import { getModelBinding } from './modelAccess.ts';
+import { getModelBinding, isModel } from './modelAccess.ts';
 
 const construction: unique symbol = Symbol('factory.construction');
 
@@ -107,7 +106,7 @@ type FactoryMakeResult<TRecord extends object, Counted extends boolean> = Counte
 	: TRecord;
 
 function inferFactoryForeignKey(parent: FactoryParent): string {
-	if (parent instanceof Model) {
+	if (isModel(parent)) {
 		return foreignKeyFromTable(getModelBinding(parent).table.name);
 	}
 

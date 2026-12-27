@@ -124,7 +124,7 @@ function createStoredEmailReadiness(
 				try {
 					await assertStoredEmailForm(
 						async (statement) =>
-							manager.connection().execute<Record<'email' | 'email_lookup', unknown>>(statement, {
+							manager.pool.execute<Record<'email' | 'email_lookup', unknown>>(statement, {
 								signal,
 								cancel: signal,
 							}),

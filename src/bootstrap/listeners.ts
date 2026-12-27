@@ -13,13 +13,9 @@ import type {
 	TypedModelEffect,
 } from '#core/database/definitions';
 import { MODEL_EVENTS, modelEffects, modelObserverEffects } from '#core/database/definitions';
-import type {
-	AnyModelClass,
-	ClassModelKey,
-	ClassModelRow,
-	ModelAttributes,
-} from '#core/database/model';
-import { modelTable } from '#core/database/model';
+import type { AnyModelClass, ClassModelKey, ClassModelRow } from '#core/database/modelAuthoring';
+import { modelTable } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import type { EventListener } from '#core/events/index';
 import type {
 	DurableEvent,
@@ -139,6 +135,25 @@ type Observer<M> = {
 	[Event in keyof ModelObserver<M>]: (model: M, services: ModuleServices) => unknown;
 };
 
+/** The methods of an object, those of its class included. */
+function methodNames(object: object): string[] {
+	const names = new Set<string>();
+
+	for (
+		let holder: object | null = object;
+		holder && holder !== Object.prototype;
+		holder = Object.getPrototypeOf(holder)
+	) {
+		for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(holder))) {
+			if (name !== 'constructor' && typeof value === 'function') {
+				names.add(name);
+			}
+		}
+	}
+
+	return [...names];
+}
+
 /**
  * Watch the records of a model. The hooks run during the write, before it commits: `false`
  * from one whose name ends in `-ing` cancels it. Use a listener for work that needs the
@@ -148,6 +163,16 @@ export function defineObserver<C extends AnyModelClass>(
 	model: C,
 	observer: Observer<C['prototype']>,
 ): ListenerDeclarations {
+	const unknown = methodNames(observer).filter(
+		(name) => !MODEL_EVENTS.some((event) => event === name),
+	);
+
+	if (unknown.length > 0) {
+		throw new TypeError(
+			`Unknown observer hook: ${unknown.join(', ')}. The hooks are ${MODEL_EVENTS.join(', ')}.`,
+		);
+	}
+
 	const token = createServiceToken<ModelObserver<C['prototype']>>(
 		`${modelTable(model).name}.observer`,
 	);

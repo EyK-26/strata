@@ -1,4 +1,4 @@
-import { assertBunSqlPoolOptions } from '#core/database/bunSql';
+import { assertBunSqlPoolOptions } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions } from '#core/database/session';
 
 import { assertPostgresDatabaseUrl } from './databaseCommands';

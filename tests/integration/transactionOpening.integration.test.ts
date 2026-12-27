@@ -21,13 +21,11 @@ const failing: SqlStatement = {
 
 /** One connection, so every transaction here reuses the one before it. */
 async function onOneConnection(work: (database: DatabaseSession) => Promise<void>) {
-	await withBoundDatabase(
-		{ definition: { default: 'main', connections: { main: { url, max: 1 } } } },
-		(_root, invoke) =>
-			invoke((database) => work(database), {
-				kind: 'command',
-				actor: { kind: 'system', policy: 'integration.transaction-opening' },
-			}),
+	await withBoundDatabase({ definition: { main: { url, max: 1 } } }, (_root, invoke) =>
+		invoke((database) => work(database), {
+			kind: 'command',
+			actor: { kind: 'system', policy: 'integration.transaction-opening' },
+		}),
 	);
 }
 

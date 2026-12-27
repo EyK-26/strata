@@ -50,8 +50,7 @@ function useWebhooks(
 		}
 
 		const app = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(isolated) },
+			main: isolatedConnection(isolated),
 		});
 
 		try {

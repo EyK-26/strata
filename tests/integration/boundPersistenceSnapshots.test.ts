@@ -1,8 +1,10 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import type { QueryOptions } from '#core/database/types';
@@ -19,6 +21,8 @@ import {
 	UNOPENED_POSTGRES,
 	withIsolatedPostgresSetup,
 } from '../helpers/isolatedPostgres';
+
+const otherPool = createServiceToken<DatabaseSession>('snapshots.other');
 
 test('query plans detach binary parameters and do not touch hidden metadata', () => {
 	const bytes = Buffer.from([1, 2]);
@@ -50,8 +54,7 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 
@@ -164,9 +167,8 @@ test('malformed table and model query snapshots are owned rejections without exe
 	const app = await withIsolatedPostgresSetup([database], () =>
 		createNativePersistenceApplication(
 			{
-				default: 'main',
 				models: [Note],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			},
 			() => {
 				sql++;
@@ -248,9 +250,8 @@ test('unbranded definition-looking write data is copied when the write is called
 
 	const app = await withIsolatedPostgresSetup([database], () =>
 		createNativePersistenceApplication({
-			default: 'main',
 			models: [Notes],
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	);
 
@@ -309,8 +310,8 @@ test('genuine table query exposes detached options and owns malformed snapshots 
 	const app = await withIsolatedPostgresSetup([database], () =>
 		createNativePersistenceApplication(
 			{
-				default: 'main',
-				connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
+				main: isolatedConnection(database),
+				operations: { connection: UNOPENED_POSTGRES, token: otherPool },
 			},
 			() => {
 				sql++;
@@ -319,7 +320,9 @@ test('genuine table query exposes detached options and owns malformed snapshots 
 	);
 
 	try {
-		await app.run(async (db) => {
+		await app.application.run(async (scope) => {
+			const db = scope.resolve(DATABASE_SESSION_TOKEN);
+
 			await db.execute({
 				text: 'CREATE TABLE table_snapshot_notes (id INTEGER PRIMARY KEY, title TEXT)',
 				params: [],
@@ -358,7 +361,7 @@ test('genuine table query exposes detached options and owns malformed snapshots 
 
 			assert.throws(
 				() =>
-					db.table(notes).withHasMany('children', relation, db.connection('other').table(notes)),
+					db.table(notes).withHasMany('children', relation, scope.resolve(otherPool).table(notes)),
 				/Related tables must belong to the exact same live session/,
 			);
 			assert.equal(

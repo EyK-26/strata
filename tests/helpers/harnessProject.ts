@@ -1,4 +1,4 @@
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 /** The model of the useApplication tests, and what their observer file saw of it. */
 export class Project extends defineModel({

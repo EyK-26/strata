@@ -2,7 +2,7 @@ import type { Decisions } from '../../../packages/create-strata/src/decisions.ts
 
 /** A route's handler: a controller method when the routes have one, else written in place. */
 export function renderWorkTrackerModels(): string {
-	return `import { defineModel, field } from "#core/database/model";
+	return `import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class WorkProject extends defineModel({
   table: "work_projects",

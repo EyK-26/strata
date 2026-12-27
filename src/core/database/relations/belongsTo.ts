@@ -1,33 +1,26 @@
 import { RecordNotFoundError } from '../errors';
 import type { Model } from '../model.ts';
 import { followModel, inspectModelState } from '../modelAccess.ts';
-import { getBindingPorts } from '../ormInternal';
-import { qualifyColumn } from '../query.ts';
-import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { qualifyColumn } from '../querySql.ts';
 import type { BelongsToRelation } from '../relationships.ts';
 import { keyWhere } from '../tablePorts.ts';
 import { TableQuery } from '../tableQuery.ts';
 import { updateRowById } from '../tableWrites.ts';
-import type { QueryOptions, QueryWhere, UpdateValues } from '../types.ts';
+import type { UpdateValues } from '../types.ts';
 
+import { Relation, type RelationModelQuery } from './relation.ts';
 import {
 	asWhere,
 	type ExistsClause,
 	ownerId,
-	pluckFromQuery,
 	relatedConditions,
 	type RelatedModelClass,
 	relatedOptions,
-	relatedRead,
 	type RelatedRecord,
 	relationBinding,
-	relationFilter,
 	type RelationHost,
 	type RelationKind,
 	requireRelationKey,
-	runtimeColumn,
-	snapshotHost,
-	thenGet,
 } from './shared.ts';
 
 class BelongsToRelationQuery<
@@ -35,66 +28,26 @@ class BelongsToRelationQuery<
 	ChildKey extends keyof TChild & string,
 	TParent extends object,
 	ParentKey extends keyof TParent & string,
+> extends Relation<
+	TChild,
+	ChildKey,
+	TParent,
+	ParentKey,
+	BelongsToRelation<TChild, TParent, keyof TChild & string, ParentKey>,
+	RelatedRecord | null
 > {
 	readonly kind: RelationKind = 'belongsTo';
-	private extraWhere: QueryWhere<TParent>[] = [];
-	private extraOptions: Omit<QueryOptions<TParent>, 'where'> = {};
 
 	constructor(
-		private readonly parent: RelationHost<TChild, ChildKey>,
+		parent: RelationHost<TChild, ChildKey>,
 		private readonly related: RelatedModelClass<TParent, ParentKey>,
-		readonly relation: BelongsToRelation<TChild, TParent, keyof TChild & string, ParentKey>,
-	) {}
-
-	snapshot(): BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey> {
-		const copy = new BelongsToRelationQuery(
-			snapshotHost(this.parent),
-			this.related,
-			snapshotQueryPlan(this.relation),
-		);
-
-		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
-		copy.extraOptions = snapshotQueryPlan(this.extraOptions);
-
-		return copy;
+		relation: BelongsToRelation<TChild, TParent, keyof TChild & string, ParentKey>,
+	) {
+		super(parent, relation);
 	}
 
-	private terminal<V, A>(
-		work: (
-			plan: BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey>,
-			input: A,
-		) => Promise<V>,
-		input: A,
-	): Promise<V> {
-		const binding = relationBinding(this.parent);
-
-		let plan: BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey>;
-
-		let captured: A;
-
-		try {
-			getBindingPorts(binding).assertActive();
-			plan = this.snapshot();
-			captured = snapshotQueryPlan(input);
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return binding.run(() => work(plan, captured));
-	}
-
-	where(where: QueryWhere<TParent>): this {
-		this.extraWhere.push(relationFilter(where));
-
-		return this;
-	}
-
-	orderBy(orderBy: QueryOptions<TParent>['orderBy']): this {
-		this.extraOptions = { ...this.extraOptions, orderBy };
-
-		return this;
+	protected model(): RelatedModelClass<TParent, ParentKey> {
+		return this.related;
 	}
 
 	applyEagerLoad(query: TableQuery<TChild, ChildKey>, alias: string): void {
@@ -102,7 +55,7 @@ class BelongsToRelationQuery<
 			alias,
 			this.relation,
 			new TableQuery(this.related.binding),
-			relatedOptions(this.related, this.extraWhere, this.extraOptions),
+			relatedOptions(this.related, this.filters, this.options),
 		);
 	}
 
@@ -128,13 +81,7 @@ class BelongsToRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const extra = relatedConditions(
-			this.related,
-			this.extraWhere,
-			this.extraOptions,
-			[],
-			[parentTable],
-		);
+		const extra = relatedConditions(this.related, this.filters, this.options, [], [parentTable]);
 
 		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(parentTable, this.relation.foreignKey)}${extra.sql}`;
 
@@ -142,67 +89,19 @@ class BelongsToRelationQuery<
 	}
 
 	get(): Promise<RelatedRecord | null> {
-		return this.terminal(async (plan, _input) => {
-			const query = plan.relatedQuery();
-
-			if (!query) {
-				return null;
-			}
-
-			const row = await query.first();
-
-			return row ? plan.related.newFromRecord(row) : null;
-		}, {});
+		return this.first();
 	}
 
-	first(): Promise<RelatedRecord | null> {
-		return this.terminal(async (plan, _input) => {
-			return plan.get();
-		}, {});
-	}
-
-	async pluck(column: string): Promise<unknown[]>;
-	async pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
-	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
-		return this.terminal(
-			async (plan, _input) => {
-				return pluckFromQuery(plan.relatedQuery(), _input.column, _input.keyBy);
-			},
-			{ column, keyBy },
-		);
-	}
-
-	value(column: string): Promise<unknown> {
-		return this.terminal(
-			async (plan, _input) => {
-				return plan.relatedQuery()?.value(runtimeColumn<TParent>(_input.column)) ?? null;
-			},
-			{ column },
-		);
-	}
-
-	private relatedQuery(): TableQuery<TParent, ParentKey> | null {
+	protected constrain(query: RelationModelQuery<TParent, ParentKey>): boolean {
 		const foreign = this.parent.get(this.relation.foreignKey);
 
 		if (foreign === null || foreign === undefined) {
-			return null;
+			return false;
 		}
 
-		return relatedRead(
-			this.related,
-			relationBinding(this.parent),
-			asWhere<TParent>({ [this.relation.ownerKey]: foreign }),
-			this.extraWhere,
-			this.extraOptions,
-		);
-	}
+		query.whereDynamic(asWhere<object>({ [this.relation.ownerKey]: foreign }));
 
-	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await user.applications()`).
-	then(
-		onfulfilled?: ((value: RelatedRecord | null) => unknown) | null,
-		onrejected?: ((reason: unknown) => unknown) | null,
-	): Promise<unknown> {
-		return thenGet(() => this.get(), onfulfilled, onrejected);
+		return true;
 	}
 
 	/**

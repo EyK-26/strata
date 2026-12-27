@@ -8,7 +8,8 @@ import {
 	type ModelObserver,
 	modelObserverEffects,
 } from '#core/database/definitions';
-import { defineModel, field, type Model } from '#core/database/model';
+import type { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -72,8 +73,6 @@ async function fixture(
 		'b1_starter',
 		{
 			definition: {
-				default: 'main',
-
 				models: [OrderEntity, LineEntity, Hash, Cancel],
 				modelEffects: [
 					modelObserverEffects(OrderEntity, Observer),

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { sql } from 'bun';
 
-import { op } from '#core/database/model';
+import { op } from '#core/database/queryExpression';
 import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -20,7 +20,7 @@ test('raw table mutations reject query expressions in write data and keep them v
 
 	await withIsolatedBoundDatabase(
 		'raw_write_data',
-		{ definition: { default: 'main' }, observe: ({ text }) => statements.push(text) },
+		{ definition: {}, observe: ({ text }) => statements.push(text) },
 		async (db) => {
 			await db.execute({
 				text: 'CREATE TABLE raw_write_entries(id integer PRIMARY KEY,count integer DEFAULT 0,metadata jsonb)',

@@ -24,8 +24,7 @@ import { openingRoute } from '../helpers/openingRoute';
 test('workspace selection reads live, scoped grants for HTTP and membership administration', async () => {
 	await withIsolatedPostgres(async (isolated) => {
 		const app = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(isolated) },
+			main: isolatedConnection(isolated),
 		});
 
 		try {
@@ -50,7 +49,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				await sql.unsafe("INSERT INTO api_tokens VALUES (7, 1, 2, NOW() + INTERVAL '1 hour')");
 			});
 
-			const invoke = createPersistenceInvocation(app.application, 'main');
+			const invoke = createPersistenceInvocation(app.application);
 
 			await invoke(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.workspace-selection' } },
@@ -319,8 +318,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 test('a revoked invitation never becomes a membership, however the accept interleaves', async () => {
 	await withIsolatedPostgres(async (isolated) => {
 		const app = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(isolated) },
+			main: isolatedConnection(isolated),
 		});
 
 		const observer = new SQL(isolated.url);

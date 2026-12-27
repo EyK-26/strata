@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { buildSelectQuery, buildWhereClause } from '#core/database/query';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { buildWhereClause } from '#core/database/queryWhere';
 import { defineTable } from '#core/database/table';
 
 type Invoice = { id: number; status: string; total: number };

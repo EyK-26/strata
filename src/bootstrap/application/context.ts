@@ -21,7 +21,6 @@ export type InitializedAppContext = {
 export interface ApplicationContextOptions {
 	readonly definition: RuntimeDefinition;
 	readonly logger: LogWriter;
-	readonly connection: string;
 	readonly tenancy?: 'none' | 'rls';
 	/** Attached once every service exists; its `services` is the application's one resolver. */
 	readonly container: ReturnType<typeof createDeferredServices>;
@@ -45,9 +44,7 @@ export function createApplicationContext(
 	const { logger, container } = options;
 
 	const invoke: PersistenceInvocation = (...args) =>
-		runWithLogger(logger, () =>
-			createPersistenceInvocation(application, options.connection)(...args),
-		);
+		runWithLogger(logger, () => createPersistenceInvocation(application)(...args));
 
 	// Infrastructure invocations stay unselected; the application and its context share this one.
 	const invokeCommand = options.tenancy === 'none' ? withApplicationModelScope(invoke) : invoke;

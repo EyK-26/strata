@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { DB, defineModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DurableListener } from '#core/events/outbox/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

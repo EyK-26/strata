@@ -63,7 +63,7 @@ const workers: Record<string, (database: Database, sql: SQL) => Promise<Running>
 			connection: 'main',
 			tenancy: 'none',
 			listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
-			invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
+			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 		});
 
 		const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 5 });
@@ -73,8 +73,7 @@ const workers: Record<string, (database: Database, sql: SQL) => Promise<Running>
 			services: [
 				...bindings.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(database) },
+					main: isolatedConnection(database),
 					preparation: [bindings.token],
 				}),
 			],
@@ -127,8 +126,7 @@ const workers: Record<string, (database: Database, sql: SQL) => Promise<Running>
 		app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			}),
 			transports: [transport.transport],
 		});

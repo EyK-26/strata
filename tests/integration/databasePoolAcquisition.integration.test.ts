@@ -140,10 +140,7 @@ test('nested execution waits are bounded while the outer transaction remains usa
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: {
-					main: { url: database.url, max: 1, poolTimeout: 0.1 },
-				},
+				main: { url: database.url, max: 1, poolTimeout: 0.1 },
 			}),
 		});
 

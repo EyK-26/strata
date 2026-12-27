@@ -4,7 +4,7 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { modelEffects } from '#core/database/definitions';
 import type { AfterCommitModelListener } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { defineTable } from '#core/database/table';
 import { getTableBinding, type TableQuery } from '#core/database/tableQuery';
 
@@ -79,8 +79,7 @@ test('model subclasses keep native private state across independent bindings', a
 			withBoundDatabase(
 				{
 					definition: {
-						default: 'main',
-						connections: { main: UNOPENED_POSTGRES },
+						main: UNOPENED_POSTGRES,
 						models: [ScopedRecord],
 					},
 					connection,
@@ -117,7 +116,6 @@ test('after-commit effects retain transaction ownership', async () => {
 		'b1_rebinding',
 		{
 			definition: {
-				default: 'main',
 				models: [Created],
 				modelEffects: [modelEffects(Created, [{ action: 'created', afterCommit: listener }])],
 			},

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
@@ -58,8 +58,7 @@ test('restricted native Postgres request COMMIT and observers finish before appl
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: { url: url.href } },
+				main: { url: url.href },
 				models: [DrainItem],
 			}),
 		});

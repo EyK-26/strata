@@ -1,4 +1,4 @@
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { PreconditionFailedError } from '#core/errors/http';
 import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import {
@@ -60,7 +60,7 @@ describe('etagFromModel', () => {
 	test('versioned Model instances reject stale preconditions and keep stable row versions', async () => {
 		await withBoundDatabase(
 			{
-				definition: { default: 'main', connections: { main: UNOPENED_POSTGRES }, models: [Entry] },
+				definition: { main: UNOPENED_POSTGRES, models: [Entry] },
 				connection: {
 					async unsafe() {
 						throw new Error('No SQL expected for hydrated records.');

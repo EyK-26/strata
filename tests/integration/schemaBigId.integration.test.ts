@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { quoteIdentifier } from '#core/database/querySql';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import type { DatabaseConnection } from '../helpers/databaseConnection';

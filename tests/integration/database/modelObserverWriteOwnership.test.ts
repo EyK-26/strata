@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -32,8 +32,6 @@ for (const forced of [false, true]) {
 			'b1_observerown',
 			{
 				definition: {
-					default: 'main',
-
 					models: [Entity],
 					modelEffects: [modelObserverEffects(Entity, Observer)],
 				},

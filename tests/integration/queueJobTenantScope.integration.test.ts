@@ -40,8 +40,7 @@ postgresAdminTest(
 			const application = createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'queue',
-					connections: { queue: { url: url.href, max: 2 } },
+					main: { url: url.href, max: 2 },
 				}),
 			});
 
@@ -53,10 +52,10 @@ postgresAdminTest(
 					audience: 'queue-tenant-scope',
 				});
 
-				const services = createSystemQueueServices(
-					createPersistenceInvocation(application, 'queue'),
-					{ handoff, resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }) },
-				);
+				const services = createSystemQueueServices(createPersistenceInvocation(application), {
+					handoff,
+					resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }),
+				});
 
 				const seen: { visible: number; hasRootDatabase: boolean }[] = [];
 
@@ -150,7 +149,7 @@ postgresAdminTest(
 				const queue = createProductionQueue('sync', {
 					registry,
 					captureIdentity: identity.capture,
-					failedJobs: createSystemQueueServices(createPersistenceInvocation(application, 'queue'), {
+					failedJobs: createSystemQueueServices(createPersistenceInvocation(application), {
 						handoff: identity.handoff,
 						resolveTenant: async (id) => ({ id, slug: 'workspace-' + id }),
 					}),

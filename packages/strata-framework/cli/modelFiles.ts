@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { type AnyModelClass, isModelClass } from '#core/database/model';
+import { type AnyModelClass, isModelClass } from '#core/database/modelAuthoring';
 
 import { resolveApp } from './resolveApp.ts';
 

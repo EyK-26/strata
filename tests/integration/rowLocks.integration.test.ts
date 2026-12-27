@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { SQL } from 'bun';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -46,8 +46,7 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 	beforeAll(async () => {
 		owner = new SQL(postgresUrlOptions(defined(adminUrl)));
 		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: { test: { url: defined(url), max: 5 } },
+			main: { url: defined(url), max: 5 },
 
 			models: [StockModel],
 		});

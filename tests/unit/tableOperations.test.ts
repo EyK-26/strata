@@ -1,23 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	belongsTo,
 	hasMany,
 	hasManyThrough,
 	indexHasManyRelation,
 } from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { NotFoundError } from '#core/errors/http';
 import { errorResponse } from '#core/http/response';
+import { createApplication } from '#core/runtime/application';
 
-import {
-	delegateOrmTerminal,
-	getBindingPorts,
-	ormTerminalRun,
-} from '../../src/core/database/ormInternal';
+import { getBindingPorts } from '../../src/core/database/ormInternal';
 import { getTableBinding, TableQuery } from '../../src/core/database/tableQuery';
-import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';
+import { withTables } from '../helpers/boundTableHarness';
 import type { DatabaseConnection } from '../helpers/databaseConnection';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
@@ -536,27 +537,31 @@ test('row-locked chunk scans retain their query contract when there are no match
 });
 
 test('eager tables must share the exact live session', async () => {
-	const connection = new FakeConnection();
+	const operations = createServiceToken<DatabaseSession>('tables.operations');
 
-	await withBoundDatabase(
-		{
-			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
-			},
-			connection,
-		},
-		(database) => {
-			const squads = database.table(squadTable);
+	// Neither pool is opened: the refusal is decided from the bindings alone.
+	const app = createApplication({
+		providers: [],
+		services: createDatabaseBindings({
+			main: UNOPENED_POSTGRES,
+			operations: { connection: UNOPENED_POSTGRES, token: operations },
+		}),
+	});
 
-			const others = database.connection('other').table(crewMemberTable);
+	await app.start();
+	try {
+		await app.run((scope) => {
+			const squads = scope.resolve(DATABASE_SESSION_TOKEN).table(squadTable);
+
+			const others = scope.resolve(operations).table(crewMemberTable);
 
 			expect(() => squads.withHasMany('crewMembers', squadHasManyCrewMembers, others)).toThrow(
 				'Related tables must belong to the exact same live session.',
 			);
-			expect(connection.calls).toEqual([]);
-		},
-	);
+		});
+	} finally {
+		await app.stop();
+	}
 });
 
 test('chunk scans recognize explicit primary-key orders without using offsets', async () => {
@@ -672,27 +677,4 @@ test('a table binding selected on a transaction follows that exact branch and ex
 		expect(await table.get()).toEqual([]);
 		expect(connection.calls).toHaveLength(1);
 	});
-});
-
-test('an overridden query terminal must enter its execution owner instead of consuming an internal delegation', async () => {
-	const owner = {};
-
-	let admissions = 0;
-
-	const run = async <T>(work: () => T | Promise<T>) => {
-		admissions++;
-
-		return await work();
-	};
-
-	function override(this: object, value: string) {
-		expect(this).toBe(owner);
-
-		return ormTerminalRun(this, run, () => {
-			throw new Error('unexpected shortcut');
-		})(() => value);
-	}
-
-	expect(await delegateOrmTerminal(owner, override, TableQuery.prototype.get, 'row')).toBe('row');
-	expect(admissions).toBe(1);
 });

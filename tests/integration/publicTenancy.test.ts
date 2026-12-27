@@ -146,8 +146,7 @@ describe('trusted public tenancy', () => {
 		for (const trusted of [false, true]) {
 			await withIsolatedPostgres(async (database) => {
 				const persistence = await createNativePersistenceApplication({
-					default: 'main',
-					connections: { main: isolatedConnection(database) },
+					main: isolatedConnection(database),
 				});
 
 				try {
@@ -163,7 +162,7 @@ describe('trusted public tenancy', () => {
 							container,
 							undefined,
 							undefined,
-							createPersistenceInvocation(persistence.application, 'main'),
+							createPersistenceInvocation(persistence.application),
 							{
 								tenancy: 'rls',
 								production: true,

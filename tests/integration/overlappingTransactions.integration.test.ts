@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -42,8 +44,7 @@ test.skipIf(!url)(
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: { url, max: 2 } },
+				main: { url, max: 2 },
 			}),
 		});
 
@@ -185,7 +186,7 @@ test.skipIf(!url)(
 );
 
 test.skipIf(!url)(
-	'PostgreSQL explicit roots keep callback locks and reject switching to another pool',
+	'PostgreSQL explicit roots keep callback locks and refuse another pool’s tables as relations',
 	async () => {
 		if (!url) {
 			throw Error('PostgreSQL test URL required');
@@ -199,14 +200,13 @@ test.skipIf(!url)(
 			columns: ['id', 'slug', 'quantity'],
 		});
 
+		const operations = createServiceToken<DatabaseSession>('overlap.operations');
+
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: {
-					main: { url, max: 2 },
-					unrelated: { url, max: 1 },
-				},
+				main: { url, max: 2 },
+				operations: { connection: { url, max: 1 }, token: operations },
 			}),
 		});
 
@@ -231,13 +231,17 @@ test.skipIf(!url)(
 						expect(await scoped.updateById(row.id, { quantity: 12 })).toMatchObject({
 							quantity: 12,
 						});
-						await expect(
-							(async () =>
-								database
-									.connection('unrelated')
-									.table(definition)
-									.create({ slug: 'wrong-pool' }))(),
-						).rejects.toThrow('transaction scope is not active');
+						const elsewhere = scope.resolve(operations);
+
+						await elsewhere.transaction(async (other) => {
+							expect(() =>
+								scoped.withHasMany(
+									'same',
+									{ type: 'hasMany', name: 'same', localKey: 'id', foreignKey: 'id' },
+									other.table(definition),
+								),
+							).toThrow('Related tables must belong to the exact same live session.');
+						});
 					});
 					expect(await database.table(definition).get()).toMatchObject([
 						{ slug: 'owned', quantity: 12 },

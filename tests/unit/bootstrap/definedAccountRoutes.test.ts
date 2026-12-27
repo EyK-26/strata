@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { AppModule } from '#bootstrap/contracts';
 import { defineRoutes, post, resource } from '#bootstrap/routes';
 import { Policy } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { applicationRoutes, composeDefinition } from '../../../src/bootstrap/application/compose';
 import { scimRoutes } from '../../../src/bootstrap/auth/accountApiRoutes';

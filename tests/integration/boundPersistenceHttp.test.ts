@@ -42,7 +42,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 	const { app, database } = await isolatedApplication();
 
 	await startIsolatedPostgresApplication(app, [database]);
-	const canonical = createPersistenceInvocation(app, 'main');
+	const canonical = createPersistenceInvocation(app);
 
 	// Explicit unit policy injection: real canonical transactions, no PostgreSQL GUC claim.
 	const envelopes: ExecutionEnvelope[] = [];
@@ -404,8 +404,7 @@ async function isolatedApplication() {
 		providers: [isolatedPostgresProvider(database)],
 		// Nested routes hold a second connection while their enclosing transaction is open.
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database, 6) },
+			main: isolatedConnection(database, 6),
 		}),
 	});
 
@@ -466,7 +465,7 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 
 	let authentications = 0;
 
-	const http = createHttpPersistence(createPersistenceInvocation(app, 'main'), {
+	const http = createHttpPersistence(createPersistenceInvocation(app), {
 		tenancy: 'none',
 		production: false,
 		allowTenantDevHeaders: false,
@@ -533,7 +532,7 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 	await startIsolatedPostgresApplication(app, [database]);
 	const envelopes: ExecutionEnvelope[] = [];
 
-	const canonical = createPersistenceInvocation(app, 'main');
+	const canonical = createPersistenceInvocation(app);
 
 	const invoke: PersistenceInvocation = async (envelope, work) => {
 		envelopes.push(envelope);
@@ -1014,7 +1013,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 	await startIsolatedPostgresApplication(app, [database]);
 	const envelopes: ExecutionEnvelope[] = [];
 
-	const canonical = createPersistenceInvocation(app, 'main');
+	const canonical = createPersistenceInvocation(app);
 
 	const invoke: PersistenceInvocation = (envelope, work) => {
 		envelopes.push(envelope);

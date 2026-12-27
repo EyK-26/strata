@@ -301,8 +301,8 @@ class TransactionRuntime {
 			attached: AttachedSession,
 			authority: SessionAuthority,
 		) => BoundRegistry,
-		private readonly rootSession: (pool: RawPool) => DatabaseSession,
-		private readonly ownerForPool: (pool: RawPool) => SessionOwnerIdentity,
+		private readonly rootSession: DatabaseSession,
+		private readonly owner: SessionOwnerIdentity,
 	) {}
 
 	assertOutside(): void {
@@ -465,7 +465,7 @@ class TransactionRuntime {
 					assertActive();
 					branch.restores.push({ kind: 'restore', restore, consumed: false, outerOnly: false });
 				},
-				root: () => this.rootSession(branch.pool),
+				root: () => this.rootSession,
 			},
 		);
 
@@ -527,11 +527,7 @@ class TransactionRuntime {
 				},
 				(invoke) =>
 					this.storage.run(branch, () =>
-						runWithTransactionLineage(
-							this.ownerForPool(branch.pool),
-							() => branch.phase !== 'terminal',
-							invoke,
-						),
+						runWithTransactionLineage(this.owner, () => branch.phase !== 'terminal', invoke),
 					),
 			);
 

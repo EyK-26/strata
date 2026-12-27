@@ -18,10 +18,13 @@ type DatabaseConnectionOptions = Readonly<{
 }>;
 
 type DatabaseDefinition = Readonly<{
-	default: string;
-	connections: Readonly<Record<string, DatabaseConnectionOptions>>;
-	/** Private execution capability; this pool is excluded from ordinary named selection. */
-	isolated?: Readonly<{ connection: string; token: ServiceToken<DatabaseSession> }>;
+	/** The pool of `DATABASE_SESSION_TOKEN` and of the models. */
+	main: DatabaseConnectionOptions;
+	/** A second pool under its own login, reached only through `token`. */
+	operations?: Readonly<{
+		connection: DatabaseConnectionOptions;
+		token: ServiceToken<DatabaseSession>;
+	}>;
 	models?: readonly import('./modelAuthoring').AnyModelClass[];
 	modelEffects?: readonly import('./definitions').ModelEffectsDeclaration[];
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];

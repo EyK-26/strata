@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { assertRlsLiveDatabaseRole } from '#bootstrap/secretsGuard';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
@@ -28,8 +28,7 @@ test('model lookup and relation errors identify the declaration before SQL', asy
 	const application = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 			models: [RegisteredRecord],
 		}),
 	});

@@ -46,13 +46,12 @@ integration(
 			const application = createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'queue',
-					connections: { queue: { url: url.href, max: 2 } },
+					main: { url: url.href, max: 2 },
 				}),
 			});
 
 			await application.start();
-			const invoke = createPersistenceInvocation(application, 'queue');
+			const invoke = createPersistenceInvocation(application);
 
 			const redisUrl = defined(process.env.REDIS_URL);
 

@@ -3,7 +3,8 @@ import { expect, test } from 'bun:test';
 import { createFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { orderedColumns, TableCipher } from '#core/database/encryptedColumns';
 import { encryptedStores } from '#core/database/encryptedStores';
-import { encrypted, op } from '#core/database/model';
+import { encrypted } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import { defineTable } from '#core/database/table';
 
 type Row = { id: number; secret: string; secret_lookup: string; name: string };

@@ -11,8 +11,7 @@ describe('resolveTenant', () => {
 			await withBoundDatabase(
 				{
 					definition: {
-						default: 'main',
-						connections: { main: isolatedConnection(isolated) },
+						main: isolatedConnection(isolated),
 					},
 				},
 				async (database) => {

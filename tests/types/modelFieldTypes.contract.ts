@@ -1,18 +1,18 @@
+import type { Model } from '#core/database/model';
 import {
 	type AnyModelClass,
 	type AuthoredModelClass,
 	defineModel,
 	field,
 	type InferModelFields,
-	type Model,
-	type ModelAttributes,
 	type ModelClassOptions,
 	type ModelField,
 	type ModelFields,
 	modelTable,
-} from '#core/database/model';
+} from '#core/database/modelAuthoring';
 /** Strict authoring and table query types of the model field exports. */
 import type { ModelField as RootModelField } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import type { DatabaseSession } from '#core/database/session';
 
 type Expect<T extends true> = T;

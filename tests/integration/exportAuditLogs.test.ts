@@ -132,10 +132,9 @@ describe('createAuditExporter', () => {
 		}
 
 		owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: { url: databaseUrl, max: 1 } },
+			main: { url: databaseUrl, max: 1 },
 		});
-		const invoke = createPersistenceInvocation(owner.application, 'main');
+		const invoke = createPersistenceInvocation(owner.application);
 
 		activeScopes = 0;
 		runSql = (work) =>

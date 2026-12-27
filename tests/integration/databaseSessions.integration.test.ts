@@ -33,7 +33,7 @@ if (pgUrl) {
 
 		const options = { url: pgUrl, max: 1 };
 
-		const definition = { default: 'primary', connections: { primary: options } };
+		const definition = { main: options };
 
 		const app = createApplication({ providers: [], services: createDatabaseBindings(definition) });
 

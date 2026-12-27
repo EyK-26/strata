@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SQL } from 'bun';
 
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import {
 	generatedRlsBootstrapSql,
 	grantPostgresAppRolePrivileges,
@@ -251,8 +251,7 @@ export async function observePostgresRuntimeGrants(
 		}
 
 		const persistence = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: { url: target.href, max: 1 } },
+			main: { url: target.href, max: 1 },
 
 			models: [NoteEntity],
 		});

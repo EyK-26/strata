@@ -77,8 +77,7 @@ test('DB.transaction runs a serialization conflict again, without the failed att
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(database, 2) },
+				main: isolatedConnection(database, 2),
 			}),
 		});
 
@@ -187,8 +186,7 @@ test.each(['a deadlock', 'a conflict found at COMMIT'])(
 			const app = createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(database, 2) },
+					main: isolatedConnection(database, 2),
 				}),
 			});
 
@@ -272,8 +270,7 @@ test('PostgreSQL deferred FK and unique errors prove rollback only at outer comm
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(database, 1) },
+				main: isolatedConnection(database, 1),
 			}),
 		});
 

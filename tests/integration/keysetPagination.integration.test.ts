@@ -45,8 +45,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			owner = new SQL(postgresUrlOptions(defined(process.env.MIGRATION_DATABASE_URL)));
 			native = await createNativePersistenceApplication(
 				{
-					default: 'test',
-					connections: { test: { url: defined(runtimeUrl), max: 5 } },
+					main: { url: defined(runtimeUrl), max: 5 },
 				},
 				(statement) => captured.push(statement),
 			);

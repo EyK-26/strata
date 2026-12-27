@@ -247,7 +247,7 @@ test('a relation needs a parent with a number or string key', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/Flag.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class Flag extends defineModel({ table: "flags", fields: { id: field.boolean() } }) {}
 `,
@@ -280,7 +280,7 @@ test('a reference takes the name and column type of the parent key', () =>
 		const parent = async (name: string, key: string, field: string, create: string) => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "#core/database/model";
+				`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class ${name} extends defineModel({
   table: "${name.toLowerCase()}s",
@@ -355,7 +355,7 @@ test('a key no reference can match is refused by name', () =>
 		await mkdir('src/db/migrations', { recursive: true });
 		await writeFile(
 			'src/models/Stamp.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class Stamp extends defineModel({ table: "stamps", fields: { id: field.string() } }) {}
 `,
@@ -413,7 +413,7 @@ test('tenant isolation comes from the policy, and accounts are referenced across
 		const parent = async (name: string, table: string, policy: string) => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "#core/database/model";
+				`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -618,7 +618,7 @@ test('an alter migration scopes unique and index to the tenant, and notes a requ
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/Country.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class Country extends defineModel({ table: "countries", fields: { id: field.number() } }) {}
 `,
@@ -658,7 +658,7 @@ test('an alter migration of a tenant table pairs tenant columns though the model
 		]) {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "#core/database/model";
+				`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class ${name} extends defineModel({ table: "${table}", fields: { id: field.number() } }) {}
 `,
@@ -678,7 +678,7 @@ export class ${name} extends defineModel({ table: "${table}", fields: { id: fiel
 		);
 		await writeFile(
 			'src/models/Org.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class Org extends defineModel({ table: "orgs", fields: { id: field.number() } }) {}
 `,
@@ -694,7 +694,7 @@ test('a parent is read from any way a migration declares it', () =>
 		const parent = async (name: string, table: string, columns: string, migration?: string) => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "#core/database/model";
+				`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -755,7 +755,7 @@ test('a numbered parent needs no migrations to be referenced', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/Shop.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class Shop extends defineModel({ table: "shops", fields: { id: field.number() } }) {}
 `,
@@ -769,7 +769,7 @@ test('a reference to an account must name a member of the workspace', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/User.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `,
@@ -815,7 +815,7 @@ test('without tenancy an account reference is an ordinary key', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/User.ts',
-			`import { defineModel, field } from "#core/database/model";
+			`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `,
@@ -835,7 +835,7 @@ test('every way of enabling row-level security keeps the reference in the tenant
 		const parent = async (name: string, table: string, migration: string, columns = '') => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "#core/database/model";
+				`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -1089,7 +1089,7 @@ test('an added column of a shared table is not tenant scoped', () =>
 		expect(await migration('_add_code_to_plans.ts')).toContain('table.unique("code");');
 	}));
 
-const USER_MODEL = `import { defineModel, field } from "#core/database/model";
+const USER_MODEL = `import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `;

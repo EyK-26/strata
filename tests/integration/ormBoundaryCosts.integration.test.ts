@@ -5,15 +5,12 @@ import { SQL } from 'bun';
 
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
-import { valueService } from '#core/contracts/services';
-import { createServiceToken, eraseServiceToken } from '#core/contracts/token';
+import { eraseServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import {
-	type ModelObserver,
-	modelObserverEffects,
-	type ModelState,
-} from '#core/database/definitions';
-import { defineModel, field, getModelBinding, Model, modelTable } from '#core/database/model';
+import type { ModelState } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { getModelBinding } from '#core/database/modelAccess';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -21,7 +18,6 @@ import { createApplication } from '#core/runtime/application';
 import { prepareRegistry, snapshotRegistry } from '../../src/core/database/modelRegistry';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createDatabaseSession } from '../../src/core/database/sessionFactory';
-import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Row = {
@@ -33,10 +29,6 @@ type Row = {
 };
 
 function declarations(retained: ModelState<Row>[]) {
-	const RootObserver = createServiceToken<ModelObserver<Model<Row, 'id'>>>('root.retrieved');
-
-	const SlowObserver = createServiceToken<ModelObserver<Model<Row, 'id'>>>('slow.retrieved');
-
 	const item = (name: string) =>
 		class extends defineModel({
 			table: 'boundary_costs',
@@ -54,10 +46,6 @@ function declarations(retained: ModelState<Row>[]) {
 		};
 
 	const plain = item('Plain');
-
-	const observed = item('Observed');
-
-	const slow = item('Slow');
 
 	class custom extends item('Custom') {
 		constructor(...[state, binding]: ConstructorParameters<typeof plain>) {
@@ -81,12 +69,8 @@ function declarations(retained: ModelState<Row>[]) {
 
 	return {
 		plain,
-		observed,
-		slow,
 		custom,
 		allRows,
-		RootObserver,
-		SlowObserver,
 		calls: () => calls,
 	};
 }
@@ -99,7 +83,6 @@ async function fixture(
 		run<T>(work: (db: DatabaseSession) => Promise<T>): Promise<T>;
 		count(): number;
 		reset(): void;
-		setRetrieved(root: () => void, slow: () => Promise<void>): void;
 	}) => Promise<void>,
 ) {
 	await withIsolatedPostgres(async (isolated) => {
@@ -119,29 +102,16 @@ async function fixture(
 
 		const definitions = declarations(retained);
 
-		let rootRetrieved = () => {};
-
-		let slowRetrieved = async () => {};
-
 		const app = createApplication({
 			providers: [],
 			services: [
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(isolated) },
+					main: isolatedConnection(isolated),
 				}),
-				valueService(definitions.RootObserver, { retrieved: () => rootRetrieved() }),
-				valueService(definitions.SlowObserver, { retrieved: () => slowRetrieved() }),
 			],
 		});
 
-		const snapshot = snapshotRegistry(
-			[definitions.plain, definitions.custom, definitions.observed, definitions.slow],
-			[
-				modelObserverEffects(definitions.observed, definitions.RootObserver),
-				modelObserverEffects(definitions.slow, definitions.SlowObserver),
-			],
-		);
+		const snapshot = snapshotRegistry([definitions.plain, definitions.custom], []);
 
 		const identity = Object.freeze({});
 
@@ -185,10 +155,6 @@ async function fixture(
 				count: () => count,
 				reset: () => {
 					count = 0;
-				},
-				setRetrieved(root, slow) {
-					rootRetrieved = root;
-					slowRetrieved = slow;
 				},
 			});
 		} finally {
@@ -287,42 +253,6 @@ test('hydration clones only mutable slot boundaries and keeps custom state plain
 			state.attributes.meta?.tags.push('after-direct');
 			expect(direct.get('meta').tags).toEqual(['initial', 'retained']);
 		});
-	});
-});
-
-test('observer-started work keeps its own ownership through asynchronous hydration', async () => {
-	await fixture(async ({ run, reset, count, definitions, setRetrieved }) => {
-		const entered = deferred<void>();
-
-		const release = deferred<void>();
-
-		let complete = false;
-
-		const running = run(async (db) => {
-			setRetrieved(
-				() => {
-					void db.model(definitions.slow).findOrFail(2);
-				},
-				async () => {
-					entered.resolve();
-					await release.promise;
-				},
-			);
-			reset();
-			await db.model(definitions.observed).findOrFail(1);
-		}).then(() => {
-			complete = true;
-		});
-
-		try {
-			await bounded(entered.promise, 'observer-started native hydration');
-			expect(count()).toBe(4);
-			expect(complete).toBe(false);
-		} finally {
-			release.resolve();
-			await running;
-		}
-		expect(complete).toBe(true);
 	});
 });
 

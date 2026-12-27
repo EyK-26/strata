@@ -1,7 +1,7 @@
 /** The models and observers of the ORM combination, registered as a module of the application. */
 import type { AppModule } from '#bootstrap/contracts';
 import { defineObserver } from '#bootstrap/listeners';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 class Line extends defineModel({
 	table: 'combination_lines',

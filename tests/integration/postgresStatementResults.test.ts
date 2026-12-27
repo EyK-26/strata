@@ -21,8 +21,7 @@ async function withDatabase(work: (execute: Execute, session: DatabaseSession) =
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 

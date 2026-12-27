@@ -1,7 +1,7 @@
 import type { AuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
 import { COLLECTION_POLICY_ACTIONS } from '../auth/policy';
-import { Model } from '../database/model';
+import { isModel } from '../database/modelAccess.ts';
 import { isLockedModel, withLockedModel } from '../database/modelPersistence';
 import type { TransactionSession } from '../database/session';
 import {
@@ -240,7 +240,7 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 		if (
 			selected.etagEnabled &&
 			enforceWritePrecondition(request, model, authorization) &&
-			model instanceof Model
+			isModel(model)
 		) {
 			const conflict = () => new PreconditionFailedError('Resource changed before the write.');
 
@@ -259,7 +259,7 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 
 						const refreshed = await resolver(request, database);
 
-						if (!(refreshed instanceof Model) || !isLockedModel(locked, refreshed, latest)) {
+						if (!isModel(refreshed) || !isLockedModel(locked, refreshed, latest)) {
 							throw conflict();
 						}
 

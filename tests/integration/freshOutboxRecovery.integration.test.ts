@@ -8,7 +8,7 @@ import {
 	runPendingMigrations,
 } from '#core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';

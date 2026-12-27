@@ -1,14 +1,11 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { op } from '#core/database/model';
-import {
-	buildInsertQuery,
-	buildLimitedRelationQuery,
-	buildQueryWhereClause,
-	buildSelectQuery,
-	quoteIdentifier,
-} from '#core/database/query';
+import { op } from '#core/database/queryExpression';
+import { buildLimitedRelationQuery, buildSelectQuery } from '#core/database/querySelect';
+import { quoteIdentifier } from '#core/database/querySql';
+import { buildQueryWhereClause } from '#core/database/queryWhere';
+import { buildInsertQuery } from '#core/database/queryWrite';
 import { buildHasManyThroughQuery, buildPivotLookupQuery } from '#core/database/relationQueries';
 import { defineTable } from '#core/database/table';
 import type { QueryOptions } from '#core/database/types';

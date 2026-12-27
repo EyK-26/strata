@@ -7,9 +7,9 @@ import {
 	type ModelObserver,
 	modelObserverEffects,
 } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
-import { tablePlan } from '../../../src/core/database/modelQuery';
+import { tablePlan } from '../../../src/core/database/modelQueryPlan';
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
@@ -170,8 +170,7 @@ async function withModels(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [
 					UserEntity,
@@ -203,12 +202,8 @@ async function withModels(
 }
 
 describe('Eloquent-style model relations', () => {
-	test('eager retrieval batches child queries and invokes each owner observer once', async () => {
+	test('eager retrieval batches child queries across owners', async () => {
 		const connection = new FakeConnection();
-
-		const observed: Array<[number, number[] | undefined]> = [];
-
-		let observerReads = 0;
 
 		await withModels(
 			connection,
@@ -222,25 +217,14 @@ describe('Eloquent-style model relations', () => {
 				const users = await UserModel.with('applications').orderBy({ id: 'asc' }).get();
 
 				expect(users.map((user) => user.id)).toEqual([1, 2]);
-				expect(observed).toEqual([
-					[1, [10]],
-					[2, []],
-				]);
-				expect(observerReads).toBe(2);
+				expect(
+					users.map((user) =>
+						user.loaded<ApplicationEntity[]>('applications')?.map((row) => row.id),
+					),
+				).toEqual([[10], []]);
 				expect(connection.calls).toHaveLength(2);
 			},
-			{
-				get retrieved() {
-					observerReads++;
-
-					return (user: UserEntity) => {
-						observed.push([
-							user.id,
-							user.loaded<ApplicationEntity[]>('applications')?.map((row) => row.id),
-						]);
-					};
-				},
-			},
+			{},
 		);
 	});
 
@@ -834,8 +818,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 	}
 
 	const shopConfig = {
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 
 		models: [CategoryEntity, ProductEntity, CartItemEntity],
 	};

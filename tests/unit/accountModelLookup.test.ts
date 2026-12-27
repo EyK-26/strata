@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { DB, defineAccountModel } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineAccountModel } from '#core/database/modelAuthoring';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -16,8 +17,7 @@ test('an address is looked up only where defineAuth named the account model', as
 	};
 
 	const definition = {
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 		models: [Account],
 	};
 

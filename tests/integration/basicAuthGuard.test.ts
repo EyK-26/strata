@@ -62,8 +62,7 @@ async function withRecoverySql<T>(
 	return withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 			},
 			connection,
 		},

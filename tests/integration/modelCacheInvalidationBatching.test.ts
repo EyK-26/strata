@@ -7,7 +7,7 @@ import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
@@ -115,8 +115,7 @@ async function withInvalidation(
 			valueService(tokens.queue, queue),
 			...effects.services,
 			...createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated) },
+				main: isolatedConnection(isolated),
 				models: [Organization, Report],
 				modelEffects: effects.modelEffects,
 			}),

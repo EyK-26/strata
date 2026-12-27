@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { op } from '#core/database/model';
-import { buildAdvancedWhereClause, buildSelectQuery, buildWhereClause } from '#core/database/query';
+import { op } from '#core/database/queryExpression';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { buildAdvancedWhereClause, buildWhereClause } from '#core/database/queryWhere';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 

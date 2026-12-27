@@ -16,7 +16,7 @@ test('a later batch of a chunked read seeks its index without sorting', async ()
 	await withIsolatedBoundDatabase(
 		'chunkseek',
 		{
-			definition: { default: 'test' },
+			definition: {},
 			observe: (statement) => statements.push(statement),
 		},
 		async (database) => {

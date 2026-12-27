@@ -1,7 +1,7 @@
 import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
 import { whileTablesEmptySql } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
-import { Schema } from '../database/schema';
+import { Schema } from '../database/schema/schema';
 
 interface AccountStateMigrationOptions {
 	sessions?: boolean;

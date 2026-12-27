@@ -272,13 +272,6 @@ test('a late seeder collision rolls back all new files and preserves application
 		]);
 	}));
 
-for (const gone of ['-c', '--controller', '--resource']) {
-	test(`make:model writes no controller for ${gone}`, () =>
-		workspace(async (_root, command) => {
-			await expect(command('Lead', gone)).rejects.toThrow('option');
-		}));
-}
-
 test('make:controller writes an empty class, or empty resource actions with --resource', () =>
 	workspace(async (root) => {
 		await makeControllerCommand('Report');

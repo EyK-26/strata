@@ -1,4 +1,4 @@
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 /** Compiled against source and packed declarations; not executed. */
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';

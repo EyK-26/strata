@@ -1,5 +1,4 @@
-import { Model } from '../database/model';
-import { inspectModelState } from '../database/modelAccess';
+import { inspectModelState, isModel } from '../database/modelAccess';
 import { PreconditionFailedError } from '../errors/http';
 
 import { addVary } from './vary';
@@ -41,7 +40,7 @@ function modelEtagValue(_key: string, value: unknown): unknown {
 
 /** A strong tag for a stable, row-only representation. */
 function etagFromModel(model: unknown): string {
-	const row = model instanceof Model ? inspectModelState(model).attributes : model;
+	const row = isModel(model) ? inspectModelState(model).attributes : model;
 
 	return entityTagDigest(JSON.stringify(row, modelEtagValue));
 }

@@ -312,7 +312,6 @@ describe('the catalogue of the framework', () => {
 test('every message a failed database operation answers with is in the catalogue', () => {
 	const codes: Record<PersistenceErrorCode, true> = {
 		DATABASE_CONFIG_INVALID: true,
-		DATABASE_CONNECTION_UNKNOWN: true,
 		DATABASE_TRANSACTION_SCOPE: true,
 		DATABASE_TRANSACTION_FINISHED: true,
 		DATABASE_TRANSACTION_ROLLBACK_ONLY: true,

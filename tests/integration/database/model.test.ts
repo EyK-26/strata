@@ -1,13 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { RecordNotFoundError } from '#core/database/errors';
-import {
-	defineModel,
-	field,
-	filterMassAssignable,
-	hydrateValue,
-	type Model,
-} from '#core/database/model';
+import type { Model } from '#core/database/model';
+import { filterMassAssignable, hydrateValue } from '#core/database/modelAttributes';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
@@ -84,8 +80,7 @@ async function withArticles(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [ArticleEntity, ArchivableArticle],
 			},

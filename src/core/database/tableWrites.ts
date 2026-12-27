@@ -1,20 +1,21 @@
 import type { TableBinding } from './definitions.ts';
 import { RecordNotFoundError, withDatabaseErrorHandling } from './errors';
 import { getBindingPorts } from './ormInternal';
+import { assertDeclaredColumns } from './queryClauses.ts';
+import { assertWriteData } from './queryExpression.ts';
+import { resolveSoftDeleteColumn } from './queryWhere.ts';
 import {
 	buildConditionalWriteQuery,
 	buildDeleteByIdQuery,
 	buildIncrementQuery,
+	buildInsertManyQueries,
 	buildInsertQuery,
 	buildRestoreByIdQuery,
 	buildSoftDeleteByIdQuery,
 	buildUpdateQuery,
 	buildUpsertQuery,
-	resolveSoftDeleteColumn,
-} from './query.ts';
-import { assertDeclaredColumns } from './queryClauses.ts';
-import { assertWriteData } from './queryExpression.ts';
-import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
+	insertedRowCount,
+} from './queryWrite.ts';
 import { type ErrorFactory, openStored, sealWrite } from './tablePorts.ts';
 import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 

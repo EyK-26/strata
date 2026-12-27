@@ -12,7 +12,7 @@ import {
 import { assertAccountSchemaMatches } from '../../../src/bootstrap/auth/accountSchemaCheck';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import type { Migration } from '../../../src/core/database/migrations/types';
-import { modelColumns } from '../../../src/core/database/model';
+import { modelColumns } from '../../../src/core/database/modelAuthoring';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 

@@ -374,7 +374,7 @@ test('make:model emits an executable class usable through session registration a
 				join(repoRoot, 'packages/strata-framework/src/model.ts'),
 			),
 		);
-		const { defineModel, field } = await import('../../../src/core/database/model');
+		const { defineModel, field } = await import('../../../src/core/database/modelAuthoring');
 
 		class ContactContract extends defineModel({
 			table: 'contacts',
@@ -393,8 +393,7 @@ test('make:model emits an executable class usable through session registration a
 				withBoundDatabase(
 					{
 						definition: {
-							default: 'main',
-							connections: { main: isolatedConnection(database) },
+							main: isolatedConnection(database),
 							models: [Contact],
 						},
 					},

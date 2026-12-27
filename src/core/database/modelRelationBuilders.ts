@@ -1,11 +1,11 @@
 import { foreignKeyFromTable, pivotTableName } from './inflection.ts';
-import { Model } from './model.ts';
-import { getModelBinding } from './modelAccess.ts';
+import type { Model } from './model.ts';
+import { getModelBinding, isModelSubclass } from './modelAccess.ts';
 import type { AnyModelClass } from './modelAuthoring';
 import { modelStatics, morphClassOf, resolveRelated } from './modelFacade.ts';
 import type { RelatedRef } from './modelRelationTypes';
 import { getBindingPorts } from './ormInternal';
-import { resolveSoftDeleteColumn } from './query.ts';
+import { resolveSoftDeleteColumn } from './queryWhere.ts';
 import { BelongsToRelationQuery } from './relations/belongsTo.ts';
 import { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
 import { HasManyRelationQuery } from './relations/hasMany.ts';
@@ -250,7 +250,7 @@ function buildMorphOne<
 function isMorphThunk(
 	related: AnyModelClass | (() => AnyModelClass),
 ): related is () => AnyModelClass {
-	return !(related.prototype instanceof Model);
+	return !isModelSubclass(related);
 }
 
 function buildMorphTo<TEntity extends object, PrimaryKey extends keyof TEntity & string>(

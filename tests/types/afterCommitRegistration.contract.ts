@@ -1,6 +1,6 @@
 /** Compiled against source and packed package exports; not executed. */
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
 

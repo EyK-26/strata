@@ -1,12 +1,8 @@
 /** Compiled against source and packed declarations; never executed. */
-import {
-	DB,
-	defineModel,
-	field,
-	type ModelAttributes,
-	type ModelQueryResult,
-	op,
-} from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { ModelAttributes, ModelQueryResult } from '#core/database/modelQuery';
+import { op } from '#core/database/queryExpression';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 

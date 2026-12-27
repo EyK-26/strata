@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 
 import {
 	databaseNamedInUrl,

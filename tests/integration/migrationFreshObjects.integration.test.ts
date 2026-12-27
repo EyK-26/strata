@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createBunSqlPool } from '../../src/core/database/bunSql';
 import { freshDatabase, runPendingMigrations } from '../../src/core/database/migrations/runner';
+import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import { type IsolatedPostgres, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 const environment = { APP_ENV: 'test' };

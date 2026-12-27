@@ -104,8 +104,7 @@ function application(url: string, postCommitTimeoutMs?: number) {
 		providers: [],
 		...(postCommitTimeoutMs === undefined ? {} : { postCommitTimeoutMs }),
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: { url, max: 1 } },
+			main: { url, max: 1 },
 		}),
 	});
 }

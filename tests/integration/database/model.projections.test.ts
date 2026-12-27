@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -51,8 +52,6 @@ async function fixture(
 		'b1_projections',
 		{
 			definition: {
-				default: 'main',
-
 				models: [ProductEntity, FeaturedEntity],
 			},
 			observe: (statement) => {

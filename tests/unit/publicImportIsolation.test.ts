@@ -65,7 +65,7 @@ test('cold public imports share only context carriers globally and keep event bu
  assert.deepEqual(shared(),[]);
  process.env.SHUTDOWN_TIMEOUT_MS='invalid-but-no-owner-constructed';
  const core=await import('#core/database/bindings');const events=await import('#core/events/index');
- const runtime=await import('#core/runtime/application');const native=await import('#core/database/bunSql');
+ const runtime=await import('#core/runtime/application');const native=await import('#core/database/postgresNative');
  // Only per-execution context carriers are shared between bundle copies; no owner is global.
  const carriers=shared();for(const symbol of carriers)assert.ok(globalThis[symbol] instanceof AsyncLocalStorage,Symbol.keyFor(symbol));
  const bindings=await import('#core/events/index');assert.equal(bindings.EventBus,events.EventBus);

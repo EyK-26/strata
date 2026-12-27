@@ -83,7 +83,6 @@ async function withOutboxes<T>(
 	configuration: {
 		connection?: DatabaseConnectionOptions;
 		operations?: DatabaseConnectionOptions;
-		additionalConnections?: Readonly<Record<string, DatabaseConnectionOptions>>;
 		tenancy?: 'none' | 'rls';
 		migrate?: boolean;
 		models?: DatabaseDefinition['models'];
@@ -123,7 +122,7 @@ async function withOutboxes<T>(
 		const policy = new AsyncLocalStorage<string>();
 
 		const selectedInvoke =
-			(selection: string | ServiceToken<DatabaseSession>): PersistenceInvocation =>
+			(selection?: ServiceToken<DatabaseSession>): PersistenceInvocation =>
 			async (envelope, callback, executionOptions) => {
 				await faults.beforeInvoke?.(envelope);
 				const actorPolicy =
@@ -134,7 +133,7 @@ async function withOutboxes<T>(
 				);
 			};
 
-		const invoke = selectedInvoke('main');
+		const invoke = selectedInvoke();
 
 		const invokeOperations = selectedInvoke(operationsSession);
 
@@ -153,13 +152,8 @@ async function withOutboxes<T>(
 		const prepared = configuration.prepare?.(bindings);
 
 		const database = createDatabaseBindings({
-			default: 'main',
-			connections: {
-				main: connection,
-				...configuration.additionalConnections,
-				...(operations ? { operations } : {}),
-			},
-			...(operations ? { isolated: { connection: 'operations', token: operationsSession } } : {}),
+			main: connection,
+			...(operations ? { operations: { connection: operations, token: operationsSession } } : {}),
 			preparation: bindings.map((binding) => binding.token),
 			models: [...(configuration.models ?? []), ...(prepared?.models ?? [])],
 			...(prepared?.modelEffects ? { modelEffects: prepared.modelEffects } : {}),

@@ -9,7 +9,7 @@ import {
 	whileTablesEmptySql,
 } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

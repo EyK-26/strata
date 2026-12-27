@@ -20,8 +20,7 @@ export async function withPolicyPersistence<T>(
 	} = {},
 ): Promise<T> {
 	const declarations = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const pool = declarations.find((entry) => entry.kind === 'resource');
@@ -57,7 +56,7 @@ export async function withPolicyPersistence<T>(
 
 	try {
 		await application.start();
-		value = await createPersistenceInvocation(application, 'main')(
+		value = await createPersistenceInvocation(application)(
 			options.envelope ?? {
 				kind: 'command',
 				actor: { kind: 'system', policy: 'policy-unit-fixture' },

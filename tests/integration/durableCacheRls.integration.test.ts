@@ -12,7 +12,7 @@ import {
 	modelEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

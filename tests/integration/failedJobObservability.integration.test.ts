@@ -8,8 +8,8 @@ import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservation,
 } from '#core/database/ownedReadOnlyObservation';
-import { buildSelectQuery } from '#core/database/query';
-import { Schema } from '#core/database/schema/index';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { Schema } from '#core/database/schema/schema';
 import type { DatabaseSession } from '#core/database/session';
 import { createOutboxMetricsCollector } from '#core/events/outbox/index';
 import { createFailedJobMetricsCollector, renderFailedJobMetrics } from '#core/queue/queueMetrics';
@@ -90,14 +90,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		const configured = { url: workerUrl, max: 2 };
 
 		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: {
-				test: configured,
-				operations: { url: operations.url, max: 2 },
-			},
-			isolated: { connection: 'operations', token: operationsSession },
+			main: configured,
+			operations: { connection: { url: operations.url, max: 2 }, token: operationsSession },
 		});
-		observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test');
+		observeReadOnly = createOwnedReadOnlyObservation(native.application);
 	});
 	afterAll(async () => {
 		await native?.close();
@@ -568,7 +564,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await admin.unsafe(
 			"INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES ('private','private-1','{}','private')",
 		);
-		const child = `import{createApplication}from '#core/runtime/application';import{createDatabaseBindings}from '#core/database/bindings';import{createOwnedReadOnlyObservation}from '#core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '#core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:configured}})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app,'main');const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
+		const child = `import{createApplication}from '#core/runtime/application';import{createDatabaseBindings}from '#core/database/bindings';import{createOwnedReadOnlyObservation}from '#core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '#core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({main:configured})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app);const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
 
 		const snapshots = await Promise.all(
 			Array.from({ length: 3 }, async () => {
@@ -611,9 +607,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await admin.unsafe(
 			"INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
 		);
-		const platform = createOwnedReadOnlyObservation(native.application, 'operations', {
-			session: operationsSession,
-		});
+		const platform = createOwnedReadOnlyObservation(native.application, operationsSession);
 
 		const collector = createOutboxMetricsCollector({ observeReadOnly: platform });
 
@@ -627,7 +621,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 			expect(hidden[0]?.n).toBe(0);
 			await native.run(async (database) => {
-				expect(() => database.connection('operations')).toThrow();
 				await database.transaction(async (selected) => {
 					await selected.execute({
 						text: "SELECT set_config('app.bypass_rls','true',true)",

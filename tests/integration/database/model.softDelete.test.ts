@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { BoundModel } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -50,8 +50,7 @@ async function fixture(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [SoftArticleModelForTest],
 			},

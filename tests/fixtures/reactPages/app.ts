@@ -1,4 +1,4 @@
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 /** A small application for the pages in `resources/js`, over PostgreSQL with row-level security. */
 import { ValidationError } from '#core/errors/http';
 import { WebFormRequest } from '#core/http/webFormRequest';

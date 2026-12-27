@@ -879,13 +879,12 @@ test('password reset work is bounded and application shutdown drains accepted ta
 	const application = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 		}),
 	});
 
 	await application.start();
-	const invoke = createPersistenceInvocation(application, 'main');
+	const invoke = createPersistenceInvocation(application);
 
 	const logs: unknown[] = [];
 
@@ -1055,15 +1054,14 @@ test("account-specific reset work never starts in the caller's microtask continu
 	const application = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 		}),
 	});
 
 	await application.start();
 
 	try {
-		const dispatch = createAccountMailDispatcher(createPersistenceInvocation(application, 'main'), {
+		const dispatch = createAccountMailDispatcher(createPersistenceInvocation(application), {
 			error() {},
 			warn() {},
 		});

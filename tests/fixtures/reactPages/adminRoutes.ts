@@ -1,5 +1,5 @@
 /** A resource, for the form types of its actions; nothing serves it. */
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { WebFormRequest } from '#core/http/webFormRequest';
 import { rule } from '#core/validation/rules';
 

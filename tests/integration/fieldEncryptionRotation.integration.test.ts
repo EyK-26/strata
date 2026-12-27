@@ -13,7 +13,7 @@ import {
 	webhookPurpose,
 } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, encrypted, field } from '#core/database/model';
+import { defineModel, encrypted, field } from '#core/database/modelAuthoring';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -109,9 +109,8 @@ async function withDatabase(
 			const app = createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'main',
 					models,
-					connections: { main: { ...isolatedConnection(database), url } },
+					main: { ...isolatedConnection(database), url },
 					fieldKeys: () => resolveFieldEncryptionKeyring(environment('new'))?.keyring,
 				}),
 			});

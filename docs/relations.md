@@ -87,13 +87,30 @@ Omitted keys follow the table and primary-key names. For two models that import 
 | Call                                                                                      | Result                                                                                                                                     |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `await product.reviews()`                                                                 | Loads now.                                                                                                                                 |
-| `await product.reviews().get()` or `.load()`                                              | Same, and allowed when lazy loading is forbidden.                                                                                          |
+| `await product.reviews().get()`                                                           | Same, and allowed when lazy loading is forbidden.                                                                                          |
 | `Product.query().with("reviews", "reviews.author")`                                       | Loads for all rows in few queries.                                                                                                         |
 | `product.loaded<Review[]>("reviews")`                                                     | Reads what `with` loaded.                                                                                                                  |
 | `product.loadMissing("reviews")`                                                          | Loads what is not loaded.                                                                                                                  |
 | `withCount("reviews")`, `withSum("reviews", "rating")`, `withAvg(...)`, `withExists(...)` | Adds `reviews_count`, `reviews_sum_rating`, `reviews_avg_rating`, `reviews_exists`. A last argument renames. Averages are decimal strings. |
 
 Every way of loading gives models of the related class, so their `$hidden` and `$casts` apply. `toJSON` includes loaded relations; `toObject` holds the columns only.
+
+## Query a relation
+
+`product.reviews()` returns a new query each call. Every kind has `where` (a plain object of conditions), `orderBy`, `limit`, `get`, `first`, `count`, `exists`, `pluck`, `value`, `paginate` and `query()`. `product.reviews().query()` is the model's own [query](queries.md), held to this product: it has the query methods (`whereIn`, `orWhere`, `with`, `keysetPaginate`), and `orWhere` does not reach other products. Its `update` and `delete` write only this product's rows and need no further `where`. On a `belongsToMany` they write the related records, not the links.
+
+Some refuse. `hasManyThrough` joins the through model: no `keysetPaginate`, `update` or `delete`. `hasOne`, `morphOne` and a relation with `limit` are limited queries: the same three refuse. After `orderBy`, `update` and `delete` refuse.
+
+| Kind             | Gives       | Writes and other methods                                                                                |
+| ---------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
+| `hasMany`        | many        | `create`, `createMany`, `save`                                                                          |
+| `hasOne`         | one or null | `create`, `save`, `latestOfMany`, `oldestOfMany`                                                        |
+| `morphMany`      | many        | `create`, `save`                                                                                        |
+| `morphOne`       | one or null | `create`, `save`                                                                                        |
+| `belongsTo`      | one or null | `associate`, `dissociate`                                                                               |
+| `belongsToMany`  | many        | `create`, `attach`, `detach`, `toggle`, `sync`, `syncWithoutDetaching`, `withPivotValues`               |
+| `hasManyThrough` | many        | none                                                                                                    |
+| `morphTo`        | one or null | none. `where` applies to whichever model the row names; `query()` throws when it names none of the map. |
 
 ## Filter by a relation
 

@@ -1,26 +1,17 @@
-import { getBindingPorts } from '../ormInternal';
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
-import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { qualifyColumn, quoteIdentifier } from '../querySql.ts';
 import type { HasManyThroughRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
-import type { QueryOptions, QueryWhere } from '../types.ts';
 
+import { Relation, type RelationModelQuery } from './relation.ts';
 import {
 	asWhere,
 	type ExistsClause,
-	pluckFromQuery,
 	relatedConditions,
 	type RelatedModelClass,
 	relatedOptions,
-	relatedRead,
 	type RelatedRecord,
-	relationBinding,
-	relationFilter,
 	type RelationHost,
 	type RelationKind,
-	runtimeColumn,
-	snapshotHost,
-	thenGet,
 } from './shared.ts';
 
 class HasManyThroughRelationQuery<
@@ -28,79 +19,26 @@ class HasManyThroughRelationQuery<
 	ParentKey extends keyof TParent & string,
 	TFar extends object,
 	FarKey extends keyof TFar & string,
+> extends Relation<
+	TParent,
+	ParentKey,
+	TFar,
+	FarKey,
+	HasManyThroughRelation<TParent, TFar, ParentKey, string, string, keyof TFar & string>,
+	RelatedRecord[]
 > {
 	readonly kind: RelationKind = 'hasManyThrough';
-	private extraWhere: QueryWhere<TFar>[] = [];
-	private extraOptions: Omit<QueryOptions<TFar>, 'where'> = {};
 
 	constructor(
-		private readonly parent: RelationHost<TParent, ParentKey>,
+		parent: RelationHost<TParent, ParentKey>,
 		private readonly related: RelatedModelClass<TFar, FarKey>,
-		readonly relation: HasManyThroughRelation<
-			TParent,
-			TFar,
-			ParentKey,
-			string,
-			string,
-			keyof TFar & string
-		>,
-	) {}
-
-	snapshot(): HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey> {
-		const copy = new HasManyThroughRelationQuery(
-			snapshotHost(this.parent),
-			this.related,
-			snapshotQueryPlan(this.relation),
-		);
-
-		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
-		copy.extraOptions = snapshotQueryPlan(this.extraOptions);
-
-		return copy;
+		relation: HasManyThroughRelation<TParent, TFar, ParentKey, string, string, keyof TFar & string>,
+	) {
+		super(parent, relation);
 	}
 
-	private terminal<V, A>(
-		work: (
-			plan: HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey>,
-			input: A,
-		) => Promise<V>,
-		input: A,
-	): Promise<V> {
-		const binding = relationBinding(this.parent);
-
-		let plan: HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey>;
-
-		let captured: A;
-
-		try {
-			getBindingPorts(binding).assertActive();
-			plan = this.snapshot();
-			captured = snapshotQueryPlan(input);
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return binding.run(() => work(plan, captured));
-	}
-
-	where(where: QueryWhere<TFar>): this {
-		this.extraWhere.push(relationFilter(where));
-
-		return this;
-	}
-
-	orderBy(orderBy: QueryOptions<TFar>['orderBy']): this {
-		this.extraOptions = { ...this.extraOptions, orderBy };
-
-		return this;
-	}
-
-	limit(limit: number): this {
-		this.extraOptions = { ...this.extraOptions, limit };
-
-		return this;
+	protected model(): RelatedModelClass<TFar, FarKey> {
+		return this.related;
 	}
 
 	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
@@ -108,24 +46,19 @@ class HasManyThroughRelationQuery<
 			alias,
 			this.relation,
 			new TableQuery(this.related.binding),
-			relatedOptions(this.related, this.extraWhere, this.extraOptions),
+			relatedOptions(this.related, this.filters, this.options),
 		);
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
-		const value = row[alias] ?? [];
-
-		// The eager loader stores the related rows it loaded under the alias.
-		const rows: readonly object[] = Array.isArray(value) ? value : [];
-
-		return rows.map((item) => this.related.newFromTrustedRecord(item));
+		return this.models(row, alias);
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
 		const extra = relatedConditions(
 			this.related,
-			this.extraWhere,
-			this.extraOptions,
+			this.filters,
+			this.options,
 			[],
 			[parentTable, this.relation.throughTable],
 		);
@@ -140,79 +73,30 @@ class HasManyThroughRelationQuery<
 	}
 
 	get(): Promise<RelatedRecord[]> {
-		return this.terminal(async (plan, _input) => {
-			const rows = (await plan.scopedQuery()?.get()) ?? [];
-
-			return rows.map((row) => plan.related.newFromRecord(row));
-		}, {});
+		return this.all();
 	}
 
-	first(): Promise<RelatedRecord | null> {
-		return this.terminal(async (plan, _input) => {
-			const row = await plan.scopedQuery()?.first();
-
-			return row ? plan.related.newFromRecord(row) : null;
-		}, {});
-	}
-
-	count(): Promise<number> {
-		return this.terminal(async (plan, _input) => {
-			return plan.scopedQuery()?.count() ?? 0;
-		}, {});
-	}
-
-	async pluck(column: string): Promise<unknown[]>;
-	async pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
-	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
-		return this.terminal(
-			async (plan, _input) => {
-				return pluckFromQuery(plan.scopedQuery(), _input.column, _input.keyBy);
-			},
-			{ column, keyBy },
-		);
-	}
-
-	value(column: string): Promise<unknown> {
-		return this.terminal(
-			async (plan, _input) => {
-				return plan.scopedQuery()?.value(runtimeColumn<TFar>(_input.column)) ?? null;
-			},
-			{ column },
-		);
-	}
-
-	private scopedQuery(): TableQuery<TFar, FarKey> | null {
+	protected constrain(query: RelationModelQuery<TFar, FarKey>): boolean {
 		const key = this.parent.get(this.relation.localKey);
 
 		if (key === undefined || key === null) {
-			return null;
+			return false;
 		}
 
 		const { throughTable, throughDeletedAt, firstKey, secondLocalKey, secondKey } = this.relation;
 
-		const query = relatedRead(
-			this.related,
-			relationBinding(this.parent),
-			asWhere<TFar>({
+		query.whereDynamic(
+			asWhere<object>({
 				[`${throughTable}.${firstKey}`]: key,
 				...(throughDeletedAt ? { [`${throughTable}.${throughDeletedAt}`]: null } : {}),
 			}),
-			this.extraWhere,
-			this.extraOptions,
 		);
-
-		return query.join(
+		query.join(
 			`${this.related.binding.table.name}.${secondKey}`,
 			`${throughTable}.${secondLocalKey}`,
 		);
-	}
 
-	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await department.applications()`).
-	then(
-		onfulfilled?: ((value: RelatedRecord[]) => unknown) | null,
-		onrejected?: ((reason: unknown) => unknown) | null,
-	): Promise<unknown> {
-		return thenGet(() => this.get(), onfulfilled, onrejected);
+		return true;
 	}
 }
 

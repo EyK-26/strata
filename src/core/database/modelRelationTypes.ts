@@ -1,6 +1,8 @@
+import type { Page } from '../pagination/index.ts';
+
 import type { Model } from './model';
 import type { AuthoredModelClass } from './modelAuthoring';
-import type { ModelAttributes } from './modelQuery';
+import type { ModelAttributes, ModelQuery } from './modelQuery';
 import type { AnyRelationQuery, RelatedRecord } from './relations/shared';
 import type { ModelWhere, ModelWriteValues } from './types';
 
@@ -39,7 +41,7 @@ type RelationQueryShape = { get(): Promise<RelatedRecord | RelatedRecord[] | nul
 type BuilderMethod =
 	'where' | 'orderBy' | 'limit' | 'withPivotValues' | 'latestOfMany' | 'oldestOfMany' | 'snapshot';
 
-type ModelMethod = 'get' | 'first' | 'create' | 'createMany' | 'save';
+type ModelMethod = 'get' | 'first' | 'create' | 'createMany' | 'save' | 'paginate' | 'query';
 
 /** Class-reference relations retain the subclass through terminals and builder chaining. */
 type ModelRelation<Q extends RelationQueryShape, M extends object> = Omit<
@@ -48,17 +50,21 @@ type ModelRelation<Q extends RelationQueryShape, M extends object> = Omit<
 > & {
 	[P in keyof Q as P extends BuilderMethod | ModelMethod ? P : never]: P extends 'where'
 		? (where: ModelWhere<ModelAttributes<M>>) => ModelRelation<Q, M>
-		: P extends 'create'
-			? (values?: ModelWriteValues<ModelAttributes<M>>) => Promise<M>
-			: P extends 'createMany'
-				? (values: readonly ModelWriteValues<ModelAttributes<M>>[]) => Promise<M[]>
-				: P extends 'save'
-					? (model: M | ModelWriteValues<ModelAttributes<M>>) => Promise<M>
-					: Q[P] extends (...args: infer A) => infer R
-						? P extends BuilderMethod
-							? (...args: A) => ModelRelation<Q, M>
-							: (...args: A) => Promise<RelationValue<Awaited<R>, M>>
-						: never;
+		: P extends 'query'
+			? () => ModelQuery<M>
+			: P extends 'paginate'
+				? (options: { page: number; perPage: number }) => Promise<Page<M>>
+				: P extends 'create'
+					? (values?: ModelWriteValues<ModelAttributes<M>>) => Promise<M>
+					: P extends 'createMany'
+						? (values: readonly ModelWriteValues<ModelAttributes<M>>[]) => Promise<M[]>
+						: P extends 'save'
+							? (model: M | ModelWriteValues<ModelAttributes<M>>) => Promise<M>
+							: Q[P] extends (...args: infer A) => infer R
+								? P extends BuilderMethod
+									? (...args: A) => ModelRelation<Q, M>
+									: (...args: A) => Promise<RelationValue<Awaited<R>, M>>
+								: never;
 } & PromiseLike<RelationValue<Awaited<ReturnType<Q['get']>>, M>>;
 
 /** A related model by class, or lazily by a function that returns the class. */

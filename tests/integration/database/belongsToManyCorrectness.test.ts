@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -30,8 +31,6 @@ function fixture(work: (database: DatabaseSession, trace: Statement[]) => Promis
 		'btm_correctness',
 		{
 			definition: {
-				default: 'main',
-
 				models: [Tag, Owner],
 			},
 			observe: (statement) => trace.push(statement),

@@ -29,7 +29,6 @@ class QueryInputError extends TypeError {
 /** Neutral persistence failures. Transport adapters choose response status and shape. */
 const PERSISTENCE_MESSAGES = {
 	DATABASE_CONFIG_INVALID: 'Database configuration is invalid.',
-	DATABASE_CONNECTION_UNKNOWN: 'Database connection is not configured.',
 	DATABASE_TRANSACTION_SCOPE: 'Database transaction scope is not active.',
 	DATABASE_TRANSACTION_FINISHED: 'Cannot defer work after the transaction callback has finished.',
 	DATABASE_TRANSACTION_ROLLBACK_ONLY: 'Transaction rolled back after a failed database operation.',

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { createAccountStateMigration } from '#core/auth/accountStateMigration';
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { Schema, type SchemaBuilder } from '#core/database/schema/index';
+import { Schema, type SchemaBuilder } from '#core/database/schema/schema';
 
 import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 import { createSchemaBuilder } from '../../helpers/schemaBuilder';

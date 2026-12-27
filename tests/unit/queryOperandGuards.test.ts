@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { QueryInputError } from '#core/database/errors';
-import { escapeLike, op } from '#core/database/model';
+import { escapeLike, op } from '#core/database/queryExpression';
 
 import { seekAfter } from '../../src/core/database/keyset';
 import { buildOrderByClause } from '../../src/core/database/queryClauses';

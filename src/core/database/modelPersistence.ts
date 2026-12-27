@@ -16,12 +16,13 @@ import {
 	type ModelCasts,
 	snapshotAttributes,
 } from './modelAttributes.ts';
-import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
+import { type ModelMapper, recordMapper } from './modelMapper.ts';
 import { runObservers } from './modelObservers.ts';
-import { getBindingPorts, JsonScalarParameter, type Session } from './ormInternal';
-import { resolveSoftDeleteColumn } from './query.ts';
+import { getBindingPorts, type Session } from './ormInternal';
 import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
+import { JsonScalarParameter } from './querySql.ts';
+import { resolveSoftDeleteColumn } from './queryWhere.ts';
 import { keyWhere } from './tablePorts.ts';
 import {
 	createRow,
@@ -71,7 +72,7 @@ async function withLockedModel<R extends object, K extends keyof R & string, V>(
 	conflict: () => Error,
 ): Promise<V> {
 	followModel(entity);
-	const facade = modelFacade(entity);
+	const facade = recordMapper(entity);
 
 	const { session, table } = facade.binding;
 
@@ -91,7 +92,7 @@ async function withLockedModel<R extends object, K extends keyof R & string, V>(
 	const snapshot = modelColumns(table.columns, original);
 
 	const lock = async (tx: ModelTransaction, model: Model<R, K>) => {
-		const lockedFacade = modelFacade(model);
+		const lockedFacade = recordMapper(model);
 
 		const query = lockedFacade
 			.tableQuery()
@@ -131,7 +132,7 @@ function isLockedModel<T extends object, K extends keyof T & string>(
 	resolved: Model<T, K>,
 	latest: T,
 ): boolean {
-	const expected = modelFacade(locked).binding;
+	const expected = recordMapper(locked).binding;
 
 	const { primaryKey, columns } = expected.table;
 
@@ -140,7 +141,7 @@ function isLockedModel<T extends object, K extends keyof T & string>(
 	const stored = modelColumns(columns, latest);
 
 	return (
-		modelFacade(resolved).binding === expected &&
+		recordMapper(resolved).binding === expected &&
 		current.exists &&
 		Object.is(inspectModelState(locked).original[primaryKey], current.original[primaryKey]) &&
 		columns.every(
@@ -168,7 +169,7 @@ async function saveModel<
 	ports.assertMutation(port.exists() ? 'updated' : 'created');
 	const observed = ports.observers.length > 0;
 
-	const ModelClass = modelFacade(entity);
+	const ModelClass = recordMapper(entity);
 
 	const timestamps = ModelClass.$timestamps ?? true;
 
@@ -332,7 +333,7 @@ async function restoreModel<
 
 /** Facade-level create: mass assignment, casts, timestamps and observers around one insert. */
 function createOwnedModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-	facade: BoundModelFacade<R, K, M>,
+	facade: ModelMapper<R, K, M>,
 	values: Partial<R>,
 	forced: Partial<R>,
 	recoverable = false,
@@ -410,7 +411,7 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 
 /** Set-based inserts retain model casts and timestamps, without constructing observed models. */
 function insertOwnedModels<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-	facade: BoundModelFacade<R, K, M>,
+	facade: ModelMapper<R, K, M>,
 	values: readonly Partial<R>[],
 ): Promise<number> {
 	getBindingPorts(facade.binding).assertActive();
@@ -444,7 +445,7 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 }
 
 async function prepareModelUpdate<R extends object, K extends keyof R & string>(
-	facade: BoundModelFacade<R, K, Model<R, K>>,
+	facade: ModelMapper<R, K, Model<R, K>>,
 	values: object,
 ): Promise<UpdateValues<R, K>> {
 	getBindingPorts(facade.binding).assertMutation('updated', 'bulk');
@@ -469,7 +470,7 @@ function replicateModel<TEntity extends object, PrimaryKey extends keyof TEntity
 	hidden: ReadonlySet<string>,
 	except: readonly string[],
 ) {
-	const facade = modelFacade(entity);
+	const facade = recordMapper(entity);
 
 	const table = facade.binding.table;
 
@@ -518,7 +519,7 @@ async function refreshModel<R extends object, K extends keyof R & string, Self e
 ): Promise<Self> {
 	const id = persistedModelKey(port);
 
-	const facade = modelFacade(entity);
+	const facade = recordMapper(entity);
 
 	const record = await facade
 		.tableQuery()
@@ -545,7 +546,7 @@ async function incrementModel<
 >(entity: Self, port: ModelPort<R, K>, column: keyof R & string, amount: number): Promise<Self> {
 	const id = persistedModelKey(port);
 
-	const facade = modelFacade(entity);
+	const facade = recordMapper(entity);
 
 	const ports = getBindingPorts(port.binding);
 

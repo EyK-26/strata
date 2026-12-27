@@ -9,12 +9,12 @@ import {
 import type { TableBinding } from './definitions.ts';
 import { orderedColumns } from './encryptedColumns.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
-import { getBindingPorts, ormTerminalRun } from './ormInternal';
+import { getBindingPorts } from './ormInternal';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
-import { parseQualifiedColumn } from './query.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { membership, op } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
+import { parseQualifiedColumn } from './querySql.ts';
 import { assertWhereObject } from './queryWhere.ts';
 import { assertRestrictedWrite } from './queryWrite.ts';
 import { relationPlan } from './relationPlan.ts';
@@ -190,8 +190,16 @@ let snapshotTableQuery: <R extends object, K extends keyof R & string>(
 	query: TableQuery<R, K>,
 ) => TableQuery<R, K>;
 
+/** Marks a private copy whose caller already runs inside the binding's operation. */
+let admitTerminals: <R extends object, K extends keyof R & string>(query: TableQuery<R, K>) => void;
+
 class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
+	#admitted = false;
+
 	static {
+		admitTerminals = (query) => {
+			query.#admitted = true;
+		};
 		getTableBinding = (query) => query.#binding;
 		prepareRelation = (query, options) => snapshotTableQuery(query).relationOptions(options);
 		snapshotTableQuery = <R extends object, K extends keyof R & string>(
@@ -206,6 +214,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	private readonly eagerLoads: EagerLoad<TEntity, PrimaryKey>[] = [];
 	private readonly whereNodes: WhereNode<TEntity>[] = [];
 	private readonly protectedWhere: WhereNode<TEntity>[] = [];
+	/** The protected predicates name the rows themselves, so a conditional write needs no other. */
+	#protectedNamesRows = false;
 
 	private queryOptions: Omit<QueryOptions<TEntity>, 'where' | 'whereNodes'> = {};
 	readonly #binding: TableBinding<TEntity, PrimaryKey>;
@@ -299,6 +309,16 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.whereNodes.length = 0;
 
 		return this;
+	}
+
+	/**
+	 * protectWhere() for predicates that choose the rows rather than only bound them, such as a
+	 * relation's owner key: update() and delete() accept them as their explicit predicate.
+	 */
+	protectRowPredicate(): this {
+		this.#protectedNamesRows = true;
+
+		return this.protectWhere();
 	}
 
 	orWhere(input: TableWhere<TEntity> | ((builder: WhereBuilder<TEntity>) => void)): this;
@@ -772,7 +792,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			throw new Error('Conditional writes do not support eager loading.');
 		}
 
-		if (this.protectedWhere.length) {
+		if (this.protectedWhere.length && !this.#protectedNamesRows) {
 			assertRestrictedWrite(this.#binding.table.name, this.whereClause ?? {}, this.whereNodes);
 		}
 	}
@@ -1197,6 +1217,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 
 		plan.whereNodes.push(...snapshotQueryPlan(this.whereNodes));
 		plan.protectedWhere.push(...snapshotQueryPlan(this.protectedWhere));
+		plan.#protectedNamesRows = this.#protectedNamesRows;
 		// Each eager load snapshots its metadata and keeps its authorized binding.
 		for (const load of this.eagerLoads) {
 			plan.eagerLoads.push(load.snapshot());
@@ -1235,7 +1256,14 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	): Promise<V> {
 		const binding = this.#binding;
 
-		const run = ormTerminalRun(this, binding.run, getBindingPorts(binding).assertActive);
+		const run = this.#admitted
+			? <T>(work: () => T | Promise<T>): Promise<T> =>
+					Promise.resolve().then(() => {
+						getBindingPorts(binding).assertActive();
+
+						return work();
+					})
+			: binding.run;
 
 		let inputs: [...A];
 
@@ -1439,5 +1467,4 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	}
 }
 
-export { projectPluck, uniqueColumnSelect } from './pluck.ts';
-export { TableQuery, getTableBinding, snapshotTableQuery };
+export { TableQuery, admitTerminals, getTableBinding, snapshotTableQuery };

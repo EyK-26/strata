@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { Blueprint, compileBlueprint } from '#core/database/schema/index';
+import { Blueprint } from '#core/database/schema/blueprint';
+import { compileBlueprint } from '#core/database/schema/grammars/compileStatements';
 
 test('pgsql: UUID ALTER uniqueness retains its existing SQL', () => {
 	const table = new Blueprint('invoices', 'alter');

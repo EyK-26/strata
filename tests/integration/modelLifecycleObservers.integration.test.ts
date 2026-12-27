@@ -10,7 +10,8 @@ import {
 	type TransactionalModelListener,
 } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
-import { defineModel, field, type ModelAttributes } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
@@ -48,9 +49,6 @@ const AfterForce = createServiceToken<AfterCommitModelListener<{ id: number }>>(
 
 function observers(events: string[], owner: string): ModelObserver<Note> {
 	return {
-		retrieved: () => {
-			events.push(`retrieved:${owner}`);
-		},
 		saving: () => {
 			events.push(`saving:${owner}`);
 		},
@@ -146,7 +144,6 @@ async function usingModels(
 		'lifecycle_observers',
 		{
 			definition: {
-				default: 'main',
 				models: [Note],
 				modelEffects: [
 					modelObserverEffects(Note, First),

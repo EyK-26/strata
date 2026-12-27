@@ -219,7 +219,7 @@ test('an event listener receives the services registered for listeners', async (
 test('model listeners attach to model writes after commit', async () => {
 	const { defineModelListener } = await import('../../src/bootstrap/listeners');
 
-	const { defineModel, field } = await import('#core/database/model');
+	const { defineModel, field } = await import('#core/database/modelAuthoring');
 
 	const { withBoundDatabase } = await import('../helpers/boundTableHarness');
 
@@ -281,8 +281,7 @@ test('model listeners attach to model writes after commit', async () => {
 		await withBoundDatabase(
 			{
 				definition: {
-					default: 'main',
-					connections: { main: isolatedConnection(isolated) },
+					main: isolatedConnection(isolated),
 					models: [Contact, ExplicitContact],
 
 					modelEffects: listeners.flatMap((listener) => listener.modelEffects),

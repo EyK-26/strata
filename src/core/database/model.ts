@@ -3,13 +3,9 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BoundModel, ModelBinding, ModelState } from './definitions';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
 import {
-	applyCasts,
-	type CastType,
 	changedAttributes,
-	dehydrateValue,
 	filterMassAssignable,
 	hydrateDates,
-	hydrateValue,
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import type {
@@ -29,12 +25,6 @@ import {
 	restoreModel,
 	saveModel,
 } from './modelPersistence.ts';
-import {
-	type ModelAttributes,
-	type ModelProjection,
-	ModelQuery,
-	type ModelQueryResult,
-} from './modelQuery.ts';
 import {
 	buildBelongsTo,
 	buildBelongsToMany,
@@ -68,8 +58,7 @@ import {
 	preventLazyLoading,
 	withQueryMetrics,
 } from './queryDiagnostics';
-import { assertWriteData, escapeLike, op } from './queryExpression.ts';
-import type { QueryExpression } from './queryExpression.ts';
+import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { BelongsToRelationQuery } from './relations/belongsTo.ts';
 import type { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
@@ -82,7 +71,7 @@ import type { MorphToRelationQuery } from './relations/morphTo.ts';
 import type { DatabaseSession, TransactionOptions, TransactionSession } from './session';
 import type { TableDefinition } from './table';
 import { runTransactionAttempts } from './transactionAttempts.ts';
-import type { ModelWriteValues, QueryJsonValue } from './types.ts';
+import type { ModelWriteValues } from './types.ts';
 
 /*
  * Model owns instance state (private fields) and its mutation/snapshot discipline. Facade,
@@ -379,6 +368,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	static {
 		installModelAccess({
+			isModel: (value) => value instanceof Model,
+			prototype: () => Model.prototype,
+			isSubclass: (type) => type.prototype instanceof Model,
 			binding: (entity) => entity.#binding,
 			follow: (entity) => entity.#follow(),
 			relations: (entity) => entity.#loadedRelations,
@@ -1114,44 +1106,4 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 }
 
-export { modelEffects } from './definitions';
-export { getModelBinding, saveRelatedModel } from './modelAccess.ts';
-export type {
-	AnyModelClass,
-	AuthoredModelClass,
-	ClassModelInstance,
-	ClassModelKey,
-	ClassModelRow,
-	InferModelFields,
-	ModelClassOptions,
-	ModelColumn,
-	ModelField,
-	ModelFields,
-	ModelFieldType,
-} from './modelAuthoring';
-export {
-	defineAccountModel,
-	defineModel,
-	encrypted,
-	field,
-	isModelClass,
-	modelColumns,
-	modelFieldKind,
-	modelTable,
-} from './modelAuthoring';
-export { BoundModelFacade, createBoundModel, modelFacade, modelStatics } from './modelFacade.ts';
-export { runObservers } from './modelObservers.ts';
-export type { RelatedRef } from './modelRelationTypes';
-export { BelongsToRelationQuery } from './relations/belongsTo.ts';
-export { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
-export { HasManyRelationQuery } from './relations/hasMany.ts';
-export { HasManyThroughRelationQuery } from './relations/hasManyThrough.ts';
-export { HasOneRelationQuery } from './relations/hasOne.ts';
-export { MorphManyRelationQuery } from './relations/morphMany.ts';
-export { MorphOneRelationQuery } from './relations/morphOne.ts';
-export { MorphToRelationQuery } from './relations/morphTo.ts';
-export type { CastType, ModelAttributes, ModelProjection, ModelQueryResult };
-export { applyCasts, dehydrateValue, filterMassAssignable, hydrateValue, Model, ModelQuery };
-
-export type { QueryExpression, QueryJsonValue };
-export { escapeLike, op };
+export { Model };

@@ -576,37 +576,6 @@ describe('durable SQL outbox', () => {
 		});
 	});
 
-	test('a selection from another database pool cannot access the outbox or block its worker', async () => {
-		await withIsolatedPostgres(async (otherDatabase) => {
-			await withOutboxes(
-				[{ listeners: [listener(async () => {})] }],
-				async (fixture) => {
-					const [outbox] = fixture.outboxes;
-
-					if (!outbox) {
-						throw Error('Missing fixture coordinator');
-					}
-
-					const other = createPersistenceInvocation(fixture.application, 'other');
-
-					await other({ kind: 'command' }, ({ database }) =>
-						database.transaction(async (selected) => {
-							await expect(
-								outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
-							).rejects.toThrow('scope');
-							await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
-								'scope',
-							);
-							expect(await outbox.processNext()).toBe(false);
-						}),
-					);
-					expect(await fixture.delivery()).toEqual([]);
-				},
-				{ additionalConnections: { other: isolatedConnection(otherDatabase) } },
-			);
-		}, 'b2_outbox_other');
-	});
-
 	test('the outbox rejects expired selections and allows worker calls after the transaction ends', async () => {
 		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
 			const [outbox] = fixture.outboxes;
@@ -2167,9 +2136,8 @@ test('public selected publication rejects malformed immutable origin and option 
 
 		const owner = await createNativePersistenceApplication(
 			{
-				default: 'main',
 				preparation: [binding.token],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			},
 			() => {
 				statements++;
@@ -2177,7 +2145,7 @@ test('public selected publication rejects malformed immutable origin and option 
 			binding.services,
 		);
 
-		canonical = createPersistenceInvocation(owner.application, 'main');
+		canonical = createPersistenceInvocation(owner.application);
 		try {
 			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 
@@ -2389,15 +2357,14 @@ test('outbox binding captures each public option once and uses only the validate
 		expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
 		const owner = await createNativePersistenceApplication(
 			{
-				default: 'main',
 				preparation: [binding.token],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			},
 			undefined,
 			binding.services,
 		);
 
-		canonical = createPersistenceInvocation(owner.application, 'main');
+		canonical = createPersistenceInvocation(owner.application);
 		try {
 			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 
@@ -2484,9 +2451,8 @@ test('delegated original invocation protocol faults bound retries and preserve u
 
 		const owner = await createNativePersistenceApplication(
 			{
-				default: 'main',
 				preparation: [binding.token],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			},
 			() => {
 				statements++;
@@ -2494,7 +2460,7 @@ test('delegated original invocation protocol faults bound retries and preserve u
 			binding.services,
 		);
 
-		canonical = createPersistenceInvocation(owner.application, 'main');
+		canonical = createPersistenceInvocation(owner.application);
 		try {
 			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 

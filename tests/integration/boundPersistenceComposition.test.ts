@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
-import { DatabaseManager } from '../../src/core/database/manager';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import {
 	cleanupIsolatedPostgres,
@@ -34,8 +34,7 @@ test('a nested persistence invocation uses its own tenant cache authority', asyn
 	const app = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 		}),
 	});
 
@@ -45,7 +44,7 @@ test('a nested persistence invocation uses its own tenant cache authority', asyn
 
 	await app.start();
 	try {
-		const invoke = createPersistenceInvocation(app, 'main');
+		const invoke = createPersistenceInvocation(app);
 
 		await runWithTenant(tenant, async () => {
 			await cache.put('scope', 'tenant value');
@@ -70,8 +69,7 @@ test('a nested persistence invocation uses its own tenant cache authority', asyn
 
 test('persistence bindings reject malformed connection and preparation metadata before startup', () => {
 	const definition = {
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	} as const;
 
 	const hidden = Object.defineProperty({ ...definition }, 'preparation', { value: [] });
@@ -83,7 +81,7 @@ test('persistence bindings reject malformed connection and preparation metadata 
 		{ ...definition, [Symbol('foreign')]: true },
 		{
 			...definition,
-			connections: { main: { url: 'postgres://localhost/db', extra: true } },
+			main: { url: 'postgres://localhost/db', extra: true },
 		},
 		{ ...definition, preparation: {} },
 		{ ...definition, preparation: new Array(1) },
@@ -94,19 +92,9 @@ test('persistence bindings reject malformed connection and preparation metadata 
 	}
 });
 
-test('persistence invocation rejects a blank named connection before running the application', () => {
-	const app = createApplication({ providers: [] });
-
-	assert.throws(() => createPersistenceInvocation(app, '  '), /configured persistence connection/);
-});
-
-test('database manager requires its default connection to be configured', () => {
-	assert.throws(() => new DatabaseManager('main', [], { app: {}, connections: {} }), {
-		code: 'DATABASE_CONFIG_INVALID',
-	});
-});
-
 // This proves actual invocation selection; transport/worker/CLI witnesses remain separate.
+const selectedToken = createServiceToken<DatabaseSession>('composition.selected');
+
 test('BP7 configured invocation captures one application and selected pool across overlap', async () => {
 	// Each application owns two databases, so the unselected connection really lacks the table.
 	const databases = await createIsolatedPostgresDatabases(compositionDatabaseLabels);
@@ -115,10 +103,10 @@ test('BP7 configured invocation captures one application and selected pool acros
 		createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: {
-					main: isolatedConnection(present(databases[index * 2])),
-					selected: isolatedConnection(present(databases[index * 2 + 1])),
+				main: isolatedConnection(present(databases[index * 2])),
+				operations: {
+					connection: isolatedConnection(present(databases[index * 2 + 1])),
+					token: selectedToken,
 				},
 			}),
 		}),
@@ -132,7 +120,7 @@ test('BP7 configured invocation captures one application and selected pool acros
 		await Promise.all(apps.map((app) => app.start()));
 		const outcomes = await Promise.all(
 			apps.map((app, index) => {
-				const invoke = createPersistenceInvocation(app, 'selected');
+				const invoke = createPersistenceInvocation(app, selectedToken);
 
 				return invoke({ kind: 'command' }, async ({ database }) => {
 					saved[index] = database;
@@ -200,11 +188,8 @@ test('configured connections cannot alias one physical pool into two persistence
 	const database = await createIsolatedPostgres('b3_composition');
 
 	const declarations = createDatabaseBindings({
-		default: 'main',
-		connections: {
-			main: isolatedConnection(database),
-			other: UNOPENED_POSTGRES,
-		},
+		main: isolatedConnection(database),
+		operations: { connection: UNOPENED_POSTGRES, token: selectedToken },
 	});
 
 	const resources = declarations.filter((entry) => entry.kind === 'resource');
@@ -324,11 +309,7 @@ test('published managers accept only their genuine configured pools and keep bot
 		createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: {
-					main: isolatedConnection(present(databases[index * 2])),
-					named: isolatedConnection(present(databases[index * 2 + 1])),
-				},
+				main: isolatedConnection(present(databases[index * 2])),
 			}),
 		}),
 	);
@@ -344,37 +325,25 @@ test('published managers accept only their genuine configured pools and keep bot
 				const identities = new Set<object>();
 
 				for (const manager of [managerA, managerB]) {
-					assert.equal(manager.connection(), manager.connection('main'));
-					const main = manager.configuredPool(manager.connection());
-
-					assert.equal(main, manager.configuredPool(manager.connection('main')));
-					identities.add(main);
-					identities.add(manager.configuredPool(manager.connection('named')));
-					for (const connection of [undefined, 'named']) {
-						assert.deepEqual(
-							await plain(
-								manager.connection(connection).execute({ text: 'SELECT 19 AS value', params: [] }),
-							),
-							[{ value: 19 }],
-						);
-					}
+					identities.add(manager.configuredPool(manager.pool));
+					assert.deepEqual(
+						await plain(manager.pool.execute({ text: 'SELECT 19 AS value', params: [] })),
+						[{ value: 19 }],
+					);
 				}
 
-				assert.equal(identities.size, 4, 'Every real app/configured pool owns a distinct identity');
+				assert.equal(identities.size, 2, 'Every real app owns a distinct pool identity');
 				for (const [owner, foreign] of [
 					[managerA, managerB],
 					[managerB, managerA],
 				] as const) {
-					for (const connection of [undefined, 'named']) {
-						assert.throws(
-							() => owner.configuredPool(foreign.connection(connection)),
-							(error: unknown) =>
-								error instanceof Error && Reflect.get(error, 'code') === 'DATABASE_CONFIG_INVALID',
-						);
-					}
-
+					assert.throws(
+						() => owner.configuredPool(foreign.pool),
+						(error: unknown) =>
+							error instanceof Error && Reflect.get(error, 'code') === 'DATABASE_CONFIG_INVALID',
+					);
 					assert.deepEqual(
-						await plain(owner.connection().execute({ text: 'SELECT 23 AS value', params: [] })),
+						await plain(owner.pool.execute({ text: 'SELECT 23 AS value', params: [] })),
 						[{ value: 23 }],
 					);
 				}
@@ -413,11 +382,11 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 	const databases = await createIsolatedPostgresDatabases(compositionDatabaseLabels);
 
 	const definition = (index: number) => ({
-		default: 'main',
 		models: [Entry],
-		connections: {
-			main: isolatedConnection(present(databases[index * 2])),
-			other: isolatedConnection(present(databases[index * 2 + 1])),
+		main: isolatedConnection(present(databases[index * 2])),
+		operations: {
+			connection: isolatedConnection(present(databases[index * 2 + 1])),
+			token: selectedToken,
 		},
 	});
 
@@ -462,9 +431,9 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 
 	try {
 		for (const app of [a, b]) {
-			await app.run(async (db) => {
-				for (const connection of ['main', 'other']) {
-					const selected = db.connection(connection);
+			await app.application.run(async (scope) => {
+				for (const token of [DATABASE_SESSION_TOKEN, selectedToken]) {
+					const selected = scope.resolve(token);
 
 					await selected.execute({
 						text: 'CREATE TABLE composition_entries (id INTEGER PRIMARY KEY, title TEXT)',
@@ -478,7 +447,11 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 			});
 		}
 
-		await a.run(async (db) => {
+		await a.application.run(async (scope) => {
+			const db = scope.resolve(DATABASE_SESSION_TOKEN);
+
+			const operations = scope.resolve(selectedToken);
+
 			const table = db.table(entries);
 
 			const deny = (
@@ -496,7 +469,13 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 				);
 			};
 
-			deny(db.connection('other').table(entries));
+			deny(operations.table(entries));
+			await db.transaction(async (tx) => {
+				assert.throws(
+					() => tx.table(entries).withHasMany('children', many, operations.table(entries)),
+					/exact same live session/,
+				);
+			});
 			await b.run((foreign) => deny(foreign.table(entries), /APPLICATION_SCOPE_EXPIRED/));
 			await a.run((otherBranch) => deny(otherBranch.table(entries), /APPLICATION_SCOPE_EXPIRED/));
 			const [joined] = await table.clone().withBelongsTo('source', belongs, table).get();

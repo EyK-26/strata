@@ -4,7 +4,8 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { DB, defineModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { composeDefinition } from '../../src/bootstrap/application/compose';
 import type { SeedAccounts } from '../../src/bootstrap/auth/accountCreation';

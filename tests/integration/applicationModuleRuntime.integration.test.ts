@@ -12,7 +12,8 @@ import { MAIL_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import { resourceService, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
-import { DB, defineModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { Job, type JobContext } from '#core/queue/index';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 

@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createMfaSecretCodec } from '../../src/core/crypto/mfaSecret';
-import { defineModel, field } from '../../src/core/database/model';
+import { defineModel, field } from '../../src/core/database/modelAuthoring';
 import { generateTotp, generateTotpSecret } from '../../src/core/security/totp';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

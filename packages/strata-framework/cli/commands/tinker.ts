@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { inspect, parseArgs } from 'node:util';
 
-import { DB, isModelClass, modelTable } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { isModelClass, modelTable } from '#core/database/modelAuthoring';
 
 import { withCommandCleanup } from '../commandCleanup.ts';
 import { bootCommandContext } from '../projectCommands.ts';

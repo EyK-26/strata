@@ -11,7 +11,7 @@ import {
 	MEMBER_ABILITIES,
 	resolveAbilitiesForRole,
 } from '#core/auth/abilityCatalog';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import {
 	composeModuleAbilities,

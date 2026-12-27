@@ -28,14 +28,13 @@ import {
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { DatabaseDefinition } from '#core/database/bindings';
-import { modelTable } from '#core/database/model';
-import { modelEncryptedColumns } from '#core/database/modelAuthoring';
+import { modelEncryptedColumns, modelTable } from '#core/database/modelAuthoring';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '#core/database/session';
 import {
 	DATABASE_MANAGER_TOKEN,
 	DATABASE_POOL_METRICS_TOKEN,
-	ISOLATED_DATABASE_MANAGER_TOKEN,
+	OPERATIONS_DATABASE_MANAGER_TOKEN,
 } from '#core/database/tokens';
 import type { DurableListener } from '#core/events/outbox/index';
 import {
@@ -1076,11 +1075,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						const { failedJobs, outbox, ...runtime } = options.runtimeMetrics ?? {};
 
 						const observe = () =>
-							createOwnedReadOnlyObservation(
-								handle.application,
-								isolated?.connection ?? 'main',
-								isolated ? { session: isolated.token } : undefined,
-							);
+							createOwnedReadOnlyObservation(handle.application, isolated?.token);
 
 						return createMetricsRuntime({
 							...runtime,
@@ -1307,7 +1302,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		const handle = createApplicationContext({
 			logger,
-			connection: 'main',
 			tenancy: definition.tenancy,
 			container,
 			assemble: http.assemble,
@@ -1440,7 +1434,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							...(inspection
 								? []
 								: createDatabaseReadinessBindings(
-										'main',
 										{
 											...env,
 											APP_DATABASE_URL: dbOptions.url,
@@ -1456,7 +1449,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								? []
 								: [
 										createStoredEmailReadiness(
-											privileged ? ISOLATED_DATABASE_MANAGER_TOKEN : DATABASE_MANAGER_TOKEN,
+											privileged ? OPERATIONS_DATABASE_MANAGER_TOKEN : DATABASE_MANAGER_TOKEN,
 											() =>
 												definition.auth.accounts?.encryptEmail
 													? resolveFieldEncryptionKeyring(env)?.keyring
@@ -1466,11 +1459,11 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 									]),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({
-								default: 'main',
-								connections: privileged
-									? { main: dbOptions, operations: privileged }
-									: { main: dbOptions },
-								isolated,
+								main: dbOptions,
+								operations:
+									privileged && isolated
+										? { connection: privileged, token: isolated.token }
+										: undefined,
 								preparation: [outbox.token],
 								models,
 								accountEmails: columns?.emails,
@@ -1688,7 +1681,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			...composeModuleModels(await loadModels(options), await loadModules(options)),
 		]);
 
-		const { createBunSqlPool } = await import('#core/database/bunSql');
+		const { createBunSqlPool } = await import('#core/database/postgresNative');
 
 		const connection = createBunSqlPool({ ...dbOptions, max: 1 });
 

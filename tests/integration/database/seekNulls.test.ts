@@ -41,77 +41,73 @@ const orders = directions.flatMap((rank) =>
 );
 
 test('keyset pages and chunks return every row once across NULLs and ties', async () => {
-	await withIsolatedBoundDatabase(
-		'seeknulls',
-		{ definition: { default: 'test' } },
-		async (database) => {
-			for (const text of [
-				'CREATE TABLE seek_nulls (id INTEGER PRIMARY KEY, rank INTEGER, grade INTEGER)',
-				ROWS,
-			]) {
-				await database.execute({ text, params: [] });
+	await withIsolatedBoundDatabase('seeknulls', { definition: {} }, async (database) => {
+		for (const text of [
+			'CREATE TABLE seek_nulls (id INTEGER PRIMARY KEY, rank INTEGER, grade INTEGER)',
+			ROWS,
+		]) {
+			await database.execute({ text, params: [] });
+		}
+
+		for (const table of [plain, declared]) {
+			for (const orderBy of orders) {
+				const clause = orderBy.map((item) => `${item.column} ${item.direction}`).join(', ');
+
+				const expected = (
+					await database.execute<{ id: number }>({
+						text: `SELECT id FROM seek_nulls ORDER BY ${clause}`,
+						params: [],
+					})
+				).map((row) => row.id);
+
+				for (const size of [1, 2, 3]) {
+					const paged: number[] = [];
+
+					let cursor: KeysetCursor | undefined;
+
+					do {
+						const page = await database
+							.table(table)
+							.keysetPaginate({ perPage: size, orderBy, cursor });
+
+						paged.push(...page.data.map((row) => row.id));
+						cursor = page.meta.next_cursor ?? undefined;
+					} while (cursor && paged.length <= expected.length);
+
+					expect({ clause, size, ids: paged }).toEqual({ clause, size, ids: expected });
+				}
 			}
 
-			for (const table of [plain, declared]) {
-				for (const orderBy of orders) {
-					const clause = orderBy.map((item) => `${item.column} ${item.direction}`).join(', ');
-
+			for (const direction of directions) {
+				for (const nulls of ['first', 'last'] as const) {
 					const expected = (
 						await database.execute<{ id: number }>({
-							text: `SELECT id FROM seek_nulls ORDER BY ${clause}`,
+							text: `SELECT id FROM seek_nulls ORDER BY rank ${direction} NULLS ${nulls}, id`,
 							params: [],
 						})
 					).map((row) => row.id);
 
 					for (const size of [1, 2, 3]) {
-						const paged: number[] = [];
+						const walked: number[] = [];
 
-						let cursor: KeysetCursor | undefined;
+						await database
+							.table(table)
+							.orderBy({ column: 'rank', direction, nulls })
+							.chunk(size, async (rows) => {
+								walked.push(...rows.map((row) => row.id));
 
-						do {
-							const page = await database
-								.table(table)
-								.keysetPaginate({ perPage: size, orderBy, cursor });
-
-							paged.push(...page.data.map((row) => row.id));
-							cursor = page.meta.next_cursor ?? undefined;
-						} while (cursor && paged.length <= expected.length);
-
-						expect({ clause, size, ids: paged }).toEqual({ clause, size, ids: expected });
-					}
-				}
-
-				for (const direction of directions) {
-					for (const nulls of ['first', 'last'] as const) {
-						const expected = (
-							await database.execute<{ id: number }>({
-								text: `SELECT id FROM seek_nulls ORDER BY rank ${direction} NULLS ${nulls}, id`,
-								params: [],
-							})
-						).map((row) => row.id);
-
-						for (const size of [1, 2, 3]) {
-							const walked: number[] = [];
-
-							await database
-								.table(table)
-								.orderBy({ column: 'rank', direction, nulls })
-								.chunk(size, async (rows) => {
-									walked.push(...rows.map((row) => row.id));
-
-									return walked.length <= expected.length;
-								});
-
-							expect({ direction, nulls, size, ids: walked }).toEqual({
-								direction,
-								nulls,
-								size,
-								ids: expected,
+								return walked.length <= expected.length;
 							});
-						}
+
+						expect({ direction, nulls, size, ids: walked }).toEqual({
+							direction,
+							nulls,
+							size,
+							ids: expected,
+						});
 					}
 				}
 			}
-		},
-	);
+		}
+	});
 });

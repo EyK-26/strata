@@ -342,8 +342,7 @@ test('native HTTP resolution rechecks live status across cookie, opaque and Basi
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 			},
 			connection: { unsafe: async () => [] },
 		},
@@ -493,8 +492,7 @@ test('malformed session cookie encoding is denied through native HTTP', async ()
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 			},
 			connection: sql,
 		},

@@ -26,8 +26,7 @@ async function createQueuePersistenceFixture(declarations: readonly ServiceDecla
 			providers: [isolatedPostgresProvider(database)],
 			services: [
 				...createDatabaseBindings({
-					default: 'test',
-					connections: { test: isolatedConnection(database) },
+					main: isolatedConnection(database),
 				}),
 				...declarations,
 			],

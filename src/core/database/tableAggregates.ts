@@ -1,6 +1,7 @@
 import { numericAggregateValue, safeAggregateCount, scalarAggregateValue } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
-import { buildCountQuery, buildProjectionQuery, qualifyColumn } from './query.ts';
+import { buildCountQuery, buildProjectionQuery } from './querySelect.ts';
+import { qualifyColumn } from './querySql.ts';
 import type {
 	NumericAggregateValue,
 	QueryOptions,

@@ -49,8 +49,7 @@ beforeAll(async () => {
 	database = createApplication({
 		providers: [isolatedPostgresProvider(isolated)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(isolated) },
+			main: isolatedConnection(isolated),
 		}),
 	});
 	await startIsolatedPostgresApplication(database, [isolated]);
@@ -72,7 +71,7 @@ function createMockDependencies(
 		container,
 		cache,
 		undefined,
-		createPersistenceInvocation(database, 'main'),
+		createPersistenceInvocation(database),
 	);
 
 	const log = queryLog;

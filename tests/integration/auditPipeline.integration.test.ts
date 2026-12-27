@@ -9,7 +9,9 @@ import {
 	writeAuditEvent,
 } from '#core/audit/exportAuditLogs';
 import { runWithAuthUser } from '#core/auth/authContext';
+import { createServiceToken } from '#core/contracts/token';
 import type { SqlStatement } from '#core/database/driverPorts';
+import type { DatabaseSession } from '#core/database/session';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
 import { runWithTenant } from '#core/tenant/tenantContext';
@@ -121,15 +123,14 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				const statements: SqlStatement[] = [];
 
+				const operationsSession = createServiceToken<DatabaseSession>('audit.operations');
+
 				let abortOnInsert: (() => void) | undefined;
 
 				const native = await createNativePersistenceApplication(
 					{
-						default: 'main',
-						connections: {
-							main: connection,
-							operations: { url: operations.url, max: 1 },
-						},
+						main: connection,
+						operations: { connection: { url: operations.url, max: 1 }, token: operationsSession },
 					},
 					(statement) => {
 						statements.push(statement);
@@ -141,7 +142,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				);
 
 				owner = native;
-				const invoke = createPersistenceInvocation(native.application, 'operations');
+				const invoke = createPersistenceInvocation(native.application, operationsSession);
 
 				let activeSql = 0;
 

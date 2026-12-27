@@ -10,7 +10,7 @@ import {
 	modelEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { durableCacheListener } from '../helpers/durableCacheListener';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';

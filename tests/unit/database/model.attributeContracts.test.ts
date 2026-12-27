@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { applyCasts, defineModel, dehydrateValue, field, hydrateValue } from '#core/database/model';
+import { applyCasts, dehydrateValue, hydrateValue } from '#core/database/modelAttributes';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -87,7 +88,7 @@ test('nested model serialization applies visibility and rejects cycles', async (
 
 	await withBoundDatabase(
 		{
-			definition: { default: 'main', connections: { main: UNOPENED_POSTGRES }, models: [Member] },
+			definition: { main: UNOPENED_POSTGRES, models: [Member] },
 			connection: {
 				async unsafe() {
 					throw new Error('No SQL expected for hydrated records.');
@@ -188,8 +189,7 @@ test('one visibility policy applies to attributes, appends, and loaded relations
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [Entry, Child],
 			},
 			connection: {

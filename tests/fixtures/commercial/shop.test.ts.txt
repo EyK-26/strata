@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
 import { hashPassword } from '#core/auth/password';
 import { passwordConfirmCookieName } from '#core/auth/passwordConfirmCookie';
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 import { openScheduledRuns } from '#bootstrap/schedule';
 import { runDueScheduledTasks } from '#core/scheduler/schedule';
 import { generateTotp } from '#core/security/totp';

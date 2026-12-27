@@ -90,7 +90,7 @@ test('a symbolic link is refused by name, in a directory and as a conventional f
 
 test('models are the model classes a file exports, once each, and a file without one warns', async () => {
 	const root = await application({
-		'src/models/Note.ts': `import { defineModel, field } from ${source('core/database/model.ts')};
+		'src/models/Note.ts': `import { defineModel, field } from ${source('core/database/modelAuthoring.ts')};
 export class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
 export const NOTE_LIMIT = 10;`,
 		'src/models/index.ts': 'export { Note } from "./Note.ts";',

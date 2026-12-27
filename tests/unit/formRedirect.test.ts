@@ -16,7 +16,7 @@ import { createInProcessHandler } from '#bootstrap/web/server';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { ValidationError } from '#core/errors/http';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';

@@ -1,4 +1,4 @@
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 
 import { type IsolatedPostgres, withIsolatedPostgres } from './isolatedPostgres';
 

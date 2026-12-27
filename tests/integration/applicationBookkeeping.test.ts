@@ -363,8 +363,7 @@ test('B4 bookkeeping blanks whole invocation and joins actual unsafe thenable re
 	const app = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 		}),
 	});
 

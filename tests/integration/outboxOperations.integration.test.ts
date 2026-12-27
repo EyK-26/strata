@@ -6,7 +6,9 @@ import { SQL } from 'bun';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import type { Application } from '#core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
 import {
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
@@ -20,6 +22,11 @@ import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createOutboxTestClock } from '../helpers/outboxTestClock';
+
+const operationsSession = createServiceToken<DatabaseSession>('outbox.operations');
+
+const sessionOf = (pool: 'main' | 'operations') =>
+	pool === 'operations' ? operationsSession : undefined;
 
 function contains(error: unknown, target: unknown): boolean {
 	return (
@@ -95,12 +102,14 @@ async function operationsFixture(url: string) {
 		operationsUrl.password = password;
 		const connections = {
 			main: { url: appUrl.href, max: 1 },
-			operations: { url: operationsUrl.href, max: 2 },
-			other: { url: operationsUrl.href, max: 2 },
+			operations: {
+				connection: { url: operationsUrl.href, max: 2 },
+				token: operationsSession,
+			},
 		};
 
 		const route: {
-			operations: 'operations' | 'main' | 'other' | 'foreign';
+			operations: 'operations' | 'main' | 'foreign';
 			listener: 'main' | 'operations';
 		} = { operations: 'operations', listener: 'main' };
 
@@ -118,7 +127,11 @@ async function operationsFixture(url: string) {
 		const originalInvoke: PersistenceInvocation = (envelope, work, options) => {
 			assert.ok(application);
 
-			return createPersistenceInvocation(application, route.listener)(envelope, work, options);
+			return createPersistenceInvocation(application, sessionOf(route.listener))(
+				envelope,
+				work,
+				options,
+			);
 		};
 
 		const operationsInvoke: PersistenceInvocation = (envelope, work, options) => {
@@ -132,7 +145,7 @@ async function operationsFixture(url: string) {
 
 			return createPersistenceInvocation(
 				owner,
-				route.operations === 'foreign' ? 'operations' : route.operations,
+				sessionOf(route.operations === 'foreign' ? 'operations' : route.operations),
 			)(envelope, work, options);
 		};
 
@@ -183,12 +196,11 @@ async function operationsFixture(url: string) {
 		});
 
 		// Nested configuration is captured at binding time, not consulted again by workers.
-		selectedOperations.connection = 'other';
+		selectedOperations.connection = 'changed';
 		const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 5 });
 
 		const databaseBindings = createDatabaseBindings({
-			default: 'main',
-			connections,
+			...connections,
 			preparation: [bindings.token],
 		});
 
@@ -201,11 +213,9 @@ async function operationsFixture(url: string) {
 		await application.start();
 		const owner = application;
 
-		const invoke = createPersistenceInvocation(owner, 'main');
+		const invoke = createPersistenceInvocation(owner);
 
-		const operations = createPersistenceInvocation(owner, 'operations');
-
-		const other = createPersistenceInvocation(owner, 'other');
+		const operations = createPersistenceInvocation(owner, operationsSession);
 
 		const outbox = await owner.run((scope) => scope.resolve(bindings.token));
 
@@ -231,7 +241,6 @@ async function operationsFixture(url: string) {
 			owner,
 			invoke,
 			operations,
-			other,
 			outbox,
 			worker,
 			route,
@@ -242,11 +251,11 @@ async function operationsFixture(url: string) {
 			async openForeign() {
 				foreign = createApplication({
 					providers: [],
-					services: createDatabaseBindings({ default: 'main', connections }),
+					services: createDatabaseBindings(connections),
 				});
 				await foreign.start();
 
-				return createPersistenceInvocation(foreign, 'operations');
+				return createPersistenceInvocation(foreign, operationsSession);
 			},
 			async close() {
 				try {
@@ -493,12 +502,12 @@ test('operations workers retry, replay and renew global listener leases without 
 
 test('operations reject foreign apps and pools, retaining tenant listener ownership', () =>
 	withOperations(async (fixture) => {
-		const { outbox, operations, other, publish, delivery, route, admin } = fixture;
+		const { outbox, operations, publish, delivery, route, admin } = fixture;
 
 		await publish('owned', 1);
 		const foreign = await fixture.openForeign();
 
-		for (const selection of ['main', 'other', 'foreign'] as const) {
+		for (const selection of ['main', 'foreign'] as const) {
 			route.operations = selection;
 			await expect(outbox.processNext()).rejects.toThrow('scope');
 			await expect(outbox.replay('owned', 'effect')).rejects.toThrow('scope');
@@ -507,16 +516,14 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 		}
 
 		route.operations = 'operations';
-		for (const selectedInvoke of [other, foreign]) {
-			await selectedInvoke({ kind: 'command' }, async ({ database }) => {
-				await expect(outbox.getDelivery(database, 'owned', 'effect')).rejects.toThrow('scope');
-				await database.transaction(async (selected) => {
-					await expect(outbox.publish(selected, 'created', {}, { tenantId: null })).rejects.toThrow(
-						'scope',
-					);
-				});
+		await foreign({ kind: 'command' }, async ({ database }) => {
+			await expect(outbox.getDelivery(database, 'owned', 'effect')).rejects.toThrow('scope');
+			await database.transaction(async (selected) => {
+				await expect(outbox.publish(selected, 'created', {}, { tenantId: null })).rejects.toThrow(
+					'scope',
+				);
 			});
-		}
+		});
 
 		let expired: SelectedSession | undefined;
 

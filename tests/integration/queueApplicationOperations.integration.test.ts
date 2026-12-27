@@ -132,9 +132,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 			expect(identity?.role).toBe(operationsRole);
 			await app.invoke({ kind: 'command' }, async ({ database }) => {
 				await expect(
-					Promise.resolve().then(() => database.connection('operations')),
-				).rejects.toThrow();
-				await expect(
 					database.execute({ text: 'SELECT id FROM failed_job', params: [] }),
 				).rejects.toThrow();
 			});

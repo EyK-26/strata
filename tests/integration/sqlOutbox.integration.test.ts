@@ -258,12 +258,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		});
 
 		const databaseBindings = createDatabaseBindings({
-			default: 'main',
-			connections: {
-				main: connection,
-				operations: { url: operations.url, max: 8 },
-			},
-			isolated: { connection: 'operations', token: operationsSession },
+			main: connection,
+			operations: { connection: { url: operations.url, max: 8 }, token: operationsSession },
 			preparation: [bindings.token],
 		});
 
@@ -273,7 +269,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			overrides: [clock.operationsPool(databaseBindings, nativeAdmission)],
 		});
 		await application.start();
-		invoke = createPersistenceInvocation(application, 'main');
+		invoke = createPersistenceInvocation(application);
 		operationsInvoke = createPersistenceInvocation(application, operationsSession);
 		const [operator] = await operationsInvoke({ kind: 'command' }, ({ database }) =>
 			database.execute<{
@@ -289,13 +285,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		expect(operator).toMatchObject({ role: operations.role, rolsuper: false, rolbypassrls: true });
 		expect(operator?.bypass).not.toBe('true');
-		await run((database) => {
-			expect(() => database.connection('operations')).toThrow();
-		});
 		outbox = await application.run((scope) => scope.resolve(bindings.token));
-		observeReadOnly = createOwnedReadOnlyObservation(application, 'operations', {
-			session: operationsSession,
-		});
+		observeReadOnly = createOwnedReadOnlyObservation(application, operationsSession);
 	});
 	afterAll(async () => {
 		if (application) {
@@ -411,9 +402,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
           const connection={url:process.env.OUTBOX_TEST_DATABASE_URL,max:2};
           const operations={url:process.env.OUTBOX_TEST_OPERATIONS_URL,max:2};
           const token=createServiceToken("fixture.child.operations");
-          const app=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection,operations},isolated:{connection:"operations",token}})});
+          const app=createApplication({providers:[],services:createDatabaseBindings({main:connection,operations:{connection:operations,token}})});
           await app.start();
-          const collector=createOutboxMetricsCollector({sampleLimit:2,observeReadOnly:createOwnedReadOnlyObservation(app,"operations",{session:token})});
+          const collector=createOutboxMetricsCollector({sampleLimit:2,observeReadOnly:createOwnedReadOnlyObservation(app,token)});
           try { console.log(JSON.stringify((await collector.collect()).states.map(({state,count,capped})=>({state,count,capped})))); }
           finally { await collector.close(); const result=await app.stop(); if(!result.successful)throw Error("Unclean observation shutdown"); }`;
 
@@ -746,12 +737,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		const worker = createOutboxWorkerTransport(bindings.token);
 
 		const services = createDatabaseBindings({
-			default: 'main',
-			connections: {
-				main: { url: workerUrl },
-				operations: { url: operations.url, max: 8 },
-			},
-			isolated: { connection: 'operations', token: operationsSession },
+			main: { url: workerUrl },
+			operations: { connection: { url: operations.url, max: 8 }, token: operationsSession },
 			preparation: [bindings.token],
 		});
 
@@ -769,7 +756,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				{
 					name: 'capture.ordinary.pool',
 					setup(scope) {
-						ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+						ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).pool;
 					},
 				},
 			],
@@ -849,7 +836,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			],
 		});
 
-		const invokeManaged = createPersistenceInvocation(managed, 'main');
+		const invokeManaged = createPersistenceInvocation(managed);
 
 		const invokeManagedOperations = createPersistenceInvocation(managed, operationsSession);
 
@@ -893,7 +880,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			connection: 'main',
 			tenancy: 'rls',
 			leaseMs: 300,
-			invoke: (input, work) => createPersistenceInvocation(managed, 'main')(input, work),
+			invoke: (input, work) => createPersistenceInvocation(managed)(input, work),
 			operations: {
 				connection: 'operations',
 				invoke: (input, work, options) =>
@@ -925,12 +912,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			providers: [],
 			services: [
 				...createDatabaseBindings({
-					default: 'main',
-					connections: {
-						main: { url: workerUrl, max: 8 },
-						operations: { url: operations.url, max: 8 },
-					},
-					isolated: { connection: 'operations', token: operationsSession },
+					main: { url: workerUrl, max: 8 },
+					operations: { connection: { url: operations.url, max: 8 }, token: operationsSession },
 					preparation: [bindings.token],
 				}),
 				...bindings.services,
@@ -1311,7 +1294,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 							throw new Error('Missing original application.');
 						}
 
-						return createPersistenceInvocation(application, 'main')(...args);
+						return createPersistenceInvocation(application)(...args);
 					},
 					operations: {
 						connection: 'operations',
@@ -1341,12 +1324,8 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 10 });
 
 				const database = createDatabaseBindings({
-					default: 'main',
-					connections: {
-						main: { url: runtimeUrl.toString(), max: 3 },
-						operations: { url: operations.url, max: 3 },
-					},
-					isolated: { connection: 'operations', token: operationsSession },
+					main: { url: runtimeUrl.toString(), max: 3 },
+					operations: { connection: { url: operations.url, max: 3 }, token: operationsSession },
 					preparation: [bindings.token],
 				});
 
@@ -1365,7 +1344,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 						{
 							name: 'capture.ordinary.pool',
 							setup(scope) {
-								ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+								ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).pool;
 							},
 						},
 					],
@@ -1503,7 +1482,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 					],
 				});
 				await application.start();
-				const invoke = createPersistenceInvocation(application, 'main');
+				const invoke = createPersistenceInvocation(application);
 
 				const [role] = await invoke({ kind: 'command' }, ({ database }) =>
 					database.execute<{

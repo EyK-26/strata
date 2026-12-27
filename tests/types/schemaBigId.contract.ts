@@ -1,4 +1,4 @@
-import { Blueprint } from '#core/database/schema/index';
+import { Blueprint } from '#core/database/schema/blueprint';
 
 const table = new Blueprint('orders', 'create');
 

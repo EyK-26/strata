@@ -8,7 +8,7 @@ import {
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { defineRoutes, get, group, match, patch, post, resource } from '#bootstrap/routes';
 import { PolicyGate } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { Middleware } from '#core/http/middleware';
 import { validateThrottles } from '#core/http/throttleMiddleware';
 import { generateOpenApiSpec } from '#core/openapi/generator';

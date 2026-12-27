@@ -4,7 +4,9 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { modelObserverEffects } from '#core/database/definitions';
 import type { ModelObserver } from '#core/database/definitions';
-import { BoundModelFacade, defineModel, field, ModelQuery } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { BoundModelFacade } from '#core/database/modelFacade';
+import { ModelQuery } from '#core/database/modelQuery';
 import {
 	belongsTo,
 	belongsToMany,
@@ -17,9 +19,8 @@ import {
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
-import { tablePlan } from '../../../src/core/database/modelQuery';
+import { tablePlan } from '../../../src/core/database/modelQueryPlan';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
-import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type GraphRow = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ const nodes = defineTable<GraphRow, 'id'>({
 	softDeletes: true,
 });
 
-const Observer = createServiceToken<ModelObserver<Visible>>('retrieved-entry');
+const Observer = createServiceToken<ModelObserver<Visible>>('visible-entry');
 
 class Visible extends defineModel({
 	table: 'query_contract_rows',
@@ -78,9 +79,6 @@ async function fixture(
 		'b1_querycontr',
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
-
 				models: [EntryEntity, Visible, NodeEntity],
 				modelEffects: [modelObserverEffects(Visible, Observer)],
 			},
@@ -101,41 +99,32 @@ async function fixture(
 }
 
 describe('public Model query and projection contracts', () => {
-	test('projections remain plain records while full query pages retain subclass identity and retrieved hooks', async () => {
-		const retrieved: number[] = [];
+	test('projections remain plain records while full query pages retain subclass identity', async () => {
+		await fixture(async (db) => {
+			const Entry = db.model(Visible);
 
-		await fixture(
-			async (db) => {
-				const Entry = db.model(Visible);
+			const orderBy = [{ column: 'id', direction: 'asc' }] as const;
 
-				const orderBy = [{ column: 'id', direction: 'asc' }] as const;
+			const projected = await Entry.query().select('label').keysetPaginate({ perPage: 1, orderBy });
 
-				const projected = await Entry.query()
-					.select('label')
-					.keysetPaginate({ perPage: 1, orderBy });
+			expect(projected.data).toEqual([{ label: 'first' }]);
+			expect(projected.data[0]).not.toHaveProperty('save');
+			expect(projected.meta.next_cursor).toBeTruthy();
+			const second = await Entry.query()
+				.select('label')
+				.keysetPaginate({
+					perPage: 1,
+					orderBy,
+					cursor: projected.meta.next_cursor ?? undefined,
+				});
 
-				expect(projected.data).toEqual([{ label: 'first' }]);
-				expect(projected.data[0]).not.toHaveProperty('save');
-				expect(projected.meta.next_cursor).toBeTruthy();
-				expect(retrieved).toEqual([]);
-				const second = await Entry.query()
-					.select('label')
-					.keysetPaginate({
-						perPage: 1,
-						orderBy,
-						cursor: projected.meta.next_cursor ?? undefined,
-					});
+			expect(second.data).toEqual([{ label: 'third' }]);
+			const models = await Entry.query().keysetPaginate({ perPage: 1, orderBy });
 
-				expect(second.data).toEqual([{ label: 'third' }]);
-				const models = await Entry.query().keysetPaginate({ perPage: 1, orderBy });
-
-				expect(models.data[0]).toBeInstanceOf(Visible);
-				expect(models.data[0]?.label()).toBe('first');
-				expect(retrieved).toEqual([1]);
-				expect(await Entry.where({ id: 99 }).select('label').first()).toBeNull();
-			},
-			{ retrieved: (model) => retrieved.push(Number(model.id)) },
-		);
+			expect(models.data[0]).toBeInstanceOf(Visible);
+			expect(models.data[0]?.label()).toBe('first');
+			expect(await Entry.where({ id: 99 }).select('label').first()).toBeNull();
+		});
 	});
 
 	test('the exported query constructor uses the supplied query and preserves thenable fulfillment and rejection', async () => {
@@ -382,49 +371,41 @@ describe('public Model query and projection contracts', () => {
 });
 
 test('chunk hydrates scoped models, awaits callbacks and honors early termination', async () => {
-	const retrieved: number[] = [];
+	await fixture(async (db) => {
+		const Entry = db.model(Visible);
 
-	await fixture(
-		async (db) => {
-			const Entry = db.model(Visible);
+		const batches: number[][] = [];
 
-			const batches: number[][] = [];
+		await Entry.query()
+			.orderBy({ id: 'asc' })
+			.chunk(1, async (rows) => {
+				expect(rows).toHaveLength(1);
+				expect(rows[0]).toBeInstanceOf(Visible);
+				expect(rows[0]?.label()).toBe(rows[0]?.get('label'));
+				await Promise.resolve();
+				batches.push(rows.map((row) => row.id));
+			});
+		expect(batches).toEqual([[1], [3]]);
 
-			await Entry.query()
+		const stopped: number[] = [];
+
+		await Entry.query()
+			.orderBy({ id: 'asc' })
+			.chunk(1, async (rows) => {
+				stopped.push(...rows.map((row) => row.id));
+
+				return false;
+			});
+		expect(stopped).toEqual([1]);
+
+		const failure = new Error('chunk callback failed');
+
+		await expect(
+			Entry.query()
 				.orderBy({ id: 'asc' })
-				.chunk(1, async (rows) => {
-					expect(rows).toHaveLength(1);
-					expect(rows[0]).toBeInstanceOf(Visible);
-					expect(rows[0]?.label()).toBe(rows[0]?.get('label'));
-					await Promise.resolve();
-					batches.push(rows.map((row) => row.id));
-				});
-			expect(batches).toEqual([[1], [3]]);
-			expect(retrieved).toEqual([1, 3]);
-
-			const stopped: number[] = [];
-
-			await Entry.query()
-				.orderBy({ id: 'asc' })
-				.chunk(1, async (rows) => {
-					stopped.push(...rows.map((row) => row.id));
-
-					return false;
-				});
-			expect(stopped).toEqual([1]);
-			expect(retrieved).toEqual([1, 3, 1]);
-
-			const failure = new Error('chunk callback failed');
-
-			await expect(
-				Entry.query()
-					.orderBy({ id: 'asc' })
-					.chunk(1, async () => {
-						throw failure;
-					}),
-			).rejects.toBe(failure);
-			expect(retrieved).toEqual([1, 3, 1, 1]);
-		},
-		{ retrieved: (model) => retrieved.push(Number(model.id)) },
-	);
+				.chunk(1, async () => {
+					throw failure;
+				}),
+		).rejects.toBe(failure);
+	});
 });

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { QueryInputError } from '#core/database/errors';
-import { defineModel, field, modelTable } from '#core/database/model';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -13,7 +13,7 @@ class Entry extends defineModel({
 
 const table = modelTable(Entry);
 
-const unopened = { default: 'main', connections: { main: UNOPENED_POSTGRES }, models: [Entry] };
+const unopened = { main: UNOPENED_POSTGRES, models: [Entry] };
 
 test('zero-row reads validate ids, bounds, lock admission and selected columns', async () => {
 	const issued: string[] = [];

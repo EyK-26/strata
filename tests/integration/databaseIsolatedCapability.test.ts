@@ -4,9 +4,9 @@ import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { resourceService } from '#core/contracts/services';
-import { createServiceToken, eraseServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import type { RawPool } from '#core/database/driverPorts';
+import type { DatabaseConnectionOptions, RawPool } from '#core/database/driverPorts';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -18,10 +18,7 @@ import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 test('isolated config validates descriptors, selection and opaque tokens', () => {
 	const token = createServiceToken<DatabaseSession>('private.operations');
 
-	const definition = {
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES, operations: UNOPENED_POSTGRES },
-	};
+	const definition = { main: UNOPENED_POSTGRES };
 
 	let reads = 0;
 
@@ -30,23 +27,26 @@ test('isolated config validates descriptors, selection and opaque tokens', () =>
 		get() {
 			reads++;
 
-			return 'operations';
+			return UNOPENED_POSTGRES;
 		},
 	});
 
-	for (const isolated of [
+	const connection = UNOPENED_POSTGRES;
+
+	for (const operations of [
 		null,
 		[],
 		new Map(),
 		{},
 		getter,
-		{ connection: '', token },
-		{ connection: 'missing', token },
+		{ connection },
+		{ token },
 		{ connection: 'main', token },
-		{ connection: 'operations', token, extra: true },
-		{ connection: 'operations', token, [Symbol('foreign')]: true },
-		{ connection: 'operations', token: 'private.operations' },
-		{ connection: 'operations', token: {} },
+		{ connection: { url: '' }, token },
+		{ connection, token, extra: true },
+		{ connection, token, [Symbol('foreign')]: true },
+		{ connection, token: 'private.operations' },
+		{ connection, token: {} },
 		...[
 			DATABASE_SESSION_TOKEN,
 			DATABASE_MANAGER_TOKEN,
@@ -54,17 +54,14 @@ test('isolated config validates descriptors, selection and opaque tokens', () =>
 			CORE_EXECUTION_CONTEXT_TOKEN,
 			CORE_EXECUTION_OPERATIONS_TOKEN,
 			CORE_EXECUTION_OWNERSHIP_TOKEN,
-		].map((reserved) => ({ connection: 'operations', token: reserved })),
+		].map((reserved) => ({ connection, token: reserved })),
 	]) {
-		expect(() => createDatabaseBindings({ ...definition, isolated } as never)).toThrow();
+		expect(() => createDatabaseBindings({ ...definition, operations } as never)).toThrow();
 	}
 
 	expect(reads).toBe(0);
 	expect(() =>
-		createDatabaseBindings({
-			...definition,
-			isolated: { connection: 'operations', token },
-		}),
+		createDatabaseBindings({ ...definition, operations: { connection, token } }),
 	).not.toThrow();
 });
 
@@ -74,16 +71,11 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 
 	const clone = createServiceToken<DatabaseSession>('core.database.session');
 
-	const isolated = { connection: 'operations', token };
+	const isolated = { connection: UNOPENED_POSTGRES, token };
 
-	const definition = {
-		default: 'main',
-		connections: {
-			main: UNOPENED_POSTGRES,
-			reporting: UNOPENED_POSTGRES,
-			operations: UNOPENED_POSTGRES,
-		},
-		isolated,
+	const definition: { main: DatabaseConnectionOptions; operations: typeof isolated } = {
+		main: UNOPENED_POSTGRES,
+		operations: isolated,
 	};
 
 	const declarations = createDatabaseBindings(definition);
@@ -129,7 +121,7 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 		];
 	});
 
-	isolated.connection = 'main';
+	definition.main = { url: 'postgres://strata@127.0.0.1:1/mutated' };
 	isolated.token = clone;
 	const app = createApplication({
 		providers: [
@@ -157,10 +149,8 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 			expect(operations).toBe(scope.resolve(token));
 			expect(operations).not.toBe(normal);
 			expect(() => scope.resolve(clone)).toThrow();
-			expect(() => normal.connection('operations')).toThrow();
 			const manager = scope.resolve(DATABASE_MANAGER_TOKEN);
 
-			expect(() => manager.connection('operations')).toThrow();
 			const isolatedPool = pools.get('core.database.pool.operations');
 
 			if (!isolatedPool) {
@@ -168,18 +158,12 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 			}
 
 			expect(() => manager.configuredPool(isolatedPool)).toThrow();
-			expect(operations.connection('operations')).toBe(operations);
-			expect(() => operations.connection('main')).toThrow();
-			expect(() => operations.connection('reporting')).toThrow();
 			expect(await operations.execute({ text: 'SELECT 1', params: [] })).toEqual([
 				{ pool: 'core.database.pool.operations' },
 			]);
-			expect(
-				await normal.connection('reporting').execute({
-					text: 'SELECT 1',
-					params: [],
-				}),
-			).toEqual([{ pool: 'core.database.pool.reporting' }]);
+			expect(await normal.execute({ text: 'SELECT 1', params: [] })).toEqual([
+				{ pool: 'core.database.pool.main' },
+			]);
 		});
 
 		if (!saved) {
@@ -196,16 +180,15 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 	expect(opens.sort()).toEqual([...pools.keys()].sort());
 	expect(closes.sort()).toEqual(opens);
 	await app.stop();
-	expect(closes).toHaveLength(3);
+	expect(closes).toHaveLength(2);
 });
 
-test('ordinary and isolated managers reject a shared raw pool', async () => {
+test('the main and the operations database refuse to share one pool', async () => {
 	const token = createServiceToken<DatabaseSession>('private.operations');
 
 	const declarations = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES, operations: UNOPENED_POSTGRES },
-		isolated: { connection: 'operations', token },
+		main: UNOPENED_POSTGRES,
+		operations: { connection: UNOPENED_POSTGRES, token },
 	});
 
 	const pool = syntheticTablePool({ unsafe: async () => [] });
@@ -233,23 +216,7 @@ test('ordinary and isolated managers reject a shared raw pool', async () => {
 	);
 
 	const app = createApplication({
-		providers: [
-			{
-				name: 'require.isolated.manager',
-				setup(scope) {
-					// Resolving the private manager must also reject the aliased public resource.
-					const manager = declarations.find(
-						(entry) => entry.token.name === 'core.database.isolated.manager',
-					);
-
-					if (!manager) {
-						throw new Error('Missing private manager');
-					}
-
-					scope.resolve(eraseServiceToken(manager.token));
-				},
-			},
-		],
+		providers: [],
 		services: declarations,
 		overrides,
 		transports: [

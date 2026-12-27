@@ -2,7 +2,7 @@ import { expect } from 'bun:test';
 
 import type { SQL } from 'bun';
 
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 import {
 	enableTenantRlsSql,
 	postgresTenantSchemaProblemsSql,

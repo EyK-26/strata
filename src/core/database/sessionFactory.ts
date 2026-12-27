@@ -41,16 +41,10 @@ function createDatabaseSession(
 		modelSelection,
 	);
 
-	type Pool = ReturnType<DatabaseManager['connection']>;
-
-	const primary = manager.connection();
-
-	let additional: Map<Pool, DatabaseSession> | undefined;
+	const { pool } = manager;
 
 	let transactions: TransactionRuntime | undefined;
 
-	// All connections share one branch guard, even when the first transaction
-	// starts on a secondary pool. The execution lease always applies.
 	const assertActive = () => {
 		if (transactions) {
 			transactions.assertOutside();
@@ -65,115 +59,81 @@ function createDatabaseSession(
 			operations,
 			ownership,
 			factory.attach,
-			selectPool,
-			(pool) => Object.freeze({ app: prepared.app, configuredPool: manager.configuredPool(pool) }),
+			root,
+			Object.freeze({ app: prepared.app, configuredPool: manager.configuredPool(pool) }),
 		));
 
-	function selectPool(pool: Pool): DatabaseSession {
-		if (pool === primary) {
-			return root;
+	const run = <T>(work: () => T | Promise<T>): Promise<T> => {
+		try {
+			assertActive();
+
+			return operations.operation(() => {
+				assertActive();
+
+				return work();
+			});
+		} catch (error) {
+			return rejected(error);
 		}
+	};
 
-		additional ??= new Map();
-		const cached = additional.get(pool);
+	const root: DatabaseSession = {
+		table: (definition) => registry.table(definition),
+		get model() {
+			return registry.model;
+		},
 
-		if (cached) {
-			return cached;
-		}
-
-		const selected = createSession(pool);
-
-		additional.set(pool, selected);
-
-		return selected;
-	}
-
-	function createSession(pool: Pool): DatabaseSession {
-		let registry: ReturnType<typeof factory.attach>;
-
-		const run = <T>(work: () => T | Promise<T>): Promise<T> => {
+		execute: <Row>(input: SqlStatement): Promise<readonly Row[]> => {
 			try {
 				assertActive();
+				const statement = snapshotStatement(input);
 
 				return operations.operation(() => {
 					assertActive();
+					const finish = recordDatabaseQuery(statement.text);
 
-					return work();
+					try {
+						const result = Promise.resolve(
+							pool.execute<Row>(statement, {
+								signal: context.signal,
+								cancel: ownership.statementCancellation(context.signal),
+							}),
+						).catch((error: unknown) => {
+							throw databaseFailure(error, context.signal);
+						});
+
+						return finish ? result.finally(finish) : result;
+					} catch (error) {
+						finish?.();
+						throw databaseFailure(error, context.signal);
+					}
 				});
 			} catch (error) {
 				return rejected(error);
 			}
-		};
+		},
+		transaction: <T>(
+			work: (tx: TransactionSession) => T | Promise<T>,
+			options?: TransactionOptions,
+		) => runtime().run(pool, work, options),
+	};
 
-		const session: DatabaseSession = {
-			table: (definition) => registry.table(definition),
-			get model() {
-				return registry.model;
-			},
-
-			execute: <Row>(input: SqlStatement): Promise<readonly Row[]> => {
-				try {
-					assertActive();
-					const statement = snapshotStatement(input);
-
-					return operations.operation(() => {
-						assertActive();
-						const finish = recordDatabaseQuery(statement.text);
-
-						try {
-							const result = Promise.resolve(
-								pool.execute<Row>(statement, {
-									signal: context.signal,
-									cancel: ownership.statementCancellation(context.signal),
-								}),
-							).catch((error: unknown) => {
-								throw databaseFailure(error, context.signal);
-							});
-
-							return finish ? result.finally(finish) : result;
-						} catch (error) {
-							finish?.();
-							throw databaseFailure(error, context.signal);
-						}
-					});
-				} catch (error) {
-					return rejected(error);
-				}
-			},
-			transaction: <T>(
-				work: (tx: TransactionSession) => T | Promise<T>,
-				options?: TransactionOptions,
-			) => runtime().run(pool, work, options),
-			connection: (connection: string) => {
+	const registry = factory.attach(
+		{ transactional: false, session: root },
+		{
+			pool,
+			branch: root,
+			assertActive,
+			run,
+			registerRestore: () => {
 				assertActive();
-
-				return selectPool(manager.connection(connection));
 			},
-		};
+			root: () => root,
+		},
+	);
 
-		registry = factory.attach(
-			{ transactional: false, session },
-			{
-				pool,
-				branch: session,
-				assertActive,
-				run,
-				registerRestore: () => {
-					assertActive();
-				},
-				root: () => session,
-			},
-		);
-
-		const selected = markFrameworkAuthority(Object.freeze(session));
-
-		registerTransactionOpening(selected, runtime, pool);
-
-		return selected;
-	}
-
-	// Factories initialize before body admission; selection itself is resource-free.
-	const root = createSession(primary);
+	markFrameworkAuthority(Object.freeze(root));
+	registerTransactionOpening(root, runtime, pool);
 
 	return root;
 }

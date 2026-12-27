@@ -1,7 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { applyCasts, dehydrateValue, filterMassAssignable, op } from '#core/database/model';
-import { buildSelectQuery } from '#core/database/query';
+import { applyCasts, dehydrateValue, filterMassAssignable } from '#core/database/modelAttributes';
+import { op } from '#core/database/queryExpression';
+import { buildSelectQuery } from '#core/database/querySelect';
 import { defineTable } from '#core/database/table';
 
 import { isAllowedMimeType } from '../../../src/core/http/uploads';

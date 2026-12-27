@@ -7,7 +7,8 @@ import {
 	Factory as RootFactory,
 	type FactoryPersist,
 } from '#core/database/factory';
-import { defineModel, field, type ModelAttributes } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 
 interface Row {
 	id: number;

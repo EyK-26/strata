@@ -49,8 +49,7 @@ test('an admitted canonical body survives acquisition abort and uses one checkou
 	};
 
 	const services = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const resource = services.find((item) => item.kind === 'resource');

@@ -89,8 +89,7 @@ for (const driver of ['pgsql'] as const) {
 
 				url.pathname = `/${name}`;
 				const owner = await createNativePersistenceApplication({
-					default: 'main',
-					connections: { main: { url: url.href, max: 2 } },
+					main: { url: url.href, max: 2 },
 				});
 
 				close = owner.close;
@@ -138,8 +137,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 			a.pathname = r.pathname = `/${name}`;
 			admin = new SQL(postgresUrlOptions(a.href));
 			const owner = await createNativePersistenceApplication({
-				default: 'main',
-				connections: { main: { url: r.href, max: 2 } },
+				main: { url: r.href, max: 2 },
 			});
 
 			close = owner.close;
@@ -179,7 +177,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 			);
 			const password = await hashPassword('fixture-password');
 
-			const invoke = createPersistenceInvocation(owner.application, 'main');
+			const invoke = createPersistenceInvocation(owner.application);
 
 			await invoke(
 				{

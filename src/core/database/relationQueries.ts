@@ -1,13 +1,8 @@
-import {
-	buildJoinClause,
-	buildLimitedRelationQuery,
-	buildOrderByClause,
-	buildQueryWhereClause,
-	qualifyColumn,
-	quoteIdentifier,
-} from './query.ts';
+import { buildJoinClause, buildOrderByClause } from './queryClauses.ts';
 import { buildInClause } from './queryMembership.ts';
-import { assertEagerColumns, EAGER_ROW_NUMBER } from './querySelect.ts';
+import { assertEagerColumns, buildLimitedRelationQuery, EAGER_ROW_NUMBER } from './querySelect.ts';
+import { qualifyColumn, quoteIdentifier } from './querySql.ts';
+import { buildQueryWhereClause } from './queryWhere.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryOptions } from './types.ts';
 

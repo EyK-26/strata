@@ -48,8 +48,7 @@ async function fixture() {
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 
@@ -112,7 +111,7 @@ async function fixture() {
 		},
 	});
 
-	const canonical = createPersistenceInvocation(app, 'main');
+	const canonical = createPersistenceInvocation(app);
 
 	const kernel = createHttpKernel({
 		container,

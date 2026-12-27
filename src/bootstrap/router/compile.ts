@@ -15,7 +15,7 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '#core/contracts/serviceTokens';
 import { pluralize } from '#core/database/inflection';
-import { type AnyModelClass, modelFieldKind, modelTable } from '#core/database/model';
+import { type AnyModelClass, modelFieldKind, modelTable } from '#core/database/modelAuthoring';
 import { concealableRefusal } from '#core/errors/http';
 import {
 	conditionalJsonResponse,

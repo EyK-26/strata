@@ -1,5 +1,4 @@
 import { QueryInputError } from './errors';
-import { JsonScalarParameter } from './ormInternal';
 
 /** Every table and column name in SQL text passes here: only plain identifiers are accepted. */
 function quoteIdentifier(identifier: string): string {
@@ -107,6 +106,11 @@ function assertExactParameter(value: unknown, context = 'Query parameter'): void
 	}
 }
 
+/** Bun infers these primitive bindings as SQL numbers or booleans, even in JSON columns. */
+class JsonScalarParameter {
+	constructor(readonly value: number | boolean) {}
+}
+
 function pushParam(values: unknown[], value: unknown): string {
 	if (values.length >= 65535) {
 		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
@@ -127,6 +131,7 @@ function pushParam(values: unknown[], value: unknown): string {
 
 export {
 	assertExactParameter,
+	JsonScalarParameter,
 	normalizeDirection,
 	parseQualifiedColumn,
 	pushParam,

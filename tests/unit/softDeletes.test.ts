@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type AfterCommitModelListener, modelEffects } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
-import { buildSelectQuery } from '#core/database/query';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { buildSelectQuery } from '#core/database/querySelect';
 import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';
@@ -109,8 +109,7 @@ describe('soft delete table', () => {
 		await withBoundDatabase(
 			{
 				definition: {
-					default: 'main',
-					connections: { main: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 					models: [SoftEvents],
 					modelEffects: [modelEffects(SoftEvents, [{ action: 'created', afterCommit: listener }])],
 				},

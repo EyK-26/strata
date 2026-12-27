@@ -1,6 +1,6 @@
 import { join, relative, sep } from 'node:path';
 
-import { modelColumns, modelTable } from '#core/database/model';
+import { modelColumns, modelTable } from '#core/database/modelAuthoring';
 
 import { findModelSources } from '../modelFiles.ts';
 

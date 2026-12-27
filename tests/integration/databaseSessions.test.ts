@@ -7,6 +7,7 @@ import type { OwnedExecution } from '#core/contracts/executionOwnership';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	Decision,
@@ -42,25 +43,24 @@ const sql = (text: string, params: readonly unknown[] = []) => ({ text, params }
 /** Declarations for pools that a test replaces or never opens. */
 const declared = () =>
 	createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
+		operations: {
+			connection: UNOPENED_POSTGRES,
+			token: createServiceToken<DatabaseSession>('sessions.declared'),
+		},
 	});
 
 /**
- * Two fresh databases, one per named connection ("main" and "other"), that stopping the
- * application drops. Transactions hold a pooled connection while root SQL still runs, so the
- * pools are wider than a single connection.
+ * A fresh database that stopping the application drops. Transactions hold a pooled connection
+ * while root SQL still runs, so the pool is wider than a single connection.
  */
 async function isolatedBindings() {
-	const [main, other] = await createIsolatedPostgresDatabases(['b3_sessions', 'b3_sessions']);
+	const [main] = await createIsolatedPostgresDatabases(['b3_sessions']);
 
 	return {
-		databases: [main, other],
-		providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(other)],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(main, 4), other: isolatedConnection(other, 4) },
-		}),
+		databases: [main],
+		providers: [isolatedPostgresProvider(main)],
+		services: createDatabaseBindings({ main: isolatedConnection(main, 4) }),
 	};
 }
 
@@ -82,7 +82,7 @@ const attempt = async <T>(work: () => T) => {
 };
 
 // These cases use real PostgreSQL databases; synthetic protocol faults are labeled below.
-test('a first transaction on a secondary pool guards all roots and preserves per-execution identity', async () => {
+test('a transaction guards the root session and each execution has its own', async () => {
 	const isolated = await isolatedBindings();
 
 	const app = createApplication({ providers: isolated.providers, services: isolated.services });
@@ -92,56 +92,41 @@ test('a first transaction on a secondary pool guards all roots and preserves per
 		const captured = await app.run(async (scope) => {
 			const root = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			const secondary = root.connection('other');
-
-			assert.equal(secondary.connection('main'), root);
-			assert.equal(secondary.connection('other'), secondary);
-			assert.notEqual(root, secondary);
-			await secondary.transaction(async (tx) => {
+			await root.transaction(async (tx) => {
 				await tx.execute(sql('SELECT 1'));
-				for (const session of [root, secondary]) {
-					assert.throws(() => session.connection('main'), { code: 'DATABASE_TRANSACTION_SCOPE' });
-					await assert.rejects(session.execute(sql('SELECT 1')), {
-						code: 'DATABASE_TRANSACTION_SCOPE',
-					});
-				}
+				await assert.rejects(root.execute(sql('SELECT 1')), {
+					code: 'DATABASE_TRANSACTION_SCOPE',
+				});
 			});
-			assert.equal(root.connection('other'), secondary);
 			await root.execute(sql('SELECT 1'));
 
-			return secondary;
+			return root;
 		});
 
-		await app.run((scope) => {
-			assert.notEqual(scope.resolve(DATABASE_SESSION_TOKEN).connection('other'), captured);
-			assert.throws(() => captured.connection('main'), { code: 'APPLICATION_SCOPE_EXPIRED' });
+		await app.run(async (scope) => {
+			assert.notEqual(scope.resolve(DATABASE_SESSION_TOKEN), captured);
+			await assert.rejects(captured.execute(sql('SELECT 1')), {
+				code: 'APPLICATION_SCOPE_EXPIRED',
+			});
 		});
 	} finally {
 		assert.equal((await app.stop()).successful, true);
 	}
 });
 
-test('database named bindings copy explicit config and isolate pools between applications', async () => {
-	const databases = await createIsolatedPostgresDatabases(['b3_sessions', 'b3_sessions']);
+test('database bindings copy explicit config and isolate pools between applications', async () => {
+	const databases = await createIsolatedPostgresDatabases(['b3_sessions']);
 
-	const config = {
-		default: 'main',
-		connections: {
-			main: isolatedConnection(present(databases[0])),
-			other: isolatedConnection(present(databases[1])),
-		},
-	};
+	const config = { main: isolatedConnection(present(databases[0])) };
 
 	const bindings = createDatabaseBindings(config);
 
 	assert.equal(Object.isFrozen(bindings), true);
 	const pools = bindings.filter((item) => item.kind === 'resource');
 
-	assert.equal(pools.length, 2, 'each configured pool is independently journal-owned');
+	assert.equal(pools.length, 1, 'the configured pool is journal-owned');
 	assert.ok(pools.every((item) => item.lifetime === 'application'));
-	assert.notEqual(pools[0]?.token, pools[1]?.token);
-	config.default = 'missing';
-	config.connections.main.url = 'postgres://unused.invalid/must-not-open-this-mutated-database';
+	config.main.url = 'postgres://unused.invalid/must-not-open-this-mutated-database';
 	const first = createApplication({
 		providers: databases.map(isolatedPostgresProvider),
 		services: bindings,
@@ -157,18 +142,10 @@ test('database named bindings copy explicit config and isolate pools between app
 		const one = await first.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			const other = db.connection('other');
-
 			await db.execute(sql('CREATE TABLE isolated (value INTEGER)'));
 			await db.execute(sql('INSERT INTO isolated VALUES ($1)', [7]));
-			await other.execute(sql('CREATE TABLE isolated (value INTEGER)'));
-			await other.execute(sql('INSERT INTO isolated VALUES ($1)', [9]));
 
-			return {
-				rows: await rowsOf(db.execute(sql('SELECT value FROM isolated'))),
-				other: await rowsOf(other.execute(sql('SELECT value FROM isolated'))),
-				invalid: await attempt(() => db.connection('absent')),
-			};
+			return rowsOf(db.execute(sql('SELECT value FROM isolated')));
 		});
 
 		const two = await second.run(async (scope) => {
@@ -179,32 +156,25 @@ test('database named bindings copy explicit config and isolate pools between app
 			return rowsOf(db.execute(sql('SELECT value FROM isolated')));
 		});
 
-		assert.deepEqual(one.rows, [{ value: 7 }]);
-		assert.deepEqual(one.other, [{ value: 9 }]);
+		assert.deepEqual(one, [{ value: 7 }]);
 		assert.deepEqual(two, []);
-		assert.equal(one.invalid.ok, false);
 	} finally {
 		await first.stop();
 		await second.stop();
 	}
 });
 
-test('database config rejects unsupported drivers fields names and inherited defaults before effects', () => {
+test('database config rejects unsupported drivers fields and inherited pools before effects', () => {
 	const invalid: unknown[] = [
-		{ default: '', connections: { main: UNOPENED_POSTGRES } },
-		{ default: 'missing', connections: { main: UNOPENED_POSTGRES } },
-		{ default: 'main', connections: { main: { driver: 'other', filename: ':memory:' } } },
-		{ default: 'main', connections: { main: { ...UNOPENED_POSTGRES, filename: ':memory:' } } },
-		{ default: 'main', connections: { main: { url: '', max: 1 } } },
+		{},
+		{ main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
+		{ main: { driver: 'other', filename: ':memory:' } },
+		{ main: { ...UNOPENED_POSTGRES, filename: ':memory:' } },
+		{ main: { url: '', max: 1 } },
 		{
-			default: 'main',
-			connections: {
-				main: { url: 'postgres://secret@example.invalid/db', max: 0 },
-			},
+			main: { url: 'postgres://secret@example.invalid/db', max: 0 },
 		},
-		Object.assign(Object.create({ default: 'main' }), {
-			connections: { main: UNOPENED_POSTGRES },
-		}),
+		Object.create({ main: UNOPENED_POSTGRES }),
 	];
 
 	for (const config of invalid) {
@@ -517,8 +487,7 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 	};
 
 	const bindings = createDatabaseBindings({
-		default: 'test',
-		connections: { test: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const resource = bindings.find((item) => item.kind === 'resource');
@@ -1342,23 +1311,23 @@ test('configuration rejects malformed native options without native effects and 
 
 	for (const connection of invalidConnections) {
 		assert.throws(
-			() => createDatabaseBindings({ default: 'main', connections: { main: connection as never } }),
+			() => createDatabaseBindings({ main: connection as never }),
 			(error: unknown) =>
 				error instanceof PersistenceError && error.code === 'DATABASE_CONFIG_INVALID',
 		);
 	}
 
 	const declarations = createDatabaseBindings({
-		default: 'pg',
-		connections: {
-			pg: {
-				url: 'postgres://explicit.invalid/db',
-				max: 1,
-				idleTimeout: 0,
-				maxLifetime: 1.5,
-				connectionTimeout: 2,
-			},
-			secondary: UNOPENED_POSTGRES,
+		main: {
+			url: 'postgres://explicit.invalid/db',
+			max: 1,
+			idleTimeout: 0,
+			maxLifetime: 1.5,
+			connectionTimeout: 2,
+		},
+		operations: {
+			connection: UNOPENED_POSTGRES,
+			token: createServiceToken<DatabaseSession>('sessions.operations'),
 		},
 	});
 
@@ -2177,8 +2146,8 @@ test('synthetic internal joined admission rejection starts no business node and 
 				scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN),
 				ownership,
 				(session, authority) => registry.attach(session, authority),
-				() => scope.resolve(DATABASE_SESSION_TOKEN),
-				(pool) => ({ app: appIdentity, configuredPool: pool }),
+				scope.resolve(DATABASE_SESSION_TOKEN),
+				{ app: appIdentity, configuredPool: fixture.pool },
 			);
 
 			return attempt(() =>
@@ -2238,8 +2207,8 @@ test('a session cannot attach a second registry to the same execution', async ()
 
 					return attached;
 				},
-				() => scope.resolve(DATABASE_SESSION_TOKEN),
-				(pool) => ({ app: identity, configuredPool: pool }),
+				scope.resolve(DATABASE_SESSION_TOKEN),
+				{ app: identity, configuredPool: fixture.pool },
 			);
 
 			assert.equal(await runtime.run(fixture.pool, () => 41), 41);
@@ -2299,8 +2268,8 @@ for (const stage of ['before checkout', 'after checkout'] as const) {
 					() => {
 						throw new Error('Cancelled transaction must not attach a session');
 					},
-					() => scope.resolve(DATABASE_SESSION_TOKEN),
-					(pool) => ({ app: fixture.app, configuredPool: pool }),
+					scope.resolve(DATABASE_SESSION_TOKEN),
+					{ app: fixture.app, configuredPool: fixture.pool },
 				);
 
 				const error = await rejected(

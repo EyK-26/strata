@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import type { BoundModel } from '#core/database/definitions';
 import { defineFactory, Factory } from '#core/database/factory';
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -135,8 +136,7 @@ async function withGraph(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [UserEntity, PositionEntity, ApplicationEntity, NotificationEntity],
 			},

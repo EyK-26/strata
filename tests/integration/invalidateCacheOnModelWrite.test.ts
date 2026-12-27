@@ -9,7 +9,7 @@ import type { CacheLike } from '#core/contracts/cache';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field, modelTable } from '#core/database/model';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '#core/queue/index';
@@ -99,8 +99,7 @@ describe('createModelCacheInvalidationEffects', () => {
 				valueService(tokens.queue, inlineQueue()),
 				...effects.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(isolated) },
+					main: isolatedConnection(isolated),
 					models: [Organization],
 					modelEffects: effects.modelEffects,
 				}),
@@ -176,8 +175,7 @@ describe('createModelCacheInvalidationEffects', () => {
 				valueService(tokens.queue, queue),
 				...effects.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(isolated) },
+					main: isolatedConnection(isolated),
 					models: [Organization],
 					modelEffects: effects.modelEffects,
 				}),

@@ -1,5 +1,5 @@
 /** The `--fields` grammar shared by every generator. */
-import type { ModelFieldType } from '#core/database/model';
+import type { ModelFieldType } from '#core/database/modelAuthoring';
 import { rule } from '#core/validation/rules';
 
 import type { KeyColumn } from './tableDeclarations.ts';

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 
 import type { BootstrappedApp } from '#bootstrap/application';
 import { runWithEstablishedAuth } from '#core/auth/authReader';
-import { modelTable } from '#core/database/model';
+import { modelTable } from '#core/database/modelAuthoring';
 import { applyCasts } from '#core/database/modelAttributes';
-import { buildCountQuery, buildSelectQuery } from '#core/database/query';
-import { createBunSqlPool } from '#core/database/bunSql';
+import { buildCountQuery, buildSelectQuery } from '#core/database/querySelect';
+import { createBunSqlPool } from '#core/database/postgresNative';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,

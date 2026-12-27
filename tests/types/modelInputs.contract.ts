@@ -1,5 +1,7 @@
 import type { BoundModel } from '#core/database/definitions';
-import { defineModel, field, Model, op } from '#core/database/model';
+import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 import { defineTable } from '#core/database/table';
 /** Compiled against source and packed public declarations; never executed. */
 import type { TableQuery } from '#core/database/tableQuery';
@@ -262,4 +264,13 @@ export async function relationInputContracts(book: Book): Promise<void> {
 	await book.notes().save({ sent_at });
 	// @ts-expect-error A number is not a date.
 	await book.notes().create({ sent_at: 1 });
+
+	const page = await book.notes().paginate({ page: 1, perPage: 2 });
+
+	page.data[0]?.get('sent_at');
+	// @ts-expect-error A page of a relation holds the related models.
+	page.data[0]?.get('title');
+	(await book.notes().query().whereNotNull('sent_at').get())[0]?.get('sent_at');
+	// @ts-expect-error The relation's query knows the related model's columns.
+	book.notes().query().whereNotNull('title');
 }

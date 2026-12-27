@@ -8,7 +8,7 @@ import { secretsCheckCommand } from '#cli/commands/secretsCheck';
 import * as loader from '#cli/loadApplication';
 import { EnvValidationError } from '#core/config/envSchema';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, encrypted, field } from '#core/database/model';
+import { defineModel, encrypted, field } from '#core/database/modelAuthoring';
 
 import type { ComposedApplication } from '../../../src/bootstrap/application';
 import type {

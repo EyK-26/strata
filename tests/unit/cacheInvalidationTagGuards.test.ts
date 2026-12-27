@@ -4,7 +4,7 @@ import type { AppModule } from '#bootstrap/contracts';
 import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import type { CacheLike } from '#core/contracts/cache';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { QueueDispatcher } from '#core/queue/index';
 
 describe('model cache invalidation tag guards', () => {

@@ -438,8 +438,7 @@ test('public module route composition wraps actual native callbacks and static R
 	const application = createApplication({
 		providers: [isolatedPostgresProvider(isolated)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(isolated) },
+			main: isolatedConnection(isolated),
 		}),
 	});
 
@@ -449,7 +448,7 @@ test('public module route composition wraps actual native callbacks and static R
 		new ServiceContainer(),
 		undefined,
 		undefined,
-		createPersistenceInvocation(application, 'main'),
+		createPersistenceInvocation(application),
 	);
 
 	// Keep the generic invocation signature; record only its externally visible envelopes.

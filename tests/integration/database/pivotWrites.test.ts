@@ -1,6 +1,6 @@
 import { describe, expect, test as bunTest } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -18,18 +18,15 @@ async function withFixture(
 		database: DatabaseSession;
 		invoke: import('../../helpers/boundTableHarness').DatabaseInvocation;
 		db: { unsafe: <T>(text: string, params?: readonly unknown[]) => Promise<readonly T[]> };
-		user: (explicit: boolean, selected?: DatabaseSession | TransactionSession) => PivotUser;
+		user: (selected?: DatabaseSession | TransactionSession) => PivotUser;
 	}) => unknown,
 ) {
 	return withIsolatedBoundDatabase(
 		'b1_pivot',
 		{
 			definition: {
-				default: 'main',
-
 				models: [PivotTag, PivotUser],
 			},
-			extraConnections: ['custom'],
 		},
 		async (database, invoke) => {
 			const db = {
@@ -40,15 +37,8 @@ async function withFixture(
 			await db.unsafe(
 				'CREATE TABLE pivot_links (user_id INTEGER, tag_id INTEGER CHECK(tag_id > 0), UNIQUE(user_id, tag_id))',
 			);
-			await database
-				.connection('custom')
-				.execute({ text: 'CREATE TABLE pivot_links (user_id INTEGER,tag_id INTEGER)', params: [] });
-			const user = (
-				explicit: boolean,
-				selected: DatabaseSession | TransactionSession = explicit
-					? database.connection('main')
-					: database,
-			) => selected.model(PivotUser).hydrate({ id: 1 });
+			const user = (selected: DatabaseSession | TransactionSession = database) =>
+				selected.model(PivotUser).hydrate({ id: 1 });
 
 			await work({ database, invoke, db, user });
 		},
@@ -60,8 +50,8 @@ function test(name: string, work: Parameters<typeof withFixture>[0], timeout?: n
 }
 
 describe('transactional pivot writes', () => {
-	for (const explicit of [false, true]) {
-		test(`nested pivot operations preserve the outer transaction (${explicit ? 'explicit' : 'default'})`, async ({
+	{
+		test(`nested pivot operations preserve the outer transaction`, async ({
 			database,
 			user,
 			db,
@@ -69,7 +59,7 @@ describe('transactional pivot writes', () => {
 			await (async () => {
 				await expect(
 					database.transaction(async (transaction) => {
-						const model = user(explicit, transaction);
+						const model = user(transaction);
 
 						await model.tags().attach([1, 2]);
 						await model.tags().toggle([1, 3]);
@@ -79,17 +69,13 @@ describe('transactional pivot writes', () => {
 				expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
 			})();
 		});
-		test(`caught toggle failure rolls back its deletion (${explicit ? 'explicit' : 'default'})`, async ({
-			database,
-			user,
-			db,
-		}) => {
+		test(`caught toggle failure rolls back its deletion`, async ({ database, user, db }) => {
 			await (async () => {
-				const model = user(explicit);
+				const model = user();
 
 				await model.tags().attach(1);
 				await database.transaction(async (transaction) => {
-					const model = user(explicit, transaction);
+					const model = user(transaction);
 
 					await expect(model.tags().toggle([1, -1])).rejects.toThrow();
 					await model.tags().attach(2);
@@ -107,7 +93,7 @@ describe('transactional pivot writes', () => {
 		db,
 	}) => {
 		await (async () => {
-			const model = user(true);
+			const model = user();
 
 			await model.tags().toggle([2, '2']);
 			expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
@@ -120,7 +106,7 @@ describe('transactional pivot writes', () => {
 		db,
 	}) => {
 		await (async () => {
-			const model = user(true);
+			const model = user();
 
 			await model.tags().attach([]);
 			await model.tags().detach([]);
@@ -134,7 +120,7 @@ describe('transactional pivot writes', () => {
 		db,
 	}) => {
 		await (async () => {
-			const model = user(true);
+			const model = user();
 
 			for (const alias of ['02', '+2', ' 2 ']) {
 				await model.tags().toggle([2, alias]);
@@ -150,7 +136,7 @@ describe('transactional pivot writes', () => {
 		db,
 	}) => {
 		await (async () => {
-			const model = user(true);
+			const model = user();
 
 			for (const alias of ['2.0', '2e0']) {
 				await expect(model.tags().toggle([2, alias])).rejects.toThrow();
@@ -175,7 +161,7 @@ describe('transactional pivot writes', () => {
 			await db.unsafe(
 				'CREATE TABLE pivot_links (user_id INTEGER, tag_id TEXT COLLATE nocase, UNIQUE(user_id, tag_id))',
 			);
-			const model = user(true);
+			const model = user();
 
 			await model.tags().toggle(['2', '02']);
 			expect(await db.unsafe('SELECT tag_id FROM pivot_links ORDER BY tag_id')).toEqual([
@@ -189,18 +175,16 @@ describe('transactional pivot writes', () => {
 			]);
 		})();
 	});
-	test('an independent table binding keeps its own connection', async ({
+	test('an independent invocation keeps its own transaction', async ({
 		database,
 		invoke,
 		user,
 		db,
 	}) => {
-		const custom = database.connection('custom');
-
 		await expect(
 			database.transaction(async () => {
 				await invoke(async (independent) => {
-					const independentModel = user(true, independent.connection('custom'));
+					const independentModel = user(independent);
 
 					await independentModel.tags().attach([1, 2]);
 					await independentModel.tags().detach(2);
@@ -208,10 +192,7 @@ describe('transactional pivot writes', () => {
 				throw Error('configured rollback');
 			}),
 		).rejects.toThrow('configured rollback');
-		expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
-		expect(await custom.execute({ text: 'SELECT * FROM pivot_links', params: [] })).toEqual([
-			{ user_id: 1, tag_id: 1 },
-		]);
+		expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([{ user_id: 1, tag_id: 1 }]);
 	});
 	for (const type of ['TIMESTAMPTZ', 'BYTEA'] as const) {
 		test(`sync retains equivalent ${type} keys without replacing pivot values`, async ({
@@ -227,7 +208,7 @@ describe('transactional pivot writes', () => {
 
 			const equivalent = key instanceof Date ? new Date(key.getTime()) : new Uint8Array(key);
 
-			const model = user(true);
+			const model = user();
 
 			await model.tags().withPivotValues({ note: 'original' }).attach(key);
 			await model.tags().withPivotValues({ note: 'replacement' }).sync([equivalent]);
@@ -256,7 +237,7 @@ describe('transactional pivot writes', () => {
 			Array.from({ length: 65_534 }, (_, index) => [`column_${index}`, index]),
 		);
 
-		const model = user(true);
+		const model = user();
 
 		await expect(model.tags().withPivotValues(values).attach(1)).rejects.toThrow(
 			'Pivot data exceeds the PostgreSQL parameter limit.',
@@ -270,7 +251,7 @@ describe('transactional pivot writes', () => {
 		user,
 		db,
 	}) => {
-		const model = user(true);
+		const model = user();
 
 		const ids = Array.from({ length: 32_768 }, (_, index) => index + 1);
 

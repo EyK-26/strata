@@ -1,6 +1,6 @@
 /** Registered models compared with their tables. */
 import type { CommandBootstrappedApp } from '#bootstrap/application';
-import { modelColumns, type ModelFieldType, modelTable } from '#core/database/model';
+import { modelColumns, type ModelFieldType, modelTable } from '#core/database/modelAuthoring';
 
 import {
 	type ColumnDescription,

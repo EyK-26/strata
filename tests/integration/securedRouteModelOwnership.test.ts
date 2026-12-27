@@ -361,8 +361,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 		const app = createApplication({
 			providers: [isolatedPostgresProvider(isolated)],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated) },
+				main: isolatedConnection(isolated),
 			}),
 		});
 
@@ -396,7 +395,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 			}
 		});
 		await startIsolatedPostgresApplication(app, [isolated]);
-		const invoke = createPersistenceInvocation(app, 'main');
+		const invoke = createPersistenceInvocation(app);
 
 		await invoke({ kind: 'command' }, async ({ database }) => {
 			await database.execute({

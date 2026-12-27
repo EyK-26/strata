@@ -24,11 +24,10 @@ test('health deadlines cancel native root acquisition while a max-one pool is oc
 			providers: [],
 			services: [
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: { url: database.url, max: 1, poolTimeout: 10 } },
+					main: { url: database.url, max: 1, poolTimeout: 10 },
 				}),
 				...createHealthProbeBindings({
-					invoke: (...args) => createPersistenceInvocation(app, 'main')(...args),
+					invoke: (...args) => createPersistenceInvocation(app)(...args),
 					timeoutMs: 25,
 				}),
 			],
@@ -83,14 +82,13 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 			providers: [],
 			services: [
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: { url: database.url, max: 1 } },
+					main: { url: database.url, max: 1 },
 				}),
 				...createHealthProbeBindings({
 					invoke: (...args) => {
 						invocations++;
 
-						return createPersistenceInvocation(app, 'main')(...args);
+						return createPersistenceInvocation(app)(...args);
 					},
 					redisUrl: 'redis://owned.test',
 					timeoutMs: 5000,
@@ -117,7 +115,7 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 					async setup(scope) {
 						const probes = scope.resolve(HEALTH_PROBES_TOKEN);
 
-						const invoke = createPersistenceInvocation(app, 'main');
+						const invoke = createPersistenceInvocation(app);
 
 						const routes = createHealthRoutes(
 							createMockDependencies(new ServiceContainer(), undefined, undefined, invoke),

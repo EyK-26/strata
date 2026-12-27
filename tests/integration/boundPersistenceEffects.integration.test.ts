@@ -14,8 +14,8 @@ import {
 	modelEffects,
 } from '#core/database/definitions';
 import { PersistenceError } from '#core/database/errors';
-import { defineModel, field } from '#core/database/model';
-import type { TransactionSession } from '#core/database/session';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
@@ -203,7 +203,7 @@ async function fixture(
 						);
 						await assert.rejects(
 							context.policy.run(
-								context.database.connection('other'),
+								present(operationsSessions.get(`${label}:${row.id}`)),
 								{ kind: 'tenant', tenantId: row.tenant_id },
 								() => {
 									wrongCallbacks++;
@@ -223,11 +223,8 @@ async function fixture(
 						);
 					}),
 					...createDatabaseBindings({
-						default: 'main',
-						connections: {
-							main: { url: runtime.href, max: 1 },
-							other: { url: runtime.href, max: 1 },
-						},
+						main: { url: runtime.href, max: 1 },
+						operations: { connection: { url: runtime.href, max: 1 }, token: otherPool },
 						models: [definition],
 						modelEffects: [
 							modelEffects(definition, [
@@ -253,6 +250,7 @@ async function fixture(
 			app.run(envelope, async (scope) => {
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
+				operationsSessions.set(`${scope.context.metadata.app}:${row.id}`, scope.resolve(otherPool));
 				const policy = createScopedPolicy(
 					scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
 					scope.context,
@@ -354,6 +352,10 @@ async function visible(context: AfterCommitModelContext, table: string) {
 		return rows;
 	});
 }
+
+const otherPool = createServiceToken<DatabaseSession>('effects.other');
+
+const operationsSessions = new Map<string, DatabaseSession>();
 
 test('native model listeners use exact immutable execution snapshots across overlapping tenants and applications', async () => {
 	await fixture(async (f) => {
@@ -517,6 +519,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 			const publishing = main.run(envelope('main', 10, 1), async (scope) => {
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
+				operationsSessions.set('main:10', scope.resolve(otherPool));
 				const policy = createScopedPolicy(
 					scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
 					scope.context,
@@ -539,6 +542,8 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 				let admitted = 0;
 
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
+
+				operationsSessions.set('main:11', scope.resolve(otherPool));
 
 				await assert.rejects(
 					publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
@@ -563,6 +568,8 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 				let admitted = 0;
 
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
+
+				operationsSessions.set('other:12', scope.resolve(otherPool));
 
 				await assert.rejects(
 					publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {

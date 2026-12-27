@@ -37,8 +37,7 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 	const isolated = await createIsolatedPostgres('starter_queue_schema');
 
 	const fixture = await createNativePersistenceApplication({
-		default: 'generated',
-		connections: { generated: { url: isolated.url } },
+		main: { url: isolated.url },
 	});
 
 	const handoff = createQueueHandoff({

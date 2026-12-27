@@ -9,7 +9,9 @@ import {
 	modelEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
-import { DB, defineModel, field, type ModelAttributes, modelTable } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field, modelTable } from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -59,8 +61,7 @@ test('keeps model create events until an explicit transaction commits', async ()
 		{
 			connection,
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [RecordModel],
 				modelEffects: [modelEffects(RecordModel, [{ action: 'created', afterCommit: listener }])],
 			},
@@ -102,8 +103,7 @@ test('model effects promote successful children in order and discard failed chil
 				seen.push(row.id);
 			}),
 			...createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated) },
+				main: isolatedConnection(isolated),
 				models: [Definition],
 				modelEffects: [modelEffects(Definition, [{ action: 'created', afterCommit: listener }])],
 			}),
@@ -200,8 +200,7 @@ test('repeated after-commit registrations run once with an explicit database out
 		{
 			connection,
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [Order],
 				modelEffects: [
 					modelEffects(Order, [{ action: 'created', afterCommit: listener }]),
@@ -254,8 +253,7 @@ test('set-based writes cannot skip required row publications, even inside a tran
 		{
 			connection,
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [Order],
 				modelEffects: [
 					modelEffects(Order, [
@@ -311,7 +309,6 @@ test('soft-delete row effects guard only the affected model action and remain co
 		'shipment_effects',
 		{
 			definition: {
-				default: 'main',
 				models: [Shipment],
 				modelEffects: [modelEffects(Shipment, [{ action: 'deleted', afterCommit: removed }])],
 			},

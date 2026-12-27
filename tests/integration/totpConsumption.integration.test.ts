@@ -12,8 +12,7 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 	withIsolatedPostgres(async (fixture) => {
 		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(fixture) },
+			main: isolatedConnection(fixture),
 		});
 
 		try {

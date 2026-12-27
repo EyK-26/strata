@@ -7,7 +7,7 @@ import { createInProcessHandler } from '#bootstrap/web/server';
 import { authenticatedAuth, type AuthOutcome } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { resourceAbilities } from '#core/http/resources';
 
 import { ServiceContainer } from '../../src/core/contracts/container';

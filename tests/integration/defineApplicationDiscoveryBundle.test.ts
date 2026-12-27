@@ -39,7 +39,7 @@ test('a bundled application uses explicit discovery without directory imports', 
 			`
 import {buildApplication,bootApplication,defineApplication} from '#bootstrap/application';
 import {defineAuth} from '#bootstrap/auth/accounts';
-import {defineModel,field} from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import {Job} from '#core/queue/index';
 import {resourceService} from '#core/contracts/services';
 import {createServiceToken} from '#core/contracts/token';

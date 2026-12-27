@@ -1,5 +1,5 @@
 import type { DatabaseDefinition } from '#core/database/bindings';
-import { modelFieldKind } from '#core/database/model';
+import { modelFieldKind } from '#core/database/modelAuthoring';
 /**
  * What `defineApplication` derives from an auth configuration that names its users model: the account
  * directory, the account services, the framework's models and every account route.

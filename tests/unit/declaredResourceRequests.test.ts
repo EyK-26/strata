@@ -8,7 +8,7 @@ import { createInProcessHandler } from '#bootstrap/web/server';
 import type { AuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { ForbiddenError } from '#core/errors/http';
 import { FormRequest } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
@@ -94,8 +94,7 @@ test('declared resources share authorization, query and controller scope across 
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [Task, KeyedTask],
 			},
 			connection: {

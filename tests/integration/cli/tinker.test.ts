@@ -7,7 +7,7 @@ import { SQL } from 'bun';
 
 import { runTinker } from '#cli/commands/tinker';
 import { runTool } from '#cli/commands/tools';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';

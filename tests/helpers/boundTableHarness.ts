@@ -226,9 +226,7 @@ async function withBoundDatabase<T>(
 	await app.start();
 	try {
 		const invoke: DatabaseInvocation = (body, envelope = { kind: 'command' }) =>
-			createPersistenceInvocation(app, fixture.definition.default)(envelope, (ports) =>
-				body(ports.database, ports.policy),
-			);
+			createPersistenceInvocation(app)(envelope, (ports) => body(ports.database, ports.policy));
 
 		return await invoke((database, policy) => work(database, invoke, policy));
 	} finally {
@@ -259,8 +257,7 @@ function withTables<const Definitions extends readonly TestTable[], T>(
 	return withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 			},
 			connection,
 			services,

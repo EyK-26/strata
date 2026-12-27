@@ -19,8 +19,7 @@ async function withSession(work: (session: DatabaseSession) => Promise<void>) {
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 
@@ -153,8 +152,7 @@ test('outsider reads never see a rolled-back writer and a later root commits aft
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 

@@ -2,7 +2,7 @@ import { expect } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { op } from '#core/database/model';
+import { op } from '#core/database/queryExpression';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { buildLimitedHasManyQuery } from '../../src/core/database/querySelect';

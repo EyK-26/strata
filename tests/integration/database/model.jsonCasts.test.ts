@@ -3,7 +3,8 @@ import { expect, test } from 'bun:test';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
-import { applyCasts, defineModel, dehydrateValue, field, hydrateValue } from '#core/database/model';
+import { applyCasts, dehydrateValue, hydrateValue } from '#core/database/modelAttributes';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -77,8 +78,6 @@ test('PostgreSQL JSON and JSONB preserve scalar strings and native values throug
 		'json_casts',
 		{
 			definition: {
-				default: 'main',
-
 				models: [JsonEntry],
 				modelEffects: [modelObserverEffects(JsonEntry, Observer)],
 			},

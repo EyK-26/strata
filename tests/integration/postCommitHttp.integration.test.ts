@@ -10,8 +10,8 @@ import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type AfterCommitModelListener, modelEffects } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
-import { Schema } from '#core/database/schema/index';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { Schema } from '#core/database/schema/schema';
 import { appLogger } from '#core/logging/logger';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 
@@ -143,8 +143,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 				await withBoundDatabase(
 					{
 						definition: {
-							default: 'main',
-							connections: { main: { url: runtimeDatabaseUrl, max: 5 } },
+							main: { url: runtimeDatabaseUrl, max: 5 },
 							models: [RecordModel],
 							modelEffects: [
 								modelEffects(RecordModel, [{ action: 'created', afterCommit: listener }]),

@@ -19,22 +19,11 @@ type ReadOnlyObservation = <T>(
 	work: (database: ReadOnlyObservationExecutor, remaining: () => number) => Promise<T>,
 ) => Promise<T>;
 
-interface ReadOnlyObservationOptions {
-	readonly session?: ServiceToken<DatabaseSession>;
-}
-
-/** Observe through the application's own pool for the named connection. */
+/** Observe through the application's main pool, or the operations pool that `operations` names. */
 function createOwnedReadOnlyObservation(
 	application: Application,
-	connection: string,
-	observationOptions: ReadOnlyObservationOptions = {},
+	operations?: ServiceToken<DatabaseSession>,
 ): ReadOnlyObservation {
-	if (!connection.trim()) {
-		throw new TypeError('Read-only observation needs a connection name.');
-	}
-
-	const { session } = observationOptions;
-
 	return <T>(
 		timeoutMs: number,
 		work: (database: ReadOnlyObservationExecutor, remaining: () => number) => Promise<T>,
@@ -75,19 +64,17 @@ function createOwnedReadOnlyObservation(
 			async (scope) => {
 				const owner = scope.resolve(DATABASE_OWNERSHIP_TOKEN);
 
-				const configuredPool = owner.connections[connection];
+				const configuredPool = owner.connections[operations ? 'operations' : 'main'];
 
 				if (!configuredPool) {
-					throw new TypeError('Unknown read-only observation connection.');
+					throw new TypeError('The database definition has no operations pool to observe.');
 				}
 
 				assertNoOwnedTransaction(
 					{ app: owner.app, configuredPool },
 					'SQL observations require an independent transaction.',
 				);
-				const database = session
-					? scope.resolve(session)
-					: scope.resolve(DATABASE_SESSION_TOKEN).connection(connection);
+				const database = scope.resolve(operations ?? DATABASE_SESSION_TOKEN);
 
 				assertOwnedSession({ app: owner.app, configuredPool }, database);
 

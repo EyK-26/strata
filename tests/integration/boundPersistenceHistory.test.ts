@@ -13,9 +13,9 @@ import type {
 	SqlStatement,
 	Terminal,
 } from '#core/database/driverPorts';
-import { defineModel, field } from '#core/database/model';
+import { getModelBinding } from '#core/database/modelAccess';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { getBindingPorts } from '#core/database/ormInternal';
-import { getModelBinding } from '#core/database/ormRuntime';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -150,9 +150,8 @@ function fixture(
 	};
 
 	const bindings = createDatabaseBindings({
-		default: 'test',
 		models: [Note],
-		connections: { test: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const resource = bindings.find((value) => value.kind === 'resource');

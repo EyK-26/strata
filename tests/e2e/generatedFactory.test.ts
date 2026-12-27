@@ -32,7 +32,7 @@ test('shipped Factory scaffold preserves selected PostgreSQL scopes through publ
 		await mkdir(models, { recursive: true });
 		await writeFile(
 			join(models, 'Widget.ts'),
-			`import { defineModel, field } from '#core/database/model';
+			`import { defineModel, field } from '#core/database/modelAuthoring';
 export class Widget extends defineModel({
 	table: 'factory_rows',
 	fields: { id: field.number(), name: field.string(), parent_id: field.number().nullable(), factory_row_id: field.number().nullable() },
@@ -44,7 +44,7 @@ export class Widget extends defineModel({
 		);
 		await writeFile(
 			join(models, 'FixturePart.ts'),
-			`import { defineModel, field } from '#core/database/model';
+			`import { defineModel, field } from '#core/database/modelAuthoring';
 export class FixturePart extends defineModel({
 	table: 'factory_parts',
 	fields: { id: field.number(), product_sku: field.string().nullable(), factory_product_id: field.string().nullable() },

@@ -52,8 +52,7 @@ async function native(
 
 		const app = await createNativePersistenceApplication(
 			{
-				default: 'main',
-				connections: { main: { url: database.url, max: 1 } },
+				main: { url: database.url, max: 1 },
 			},
 			(statement) => {
 				statements.push(statement);
@@ -81,7 +80,7 @@ async function native(
 
 test('root and nested policies retain settings while using only the necessary native round trips', () =>
 	native(async (app, statements, before) => {
-		const invoke = createPersistenceInvocation(app.application, 'main');
+		const invoke = createPersistenceInvocation(app.application);
 
 		const policies: EstablishedDatabasePolicy[] = [
 			{ kind: 'tenant', tenantId: 1 },
@@ -208,7 +207,7 @@ for (const nested of [false, true]) {
 
 test('a root facade cannot start a second policy transaction inside an active transaction', () =>
 	native(async (app, statements, before) => {
-		const invoke = createPersistenceInvocation(app.application, 'main');
+		const invoke = createPersistenceInvocation(app.application);
 
 		await invoke({ kind: 'command', tenant: { id: 1 } }, ({ database, policy }) =>
 			database.transaction(async (outer) => {

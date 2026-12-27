@@ -3,7 +3,8 @@ import { expect, test } from 'bun:test';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
-import { defineModel, field, op } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -28,7 +29,6 @@ test('a date assigned as text is a Date for observers, and the stored day is not
 		'model_dates_observed',
 		{
 			definition: {
-				default: 'main',
 				models: [Visit],
 				modelEffects: [modelObserverEffects(Visit, Watcher)],
 			},
@@ -73,7 +73,7 @@ test('a date assigned as text is a Date for observers, and the stored day is not
 test('date and timestamp fields are a Date whether or not the model is saved', async () => {
 	await withIsolatedBoundDatabase(
 		'model_dates',
-		{ definition: { default: 'main', models: [Visit] } },
+		{ definition: { models: [Visit] } },
 		async (database) => {
 			await database.execute({
 				text: 'CREATE TABLE dated_visits(id SERIAL PRIMARY KEY, day DATE NOT NULL, at TIMESTAMPTZ, updated_at TIMESTAMPTZ)',

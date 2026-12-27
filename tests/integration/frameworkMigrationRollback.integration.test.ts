@@ -9,7 +9,7 @@ import { SQL } from 'bun';
 import { composeMigrationCommands } from '#bootstrap/migrationCommands';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
 import { createApplication } from '#core/runtime/application';
@@ -341,7 +341,7 @@ for (const [schema, migration] of [
 				connection: 'main',
 				tenancy: 'none',
 				listeners: [{ name: 'probe', event: 'published', async handle() {} }],
-				invoke: (input, work) => createPersistenceInvocation(required(app), 'main')(input, work),
+				invoke: (input, work) => createPersistenceInvocation(required(app))(input, work),
 			});
 
 			const waiting = async (type: string) => {
@@ -377,8 +377,7 @@ for (const [schema, migration] of [
 					services: [
 						...bindings.services,
 						...createDatabaseBindings({
-							default: 'main',
-							connections: { main: { url: database.url, max: 2 } },
+							main: { url: database.url, max: 2 },
 							preparation: [bindings.token],
 						}),
 					],

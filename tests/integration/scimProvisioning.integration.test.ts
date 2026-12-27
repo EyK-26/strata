@@ -4,7 +4,7 @@ import { SQL } from 'bun';
 
 import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { LogContext } from '#core/logging/logger';
 import { AuthEvents } from '#core/security/securityEvents';
 import {
@@ -201,8 +201,7 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 			const emails = definition.bindEmails(keys);
 
 			const owner = await createNativePersistenceApplication({
-				default: 'main',
-				connections: { main: { url: runtimeUrl, max: 2 } },
+				main: { url: runtimeUrl, max: 2 },
 				models: [User],
 				accountEmails: { model: User, encrypted: encryptEmail, where: emails.emailWhere },
 				fieldKeys: () => resolveFieldEncryptionKeyring(keys)?.keyring,
@@ -224,7 +223,7 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 					events: new AuthEvents({ info: record, warn: record }),
 				};
 
-				const run = createHttpPersistence(createPersistenceInvocation(owner.application, 'main'), {
+				const run = createHttpPersistence(createPersistenceInvocation(owner.application), {
 					tenancy: rls ? 'rls' : 'none',
 					production: true,
 					allowTenantDevHeaders: false,

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { bootApplication, type BootstrappedApp, defineApplication } from '#bootstrap/application';
 import { defineAuth } from '#bootstrap/auth/accounts';
 import { createHttpKernel } from '#bootstrap/httpKernel';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 
 import { testDatabase } from '../helpers/testDatabase';

@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
+import { DB } from '#core/database/model';
+import { currentModelSession } from '#core/database/ormInternal';
 import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservationExecutor,
 } from '#core/database/ownedReadOnlyObservation';
+import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
 	createFailedJobMetricsCollector,
@@ -50,11 +53,7 @@ const observe = <T>(promise: Promise<T>) =>
 		(error) => ({ ok: false as const, error }),
 	);
 
-test('read-only observation rejects an empty connection name during assembly', () => {
-	const app = createApplication({ providers: [] });
-
-	assert.throws(() => createOwnedReadOnlyObservation(app, ' '), /needs a connection name/);
-});
+const otherSession = createServiceToken<DatabaseSession>('observation.other');
 
 test('BP8 read-only collector times out its waiter while actual callback keeps application cleanup joined', async () => {
 	const isolated = await createIsolatedPostgres('b3_observe');
@@ -69,8 +68,7 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 		providers: [isolatedPostgresProvider(isolated)],
 		services: [
 			...createDatabaseBindings({
-				default: 'main',
-				connections: { main: options },
+				main: options,
 			}),
 			resourceService(Sentinel, {
 				lifetime: 'application',
@@ -106,7 +104,7 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 			await db.execute({ text: 'CREATE TABLE failed_job (id INTEGER PRIMARY KEY)', params: [] });
 			await db.execute({ text: 'INSERT INTO failed_job VALUES (37)', params: [] });
 		});
-		const collect = createOwnedReadOnlyObservation(app, 'main');
+		const collect = createOwnedReadOnlyObservation(app);
 
 		collector = createFailedJobMetricsCollector({
 			timeoutMs: 1500,
@@ -175,17 +173,20 @@ test('owned read-only observations reject only the same live application connect
 	const other = isolatedConnection(present(databases[1]));
 
 	// Reusing declarations must still give each original application its own owner identity.
-	const services = createDatabaseBindings({ default: 'main', connections: { main, other } });
+	const services = createDatabaseBindings({
+		main,
+		operations: { connection: other, token: otherSession },
+	});
 
 	const app = createApplication({ providers: [], services });
 
 	const foreign = createApplication({ providers: [], services });
 
-	const own = createOwnedReadOnlyObservation(app, 'main');
+	const own = createOwnedReadOnlyObservation(app);
 
-	const otherPool = createOwnedReadOnlyObservation(app, 'other');
+	const otherPool = createOwnedReadOnlyObservation(app, otherSession);
 
-	const foreignApp = createOwnedReadOnlyObservation(foreign, 'main');
+	const foreignApp = createOwnedReadOnlyObservation(foreign);
 
 	const gate = deferred();
 
@@ -216,6 +217,13 @@ test('owned read-only observations reject only the same live application connect
 		await app.run(async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
+			// A transaction of the other pool runs outside the main pool's model scope.
+			await DB.run(database, () =>
+				scope.resolve(otherSession).transaction(async () => {
+					assert.throws(currentModelSession, /active model scope/);
+				}),
+			);
+
 			await database.transaction(async (selected) => {
 				await selected.execute({ text: 'SELECT 1', params: [] });
 				await assert.rejects(
@@ -239,18 +247,15 @@ test('owned read-only observations reject only the same live application connect
 				});
 				// A different app's nested transaction cannot conceal the live parent owner.
 				await foreign.run(async (otherScope) => {
-					await otherScope
-						.resolve(DATABASE_SESSION_TOKEN)
-						.connection('other')
-						.transaction(async () => {
-							await assert.rejects(
-								own(1000, async () => {
-									deniedCallbackAdmissions++;
-								}),
-								/independent transaction/,
-							);
-							assert.equal(deniedCallbackAdmissions, 0);
-						});
+					await otherScope.resolve(otherSession).transaction(async () => {
+						await assert.rejects(
+							own(1000, async () => {
+								deniedCallbackAdmissions++;
+							}),
+							/independent transaction/,
+						);
+						assert.equal(deniedCallbackAdmissions, 0);
+					});
 				});
 				assert.equal(
 					await read(otherPool),
@@ -275,9 +280,6 @@ test('owned read-only observations reject only the same live application connect
 		);
 		await assert.rejects(refuseWrite(own), WRITE_REFUSED);
 		assert.equal(await read(own), 'observed', 'A refused write leaves no residue');
-		const invalid = createOwnedReadOnlyObservation(app, 'missing');
-
-		await assert.rejects(read(invalid), /Unknown read-only observation connection/);
 	} finally {
 		gate.resolve();
 		await Promise.allSettled([stale]);
@@ -309,12 +311,10 @@ test('read-only observation validates public admission and expires its real isol
 				},
 			},
 		],
-		services: createDatabaseBindings({ default: 'main', connections: { main: options } }),
+		services: createDatabaseBindings({ main: options }),
 	});
 
-	const read = createOwnedReadOnlyObservation(app, 'main', {
-		postgresPolicy: 'bypass',
-	} as never);
+	const read = createOwnedReadOnlyObservation(app);
 
 	const work = async () => {
 		callbacks++;
@@ -363,6 +363,12 @@ test('read-only observation validates public admission and expires its real isol
 
 			assert.ok(limit && limit.milliseconds > 0 && limit.milliseconds <= 1000);
 		});
+		assert.equal(callbacks, 1);
+		// This application defines no operations pool, so a token naming one observes nothing.
+		await assert.rejects(
+			createOwnedReadOnlyObservation(app, otherSession)(1000, work),
+			/has no operations pool to observe/,
+		);
 		assert.equal(callbacks, 1);
 		await assert.rejects(
 			read(1000, async (database) => {

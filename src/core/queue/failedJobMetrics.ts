@@ -1,5 +1,5 @@
 import type { SqlStatement } from '../database/driverPorts';
-import { buildSelectQuery } from '../database/query';
+import { buildSelectQuery } from '../database/querySelect';
 
 import { failedJobTable } from './failedJobTable';
 

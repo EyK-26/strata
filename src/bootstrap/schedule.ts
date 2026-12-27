@@ -1,6 +1,6 @@
 import type { ExecutionEnvelope } from '#core/contracts/application';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 import type {
 	DatabaseConnectionOptions,
 	DatabaseSession,

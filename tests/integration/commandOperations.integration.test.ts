@@ -157,11 +157,6 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 				expect(await database.execute({ text: 'SELECT id FROM command_rows', params: [] })).toEqual(
 					[],
 				);
-				await expect(
-					Promise.resolve().then(() =>
-						database.connection('operations').execute({ text: 'SELECT 1', params: [] }),
-					),
-				).rejects.toThrow();
 				await policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
 					expect(
 						await selected.execute({ text: 'SELECT id FROM command_rows', params: [] }),

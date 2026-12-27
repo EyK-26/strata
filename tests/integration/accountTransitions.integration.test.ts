@@ -15,7 +15,7 @@ import { hashApiToken } from '#core/auth/tokenHash';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { PersistenceError } from '#core/database/errors';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import {
 	ConflictError,
 	ForbiddenError,
@@ -104,7 +104,7 @@ function accountFixture(
 	owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>,
 	encryptEmail: boolean,
 ) {
-	const invoke = createPersistenceInvocation(owner.application, 'main');
+	const invoke = createPersistenceInvocation(owner.application);
 
 	const mails: MailMessage[] = [];
 
@@ -306,8 +306,7 @@ async function withAccounts(work: (fixture: Fixture) => Promise<void>, encryptEm
 			await admin.unsafe('ALTER TABLE users ADD COLUMN nickname TEXT');
 			await ensurePostgresAppRole(admin, { database: database.name, role, password: rolePassword });
 			const owner = await createNativePersistenceApplication({
-				default: 'main',
-				connections: { main: { url: target.href } },
+				main: { url: target.href },
 				models: [ProfileUser, ApiToken, AuthOneTimeToken],
 				accountEmails: {
 					model: ProfileUser,

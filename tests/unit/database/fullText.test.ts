@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { op } from '#core/database/model';
-import { buildAdvancedWhereClause, buildSelectQuery } from '#core/database/query';
-import { Blueprint, compileBlueprint } from '#core/database/schema/index';
+import { op } from '#core/database/queryExpression';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { buildAdvancedWhereClause } from '#core/database/queryWhere';
+import { Blueprint } from '#core/database/schema/blueprint';
+import { compileBlueprint } from '#core/database/schema/grammars/compileStatements';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 

@@ -9,7 +9,8 @@ import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { modelEffects, type TransactionalModelListener } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { DatabaseSession } from '#core/database/session';
 import {
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
@@ -65,7 +66,7 @@ test(
 			const bindings = createSqlOutboxBindings({
 				connection: 'main',
 				tenancy: 'none',
-				invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
+				invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 				listeners: [
 					defineDurableListener({
 						name: 'audit',
@@ -123,19 +124,18 @@ test(
 						},
 					}),
 					...createDatabaseBindings({
-						default: 'main',
 						models: [EffectNote],
 						modelEffects: [
 							modelEffects(EffectNote, [{ action: 'created', transactional: listenerToken }]),
 						],
 						preparation: [bindings.token],
-						connections: { main: isolatedConnection(database) },
+						main: isolatedConnection(database),
 					}),
 				],
 				transports: [worker.transport, blockedWorker.transport],
 			});
 			await app.start();
-			const invoke = createPersistenceInvocation(app, 'main');
+			const invoke = createPersistenceInvocation(app);
 
 			let outbox!: SqlOutbox;
 
@@ -269,7 +269,7 @@ test('a listener that fails while its worker stops is recorded like any failure'
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
 			tenancy: 'none',
-			invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
+			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			maxAttempts: 1,
 			listeners: [
 				{
@@ -291,15 +291,14 @@ test('a listener that fails while its worker stops is recorded like any failure'
 			services: [
 				...bindings.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(database) },
+					main: isolatedConnection(database),
 					preparation: [bindings.token],
 				}),
 			],
 			transports: [worker.transport],
 		});
 		await app.start();
-		const invoke = createPersistenceInvocation(app, 'main');
+		const invoke = createPersistenceInvocation(app);
 
 		try {
 			const outbox = await app.run((scope) => scope.resolve(bindings.token));
@@ -355,7 +354,7 @@ test('stopping the application cuts off the delivery in hand, which keeps its le
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
 			tenancy: 'none',
-			invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
+			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			listeners: [
 				{
 					name: 'blocked',
@@ -379,8 +378,7 @@ test('stopping the application cuts off the delivery in hand, which keeps its le
 			services: [
 				...bindings.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(database) },
+					main: isolatedConnection(database),
 					preparation: [bindings.token],
 				}),
 			],
@@ -388,7 +386,7 @@ test('stopping the application cuts off the delivery in hand, which keeps its le
 		});
 		try {
 			await app.start();
-			const invoke = createPersistenceInvocation(app, 'main');
+			const invoke = createPersistenceInvocation(app);
 
 			const outbox = await app.run((scope) => scope.resolve(bindings.token));
 
@@ -478,7 +476,7 @@ test('outbox worker validates configuration before acquisition and refuses polli
 		invoke: (envelope, work) => {
 			invocations++;
 
-			return createPersistenceInvocation(app, 'main')(envelope, work);
+			return createPersistenceInvocation(app)(envelope, work);
 		},
 	});
 
@@ -490,8 +488,7 @@ test('outbox worker validates configuration before acquisition and refuses polli
 		services: [
 			...binding.services,
 			...createDatabaseBindings({
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				preparation: [binding.token],
 			}),
 		],
@@ -519,33 +516,40 @@ import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import type { RawPool } from '#core/database/driverPorts';
 
+const operationsSession = createServiceToken<DatabaseSession>('outbox.operations');
+
 for (const mode of ['missing-connection', 'postgres-single'] as const) {
 	test(`authentic outbox startup refuses ${mode} before transport and confirms actual acquired-resource cleanup`, async () => {
 		let app!: ReturnType<typeof createApplication>;
 
 		const binding = createSqlOutboxBindings({
-			invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
+			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			connection: mode === 'missing-connection' ? 'missing' : 'main',
 			tenancy: mode === 'missing-connection' ? 'none' : 'rls',
 			operations:
 				mode === 'postgres-single'
 					? {
 							connection: 'operations',
-							invoke: (input, work) => createPersistenceInvocation(app, 'operations')(input, work),
+							invoke: (input, work) =>
+								createPersistenceInvocation(app, operationsSession)(input, work),
 						}
 					: undefined,
 			listeners: [],
 		});
 
 		const declarations = createDatabaseBindings({
-			default: 'main',
 			preparation: [binding.token],
 			// Static PostgreSQL capability admission only: the original resource
 			// descriptor must never open, and no native PostgreSQL behavior is claimed.
-			connections: {
-				main: UNOPENED_POSTGRES,
-				...(mode === 'postgres-single' ? { operations: { ...UNOPENED_POSTGRES, max: 1 } } : {}),
-			},
+			main: UNOPENED_POSTGRES,
+			...(mode === 'postgres-single'
+				? {
+						operations: {
+							connection: { ...UNOPENED_POSTGRES, max: 1 },
+							token: operationsSession,
+						},
+					}
+				: {}),
 		});
 
 		const resources = declarations.filter((entry) => entry.kind === 'resource');
@@ -661,8 +665,7 @@ for (const scenario of ['immediate-stop', 'independent-failure'] as const) {
 			services: [
 				...binding.services,
 				...createDatabaseBindings({
-					default: 'main',
-					connections: { main: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 					preparation: [binding.token],
 				}),
 			],

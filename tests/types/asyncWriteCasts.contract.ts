@@ -1,5 +1,6 @@
 /** Compiled against source and packed declarations; not executed. */
-import { applyCasts, defineModel, dehydrateValue, field } from '#core/database/model';
+import { applyCasts, dehydrateValue } from '#core/database/modelAttributes';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
 type Attributes = Record<string, unknown>;

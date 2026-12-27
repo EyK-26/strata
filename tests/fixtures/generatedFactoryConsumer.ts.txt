@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createFactory as createPublicFactory } from "@getstrata/framework/model";
 import { createDatabaseBindings } from "#core/database/bindings";
 import { createFactory, defineFactory, Factory } from "#core/database/factory";
-import { DB, type ModelAttributes } from "#core/database/model";
+import { DB } from "#core/database/model";
+import type { ModelAttributes } from "#core/database/modelQuery";
 import type { DatabaseSession, TransactionSession } from "#core/database/session";
 import { DATABASE_SESSION_TOKEN } from "#core/database/tokens";
 import { createApplication } from "#core/runtime/application";
@@ -53,8 +54,7 @@ const application = (url: string) =>
   createApplication({
     providers: [],
     services: createDatabaseBindings({
-      default: "main",
-      connections: { main: { url } },
+      main: { url },
       models: [Widget, FixtureProduct, FixturePart],
     }),
   });

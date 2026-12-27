@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_POOL_METRICS_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -11,14 +13,16 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('native max-one saturation is visible without scrape checkout and stays application-owned', () =>
 	withIsolatedPostgres(async (database) => {
+		const operations = createServiceToken<DatabaseSession>('pool.operations');
+
 		const build = () =>
 			createApplication({
 				providers: [],
 				services: createDatabaseBindings({
-					default: 'main',
-					connections: {
-						main: { url: database.url, max: 1, poolTimeout: 2 },
-						read: { url: database.url, max: 1, poolTimeout: 2 },
+					main: { url: database.url, max: 1, poolTimeout: 2 },
+					operations: {
+						connection: { url: database.url, max: 1, poolTimeout: 2 },
+						token: operations,
 					},
 				}),
 			});
@@ -81,7 +85,7 @@ test('native max-one saturation is visible without scrape checkout and stays app
 			).toBe(true);
 			expect(
 				await app.run((scope) =>
-					scope.resolve(DATABASE_SESSION_TOKEN).connection('read').execute({
+					scope.resolve(operations).execute({
 						text: 'SELECT 8 AS value',
 						params: [],
 					}),
@@ -106,7 +110,7 @@ test('native max-one saturation is visible without scrape checkout and stays app
 			expect(text).toContain('strata_database_pool_collector_success 1');
 			expect(text).toContain('strata_database_pool_inflight{connection="main"} 1');
 			expect(text).toContain('strata_database_pool_waiting{connection="main"} 1');
-			expect(text).toContain('strata_database_pool_waiting{connection="read"} 0');
+			expect(text).toContain('strata_database_pool_waiting{connection="operations"} 0');
 			expect(text).not.toContain(database.url);
 			expect(metrics.snapshot().find((pool) => pool.connection === 'main')?.waiting).toBe(1);
 

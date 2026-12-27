@@ -55,8 +55,7 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 	beforeAll(async () => {
 		owner = new SQL(postgresUrlOptions(defined(adminUrl)));
 		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: { test: { url: defined(url), max: 5 } },
+			main: { url: defined(url), max: 5 },
 		});
 		const [role] = await native.run((database) =>
 			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -125,10 +124,7 @@ describe('conditional writes on an isolated database', () => {
 	beforeAll(async () => {
 		isolated = await createIsolatedPostgres('b2_conditional');
 		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: {
-				test: isolatedConnection(isolated),
-			},
+			main: isolatedConnection(isolated),
 		});
 		await native.run((database) =>
 			database.execute({

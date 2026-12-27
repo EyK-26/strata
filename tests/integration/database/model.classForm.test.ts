@@ -4,7 +4,8 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { MODEL_EVENTS, type ModelObserver, modelObserverEffects } from '#core/database/definitions';
-import { defineModel, field, type Model } from '#core/database/model';
+import type { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -52,7 +53,6 @@ test('a model class runs its observers in the order of the record’s life', asy
 		'class_form_events',
 		{
 			definition: {
-				default: 'main',
 				models: [Post, Comment],
 				modelEffects: [modelObserverEffects(Post, observer)],
 			},
@@ -75,11 +75,7 @@ test('a model class runs its observers in the order of the record’s life', asy
 			let post = posts.newRecord({ title: 'first' });
 
 			expect(await step(() => post.save())).toEqual(['saving', 'creating', 'created', 'saved']);
-			expect(
-				await step(async () => {
-					post = await posts.findOrFail(post.id);
-				}),
-			).toEqual(['retrieved']);
+			post = await posts.findOrFail(post.id);
 			expect(await step(() => post.update({ title: 'second' }))).toEqual([
 				'saving',
 				'updating',
@@ -108,8 +104,7 @@ test('registration refuses a model class that names a column it does not declare
 
 	const register = (model: typeof Fillable | typeof Guarded | typeof Cast) => () =>
 		createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 			models: [model],
 		});
 
@@ -121,7 +116,7 @@ test('registration refuses a model class that names a column it does not declare
 test('related records are of the named class and belong to the session of their parent', async () => {
 	await withIsolatedBoundDatabase(
 		'class_form_relations',
-		{ definition: { default: 'main', models: [Post, Comment] } },
+		{ definition: { models: [Post, Comment] } },
 		async (database) => {
 			for (const text of SCHEMA) {
 				await database.execute({ text, params: [] });
@@ -151,7 +146,7 @@ test('related records are of the named class and belong to the session of their 
 test('a record read in one workspace cannot be bound in another', async () => {
 	await withIsolatedBoundDatabase(
 		'class_form_workspace',
-		{ definition: { default: 'main', models: [Post, Comment] } },
+		{ definition: { models: [Post, Comment] } },
 		async (database, invoke) => {
 			for (const text of SCHEMA) {
 				await database.execute({ text, params: [] });

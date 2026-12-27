@@ -3,7 +3,7 @@
  * calls a factory: `bun strata install billing|webhooks` writes it.
  */
 import type { Migration } from '#core/database/migrations/types';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 import { enableTenantRlsSql, type PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
 
 interface IntegrationMigrationOptions {

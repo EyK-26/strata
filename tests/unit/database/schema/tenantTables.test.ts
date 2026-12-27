@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
 
 test('createTenantTable defaults an integer tenant column to the current workspace', () => {

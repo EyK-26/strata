@@ -223,7 +223,7 @@ export async function withMigrationStatusDatabase<T>(
 
 	const expected = postgresDatabaseNameFromUrl(options.url);
 
-	const { createBunSqlPool } = await import('#core/database/bunSql');
+	const { createBunSqlPool } = await import('#core/database/postgresNative');
 
 	const connection = createBunSqlPool({ ...options, url, max: 1 });
 

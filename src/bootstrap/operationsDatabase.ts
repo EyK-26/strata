@@ -1,4 +1,4 @@
-import { createBunSqlPool } from '#core/database/bunSql';
+import { createBunSqlPool } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions } from '#core/database/session';
 import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '#core/tenant/enableTenantRls';
 

@@ -19,7 +19,7 @@ if (!adminUrl) throw new Error('Dedicated test admin URL required.');
 const admin = new SQL(postgresUrlOptions(adminUrl));
 const operationsToken = createServiceToken<DatabaseSession>('test.outbox-crash.operations');
 const bindings = createSqlOutboxBindings({
-	invoke: (input, work) => createPersistenceInvocation(application, 'main')(input, work),
+	invoke: (input, work) => createPersistenceInvocation(application)(input, work),
 	connection: 'main',
 	operations: {
 		connection: 'operations',
@@ -47,12 +47,8 @@ application = createApplication({
 	providers: [],
 	services: [
 		...createDatabaseBindings({
-			default: 'main',
-			connections: {
-				main: { url: workerUrl, max: 5 },
-				operations: { url: operationsUrl, max: 2 },
-			},
-			isolated: { connection: 'operations', token: operationsToken },
+			main: { url: workerUrl, max: 5 },
+			operations: { connection: { url: operationsUrl, max: 2 }, token: operationsToken },
 			preparation: [bindings.token],
 		}),
 		...bindings.services,

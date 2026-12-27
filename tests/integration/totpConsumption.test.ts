@@ -23,7 +23,7 @@ test('atomic TOTP persistence validates claims and requires exactly one accepted
 
 	await withBoundDatabase(
 		{
-			definition: { default: 'main', connections: { main: UNOPENED_POSTGRES } },
+			definition: { main: UNOPENED_POSTGRES },
 			connection: {
 				async unsafe<T>(query: string, params?: readonly unknown[]) {
 					writes++;

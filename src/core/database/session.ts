@@ -8,7 +8,6 @@ interface DatabaseSession extends BoundRegistry {
 		work: (tx: TransactionSession) => T | Promise<T>,
 		options?: TransactionOptions,
 	): Promise<T>;
-	connection(name: string): DatabaseSession;
 }
 
 /**

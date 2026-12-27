@@ -44,8 +44,7 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 		});
 		runtimeUrl.pathname = `/${database}`;
 		native = await createNativePersistenceApplication({
-			default: 'test',
-			connections: { test: { url: runtimeUrl.href, max: 1 } },
+			main: { url: runtimeUrl.href, max: 1 },
 		});
 		const [identity] = await native.run((database) =>
 			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({

@@ -7,7 +7,8 @@ import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
 import type { DatabaseConnectionOptions } from '#core/database/driverPorts';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -59,10 +60,10 @@ function declarations(
 	observers: readonly Observer[] = [],
 ) {
 	return createDatabaseBindings({
-		default: 'main',
 		models: [note, ...extra],
 		modelEffects: observers.map((observer) => modelObserverEffects(note, observer)),
-		connections,
+		main: connections.main,
+		operations: { connection: connections.other, token: otherPool },
 	});
 }
 
@@ -89,6 +90,8 @@ const NOTES_TABLE =
 function rowsOf<T>(rows: Promise<readonly T[]>): Promise<T[]> {
 	return rows.then((result) => [...result]);
 }
+
+const otherPool = createServiceToken<DatabaseSession>('models.other');
 
 test('BP2 binding copies expired source snapshots and clears loaded relations', async () => {
 	const note = model();
@@ -133,7 +136,7 @@ test('BP2 binding copies expired source snapshots and clears loaded relations', 
 			assert.equal(present(source.get('stamp')).getUTCFullYear(), 2020);
 			assert.equal(present(source.get('payload'))[0], 1);
 			assert.equal(source.get('title'), 'original');
-			assert.throws(() => db.connection('other').model(note).bind(source));
+			assert.throws(() => scope.resolve(otherPool).model(note).bind(source));
 			assert.throws(
 				() => db.model(Note).bind(source),
 				'Identical subclass/row cannot substitute another model definition',
@@ -307,13 +310,13 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 	}
 });
 
+import { getModelBinding } from '#core/database/modelAccess';
 // Deliberately exercise source-private controller history, never a public restore API.
 import {
 	attachSessionIdentity,
 	createMutationPorts,
 	getBindingPorts,
 } from '#core/database/ormInternal';
-import { getModelBinding } from '#core/database/ormRuntime';
 
 test('a session identity attaches once and cannot be replaced', async () => {
 	const app = createApplication({ providers: [], services: declarations(model()) });
@@ -543,7 +546,7 @@ test('a model constructor cannot substitute another selected binding or a plain 
 		await app.run((scope) => {
 			const selected = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			misplaced = selected.connection('other').model(proper).newRecord({ title: 'foreign owner' });
+			misplaced = scope.resolve(otherPool).model(proper).newRecord({ title: 'foreign owner' });
 			for (const definition of bad) {
 				assert.throws(
 					() => selected.model(definition).newRecord({ title: 'must not bind' }),
@@ -577,8 +580,7 @@ test('public root and transaction bindings always return rejected Promises after
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 

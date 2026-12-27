@@ -93,7 +93,7 @@ for (const database of databases) {
 		await writeFile(
 			join(fixture.app, 'inflection-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {modelTable} from '#core/database/model';
+import { modelTable } from '#core/database/modelAuthoring';
 import {foreignKeyFromTable,pivotTableName,pluralize,singularize} from '#core/database/inflection';
 import {Person} from './src/models/Person.ts';
 import {Company} from './src/models/Company.ts';
@@ -308,7 +308,7 @@ console.log('installed inflection contract passed');
 		await writeFile(
 			join(migrations, migrationName),
 			`import type { Migration } from "#core/database/migrations/types";
-import { Schema } from "#core/database/schema/index";
+import { Schema } from "#core/database/schema/schema";
 const migration: Migration = {
   name: "${migrationName.slice(0, -3)}",
   up: (db) => Schema.run(db, (schema) => {
@@ -344,7 +344,8 @@ export default migration;
 			`import assert from 'node:assert/strict';
 import type {Application} from '#core/contracts/application';
 import {PersistenceError} from '#core/database/errors';
-import {DB,modelTable} from '#core/database/model';
+import { DB } from '#core/database/model';
+import { modelTable } from '#core/database/modelAuthoring';
 import {defineTable} from '#core/database/table';
 import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {NativeLead} from './src/models/Native/Lead.ts';

@@ -629,7 +629,9 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       }
       const { BILLING_TOKEN } = await import("#bootstrap/applicationTokens");
       if (!BILLING_TOKEN || services.BILLING_TOKEN !== BILLING_TOKEN) throw new Error("Service token import identity differs");
-      const models = await import("#core/database/model");
+      const authoring = await import("#core/database/modelAuthoring");
+      const { DB, Model } = await import("#core/database/model");
+      const models = { ...authoring, DB, Model };
       if (publicModels.defineModel !== models.defineModel) throw new Error("Model definition factories differ");
       if (publicModels.field !== models.field) throw new Error("Typed model field import identity differs");
       const { createApplication } = await import("#core/runtime/application");
@@ -680,7 +682,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       }
       // The neutral definitions bind in a real owned app on a throwaway PostgreSQL database.
       const application = createApplication({providers:[],services:createDatabaseBindings({
-        default:"main",connections:{main:{url:process.env.PROBE_DATABASE_URL}},models:[...userModels,AuthoringProbe,PackedCategory,PackedEntry],
+        main:{url:process.env.PROBE_DATABASE_URL},models:[...userModels,AuthoringProbe,PackedCategory,PackedEntry],
       })});
       const probeFailures = [];
       try {

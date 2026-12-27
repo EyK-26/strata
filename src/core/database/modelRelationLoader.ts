@@ -1,14 +1,7 @@
-import { Model } from './model';
-import { getModelBinding, holdModel, type ModelPort } from './modelAccess';
+import type { Model } from './model.ts';
+import { getModelBinding, holdModel, isModel, type ModelPort, modelPrototype } from './modelAccess';
 import { getBindingPorts } from './ormInternal';
-import { BelongsToRelationQuery } from './relations/belongsTo';
-import { BelongsToManyRelationQuery } from './relations/belongsToMany';
-import { HasManyRelationQuery } from './relations/hasMany';
-import { HasManyThroughRelationQuery } from './relations/hasManyThrough';
-import { HasOneRelationQuery } from './relations/hasOne';
-import { MorphManyRelationQuery } from './relations/morphMany';
-import { MorphOneRelationQuery } from './relations/morphOne';
-import { MorphToRelationQuery } from './relations/morphTo';
+import { Relation } from './relations/relation';
 import type { AnyRelationQuery } from './relations/shared';
 import { TableQuery } from './tableQuery';
 
@@ -50,20 +43,11 @@ function flattenRelationNames(relations: ReadonlyArray<RelationNameInput>): stri
 }
 
 function isLoadableModel(value: unknown): value is LoadableModel {
-	return value instanceof Model;
+	return isModel(value);
 }
 
 function isRelation(value: unknown): value is AnyRelationQuery {
-	return (
-		value instanceof HasManyRelationQuery ||
-		value instanceof HasOneRelationQuery ||
-		value instanceof BelongsToRelationQuery ||
-		value instanceof BelongsToManyRelationQuery ||
-		value instanceof HasManyThroughRelationQuery ||
-		value instanceof MorphManyRelationQuery ||
-		value instanceof MorphOneRelationQuery ||
-		value instanceof MorphToRelationQuery
-	);
+	return value instanceof Relation;
 }
 
 /** Resolve only model-defined methods, without invoking accessors or persistence methods. */
@@ -72,13 +56,15 @@ function resolveModelRelation(
 	name: string,
 	owner: string = model.constructor.name,
 ): AnyRelationQuery {
-	if (name in Model.prototype) {
+	const reserved = modelPrototype();
+
+	if (name in reserved) {
 		throw new TypeError(`${owner}.${name} is reserved and cannot be loaded as a relation.`);
 	}
 
 	let prototype: object | null = model;
 
-	while (prototype && prototype !== Model.prototype) {
+	while (prototype && prototype !== reserved) {
 		const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
 
 		if (descriptor) {
@@ -104,7 +90,8 @@ function resolveModelRelation(
 async function eagerLoadOnModels(
 	models: LoadableModel[],
 	paths: string[],
-	knownAbsentMorphRoots: ReadonlyMap<object, ReadonlySet<string>> = new Map(),
+	// The relations the query that read these models has just loaded, absent or not.
+	justLoaded: ReadonlySet<string> = new Set(),
 	preparedRoots: ReadonlyMap<object, ReadonlyMap<string, AnyRelationQuery>> = new Map(),
 ): Promise<void> {
 	if (models.length === 0 || paths.length === 0) {
@@ -124,7 +111,7 @@ async function eagerLoadOnModels(
 
 	if (byModel.size > 1) {
 		await Promise.all(
-			[...byModel.values()].map((group) => eagerLoadOnModels(group, paths, knownAbsentMorphRoots)),
+			[...byModel.values()].map((group) => eagerLoadOnModels(group, paths, justLoaded)),
 		);
 
 		return;
@@ -132,7 +119,7 @@ async function eagerLoadOnModels(
 
 	// Relations already loaded are traversed too, so every owner on the way is held.
 	for (const model of models) {
-		if (model instanceof Model) {
+		if (isModel(model)) {
 			holdModel(model);
 		}
 	}
@@ -159,15 +146,13 @@ async function eagerLoadOnModels(
 
 	await Promise.all(
 		[...grouped.entries()].map(async ([head, nested]) => {
-			// Skip only targets known absent for this model before retrieved observers.
-			// An observer may explicitly invalidate a previously present relation.
-			const unloaded = models.filter(
-				(model) => model.loaded(head) === undefined && !knownAbsentMorphRoots.get(model)?.has(head),
-			);
+			const unloaded = justLoaded.has(head)
+				? []
+				: models.filter((model) => model.loaded(head) === undefined);
 
 			const first = unloaded[0];
 
-			if (first instanceof Model) {
+			if (isModel<Record<string, unknown>, 'id'>(first)) {
 				const relationQuery =
 					preparedRoots.get(first)?.get(head) ?? resolveModelRelation(first, head);
 
@@ -206,7 +191,7 @@ async function loadNested(
 	await eagerLoadOnModels(
 		[model],
 		[path],
-		new Map(),
+		new Set(),
 		preparedRoot
 			? new Map([[model, new Map([[path.split('.')[0] ?? path, preparedRoot]])]])
 			: new Map(),

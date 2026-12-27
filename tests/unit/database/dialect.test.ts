@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '#core/database/model';
-import { buildInsertQuery, buildSelectQuery, quoteIdentifier } from '#core/database/query';
-import { upsertSuffix } from '#core/database/querySql';
+import { op } from '#core/database/queryExpression';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { quoteIdentifier, upsertSuffix } from '#core/database/querySql';
+import { buildInsertQuery } from '#core/database/queryWrite';
 import { defineTable } from '#core/database/table';
 
 type Seat = { id: number; name: string };

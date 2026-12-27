@@ -99,7 +99,7 @@ async function run(args: string[], runtimeOnly = false) {
 
 const contract = `import assert from "node:assert/strict";
 import type { SQL } from "bun";
-import { createBunSqlPool } from "#core/database/bunSql";
+import { createBunSqlPool } from "#core/database/postgresNative";
 import type { Application } from "#core/contracts/application";
 import { createFailedJobService } from "#core/queue/queueServices";
 import {defineTable} from '#core/database/table';
@@ -233,7 +233,7 @@ try {
 	await writeFile(
 		join(directory, file),
 		`import type { Migration } from "#core/database/migrations/types";
-import { Schema } from "#core/database/schema/index";
+import { Schema } from "#core/database/schema/schema";
 import { enableTenantRlsSql } from "#core/tenant/enableTenantRls";
 const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async up(db) {
   await Schema.run(db,schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});

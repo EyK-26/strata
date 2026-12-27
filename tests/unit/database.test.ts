@@ -1,18 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '#core/database/model';
+import { op } from '#core/database/queryExpression';
 import {
 	buildCountQuery,
+	buildProjectionQuery,
+	buildSelectQuery,
+} from '#core/database/querySelect';
+import { quoteIdentifier } from '#core/database/querySql';
+import { buildWhereClause } from '#core/database/queryWhere';
+import {
 	buildDeleteByIdQuery,
 	buildInsertQuery,
-	buildProjectionQuery,
 	buildRestoreByIdQuery,
-	buildSelectQuery,
 	buildSoftDeleteByIdQuery,
 	buildUpdateQuery,
-	buildWhereClause,
-	quoteIdentifier,
-} from '#core/database/query';
+} from '#core/database/queryWrite';
 import { hasMany, indexHasManyRelation } from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 

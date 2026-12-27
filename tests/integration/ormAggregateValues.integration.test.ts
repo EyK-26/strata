@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 
-import { DB, defineModel, field } from '#core/database/model';
+import { DB } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 type ParentRow = { id: number; label: string };
 
@@ -77,8 +77,6 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 		'aggregate_values',
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
 				models: [Parent, Entry, ...incompatibleCounts],
 			},
 		},

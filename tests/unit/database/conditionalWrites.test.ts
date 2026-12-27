@@ -6,9 +6,11 @@ import type {
 	AfterCommitModelListener,
 	TransactionalModelListener,
 } from '#core/database/definitions';
+import { modelEffects } from '#core/database/definitions';
 import { QueryInputError } from '#core/database/errors';
-import { defineModel, field, modelEffects, op } from '#core/database/model';
-import { buildConditionalWriteQuery } from '#core/database/query';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
+import { buildConditionalWriteQuery } from '#core/database/queryWrite';
 import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
@@ -153,8 +155,7 @@ test('bulk writes reject required row effects before SQL without synthesizing ev
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [StockEvent],
 				modelEffects: [
 					modelEffects(StockEvent, [{ action: 'updated', afterCommit: immediate, transactional }]),

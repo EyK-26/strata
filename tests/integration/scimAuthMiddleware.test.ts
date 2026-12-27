@@ -22,13 +22,12 @@ beforeEach(async () => {
 	app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 	await startIsolatedPostgresApplication(app, [database]);
 	await app.run(async (scope) => {
-		const session = scope.resolve(DATABASE_SESSION_TOKEN).connection('main');
+		const session = scope.resolve(DATABASE_SESSION_TOKEN);
 
 		await session.execute({
 			text: 'CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT)',
@@ -55,9 +54,7 @@ const middleware = createScimAuthenticator({
 });
 
 function authenticate(request: Request) {
-	return app.run((scope) =>
-		middleware(request, scope.resolve(DATABASE_SESSION_TOKEN).connection('main')),
-	);
+	return app.run((scope) => middleware(request, scope.resolve(DATABASE_SESSION_TOKEN)));
 }
 
 describe('createScimAuthenticator explicit authenticator', () => {
@@ -223,7 +220,7 @@ test('every refused SCIM credential records a provisioning security event, and a
 				new Request('http://example.test/scim/v2/Users', {
 					headers: authorization ? { authorization } : {},
 				}),
-				scope.resolve(DATABASE_SESSION_TOKEN).connection('main'),
+				scope.resolve(DATABASE_SESSION_TOKEN),
 			),
 		);
 
@@ -236,7 +233,7 @@ test('every refused SCIM credential records a provisioning security event, and a
 				new Request('http://example.test/scim/v2/Users', {
 					headers: { authorization: 'Bearer valid-token' },
 				}),
-				scope.resolve(DATABASE_SESSION_TOKEN).connection('main'),
+				scope.resolve(DATABASE_SESSION_TOKEN),
 			),
 		),
 	).toEqual({ id: 1, slug: 'acme' });

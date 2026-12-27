@@ -13,6 +13,7 @@ import {
 	GENERATED_APP_RULES,
 	GENERATED_APP_SCOPES,
 	GENERATOR_DIRECTION,
+	importCycle,
 	type ImportScope,
 	moduleImports,
 	ORM_INTERNALS,
@@ -164,7 +165,10 @@ describe('rules', () => {
 			true,
 		],
 		[GENERATOR_DIRECTION, 'packages/create-strata/src/generate.ts', '#cli/capabilities', false],
-		[ORM_INTERNALS, 'src/bootstrap/module.ts', '#core/database/ormRuntime', true],
+		[ORM_INTERNALS, 'src/bootstrap/module.ts', '#core/database/tableQuery', true],
+		[ORM_INTERNALS, 'src/bootstrap/module.ts', '#core/database/modelFacade', true],
+		[ORM_INTERNALS, 'src/bootstrap/module.ts', '#core/database/modelMapper', true],
+		[ORM_INTERNALS, 'src/bootstrap/module.ts', '#core/database/model', false],
 		[ORM_INTERNALS, 'src/core/http/module.ts', '../database/ormInternal', true],
 		[ORM_INTERNALS, 'src/core/http/module.ts', '../database/ormInternal.ts', true],
 		[ORM_INTERNALS, 'src/core/events/outbox/worker.ts', '../../database/ormInternal', false],
@@ -201,7 +205,7 @@ describe('checkImportRules', () => {
 
 	test('flags each rejected import form in .ts and .tsx files', async () => {
 		const base = await tree({
-			'src/root.ts': "import { TableQuery } from '#core/database/ormRuntime';\nvoid TableQuery;\n",
+			'src/root.ts': "import { TableQuery } from '#core/database/tableQuery';\nvoid TableQuery;\n",
 			'src/rootType.ts': "export type { Application } from '@getstrata/framework';\n",
 			'src/barrel.ts':
 				"import type { Model } from '#core/database/model';\nexport type { Model };\n",
@@ -222,7 +226,7 @@ describe('checkImportRules', () => {
 			"src/barrel.ts: '#core/database/model' (type-import) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes",
 			"src/pages/Dynamic.tsx: '#core/http/response' (dynamic-import) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes",
 			"src/relative.ts: '../../src/bootstrap/application' (import-statement) outside-application: import from @getstrata/framework/<area>, not a path outside the application",
-			"src/root.ts: '#core/database/ormRuntime' (import-statement) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes",
+			"src/root.ts: '#core/database/tableQuery' (import-statement) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes",
 			"src/rootType.ts: '@getstrata/framework' (type-import) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes",
 		]);
 	});
@@ -242,5 +246,32 @@ describe('checkImportRules', () => {
 			'scan-root empty',
 			'syntax broken/bad.ts',
 		]);
+	});
+});
+
+describe('importCycle', () => {
+	test('names a runtime cycle through relative, alias, directory and re-export imports', async () => {
+		const base = await tree({
+			'src/a.ts': "import { b } from './nested';\nexport const a = b;\n",
+			'src/nested/index.ts': "export { b } from '#core/b';\n",
+			'src/core/b.ts': "import { a } from '../a.ts';\nexport const b = () => a;\n",
+		});
+
+		expect(await importCycle(base, 'src')).toEqual([
+			'src/a.ts',
+			'src/nested/index.ts',
+			'src/core/b.ts',
+			'src/a.ts',
+		]);
+	});
+
+	test('passes type-only and dynamic imports back to an importer', async () => {
+		const base = await tree({
+			'src/a.ts': "import { b } from './b';\nexport type A = number;\nexport const a = b;\n",
+			'src/b.ts':
+				"import type { A } from './a';\nexport const b: A = 1;\nexport const load = () => import('./a');\n",
+		});
+
+		expect(await importCycle(base, 'src')).toBeUndefined();
 	});
 });

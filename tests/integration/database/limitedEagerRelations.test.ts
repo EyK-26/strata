@@ -108,9 +108,7 @@ async function fixture(
 	await withIsolatedBoundDatabase(
 		'b1_limitedeager',
 		{
-			definition: {
-				default: 'main',
-			},
+			definition: {},
 			observe: (statement) => queries.push(statement.text),
 		},
 		async (database) => {

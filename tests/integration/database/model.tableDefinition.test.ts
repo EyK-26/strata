@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, Model } from '../../../src/core/database/model';
+import { Model } from '../../../src/core/database/model';
+import { defineModel, field } from '../../../src/core/database/modelAuthoring';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 class Product extends defineModel({
@@ -19,8 +20,6 @@ test('ordinary declarations use canonical entities with explicit session and tra
 		'b1_createmodel',
 		{
 			definition: {
-				default: 'main',
-
 				models: [Product],
 			},
 		},

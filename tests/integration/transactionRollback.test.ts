@@ -106,8 +106,7 @@ async function fixture(
 	};
 
 	const services = createDatabaseBindings({
-		default: 'main',
-		connections: { main: UNOPENED_POSTGRES },
+		main: UNOPENED_POSTGRES,
 	});
 
 	const declaration = services.find((value) => value.kind === 'resource');
@@ -134,7 +133,7 @@ async function fixture(
 
 	await app.start();
 	try {
-		await createPersistenceInvocation(app, 'main')(
+		await createPersistenceInvocation(app)(
 			{ kind: 'command', tenant: { id: 1 }, actor: { kind: 'system', policy: 'rollback-fixture' } },
 			(ports) => runWithTenant(defaultTestTenant, () => work(ports, calls, sql)),
 		);

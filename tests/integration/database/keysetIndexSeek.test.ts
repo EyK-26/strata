@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { buildSelectQuery } from '#core/database/query';
+import { buildSelectQuery } from '#core/database/querySelect';
 import { defineTable } from '#core/database/table';
 import type { KeysetCursor } from '#core/pagination/index';
 
@@ -94,9 +94,7 @@ test('bound PostgreSQL table query continues a keyset page with a parameterized 
 	await withIsolatedBoundDatabase(
 		'b1_keysetseek',
 		{
-			definition: {
-				default: 'test',
-			},
+			definition: {},
 			observe: (statement) => statements.push(statement),
 		},
 		async (database) => {

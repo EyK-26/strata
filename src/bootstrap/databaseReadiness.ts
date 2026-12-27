@@ -58,7 +58,6 @@ export function createTenantSchemaCheck(env: Environment, runtimeGrants?: Postgr
 
 /** Declared app graph dependency keeps awaited native probes before transport admission. */
 export function createDatabaseReadinessBindings(
-	connection: string,
 	env: Environment,
 	inspectTenantSchema?: ReturnType<typeof createTenantSchemaCheck>,
 ): readonly ServiceDeclaration[] {
@@ -74,7 +73,7 @@ export function createDatabaseReadinessBindings(
 				name: 'database.readiness',
 				async open(signal) {
 					try {
-						const pool = manager.connection(connection);
+						const { pool } = manager;
 
 						const [version] = await pool.execute<PostgresServerVersionRow>(
 							{ text: POSTGRES_SERVER_VERSION_SQL, params: [] },

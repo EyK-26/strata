@@ -11,7 +11,7 @@ import {
 import type { HttpPersistenceOptions, MetadataFactory } from '#bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { createApplication } from '#core/runtime/application';
 import { AuthEvents } from '#core/security/securityEvents';
 import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
@@ -160,13 +160,12 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 		app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: { url: counter.url, max: 1, poolTimeout: settings.poolTimeout } },
+				main: { url: counter.url, max: 1, poolTimeout: settings.poolTimeout },
 				models: [User, ApiToken, AuthOneTimeToken, Note],
 			}),
 		});
 		await app.start();
-		const invoke = createPersistenceInvocation(app, 'main');
+		const invoke = createPersistenceInvocation(app);
 
 		Object.assign(fixture, { admin, counter, services, invoke });
 		const columns = services.accounts.emailColumns(fixture.email);

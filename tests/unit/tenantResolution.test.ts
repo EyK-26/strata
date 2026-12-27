@@ -117,8 +117,7 @@ describe('createPrivilegedTenantResolver', () => {
 
 	test('built-in lookup returns HTTP 503 for a lost operations connection and drains cancelled checkout', async () => {
 		const services = createDatabaseBindings({
-			default: 'ops',
-			connections: { ops: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 		});
 
 		const resource = services.find((entry) => entry.kind === 'resource');
@@ -168,7 +167,7 @@ describe('createPrivilegedTenantResolver', () => {
 		await app.start();
 		const cancel = new AbortController();
 
-		const invoke = createPersistenceInvocation(app, 'ops');
+		const invoke = createPersistenceInvocation(app);
 
 		const fromRequest: PersistenceInvocation = (input, work) =>
 			invoke({ ...input, signal: cancel.signal }, work);

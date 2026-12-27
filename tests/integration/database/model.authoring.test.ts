@@ -4,16 +4,16 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { AfterCommitModelListener } from '#core/database/definitions';
+import { modelEffects } from '#core/database/definitions';
+import { DB } from '#core/database/model';
 import {
-	DB,
 	defineModel,
 	field,
 	isModelClass,
-	type ModelAttributes,
-	modelEffects,
 	modelFieldKind,
 	modelTable,
-} from '#core/database/model';
+} from '#core/database/modelAuthoring';
+import type { ModelAttributes } from '#core/database/modelQuery';
 import type { DatabaseSession } from '#core/database/session';
 
 import { createModelDefinition } from '../../../src/core/database/modelAuthoring';
@@ -69,8 +69,7 @@ const Created =
 	createServiceToken<AfterCommitModelListener<ModelAttributes<Note>>>('authoring.created');
 
 const settings = {
-	default: 'main',
-	connections: { main: UNOPENED_POSTGRES },
+	main: UNOPENED_POSTGRES,
 	models: [Note, Category, Keyed],
 };
 
@@ -218,7 +217,7 @@ describe('class model authoring', () => {
 	test('static queries follow the tenant transaction and stay out of identifier work', async () => {
 		await withIsolatedBoundDatabase(
 			'b1_static',
-			{ definition: settings, extraConnections: ['other'] },
+			{ definition: settings },
 			async (database, invoke) => {
 				await database.execute({
 					text: 'CREATE TABLE entries (id SERIAL PRIMARY KEY, workspace INTEGER, body TEXT)',
@@ -253,11 +252,6 @@ describe('class model authoring', () => {
 					);
 
 				expect(await Promise.all([read(1), read(2)])).toEqual(['one', 'two']);
-				await DB.run(database, async () => {
-					await database.connection('other').transaction(() => {
-						expect(() => Note.query()).toThrow('active model scope');
-					});
-				});
 			},
 		);
 	});

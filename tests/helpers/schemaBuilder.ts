@@ -1,4 +1,4 @@
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 /** A builder over one database whose statements run on `commit()`. */
 export function createSchemaBuilder(

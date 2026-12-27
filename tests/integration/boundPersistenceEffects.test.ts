@@ -16,9 +16,9 @@ import {
 	type TransactionalModelListener,
 } from '#core/database/definitions';
 import type { RawPool } from '#core/database/driverPorts';
-import { defineModel, field } from '#core/database/model';
+import { getModelBinding } from '#core/database/modelAccess';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { getBindingPorts } from '#core/database/ormInternal';
-import { getModelBinding } from '#core/database/ormRuntime';
 import type { TransactionSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -100,14 +100,13 @@ test('BP6 listeners share the write child and a caught failure rolls back', asyn
 				);
 			}),
 			...createDatabaseBindings({
-				default: 'main',
 				models: [EffectNote],
 				modelEffects: [
 					modelEffects(EffectNote, [
 						{ action: 'created', transactional: Transactional, afterCommit: AfterCommit },
 					]),
 				],
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			}),
 		],
 	});
@@ -185,8 +184,7 @@ test('noncallable declared effect services reject before native pools or model c
 		const token = createServiceToken<unknown>(`invalid.effect.${kind}`);
 
 		const bindings = createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
+			main: UNOPENED_POSTGRES,
 			models: [NoncallableEffectNotes],
 			modelEffects: [
 				modelEffects(NoncallableEffectNotes, [{ action: 'created', [kind]: token } as never]),
@@ -327,8 +325,7 @@ test('all five public row actions reject root transactional publication before n
 
 	const fixture = await createNativePersistenceApplication(
 		{
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 			models: [FiveActionNote],
 			modelEffects: [
 				modelEffects(
@@ -470,8 +467,7 @@ test('declared after-commit listeners share one frozen publication context with 
 
 	const fixture = await createNativePersistenceApplication(
 		{
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 			models: [Notes],
 			modelEffects: [
 				modelEffects(Notes, [

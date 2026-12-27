@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import { SQL } from 'bun';
 
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

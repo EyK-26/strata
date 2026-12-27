@@ -1,7 +1,8 @@
 import { createDatabaseBindings } from '#core/database/bindings';
 /** Compile-only exact bound persistence contracts; never executed. */
 import type { ModelBinding, ModelState, TableBinding } from '#core/database/definitions';
-import { defineModel, field, Model } from '#core/database/model';
+import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -44,9 +45,8 @@ export function boundPersistenceContracts(
 	binding: TableBinding<NoteRow, 'id'>,
 ) {
 	const declarations = createDatabaseBindings({
-		default: 'main',
 		models: [Note],
-		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
+		main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' },
 	});
 
 	const readRows: Promise<NoteRow[]> = db.table(table).get();
@@ -85,8 +85,6 @@ export function boundPersistenceContracts(
 	db.table(Note);
 	// @ts-expect-error A bare entity subclass lacks the table declaration required by static queries.
 	OtherNote.find(1);
-	// @ts-expect-error A transaction cannot select a different pool.
-	tx.connection('other');
 	// @ts-expect-error The supplied table session authority is readonly.
 	binding.session = tx;
 	void [declarations, readRows, selectedRow, entity, found, run, projection];

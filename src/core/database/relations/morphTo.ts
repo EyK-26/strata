@@ -1,78 +1,40 @@
-import { getBindingPorts } from '../ormInternal';
-import { qualifyColumn } from '../query.ts';
-import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { qualifyColumn } from '../querySql.ts';
 import type { MorphToRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
-import type { QueryWhere } from '../types.ts';
 
+import { Relation, type RelationModelQuery } from './relation.ts';
 import {
 	asWhere,
 	type ExistsClause,
-	pluckFromQuery,
 	relatedConditions,
 	type RelatedModelClass,
 	relatedOptions,
-	relatedRead,
 	type RelatedRecord,
-	relationBinding,
-	relationFilter,
 	type RelationHost,
-	snapshotHost,
-	thenGet,
 } from './shared.ts';
 
-class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild & string> {
+class MorphToRelationQuery<
+	TChild extends object,
+	ChildKey extends keyof TChild & string,
+> extends Relation<
+	TChild,
+	ChildKey,
+	Record<string, unknown>,
+	'id',
+	MorphToRelation<TChild, keyof TChild & string, keyof TChild & string>,
+	RelatedRecord | null
+> {
 	readonly kind: 'morphTo' = 'morphTo';
-	private extraWhere: QueryWhere<Record<string, unknown>>[] = [];
 
 	constructor(
-		private readonly parent: RelationHost<TChild, ChildKey>,
+		parent: RelationHost<TChild, ChildKey>,
 		private readonly relatedByType: Record<
 			string,
 			RelatedModelClass<Record<string, unknown>, 'id'>
 		>,
-		readonly relation: MorphToRelation<TChild, keyof TChild & string, keyof TChild & string>,
-	) {}
-
-	snapshot(): MorphToRelationQuery<TChild, ChildKey> {
-		const copy = new MorphToRelationQuery(
-			snapshotHost(this.parent),
-			{ ...this.relatedByType },
-			snapshotQueryPlan(this.relation),
-		);
-
-		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
-
-		return copy;
-	}
-
-	private terminal<V, A>(
-		work: (plan: MorphToRelationQuery<TChild, ChildKey>, input: A) => Promise<V>,
-		input: A,
-	): Promise<V> {
-		const binding = relationBinding(this.parent);
-
-		let plan: MorphToRelationQuery<TChild, ChildKey>;
-
-		let captured: A;
-
-		try {
-			getBindingPorts(binding).assertActive();
-			plan = this.snapshot();
-			captured = snapshotQueryPlan(input);
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return binding.run(() => work(plan, captured));
-	}
-
-	where(where: QueryWhere<Record<string, unknown>>): this {
-		this.extraWhere.push(relationFilter(where));
-
-		return this;
+		relation: MorphToRelation<TChild, keyof TChild & string, keyof TChild & string>,
+	) {
+		super(parent, relation);
 	}
 
 	applyEagerLoad(query: TableQuery<TChild, ChildKey>, alias: string): void {
@@ -91,7 +53,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 			new Map(
 				Object.entries(this.relatedByType).map(([type, model]) => [
 					type,
-					relatedOptions(model, this.extraWhere),
+					relatedOptions(model, this.filters, this.options),
 				]),
 			),
 		);
@@ -121,7 +83,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 
 			const table = related.binding.table;
 
-			const extra = relatedConditions(related, this.extraWhere, {}, params, [parentTable]);
+			const extra = relatedConditions(related, this.filters, {}, params, [parentTable]);
 
 			return `(${qualifyColumn(parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(extra.target.name, table.primaryKey)} = ${qualifyColumn(parentTable, this.relation.morphIdKey)}${extra.sql}))`;
 		});
@@ -133,72 +95,27 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 	}
 
 	get(): Promise<RelatedRecord | null> {
-		return this.terminal(async (plan, _input) => {
-			const related = plan.relatedForCurrentType();
-
-			const query = plan.relatedQuery();
-
-			if (!query) {
-				return null;
-			}
-
-			const row = await query.first();
-
-			return row ? (related?.newFromRecord(row) ?? null) : null;
-		}, {});
+		return this.first();
 	}
 
-	async pluck(column: string): Promise<unknown[]>;
-	async pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
-	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
-		return this.terminal(
-			async (plan, _input) => {
-				return pluckFromQuery(plan.relatedQuery(), _input.column, _input.keyBy);
-			},
-			{ column, keyBy },
-		);
-	}
-
-	value(column: string): Promise<unknown> {
-		return this.terminal(
-			async (plan, _input) => {
-				return plan.relatedQuery()?.value(_input.column) ?? null;
-			},
-			{ column },
-		);
-	}
-
-	private relatedForCurrentType(): RelatedModelClass<Record<string, unknown>, 'id'> | undefined {
+	protected model(): RelatedModelClass<Record<string, unknown>, 'id'> | undefined {
 		const type = String(this.parent.get(this.relation.morphTypeKey) ?? '');
 
 		return this.relatedByType[type];
 	}
 
-	private relatedQuery(): TableQuery<Record<string, unknown>, 'id'> | null {
+	protected constrain(query: RelationModelQuery<Record<string, unknown>, 'id'>): boolean {
 		const id = this.parent.get(this.relation.morphIdKey);
 
-		const related = this.relatedForCurrentType();
+		const related = this.model();
 
 		if (!related || id === null || id === undefined) {
-			return null;
+			return false;
 		}
 
-		const table = related.binding.table;
+		query.whereDynamic(asWhere<object>({ [related.binding.table.primaryKey]: id }));
 
-		return relatedRead(
-			related,
-			relationBinding(this.parent),
-			asWhere<Record<string, unknown>>({ [table.primaryKey]: id }),
-			this.extraWhere,
-		);
-	}
-
-	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await user.applications()`).
-	then(
-		onfulfilled?: ((value: RelatedRecord | null) => unknown) | null,
-		onrejected?: ((reason: unknown) => unknown) | null,
-	): Promise<unknown> {
-		return thenGet(() => this.get(), onfulfilled, onrejected);
+		return true;
 	}
 }
 

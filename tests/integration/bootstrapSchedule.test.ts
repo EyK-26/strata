@@ -65,9 +65,7 @@ const runSql: AuditExportSql = (work) => {
 		throw new Error('Schedule application has not started');
 	}
 
-	return app.run((scope) =>
-		scope.resolve(DATABASE_SESSION_TOKEN).connection('main').transaction(work),
-	);
+	return app.run((scope) => scope.resolve(DATABASE_SESSION_TOKEN).transaction(work));
 };
 
 async function insertPendingAuditLogs(count: number): Promise<void> {
@@ -160,8 +158,7 @@ describe('bootstrap schedule', () => {
 			app = createApplication({
 				providers: [isolatedPostgresProvider(isolated)],
 				services: createDatabaseBindings({
-					default: 'main',
-					connections: { main: isolatedConnection(isolated) },
+					main: isolatedConnection(isolated),
 				}),
 			});
 			await startIsolatedPostgresApplication(app, [isolated]);
@@ -182,7 +179,7 @@ describe('bootstrap schedule', () => {
 							throw new Error('Schedule application has not started');
 						}
 
-						return createPersistenceInvocation(app, 'main')(envelope, work);
+						return createPersistenceInvocation(app)(envelope, work);
 					},
 				});
 			};

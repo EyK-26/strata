@@ -9,7 +9,7 @@ import {
 	type ModelObserver,
 	modelObserverEffects,
 } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -80,8 +80,6 @@ async function withDirty(
 		'b1_dirty',
 		{
 			definition: {
-				default: 'main',
-
 				models: [Entity],
 				modelEffects: itemEffects(options.bulk ? BulkUpdated : Updated),
 			},

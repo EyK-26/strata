@@ -146,7 +146,7 @@ export default defineObserver(Product, {
 });
 ```
 
-The hooks are `retrieved`, `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `forceDeleting`, `forceDeleted`, `restoring` and `restored`. `false` from a `creating`, `updating`, `saving`, `deleting`, `forceDeleting` or `restoring` hook cancels the write; `create` then throws.
+The hooks are `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `forceDeleting`, `forceDeleted`, `restoring` and `restored`. `false` from a `creating`, `updating`, `saving`, `deleting`, `forceDeleting` or `restoring` hook cancels the write; `create` then throws.
 
 Hooks run as part of the write, before any surrounding transaction commits. Inside `DB.transaction`, a hook that throws undoes the write. Without one, the write is already stored when `created`, `updated`, `saved` or `deleted` runs, and a throw there leaves the row. Use `tx.afterCommit` or a [job](jobs.md) for effects that need committed data.
 

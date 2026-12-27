@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -54,7 +54,7 @@ async function withOwners(
 	await withIsolatedBoundDatabase(
 		'relation_bounds',
 		{
-			definition: { default: 'main', models: [Owner, Line, Note] },
+			definition: { models: [Owner, Line, Note] },
 			observe: (statement) => statements.push(statement.text),
 		},
 		async (database) => {

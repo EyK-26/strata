@@ -1,5 +1,5 @@
 /** What each declared field contributes to the generated files. */
-import type { ModelFieldType } from '#core/database/model';
+import type { ModelFieldType } from '#core/database/modelAuthoring';
 
 import {
 	type ColumnType,

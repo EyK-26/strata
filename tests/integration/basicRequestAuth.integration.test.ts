@@ -20,11 +20,10 @@ test('actual Basic HTTP requests resolve one recovery proof once per request', (
 
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('a'.repeat(64));
 		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		});
 
-		const invoke = createPersistenceInvocation(owner.application, 'main');
+		const invoke = createPersistenceInvocation(owner.application);
 
 		let server: ReturnType<typeof Bun.serve> | undefined;
 

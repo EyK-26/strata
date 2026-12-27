@@ -1,6 +1,6 @@
 import type { SQL } from 'bun';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';

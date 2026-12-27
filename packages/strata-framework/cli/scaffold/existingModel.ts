@@ -5,9 +5,13 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { isModelClass, modelColumns, modelTable } from '#core/database/model';
 import { filterMassAssignable } from '#core/database/modelAttributes';
-import { modelEncryptedColumns } from '#core/database/modelAuthoring';
+import {
+	isModelClass,
+	modelColumns,
+	modelEncryptedColumns,
+	modelTable,
+} from '#core/database/modelAuthoring';
 
 import type { ColumnDescription } from '../databaseInspection.ts';
 import { findModelSources } from '../modelFiles.ts';

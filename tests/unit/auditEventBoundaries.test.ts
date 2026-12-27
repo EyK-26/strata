@@ -14,9 +14,6 @@ function rejectingSession(onExecute: (statement: SqlStatement) => never): Databa
 		transaction() {
 			throw new Error('Unexpected transaction.');
 		},
-		connection() {
-			throw new Error('Unexpected connection selection.');
-		},
 		model() {
 			throw new Error('Unexpected model lookup.');
 		},

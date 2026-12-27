@@ -1,15 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { service } from '#core/contracts/services';
-import { createServiceToken } from '#core/contracts/token';
-import { modelObserverEffects } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
-import { quoteIdentifier } from '#core/database/query';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { projectPluck, uniqueColumnSelect } from '#core/database/pluck';
+import { quoteIdentifier } from '#core/database/querySql';
 import { hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
-import { projectPluck, uniqueColumnSelect } from '#core/database/tableQuery';
 import { errorResponse } from '#core/http/response';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
@@ -283,10 +280,8 @@ describe('TableQuery pluck and value', () => {
 });
 
 describe('ModelQuery pluck, value, and count', () => {
-	test('casts values, skips retrieved observers, and keeps the soft-delete filter', async () => {
+	test('casts values and keeps the soft-delete filter', async () => {
 		const connection = new FakeConnection();
-
-		const retrieved: number[] = [];
 
 		class ArticleClass extends defineModel({
 			table: 'articles',
@@ -313,32 +308,14 @@ describe('ModelQuery pluck, value, and count', () => {
 			};
 		}
 
-		const observerToken =
-			createServiceToken<import('#core/database/definitions').ModelObserver<ArticleClass>>(
-				'article.observer',
-			);
-
 		await withBoundDatabase(
 			{
 				definition: {
-					default: 'test',
-					connections: { test: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 
 					models: [ArticleClass],
-					modelEffects: [modelObserverEffects(ArticleClass, observerToken)],
 				},
 				connection,
-				services: [
-					service(observerToken, {
-						lifetime: 'application',
-						dependencies: [] as const,
-						create: () => ({
-							retrieved: () => {
-								retrieved.push(1);
-							},
-						}),
-					}),
-				],
 			},
 			async (database) => {
 				const ArticleModel = database.model(ArticleClass);
@@ -355,7 +332,6 @@ describe('ModelQuery pluck, value, and count', () => {
 					},
 				]);
 				expect(await ArticleModel.query().pluck('title')).toEqual(['Live']);
-				expect(retrieved).toEqual([]);
 				expect(connection.calls[0]?.query).toContain('"deleted_at" IS NULL');
 
 				connection.queue([
@@ -391,20 +367,6 @@ describe('ModelQuery pluck, value, and count', () => {
 				expect(await ArticleModel.count()).toBe(3);
 				expect(connection.calls.at(-1)?.query).toContain('COUNT(*)');
 				expect(connection.calls.at(-1)?.query).toContain('"deleted_at" IS NULL');
-
-				connection.queue([
-					{
-						id: 1,
-						title: 'Live',
-						meta: null,
-						published: true,
-						views: 1,
-						created_at: new Date('2026-01-01T00:00:00.000Z'),
-						secret: 'hash',
-					},
-				]);
-				await ArticleModel.query().get();
-				expect(retrieved).toEqual([1]);
 			},
 		);
 	});
@@ -519,8 +481,7 @@ describe('relation query pluck and value', () => {
 		return withBoundDatabase(
 			{
 				definition: {
-					default: 'test',
-					connections: { test: UNOPENED_POSTGRES },
+					main: UNOPENED_POSTGRES,
 
 					models: [
 						TagClass,

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { freshDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 
 import { createSchemaBuilder } from '../../../helpers/schemaBuilder';
 

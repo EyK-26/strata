@@ -31,7 +31,7 @@ import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '#core/contracts/serviceTokens';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { HttpError, NotFoundError, ValidationError } from '#core/errors/http';
 import { FormRequest, QueryFormRequest } from '#core/http/formRequest';
 import type { Middleware } from '#core/http/middleware';
@@ -243,8 +243,7 @@ async function serve(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 				models: [Task, Board],
 			},
 			connection: {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildIncrementQuery, buildSelectQuery, buildUpsertQuery } from '#core/database/query';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { buildIncrementQuery, buildUpsertQuery } from '#core/database/queryWrite';
 import { defineTable } from '#core/database/table';
 
 import { withTables } from '../../helpers/boundTableHarness';

@@ -136,12 +136,11 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 			url.username = 'strata_app';
 			url.password = POSTGRES_APP_ROLE_PASSWORD;
 			const fixture = await createNativePersistenceApplication({
-				default: 'test',
-				connections: { test: { url: url.href } },
+				main: { url: url.href },
 			});
 
 			try {
-				const invoke = createPersistenceInvocation(fixture.application, 'test');
+				const invoke = createPersistenceInvocation(fixture.application);
 
 				for (const tenancy of ['none', 'rls'] as const) {
 					const http = createHttpPersistence(invoke, {

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 
 import { hashPassword } from '#core/auth/password';
-import { modelTable } from '#core/database/model';
+import { modelTable } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 import type { AuthEvents } from '#core/security/securityEvents';
 

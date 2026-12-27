@@ -9,7 +9,8 @@ import type {
 	ModelEffectsDeclaration,
 	TypedModelEffect,
 } from '#core/database/definitions';
-import { type AnyModelClass, modelEffects, modelTable } from '#core/database/model';
+import { modelEffects } from '#core/database/definitions';
+import { type AnyModelClass, modelTable } from '#core/database/modelAuthoring';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import { appLogger } from '#core/logging/logger';
 import { transportErrorCodes } from '#core/mail/mailer';

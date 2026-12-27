@@ -1,5 +1,5 @@
 /** The framework's own models of the account tables. The users model is the application's. */
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 // Timestamp columns use database defaults; no client timestamp is sent.
 export class AuthOneTimeToken extends defineModel({

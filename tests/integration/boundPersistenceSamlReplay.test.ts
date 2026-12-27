@@ -30,8 +30,7 @@ test('BP7 explicit SQL SAML replay stores isolate the same assertion between app
 		createApplication({
 			providers: [isolatedPostgresProvider(database)],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: isolatedConnection(database) },
+				main: isolatedConnection(database),
 			}),
 		}),
 	);
@@ -121,8 +120,7 @@ test('selected SQL replay retention is atomic with consume, including a failing 
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		}),
 	});
 

@@ -9,7 +9,8 @@ import type {
 	ModelEffectsDeclaration,
 	TransactionalModelListener,
 } from '#core/database/definitions';
-import type { AuthoredModelClass, Model } from '#core/database/model';
+import type { Model } from '#core/database/model';
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 
 import {

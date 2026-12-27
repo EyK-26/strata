@@ -28,7 +28,7 @@ import {
 } from '#bootstrap/routes';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN } from '#core/contracts/serviceTokens';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { defineJsonResource } from '#core/http/resources';
 
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';

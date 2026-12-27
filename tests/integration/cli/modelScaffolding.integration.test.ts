@@ -247,7 +247,7 @@ FROM (VALUES (900002), (900003)) v(id), tenant t WHERE t.slug = 'home'`);
 
 			await writeFile(
 				join(project.app.directory, `src/models/${name}.ts`),
-				`import { defineModel, field } from "#core/database/model";
+				`import { defineModel, field } from "#core/database/modelAuthoring";
 
 export class ${name} extends defineModel({
   table: "${table}",

@@ -1,6 +1,6 @@
 import { expect, test as bunTest } from 'bun:test';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
@@ -109,8 +109,6 @@ async function withFixture(
 		{
 			observe: (statement) => statements.push(statement),
 			definition: {
-				default: 'test',
-
 				models: [VisibleModel, ChildModel, ParentModel],
 			},
 		},

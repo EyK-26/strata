@@ -213,8 +213,7 @@ let sessionServices: (typeof composed)['sessionServices'];
 /** The application the fixture writes and reads accounts through. */
 function accountApplication(url: string) {
 	return createNativePersistenceApplication({
-		default: 'maintenance',
-		connections: { maintenance: { url } },
+		main: { url },
 		models: [User, ApiToken, AuthOneTimeToken],
 		accountEmails: {
 			model: User,
@@ -310,7 +309,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		await createAccountFlowSchema(admin);
 		operations = await createOperationsRole(isolated.url);
 		owner = await accountApplication(operations.url);
-		invoke = createPersistenceInvocation(owner.application, 'maintenance');
+		invoke = createPersistenceInvocation(owner.application);
 	}, 30_000);
 
 	afterAll(async () => {
@@ -1894,7 +1893,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 					// A changed column type invalidates the statements the running pool prepared, so the
 					// paths run on a fresh pool, closed before the schema is restored.
 					fresh = await accountApplication(operations.url);
-					const current = createPersistenceInvocation(fresh.application, 'maintenance');
+					const current = createPersistenceInvocation(fresh.application);
 
 					const within = <T>(work: (ports: AccountRequestPorts) => Promise<T>) =>
 						current(

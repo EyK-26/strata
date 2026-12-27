@@ -13,7 +13,7 @@ import { defineAccountDirectory } from '../../../src/bootstrap/auth/accountDirec
 import { verifyPassword } from '../../../src/core/auth/password.ts';
 import type { ExecutionEnvelope } from '../../../src/core/contracts/application.ts';
 import { createMfaSecretCodec } from '../../../src/core/crypto/mfaSecret';
-import { defineModel, field } from '../../../src/core/database/model.ts';
+import { defineModel, field } from '../../../src/core/database/modelAuthoring.ts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 
 class User extends defineModel({

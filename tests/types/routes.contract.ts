@@ -15,7 +15,7 @@ import {
 	view,
 } from '#bootstrap/routes';
 import type { AuthUser } from '#core/auth/authContext';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import { FormRequest } from '#core/http/formRequest';
 import type { PaginationQuery } from '#core/http/pagination';
 import { defineJsonResource } from '#core/http/resources';

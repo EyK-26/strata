@@ -4,7 +4,7 @@ import { accountsOf, type BootstrappedApp } from '#bootstrap/application';
 import { issuedApiToken } from '#bootstrap/auth/accountApiController';
 import type { AccountRequestPorts } from '#bootstrap/auth/accounts';
 import { hashPassword, verifyPassword } from '#core/auth/password';
-import type { createBunSqlPool } from '#core/database/bunSql';
+import type { createBunSqlPool } from '#core/database/postgresNative';
 import { privateJsonResponse } from '#core/http/response';
 import application from './src/app.ts';
 

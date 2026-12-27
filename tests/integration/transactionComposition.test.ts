@@ -5,7 +5,8 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import type { AfterCommitModelListener } from '#core/database/definitions';
-import { defineModel, field, modelEffects } from '#core/database/model';
+import { modelEffects } from '#core/database/definitions';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { errorResponse } from '#core/http/response';
@@ -51,8 +52,7 @@ async function fixture(
 		await withBoundDatabase(
 			{
 				definition: {
-					default: 'main',
-					connections: { main: isolatedConnection(isolated) },
+					main: isolatedConnection(isolated),
 					models: [Effect],
 					modelEffects: [modelEffects(Effect, [{ action: 'created', afterCommit: listener }])],
 				},

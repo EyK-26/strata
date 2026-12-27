@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
@@ -26,8 +26,7 @@ BEGIN INSERT INTO notes (title) VALUES ('written'); RETURN true; END $$`);
 			await withBoundDatabase(
 				{
 					definition: {
-						default: 'main',
-						connections: { main: { url: database.url } },
+						main: { url: database.url },
 						models: [Note],
 					},
 				},

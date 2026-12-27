@@ -5,7 +5,7 @@ import { SQL } from 'bun';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -44,8 +44,7 @@ async function fixture(
 		await withBoundDatabase(
 			{
 				definition: {
-					default: 'main',
-					connections: { main: isolatedConnection(database) },
+					main: isolatedConnection(database),
 
 					models: [Entry],
 					modelEffects: [modelObserverEffects(Entry, Observer)],

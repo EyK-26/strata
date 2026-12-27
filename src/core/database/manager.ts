@@ -4,55 +4,26 @@ import type { RawPool } from './driverPorts';
 import { PersistenceError } from './errors';
 import type { DatabaseOwnership } from './ormInternal';
 
-/** Resource-free immutable assembly over separately application-owned pools. */
+/** Resource-free immutable assembly over one application-owned pool. */
 class DatabaseManager {
-	private readonly pools: ReadonlyMap<string, RawPool>;
-
 	constructor(
-		readonly defaultConnection: string,
-		connections: readonly (readonly [string, RawPool])[],
+		readonly pool: RawPool,
+		private readonly name: 'main' | 'operations',
 		private readonly ownership: DatabaseOwnership,
 	) {
-		const pools = new Map(connections);
-
-		if (!pools.has(defaultConnection)) {
-			throw new PersistenceError('DATABASE_CONFIG_INVALID');
-		}
-
-		if (new Set(pools.values()).size !== pools.size) {
-			throw new PersistenceError('DATABASE_CONFIG_INVALID');
-		}
-
-		this.pools = pools;
 		markFrameworkAuthority(this);
-		for (const pool of pools.values()) {
-			markFrameworkAuthority(pool);
-		}
-
+		markFrameworkAuthority(pool);
 		Object.freeze(this);
 	}
 
 	configuredPool(pool: RawPool): object {
-		for (const [name, configured] of this.pools) {
-			if (configured === pool) {
-				const identity = this.ownership.connections[name];
+		const identity = pool === this.pool ? this.ownership.connections[this.name] : undefined;
 
-				if (identity) {
-					return identity;
-				}
-			}
+		if (!identity) {
+			throw new PersistenceError('DATABASE_CONFIG_INVALID');
 		}
 
-		throw new PersistenceError('DATABASE_CONFIG_INVALID');
-	}
-	connection(name = this.defaultConnection): RawPool {
-		const pool = this.pools.get(name);
-
-		if (!pool) {
-			throw new PersistenceError('DATABASE_CONNECTION_UNKNOWN');
-		}
-
-		return pool;
+		return identity;
 	}
 }
 

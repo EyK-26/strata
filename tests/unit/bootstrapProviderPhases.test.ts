@@ -22,7 +22,6 @@ import { HEALTH_PROBES_TOKEN, type HealthProbeRuntime } from '../../src/bootstra
 /** A context over an in-memory cache and storage, which every application publishes. */
 function context(definition: RuntimeDefinition, options: Partial<ApplicationContextOptions> = {}) {
 	return createApplicationContext({
-		connection: 'main',
 		logger: appLogger,
 		container: createDeferredServices('The fixture application has not started.'),
 		...options,

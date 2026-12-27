@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, op } from '#core/database/model';
-import { buildSelectQuery } from '#core/database/query';
-import { Schema } from '#core/database/schema/index';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { op } from '#core/database/queryExpression';
+import { buildSelectQuery } from '#core/database/querySelect';
+import { Schema } from '#core/database/schema/schema';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 
@@ -38,8 +39,7 @@ class Document extends defineModel({
 test('native fullText indexes match nullable text queries, language and cursor semantics', () =>
 	withIsolatedPostgres(async (database) => {
 		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 
 			models: [Document],
 		});
@@ -168,8 +168,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 test('stored-vector matching and rank use the explicitly selected PostgreSQL configuration', () =>
 	withIsolatedPostgres(async (database) => {
 		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: isolatedConnection(database) },
+			main: isolatedConnection(database),
 		});
 
 		try {

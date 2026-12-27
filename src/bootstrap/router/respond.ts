@@ -1,5 +1,5 @@
 /** Turns what a handler returned into the response of its surface. */
-import { Model } from '#core/database/model';
+import { isModel } from '#core/database/modelAccess';
 import { etagFromModel } from '#core/http/etag';
 import { flashResponse } from '#core/http/flashSession';
 import { readFormState } from '#core/http/formState';
@@ -250,7 +250,7 @@ function respond(
 	const data = document(plan, value);
 
 	// The tag `show` would send for the record as this write left it.
-	if (plan.rowEtag && value instanceof Model) {
+	if (plan.rowEtag && isModel(value)) {
 		return Response.json(data, {
 			status: plan.status,
 			headers: { ...headers, ETag: etagFromModel(value) },

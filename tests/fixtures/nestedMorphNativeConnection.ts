@@ -7,7 +7,7 @@ import type { OpenOutcome, ResourceSpec } from '#core/contracts/application';
 import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/schema';
 import type { DatabaseSession, SqlStatement } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -27,8 +27,7 @@ interface NativePool {
 	close(): unknown;
 }
 interface NativeFixture {
-	readonly definition: Omit<Parameters<typeof createDatabaseBindings>[0], 'connections'> &
-		Partial<Pick<Parameters<typeof createDatabaseBindings>[0], 'connections'>>;
+	readonly definition: Omit<Parameters<typeof createDatabaseBindings>[0], 'main'>;
 	readonly services?: readonly ServiceDeclaration[];
 	readonly observe?: (statement: SqlStatement) => void;
 }
@@ -53,9 +52,7 @@ export async function withIsolatedBoundDatabase<T>(
 		);
 	const declarations = createDatabaseBindings({
 		...fixture.definition,
-		connections: {
-			[fixture.definition.default]: resolveDatabaseOptions(Object.freeze({ ...process.env })),
-		},
+		main: resolveDatabaseOptions(Object.freeze({ ...process.env })),
 	});
 	const overrides = declarations
 		.filter((item) => item.kind === 'resource')

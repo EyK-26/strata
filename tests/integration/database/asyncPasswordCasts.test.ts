@@ -9,7 +9,8 @@ import {
 	type ModelObserver,
 	modelObserverEffects,
 } from '#core/database/definitions';
-import { applyCasts, defineModel, dehydrateValue, field } from '#core/database/model';
+import { applyCasts, dehydrateValue } from '#core/database/modelAttributes';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -75,8 +76,6 @@ async function fixture(
 		'b1_passwords',
 		{
 			definition: {
-				default: 'main',
-
 				models: [AccountEntity, MultiEntity],
 				modelEffects: [
 					modelEffects(AccountEntity, [{ action: 'created', afterCommit: Created }]),

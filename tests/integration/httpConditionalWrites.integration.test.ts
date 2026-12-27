@@ -5,7 +5,8 @@ import { SQL } from 'bun';
 
 import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
-import { defineModel, field, type Model } from '#core/database/model';
+import type { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 import { ConflictError, ForbiddenError, PreconditionFailedError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
@@ -90,8 +91,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				await withBoundDatabase(
 					{
 						definition: {
-							default: 'main',
-							connections: { main: { url: applicationUrl.href, max: 4 } },
+							main: { url: applicationUrl.href, max: 4 },
 							models: [NumericEntry, KeyedEntry],
 						},
 						observe: ({ text }) => statements.push(text),
@@ -484,7 +484,6 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 		'http_archive',
 		{
 			definition: {
-				default: 'main',
 				models: [ArchivedEntry],
 			},
 			observe: ({ text }) => statements.push(text),

@@ -9,7 +9,7 @@ import {
 import { AuthManager, CompositeGuard } from '#core/auth/guard';
 import type { ScopedPolicy } from '#core/contracts/persistence';
 import type { DatabaseDefinition } from '#core/database/driverPorts';
-import { defineModel, field } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
@@ -44,8 +44,7 @@ async function withRls(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: { url: rlsUrl, max } },
+				main: { url: rlsUrl, max },
 				...registry,
 			},
 		},

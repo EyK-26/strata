@@ -9,8 +9,10 @@ import {
 	CORE_EXECUTION_OWNERSHIP_TOKEN,
 	type OwnedExecution,
 } from '#core/contracts/executionOwnership';
+import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { PersistenceError } from '#core/database/errors';
+import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 import {
@@ -32,6 +34,8 @@ const settings = {
 };
 
 // Explicit native fixture, no skip: the bounded PostgreSQL harness supplies this role/URL.
+const otherPool = createServiceToken<DatabaseSession>('bound.other');
+
 test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before RELEASE and rolls back cancelled restore', async () => {
 	const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
@@ -46,11 +50,8 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 	const app = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
-			default: 'main',
-			connections: {
-				main: { url, max: 2 },
-				other: { url, max: 1 },
-			},
+			main: { url, max: 2 },
+			operations: { connection: { url, max: 1 }, token: otherPool },
 		}),
 	});
 
@@ -304,8 +305,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		const foreign = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main',
-				connections: { main: { url, max: 1 } },
+				main: { url, max: 1 },
 			}),
 		});
 
@@ -322,13 +322,9 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 
 				await assert.rejects(
 					async () =>
-						ownerPolicy.run(
-							ownerScope.resolve(DATABASE_SESSION_TOKEN).connection('other'),
-							{ kind: 'tenant', tenantId: 1 },
-							() => {
-								foreignEffects++;
-							},
-						),
+						ownerPolicy.run(ownerScope.resolve(otherPool), { kind: 'tenant', tenantId: 1 }, () => {
+							foreignEffects++;
+						}),
 					'An explicitly configured different pool cannot borrow selected policy authority',
 				);
 				await app.run({ kind: 'command', tenant: { id: 1 } }, async (otherRun) => {
@@ -388,10 +384,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 		assert.ok(runtimeUrl, 'Owned restricted PostgreSQL credentials are required');
 		assert.ok(adminUrl, 'Owned admin PostgreSQL credentials are required');
 		const bindings = createDatabaseBindings({
-			default: 'main',
-			connections: {
-				main: { url: mode === 'privileged' ? adminUrl : runtimeUrl, max: 1 },
-			},
+			main: { url: mode === 'privileged' ? adminUrl : runtimeUrl, max: 1 },
 		});
 
 		const pool = bindings.find((declaration) => declaration.kind === 'resource');
@@ -420,7 +413,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 			providers: [],
 			services: [
 				...bindings,
-				...createDatabaseReadinessBindings('main', {
+				...createDatabaseReadinessBindings({
 					TENANCY_DRIVER: 'rls',
 					APP_DATABASE_URL: runtimeUrl,
 				}),
@@ -558,16 +551,13 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 
 	const native = await createNativePersistenceApplication(
 		{
-			default: 'main',
-			connections: {
-				main: { url, max: 2 },
-			},
+			main: { url, max: 2 },
 		},
 		(statement) => calls.push(statement.text),
 	);
 
 	try {
-		const invoke = createPersistenceInvocation(native.application, 'main');
+		const invoke = createPersistenceInvocation(native.application);
 
 		let before!: Settings;
 
@@ -693,12 +683,9 @@ test('native PostgreSQL policy rejects malformed tenant ID types before selected
 
 	let callbacks = 0;
 
-	const owner = await createNativePersistenceApplication(
-		{ default: 'main', connections: { main: { url, max: 1 } } },
-		() => {
-			statements++;
-		},
-	);
+	const owner = await createNativePersistenceApplication({ main: { url, max: 1 } }, () => {
+		statements++;
+	});
 
 	try {
 		await owner.application.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {

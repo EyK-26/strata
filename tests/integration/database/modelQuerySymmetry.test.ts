@@ -7,8 +7,9 @@ import {
 	type ModelObserver,
 	modelObserverEffects,
 } from '#core/database/definitions';
-import { defineModel, field, Model } from '#core/database/model';
-import { loadNested } from '#core/database/modelQuery';
+import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/modelAuthoring';
+import { loadNested } from '#core/database/modelRelationLoader';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -57,8 +58,7 @@ async function withTicket(
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [TicketEntity],
 				modelEffects: [modelObserverEffects(TicketEntity, Observer)],
@@ -147,29 +147,6 @@ describe('ModelQuery reaches the TableQuery surface', () => {
 			expect(page.meta.total).toBe(1);
 		});
 	});
-
-	test('paginate runs retrieved observers like get does', async () => {
-		const connection = new FakeConnection();
-
-		const retrieved: number[] = [];
-
-		await withTicket(
-			connection,
-			{
-				retrieved: () => {
-					retrieved.push(1);
-				},
-			},
-			async (TicketModel) => {
-				connection.queue([{ count: '1' }]);
-				connection.queue([{ id: 1, title: 'First', status: 'open', queue_id: 2 }]);
-
-				await TicketModel.query().paginate({ page: 1, perPage: 10 });
-
-				expect(retrieved).toEqual([1]);
-			},
-		);
-	});
 });
 
 test('a custom relation count refuses malformed SQL before touching the database', async () => {
@@ -202,8 +179,7 @@ test('a custom relation count refuses malformed SQL before touching the database
 	await withBoundDatabase(
 		{
 			definition: {
-				default: 'main',
-				connections: { main: UNOPENED_POSTGRES },
+				main: UNOPENED_POSTGRES,
 
 				models: [BrokenRelation],
 			},

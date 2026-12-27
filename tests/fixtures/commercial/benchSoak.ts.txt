@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 
 import { bootApplication, type BootstrappedApp } from '#bootstrap/application';
 import { openScheduledRuns } from '#bootstrap/schedule';
-import type { createBunSqlPool } from '#core/database/bunSql';
+import type { createBunSqlPool } from '#core/database/postgresNative';
 import { Job } from '#core/queue/index';
 import { createApplication } from '#core/runtime/application';
 import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';

@@ -13,7 +13,7 @@ import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 const fixture = await createQueuePersistenceFixture();
 
-const invoke = createPersistenceInvocation(fixture.application, 'test');
+const invoke = createPersistenceInvocation(fixture.application);
 
 afterAll(async () => {
 	await fixture.close();

@@ -3,7 +3,8 @@ import { realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 
 import type { CommandBootstrappedApp } from '#bootstrap/application';
-import { Model, modelTable } from '#core/database/model';
+import { Model } from '#core/database/model';
+import { modelTable } from '#core/database/modelAuthoring';
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '#core/runtime/appEnv';
 
 import { withCommandCleanup } from '../commandCleanup.ts';
