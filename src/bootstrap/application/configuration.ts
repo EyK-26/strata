@@ -1,13 +1,18 @@
+import { resolve } from 'node:path';
+
 import { resolveAuditExportConfig } from '#core/audit/exportAuditLogs';
 import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
 import { displayableValue, type EnvSchema, validateEnv } from '#core/config/envSchema';
 import { cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
+import { resolveQueueConfig, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
+import { resolveStorageConfig } from '#core/storage/storage';
 import { resolveTracingEndpoint } from '#core/tracing/tracingMiddleware';
 
 import type { AccountCapabilityFlags } from '../auth/accounts';
+import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { resolveOperationsDatabase } from '../operationsDatabase';
 import { assertRuntimeConnection, suppliedEnvironment } from '../resolvedDatabase';
@@ -17,7 +22,6 @@ import { assertResolvedTestDatabase, selectedTestDatabase } from '../testDatabas
 import type { AppDefinition, ApplicationAuthServices, BootstrapOptions } from './compose';
 import { loadApplicationConfig } from './config';
 import { validateApplicationDriverSettings } from './drivers';
-import { resolveApplicationServiceConfig } from './services';
 
 export function resolveBootEnvironment(
 	definition: Pick<AppDefinition<ApplicationAuthServices>, 'name' | 'tenancy' | 'frontend'>,
@@ -187,9 +191,11 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	// Every deterministic setting is resolved here, before provisioning or migrations, and the
 	// services, routes and HTTP transport are built from these values rather than re-reading.
-	const serviceConfig = resolveApplicationServiceConfig(env, definition.root, {
-		tenantScopedCache: definition.tenantScopedCache,
-	});
+	const serviceConfig = resolveApplicationServiceConfig(
+		env,
+		definition.root,
+		definition.tenantScopedCache,
+	);
 
 	const queueRuntime = serviceConfig.runtime;
 
@@ -236,4 +242,44 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		cookies: cookieJarOptionsFromEnvironment(env),
 		config,
 	};
+}
+
+/** The settings the application services are built from, resolved once per boot. */
+export type ApplicationServiceConfig = Readonly<{
+	retryPolicy: ReturnType<typeof resolveQueueConfig>;
+	runtime: ReturnType<typeof resolveQueueRuntimeConfig>;
+	storageConfig: ReturnType<typeof resolveStorageConfig>;
+	cacheOptions: ReturnType<typeof cacheStoreOptionsFromEnvironment>;
+	redisUrl: string | undefined;
+}>;
+
+/**
+ * Resolves every deterministic service setting, so an invalid or incomplete one fails before
+ * the application provisions or migrates anything. The services are then built from this.
+ */
+export function resolveApplicationServiceConfig(
+	env: Readonly<Record<string, string | undefined>>,
+	root: string,
+	tenantScopedCache?: boolean,
+): ApplicationServiceConfig {
+	const retryPolicy = resolveQueueConfig(env);
+
+	if (retryPolicy.driver === 'redis' && !env.REDIS_URL) {
+		throw new Error('QUEUE_DRIVER="redis" requires REDIS_URL to be set.');
+	}
+
+	const storagePath = env.STORAGE_PATH ?? 'storage';
+
+	return Object.freeze({
+		retryPolicy,
+		runtime: resolveQueueRuntimeConfig(env),
+		storageConfig: resolveStorageConfig({
+			...env,
+			STORAGE_PATH: storagePath.trim() ? resolve(root, storagePath) : storagePath,
+		}),
+		cacheOptions: cacheStoreOptionsFromEnvironment(env, {
+			tenantScoped: tenantScopedCache,
+		}),
+		redisUrl: env.REDIS_URL,
+	});
 }

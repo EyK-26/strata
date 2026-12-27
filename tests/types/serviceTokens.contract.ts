@@ -1,4 +1,3 @@
-import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
 import { defineJob } from '#bootstrap/jobs';
 import { defineDurableListener, defineEventListener } from '#bootstrap/listeners';
 import type { AbsoluteUrlFor } from '#bootstrap/routes';
@@ -22,10 +21,7 @@ export function serviceTokenContracts(
 
 	const rootValue: number = services.resolve(rootToken<number>('app.root'));
 
-	const bootstrapValue: number = services.resolve(bootstrapToken<number>('app.bootstrap'));
-
 	void rootValue;
-	void bootstrapValue;
 	const name = createServiceToken<string>('app.name');
 
 	valueService(count, 1);

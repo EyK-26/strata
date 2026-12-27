@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 import { CACHE_TOKEN as bootstrapCacheToken } from '#bootstrap/config';
-import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
@@ -21,15 +20,14 @@ import * as Mail from '#core/mail/mailer';
 import * as Runtime from '#core/runtime/application';
 import { type CommandScope, createApplication } from '#core/runtime/application';
 import * as Storage from '#core/storage/storage';
-import * as Views from '#core/view/index';
+import * as Views from '#core/view/webErrorView';
 
 const safe = await Views.renderWebErrorHtml({ status: 422, title: 'safe', message: '<script>' });
 assert.ok(safe.includes('&lt;script&gt;'));
 assert.equal('configureWebErrorView' in Views, false);
-assert.equal('configureWebLayoutData' in Views, false);
 
 const first = createServiceToken<number>('same-label');
-const second = bootstrapToken<number>('same-label');
+const second = createServiceToken<number>('same-label');
 const Alias = Tokens.createServiceToken<number>('alias');
 const Result = Tokens.createServiceToken<number>('result');
 const Scoped = createServiceToken<{ context: Runtime.ExecutionContext; result: number }>(

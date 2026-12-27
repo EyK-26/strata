@@ -8,9 +8,9 @@ import { absentAuth } from '#core/auth/authOutcome';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import { ViewRenderer } from '#core/view/index';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
+import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
@@ -56,9 +56,7 @@ function application() {
 	// The page reports the message its layout would be given.
 	container.set(
 		CORE_VIEW_RENDERER_TOKEN,
-		new ViewRenderer({
-			render: async () => JSON.stringify(currentRequestMeta().flash ?? null),
-		}),
+		pageResponses(async () => JSON.stringify(currentRequestMeta().flash ?? null)),
 	);
 
 	const handle = createInProcessHandler({

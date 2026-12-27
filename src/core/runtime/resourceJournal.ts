@@ -6,6 +6,9 @@ import type {
 	ResourceSpec,
 } from '../contracts/application';
 
+import { observed } from './applicationPromises';
+import { declarationName } from './declarations';
+
 type Hook = (context: CleanupContext) => void | Promise<void>;
 
 type AcquisitionSettlement =
@@ -813,19 +816,6 @@ export class ResourceJournal {
 		}
 
 		this.observer.record(diagnostic);
-	}
-}
-
-/** Observe the original promise; do not replace it or change its rejection semantics. */
-function observed<T>(promise: Promise<T>): Promise<T> {
-	void promise.catch(() => {});
-
-	return promise;
-}
-
-function declarationName(value: unknown): asserts value is string {
-	if (typeof value !== 'string' || value.trim().length === 0) {
-		throw new TypeError('Provider and resource names must be nonempty strings.');
 	}
 }
 

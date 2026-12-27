@@ -1,187 +1,42 @@
-import { describe, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
 import { NotFoundError } from '#core/errors/http';
-import { createCsrfTokenCookie, type CsrfTokenOptions } from '#core/http/csrfToken';
-import { createFlashCookie, type FlashSessionOptions } from '#core/http/flashSession';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/index';
-import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+import { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import type { PageRendererOptions, RenderContext } from '../../src/bootstrap/react/renderer';
-import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/viewProvider';
+import type { RenderContext } from '../../src/bootstrap/react/renderer';
+import { pageRendererOptions } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { fakePageRenderer } from '../helpers/fakePageRenderer';
+import { startViews } from '../helpers/startViews';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
-const shell = fakePageRenderer((_name, _data, { layoutData, csrfToken }) => {
-	const organizations = layoutData?.organizations as unknown[];
-
-	const flash = layoutData?.flash as { message: string } | null;
-
-	return [
-		layoutData?.appName,
-		layoutData?.section,
-		organizations.length,
-		csrfToken,
-		flash?.message ?? 'none',
-	].join('|');
-});
-
-async function register(provider: ReturnType<typeof createViewProvider>) {
-	const container = new ServiceContainer();
-
-	await provider.register?.({
-		container,
-		dependencies: { container },
-		invoke: () => {
-			throw new Error('Layout data must not invoke persistence.');
-		},
-		onCleanup() {},
-	});
-
-	return container;
-}
-
-async function renderShell(
-	provider: ReturnType<typeof createViewProvider>,
-	request: Request,
-): Promise<string> {
-	const container = await register(provider);
-
-	return (
-		await container.resolve(CORE_VIEW_RENDERER_TOKEN).render('shell', {}, { request })
-	).text();
-}
-
-describe('view provider layout data', () => {
-	test('explicit csrf and flash options are captured at construction and used for each request', async () => {
-		const csrf: CsrfTokenOptions = {
-			secret: 'explicit-view-csrf-secret-at-least-32-chars',
-			cookieName: 'fixture_csrf',
-			production: false,
-		};
-
-		const flash: FlashSessionOptions = {
-			secret: 'explicit-view-flash-secret-at-least-32-chars',
-			cookieName: 'fixture_flash',
-			production: false,
-		};
-
-		const options: ViewProviderOptions = {
-			enabled: true,
-			env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-			createRenderer: shell,
-			data: {
-				csrf: { ...csrf },
-				flash: { ...flash },
-				extra: { section: 'static' },
-			},
-		};
-
-		const provider = createViewProvider(options);
-
-		const data = options.data;
-
-		if (!data?.csrf || !data.flash) {
-			throw new Error('Expected explicit layout data options');
-		}
-
-		// Later caller mutation cannot redirect the cookies this provider already captured.
-		Object.assign(data.csrf, { cookieName: 'redirected_csrf' });
-		Object.assign(data.flash, { cookieName: 'redirected_flash' });
-
-		const proof = createCsrfTokenCookie(csrf);
-
-		const flashCookie = createFlashCookie({ level: 'info', message: 'Saved' }, flash).split(';')[0];
-
-		const request = new Request('http://localhost/shell', {
-			headers: { cookie: `${proof.cookie.split(';')[0]}; ${flashCookie}` },
-		});
-
-		expect(await renderShell(provider, request)).toBe(`Ledger|static|0|${proof.token}|Saved`);
-	});
-
-	test('function extra data receives the shown user and keeps provider defaults underneath', async () => {
-		const seen: unknown[] = [];
-
-		const request = new Request('http://localhost/shell');
-
-		const user = { id: 7, email: 'owner@example.test', isActive: true, authVersion: 0 };
-
-		const provider = createViewProvider({
-			enabled: true,
-			env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-			createRenderer: shell,
-			data: {
-				csrf: {
-					secret: 'explicit-view-csrf-secret-at-least-32-chars',
-					cookieName: 'fixture_csrf',
-					production: false,
-				},
-				extra: async (user) => {
-					seen.push(user);
-
-					return { section: `user-${String(user?.id)}` };
-				},
-			},
-		});
-
-		const html = await runWithRequestMeta(
-			{ ipAddress: null, userAgent: null, request, presentation: { user } },
-			() => renderShell(provider, request),
-		);
-
-		// An account that is no member of the workspace has no role.
-		expect(seen).toEqual([
-			{ id: 7, name: '', email: 'owner@example.test', role: undefined, abilities: [] },
-		]);
-		expect(html.split('|').slice(0, 3)).toEqual(['Ledger', 'user-7', '0']);
-		expect(html.endsWith('|none')).toBe(true);
-	});
-});
+const options = (env: Record<string, string>) =>
+	pageRendererOptions({ env, root: '/srv/app', serving: true, routes: {} });
 
 test.each([
 	['test', true],
 	['development', false],
 	['production', false],
-])('records rendered pages for assertPage under APP_ENV=%s: %p', async (APP_ENV, recording) => {
-	let seen: boolean | undefined;
-
-	await register(
-		createViewProvider({
-			enabled: true,
-			env: { APP_ENV, SESSION_SECRET: 's'.repeat(48) },
-			createRenderer: async (options) => {
-				seen = options.recording;
-
-				return shell();
-			},
-		}),
-	);
-
-	expect(seen).toBe(recording);
+])('records rendered pages for assertPage under APP_ENV=%s: %p', (APP_ENV, recording) => {
+	expect(options({ APP_ENV }).recording).toBe(recording);
 });
 
 test('a page gets exactly its data, and the shared request data goes to the layout', async () => {
 	const calls: Array<{ data: object; context: RenderContext }> = [];
 
-	const container = await register(
-		createViewProvider({
-			enabled: true,
-			env: { APP_ENV: 'test', APP_NAME: 'Owned app' },
-			data: {
-				extra: { source: 'shared' },
-			},
-			createRenderer: fakePageRenderer((_name, data, context) => {
-				calls.push({ data, context });
+	const { container } = await startViews({
+		env: { APP_ENV: 'test', APP_NAME: 'Owned app' },
+		shared: { source: 'shared' },
+		pages: fakePageRenderer((_name, data, context) => {
+			calls.push({ data, context });
 
-				return 'rendered';
-			}),
+			return 'rendered';
 		}),
-	);
+	});
 
 	const ambient = new Request('https://app.test/ambient');
 
@@ -202,7 +57,7 @@ test('a page gets exactly its data, and the shared request data goes to the layo
 		);
 	});
 	// Only the request being served shows who is signed in.
-	expect(calls.map(({ context }) => context.layoutData?.authUser)).toEqual([
+	expect(calls.map(({ context }) => context.layoutData?.currentUser)).toEqual([
 		expect.objectContaining({ id: 7 }),
 		null,
 	]);
@@ -213,38 +68,11 @@ test('a page gets exactly its data, and the shared request data goes to the layo
 	}
 });
 
-test('a renderer is made only for pages, with the settings of its boot', async () => {
-	const made: PageRendererOptions[] = [];
-
-	const createRenderer = async (options: PageRendererOptions) => {
-		made.push(options);
-
-		return fakePageRenderer(() => '')();
-	};
-
-	for (const env of [{ FRONTEND_MODE: 'api' }, { FRONTEND_MODE: 'react' }]) {
-		await register(createViewProvider({ env, enabled: false, createRenderer }));
-	}
-
-	const api = await register(createViewProvider({ env: { FRONTEND_MODE: 'api' }, createRenderer }));
-
-	expect(() => api.resolve(CORE_VIEW_TOKEN)).toThrow();
-	expect(made).toEqual([]);
-
-	for (const APP_ENV of ['production', 'test']) {
-		await register(
-			createViewProvider({
-				enabled: true,
-				env: { APP_ENV, SESSION_SECRET: 'a-session-secret-of-at-least-32-characters' },
-				root: '/srv/app',
-				serving: true,
-				createRenderer,
-			}),
-		);
-	}
-
+test('a renderer is made with the settings of its boot', () => {
 	expect(
-		made.map(({ root, serving, production, recording }) => [root, serving, production, recording]),
+		['production', 'test']
+			.map((APP_ENV) => options({ APP_ENV }))
+			.map(({ root, serving, production, recording }) => [root, serving, production, recording]),
 	).toEqual([
 		['/srv/app', true, true, false],
 		['/srv/app', true, false, true],
@@ -256,46 +84,37 @@ test('page callback rejection propagates and can be retried', async () => {
 
 	let calls = 0;
 
-	const container = await register(
-		createViewProvider({
-			enabled: true,
-			env: { APP_ENV: 'test' },
-			createRenderer: fakePageRenderer(() => {
-				calls++;
+	const { container } = await startViews({
+		env: { APP_ENV: 'test' },
+		pages: fakePageRenderer(() => {
+			calls++;
 
-				if (calls === 1) {
-					throw failure;
-				}
+			if (calls === 1) {
+				throw failure;
+			}
 
-				return 'recovered';
-			}),
+			return 'recovered';
 		}),
-	);
+	});
 
-	const engine = container.resolve(CORE_VIEW_TOKEN);
+	const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
-	await expect(engine.render('account')).rejects.toBe(failure);
-	expect(await engine.render('account')).toBe('recovered');
+	await expect(renderer.render('account')).rejects.toBe(failure);
+	expect(await (await renderer.render('account')).text()).toBe('recovered');
 	expect(calls).toBe(2);
 });
 
 test('error pages render with a guest layout or the request’s established display user', async () => {
 	const calls: Array<{ name: string; data: object; context: RenderContext }> = [];
 
-	const container = await register(
-		createViewProvider({
-			enabled: true,
-			env: { APP_ENV: 'test' },
-			data: {
-				userKey: 'currentUser',
-			},
-			createRenderer: fakePageRenderer((name, data, context) => {
-				calls.push({ name, data, context });
+	const { container } = await startViews({
+		env: { APP_ENV: 'test' },
+		pages: fakePageRenderer((name, data, context) => {
+			calls.push({ name, data, context });
 
-				return '<title>Custom error page</title>';
-			}),
+			return '<title>Custom error page</title>';
 		}),
-	);
+	});
 
 	const render = container.resolve(CORE_WEB_ERROR_VIEW_TOKEN);
 

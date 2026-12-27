@@ -5,45 +5,36 @@ import { join } from 'node:path';
 
 import { runWithEstablishedAuth } from '#core/auth/authReader';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import {
-	CACHE_TOKEN,
-	CORE_PUBLIC_TENANCY_TOKEN,
-	EVENTS_TOKEN,
-	QUEUE_TOKEN,
-	STORAGE_TOKEN,
-} from '#core/contracts/serviceTokens';
+import { QUEUE_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
 import { createServiceToken, serviceTokenName } from '#core/contracts/token';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { Job } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
-import { createApplication, defineProvider } from '#core/runtime/application';
+import { createApplication } from '#core/runtime/application';
 import { runWithTenant } from '#core/tenant/tenantContext';
-import { CORE_VIEW_TOKEN } from '#core/view/tokens';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
-import type { AssemblyContext } from '../../src/bootstrap/application/assembly';
 import type {
 	AppDefinition,
 	ApplicationAuthServices,
 } from '../../src/bootstrap/application/compose';
-import { loadApplicationConfig } from '../../src/bootstrap/application/config';
+import {
+	loadApplicationConfig,
+	resolveApplicationPublicTenancy,
+} from '../../src/bootstrap/application/config';
 import {
 	APPLICATION_AUDIT_EXPORT,
-	APPLICATION_QUEUE,
-	APPLICATION_QUEUE_SERVICES,
-	APPLICATION_WEBHOOKS,
-	createApplicationConfigProvider,
-	createApplicationProviders,
-	createApplicationServices,
+	createApplicationSettings,
+	createFrameworkServices,
 } from '../../src/bootstrap/application/services';
-import { BILLING_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
-import { ServiceContainer } from '../../src/core/contracts/container';
+import { applicationServices } from '../helpers/applicationServices';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { pageRoot } from '../helpers/pageRoot';
-import { providerContext as adapterContext } from '../helpers/providerContext';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
+import { startServices } from '../helpers/startServices';
 
 const unusedInvoke: PersistenceInvocation = async () => {
 	throw new Error('No persistence work expected.');
@@ -61,18 +52,18 @@ for (const storagePath of [undefined, 'files', 'absolute'] as const) {
 			...(storagePath ? { STORAGE_PATH: storagePath === 'absolute' ? other : storagePath } : {}),
 		};
 
-		const services = createApplicationServices(env, unusedInvoke, root);
+		const services = applicationServices(env, unusedInvoke, root);
 
 		env.STORAGE_PATH = 'changed-after-assembly';
 		const app = createApplication({
 			services,
 			providers: [
-				defineProvider({
+				{
 					name: 'fixture.storage',
 					async setup(scope) {
 						await scope.resolve(STORAGE_TOKEN).put('example.txt', 'owned');
 					},
-				}),
+				},
 			],
 		});
 
@@ -103,7 +94,7 @@ test('application dispatch facade keeps captured retries and remains closed afte
 		QUEUE_BACKOFF_MS: '0',
 	};
 
-	const services = createApplicationServices(
+	const services = applicationServices(
 		env,
 		createPersistenceInvocation(fixture.application, 'test'),
 		root,
@@ -127,7 +118,7 @@ test('application dispatch facade keeps captured retries and remains closed afte
 	const app = createApplication({
 		services,
 		providers: [
-			defineProvider({
+			{
 				name: 'fixture.queue',
 				setup(scope) {
 					scope.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(Retry.jobName, () => new Retry());
@@ -137,7 +128,7 @@ test('application dispatch facade keeps captured retries and remains closed afte
 					expect(Object.isFrozen(consumer)).toBe(true);
 					dispatch = () => consumer.dispatch(new Retry(), {});
 				},
-			}),
+			},
 		],
 	});
 
@@ -189,6 +180,36 @@ const LAYOUT_PAGES = {
 const layoutData = (html: string) =>
 	JSON.parse(/<script type="application\/json">(.*?)<\/script>/.exec(html)?.[1] ?? '');
 
+/** What a boot declares for the pages and the HTTP kernel, without starting a server. */
+function frameworkServices(
+	root: string,
+	env: Readonly<Record<string, string | undefined>>,
+	appConfig: ReturnType<typeof loadApplicationConfig>,
+) {
+	return createFrameworkServices({
+		definition: definition(root),
+		serving: false,
+		env: Object.freeze({ ...env, OTEL_SDK_DISABLED: 'true' }),
+		frontend: 'react',
+		auth,
+		appConfig,
+		publicTenancy: undefined,
+		http: {
+			metadata: auth.metadata,
+			tenancy: 'none',
+			production: false,
+			allowTenantDevHeaders: false,
+		},
+		responsePolicy: {},
+		policies: new Map(),
+		services: { has: () => false, resolve: unusedService },
+	});
+}
+
+function unusedService(): never {
+	throw new Error('No service is resolved while these are declared.');
+}
+
 function definition(root: string): AppDefinition<ApplicationAuthServices> {
 	return {
 		root,
@@ -221,56 +242,38 @@ test('application providers use captured frontend, config and dispatch capabilit
 		logLevel: 'info' as const,
 	};
 
-	const handle = adapterContext([], {
-		connection: 'main',
-		definition: { providers: [], services: createApplicationServices(env, unusedInvoke, root) },
-		providersFromScope(scope) {
-			const providers = createApplicationProviders({
-				definition: definition(root),
-				root,
-				serving: false,
-				env,
-				auth,
-				cache: scope.resolve(CACHE_TOKEN),
-				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
-				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-				events: scope.resolve(EVENTS_TOKEN),
-				billing: scope.resolve(BILLING_TOKEN),
-				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-				storage: scope.resolve(STORAGE_TOKEN),
-				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
-				appConfig,
-			});
+	const services = [
+		...applicationServices(env, unusedInvoke, root),
+		...frameworkServices(root, env, appConfig),
+	];
 
-			env.FRONTEND_MODE = 'api';
-			env.APP_NAME = 'Changed';
-			appConfig.port = 9999;
-			appConfig.appUrl = 'https://changed.example';
+	env.FRONTEND_MODE = 'api';
+	env.APP_NAME = 'Changed';
+	appConfig.port = 9999;
+	appConfig.appUrl = 'https://changed.example';
 
-			return providers;
-		},
-	});
+	let application: { stop(): Promise<{ successful: boolean }> } | undefined;
 
 	try {
-		const context = await handle.start();
+		const context = await startServices(services);
+
+		application = context.application;
 
 		expect(context.container.resolve(APPLICATION_SETTINGS).appUrl).toBe('https://fixture.example');
-		expect(context.container.has(CORE_VIEW_TOKEN)).toBe(true);
 		expect(Object.keys(context.container.resolve(QUEUE_TOKEN))).toEqual(['dispatch']);
-		const rendered = context.container.resolve(CORE_VIEW_TOKEN);
+		const rendered = context.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
-		expect(rendered).toBeDefined();
 		const request = new Request('https://fixture.example/probe');
 
 		const html = await runWithEstablishedAuth(
 			request,
 			{ user: null, credentialSource: 'guest' },
-			() => rendered.render('probe', {}, { request }),
+			async () => (await rendered.render('probe', {}, { request })).text(),
 		);
 
 		expect(layoutData(html).app).toBe('Captured');
 	} finally {
-		expect((await handle.application.stop()).successful).toBe(true);
+		expect((await application?.stop())?.successful).toBe(true);
 		await rm(root, { recursive: true, force: true });
 	}
 });
@@ -304,7 +307,7 @@ test('sync queue resource drains admitted jobs before its application finishes s
 
 	const env = { CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync', QUEUE_MAX_ATTEMPTS: '1' };
 
-	const services = createApplicationServices(
+	const services = applicationServices(
 		env,
 		createPersistenceInvocation(fixture.application, 'test'),
 		root,
@@ -314,7 +317,7 @@ test('sync queue resource drains admitted jobs before its application finishes s
 	const app = createApplication({
 		services,
 		providers: [
-			defineProvider({
+			{
 				name: 'fixture.sync.queue',
 				setup(scope) {
 					scope.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(Pending.jobName, () => new Pending());
@@ -322,7 +325,7 @@ test('sync queue resource drains admitted jobs before its application finishes s
 
 					dispatch = () => queue.dispatch(new Pending(), {});
 				},
-			}),
+			},
 		],
 	});
 
@@ -359,9 +362,9 @@ test('sync queue resource drains admitted jobs before its application finishes s
 });
 
 test('invalid queue configuration is rejected before any application resources open', () => {
-	expect(() =>
-		createApplicationServices({ QUEUE_DRIVER: 'unknown' }, unusedInvoke, '/tmp'),
-	).toThrow('QUEUE_DRIVER="unknown": expected one of sync, redis');
+	expect(() => applicationServices({ QUEUE_DRIVER: 'unknown' }, unusedInvoke, '/tmp')).toThrow(
+		'QUEUE_DRIVER="unknown": expected one of sync, redis',
+	);
 });
 
 test('application config validates the observer budget independently of the shutdown budget', () => {
@@ -407,60 +410,26 @@ for (const appUrl of [
 	});
 }
 
-function providerContext(): AssemblyContext {
-	const container = new ServiceContainer();
-
-	return {
-		container,
-		dependencies: { container, invoke: unusedInvoke },
-		invoke: unusedInvoke,
-		onCleanup() {},
-	};
-}
-
-test('production config snapshots normalized public host and explicitly configured CSRF target', async () => {
+test('production settings snapshot the public host and explicitly configured CSRF target', async () => {
 	const env = { APP_ENV: 'production', CSRF_TARGET_ORIGIN: 'https://captured.example' };
 
-	const config = {
-		port: 8080,
-		appUrl: 'https://Fixture.Example:8443',
-		databaseUrl: 'postgres://captured/app',
-		shutdownTimeoutMs: 30000,
-		logLevel: 'info' as const,
-	};
+	const appUrl = 'https://Fixture.Example:8443';
 
-	const provider = createApplicationConfigProvider(config, env);
+	const settings = createApplicationSettings(appUrl, env);
+
+	const tenancy = resolveApplicationPublicTenancy(appUrl, true);
 
 	env.CSRF_TARGET_ORIGIN = 'https://changed.example';
-	config.appUrl = 'https://changed.example';
-	const context = providerContext();
 
-	await provider.register?.(context);
-	const tenancy = context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN);
-
-	expect(await tenancy.resolveTenantId('fixture.example')).toBe(1);
-	expect(await tenancy.resolveTenantId('changed.example')).toBeNull();
-	expect(context.container.resolve(APPLICATION_SETTINGS)).toMatchObject({
-		csrfTargetOrigin: 'https://captured.example',
-		appUrl: 'https://Fixture.Example:8443',
-	});
+	expect(await tenancy?.resolveTenantId('fixture.example')).toBe(1);
+	expect(await tenancy?.resolveTenantId('changed.example')).toBeNull();
+	expect(settings).toMatchObject({ csrfTargetOrigin: 'https://captured.example', appUrl });
 });
 
-test('production config refuses malformed public tenant hosts', async () => {
-	const provider = createApplicationConfigProvider(
-		{
-			port: 8080,
-			appUrl: 'https://bad_host.example',
-			databaseUrl: 'postgres://fixture/app',
-			shutdownTimeoutMs: 30000,
-			logLevel: 'info' as const,
-		},
-		{ APP_ENV: 'production' },
+test('production refuses malformed public tenant hosts', () => {
+	expect(() => resolveApplicationPublicTenancy('https://bad_host.example', true)).toThrow(
+		'Invalid tenant hostname',
 	);
-
-	await expect(
-		Promise.resolve().then(() => provider.register?.(providerContext())),
-	).rejects.toThrow('Invalid tenant hostname');
 });
 
 for (const tenancy of ['none', 'rls'] as const) {
@@ -494,7 +463,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 		let exportLogs: (() => Promise<number>) | undefined;
 
 		const app = createApplication({
-			services: createApplicationServices(
+			services: applicationServices(
 				{
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
@@ -509,12 +478,12 @@ for (const tenancy of ['none', 'rls'] as const) {
 					: {},
 			),
 			providers: [
-				defineProvider({
+				{
 					name: 'fixture.audit',
 					setup(scope) {
 						exportLogs = scope.resolve(APPLICATION_AUDIT_EXPORT);
 					},
-				}),
+				},
 			],
 		});
 
@@ -562,37 +531,22 @@ test('application view data renders established users and leaves provider select
 		SESSION_SECRET: 'fixture-session-secret-01234567890123456789',
 	};
 
-	const handle = adapterContext([], {
-		connection: 'main',
-		definition: { providers: [], services: createApplicationServices(env, unusedInvoke, root) },
-		providersFromScope(scope) {
-			const providers = createApplicationProviders({
-				definition: definition(root),
-				root,
-				serving: false,
-				env,
-				auth,
-				cache: scope.resolve(CACHE_TOKEN),
-				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
-				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-				events: scope.resolve(EVENTS_TOKEN),
-				billing: scope.resolve(BILLING_TOKEN),
-				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-				storage: scope.resolve(STORAGE_TOKEN),
-				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
-			});
+	const services = [
+		...applicationServices(env, unusedInvoke, root),
+		...frameworkServices(root, env, loadApplicationConfig(env)),
+	];
 
-			env.OIDC_CLIENT_SECRET = '';
-			env.APP_NAME = 'changed';
+	env.OIDC_CLIENT_SECRET = '';
+	env.APP_NAME = 'changed';
 
-			return providers;
-		},
-	});
+	let application: { stop(): Promise<unknown> } | undefined;
 
 	try {
-		const context = await handle.start();
+		const context = await startServices(services);
 
-		const engine = context.container.resolve(CORE_VIEW_TOKEN);
+		application = context.application;
+
+		const renderer = context.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
 		const request = new Request('https://fixture.example/profile');
 
@@ -616,7 +570,7 @@ test('application view data renders established users and leaves provider select
 					runWithEstablishedAuth(
 						shown,
 						{ user, credentialSource: user ? 'session' : 'guest' },
-						() => engine.render('user', {}, { request: shown }),
+						async () => (await renderer.render('user', {}, { request: shown })).text(),
 					),
 				);
 
@@ -644,7 +598,7 @@ test('application view data renders established users and leaves provider select
 			);
 		}
 	} finally {
-		await handle.application.stop();
+		await application?.stop();
 		await rm(root, { recursive: true, force: true });
 	}
 });
@@ -671,7 +625,7 @@ for (const { name, env, options, partitioned } of [
 	},
 ] as const) {
 	test(`application cache ${name}`, async () => {
-		const services = createApplicationServices(
+		const services = applicationServices(
 			{ QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array', ...env },
 			unusedInvoke,
 			tmpdir(),

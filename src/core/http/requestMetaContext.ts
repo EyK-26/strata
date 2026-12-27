@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { AuthUser } from '../auth/authContext';
 import type { OrganizationMemberRole } from '../contracts/membership';
 import type { HttpError } from '../errors/http';
 import type { Language } from '../language/translate';
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import type { WebErrorView } from '../view/webErrorView';
 
 import type { FormRequestOptions, RefusedPost } from './formState';
@@ -81,7 +82,7 @@ type RequestMeta = {
 	resolveCspNonce?: () => string;
 };
 
-const requestMetaContext = createAsyncContextStore<RequestMeta>('@getstrata/requestMetaContext');
+const requestMetaContext = new AsyncLocalStorage<RequestMeta>();
 
 function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T): T;
 function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T | Promise<T>): T | Promise<T>;

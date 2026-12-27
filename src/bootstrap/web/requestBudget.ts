@@ -8,7 +8,7 @@ import { errorResponse } from '#core/http/response';
 import { resolveMaxUploadBytes } from '#core/http/uploads';
 import { webErrorResponse } from '#core/http/webErrorResponse';
 import type { FrameworkText } from '#core/language/translate';
-import { renderKernelErrorChrome } from '#core/view/index';
+import { renderKernelErrorChrome } from '#core/view/webErrorView';
 
 import { bindDeadline } from '../requestCancellation';
 import {

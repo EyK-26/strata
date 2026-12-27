@@ -12,13 +12,13 @@ import { createApplication } from '#core/runtime/application';
 import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
 import { resolveSafeOutboundTarget } from '#core/security/safeUrl';
 
-import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
 import { webServerResource } from '../../src/bootstrap/web/server';
+import { applicationServices } from '../helpers/applicationServices';
 import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
 
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
-	const services = createApplicationServices(
+	const services = applicationServices(
 		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
 		async () => {
 			throw new Error('No persistence expected');

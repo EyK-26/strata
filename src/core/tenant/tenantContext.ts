@@ -1,4 +1,4 @@
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * The resolved tenant an execution runs as: its identity, slug and trusted application
@@ -12,7 +12,7 @@ type TenantContext = {
 	metadata?: Readonly<Record<string, unknown>>;
 };
 
-const tenantContext = createAsyncContextStore<TenantContext>('@getstrata/tenantContext');
+const tenantContext = new AsyncLocalStorage<TenantContext>();
 
 /**
  * A detached, frozen copy of a resolved tenant, or null when it is not a valid tenant.
@@ -64,9 +64,7 @@ function currentTenant(): TenantContext | null {
 	return tenantContext.getStore() ?? null;
 }
 
-const workspaceHostContext = createAsyncContextStore<Readonly<{ id: number; host: string }>>(
-	'@getstrata/workspaceHost',
-);
+const workspaceHostContext = new AsyncLocalStorage<Readonly<{ id: number; host: string }>>();
 
 /** Keep the host a request's workspace was resolved from, for the links made while it runs. */
 function runWithWorkspaceHost<T>(

@@ -127,7 +127,6 @@ export type { TracingOptions, TracingRuntime } from './otel';
 export {
 	captureTracingOptions,
 	createTracingRuntime,
-	createTracingRuntimeIfEnabled,
 	resolveTracingEndpoint,
 	TRACES_SAMPLERS,
 	tracingEnvSchema,

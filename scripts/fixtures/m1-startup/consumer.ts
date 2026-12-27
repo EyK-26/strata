@@ -191,9 +191,8 @@ try {
 				report.readyOwnerAdmitsExecution = true;
 			});
 
-			if (spec.mode === 'drain-failure') {
-				await app.context.drain();
-			} else {
+			// A failing drain shows when the context is disposed below.
+			if (spec.mode !== 'drain-failure') {
 				server = app.server;
 				assert.ok(server?.port);
 				const response = await fetch(new URL('/startup-probe', server.url));

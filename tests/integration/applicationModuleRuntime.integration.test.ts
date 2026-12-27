@@ -9,7 +9,7 @@ import { defineEventListener } from '#bootstrap/listeners';
 import { defineRoutes, get } from '#bootstrap/routes';
 import { CACHE_TOKEN } from '#core/cache/tokens';
 import { MAIL_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
-import { valueService } from '#core/contracts/services';
+import { resourceService, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { DB, defineModel, field } from '#core/database/model';
@@ -212,7 +212,7 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 		}
 	}, 'test_mode'));
 
-test('route inspection compiles the inventory and disposes its context without reaching deployment services', async () => {
+test('route inspection compiles the inventory without constructing a declared service', async () => {
 	const trace: string[] = [];
 
 	const app = composeDefinition(
@@ -224,6 +224,21 @@ test('route inspection compiles the inventory and disposes its context without r
 				throw new Error('Route inspection must not migrate.');
 			},
 			register: {
+				providers: [
+					resourceService(createServiceToken<boolean>('fixture.inspection'), {
+						create: () => ({
+							name: 'fixture.inspection',
+							open: () => {
+								trace.push('registered');
+
+								return { ok: true, value: true };
+							},
+							close: () => {
+								trace.push('disposed');
+							},
+						}),
+					}),
+				],
 				listeners: [defineEventListener('receipt.sent', async () => {})],
 				modules: [
 					{
@@ -238,17 +253,6 @@ test('route inspection compiles the inventory and disposes its context without r
 					},
 				],
 			},
-			createContextProviders: () => [
-				{
-					name: 'fixture.inspection',
-					register({ onCleanup }) {
-						trace.push('registered');
-						onCleanup(() => {
-							trace.push('disposed');
-						});
-					},
-				},
-			],
 		}),
 	);
 
@@ -274,7 +278,8 @@ test('route inspection compiles the inventory and disposes its context without r
 		{ method: 'GET', path: '/api/v1/receipts', implicitHead: undefined },
 		{ method: 'HEAD', path: '/api/v1/receipts', implicitHead: true },
 	]);
-	expect(trace).toEqual(['registered', 'disposed']);
+	// A declared service is described by its token and never constructed.
+	expect(trace).toEqual([]);
 });
 
 test('RLS account commands and schema health use the isolated operations login', async () => {

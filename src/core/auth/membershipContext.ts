@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { OrganizationMemberRole } from '../contracts/membership';
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import { currentTenant } from '../tenant/tenantContext';
 
 import { roleAllows } from './accessControl';
@@ -15,9 +16,7 @@ type MembershipContext = {
 	rolesByOrganizationId: Map<number, OrganizationMemberRole>;
 };
 
-const membershipContext = createAsyncContextStore<MembershipContext>(
-	'@getstrata/membershipContext',
-);
+const membershipContext = new AsyncLocalStorage<MembershipContext>();
 
 function runWithMembershipSnapshot<T>(snapshot: MembershipSnapshot, callback: () => T): T {
 	return membershipContext.run(

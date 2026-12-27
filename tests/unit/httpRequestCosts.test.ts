@@ -2,8 +2,11 @@ import { expect, spyOn, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
+import { createLayoutData } from '#bootstrap/layoutData';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import { strictApiContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
+import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import {
 	currentRequestMeta,
 	type RequestMeta,
@@ -16,7 +19,6 @@ import { fieldTexts, setLanguages, t, visitorText, withLanguage } from '#core/la
 import { appLogger, Logger } from '#core/logging/logger';
 import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
-import { createWebLayoutDataResolver } from '#core/view/webLayoutData';
 
 test('plain JSON applies the production template without issuing an HTML nonce or sharing response state', async () => {
 	const secure = createSecurityHeadersMiddleware(
@@ -71,7 +73,13 @@ test('each HTML request shares one lazy nonce across metadata copies, layout and
 
 			expect(nonce).toBeTruthy();
 			const layout = await runWithRequestMeta({ ...original }, () =>
-				createWebLayoutDataResolver()(req),
+				createLayoutData(
+					{
+						csrf: csrfTokenOptionsFromEnvironment({ APP_ENV: 'test' }),
+						flash: flashSessionOptionsFromEnvironment({ APP_ENV: 'test' }),
+					},
+					{},
+				)(req),
 			);
 
 			expect(layout.cspNonce).toBe(nonce);

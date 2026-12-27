@@ -1,4 +1,5 @@
-import { CORE_VIEW_RENDERER_TOKEN, type ViewRenderer } from '#core/view/index';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
+import type { ViewRenderer } from '#core/view/viewRenderer';
 
 import type { ServiceContainer } from '../../src/core/contracts/container';
 

@@ -1,4 +1,4 @@
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { type AuthUser, type CredentialSource, runWithAuthContext } from './authContext';
 import {
@@ -25,7 +25,7 @@ type Established = Readonly<{
 	credentialSource: CredentialSource;
 }>;
 
-const established = createAsyncContextStore<Established>('@getstrata/establishedRequestAuth');
+const established = new AsyncLocalStorage<Established>();
 
 export function runWithEstablishedAuth<T>(
 	request: Request,

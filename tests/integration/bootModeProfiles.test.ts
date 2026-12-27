@@ -13,7 +13,6 @@ import { HEALTH_PROBES_TOKEN } from '#bootstrap/health';
 import type { Application } from '#core/contracts/application';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineProvider } from '#core/runtime/application';
 
 import {
 	type ApplicationAuthServices,
@@ -146,17 +145,6 @@ async function bootAttempt(
 		tenancy: 'none',
 		frontend: 'api',
 		register: { providers: resources(record, events) },
-		createContextProviders: () => [
-			{
-				name: 'probe.context',
-				register() {
-					record('context.register');
-				},
-				boot() {
-					record('context.boot');
-				},
-			},
-		],
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('probe.auth'),
 			create: () => ({
@@ -198,12 +186,15 @@ async function bootAttempt(
 			return undefined;
 		},
 		providers: [
-			defineProvider({
+			{
 				name: 'probe.boot-option',
+				boot: () => {
+					record('option.boot');
+				},
 				setup: () => {
 					record('option.setup');
 				},
-			}),
+			},
 		],
 		transports: [
 			{
@@ -245,8 +236,7 @@ const STARTUP = [
 	'service.open.first:starting',
 	'service.open.second:starting',
 	'option.setup:starting',
-	'context.register:starting',
-	'context.boot:starting',
+	'option.boot:starting',
 	'resolved:ready',
 ];
 

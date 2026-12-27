@@ -35,10 +35,10 @@ import { appLogger } from '#core/logging/logger';
 import { purposeKey } from '#core/security/purposeKey';
 import { runWithTenant } from '#core/tenant/tenantContext';
 import { rule } from '#core/validation/rules';
-import { ViewRenderer } from '#core/view/index';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { createClient } from '../../src/bootstrap/testing/client';
+import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { useMarkedLanguage } from '../helpers/markedLanguage';
 
@@ -309,9 +309,7 @@ function application(signedIn = false) {
 
 	container.set(
 		CORE_VIEW_RENDERER_TOKEN,
-		new ViewRenderer({
-			render: async (_name, data, options) => JSON.stringify({ ...data, ...options?.form }),
-		}),
+		pageResponses(async (_name, data, options) => JSON.stringify({ ...data, ...options.form })),
 	);
 
 	const handle = createInProcessHandler({

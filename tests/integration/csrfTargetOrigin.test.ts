@@ -10,13 +10,11 @@ import {
 } from '#core/http/csrfMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
-import { loadApplicationConfig } from '../../src/bootstrap/application/config';
-import { createApplicationConfigProvider } from '../../src/bootstrap/application/services';
+import { createApplicationSettings } from '../../src/bootstrap/application/services';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -309,30 +307,13 @@ test('HttpKernel refuses an invalid explicit policy during construction', () => 
 	expect(() => createHttpKernel(createMockDependencies(container))).toThrow(TypeError);
 });
 
-test('the application config provider binds only an explicitly supplied CSRF target', async () => {
-	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
-	const container = new ServiceContainer();
+test('application settings carry only an explicitly supplied CSRF target', () => {
+	const settings = () => createApplicationSettings('http://localhost:3000', process.env);
 
 	delete process.env.CSRF_TARGET_ORIGIN;
-	const context = {
-		container,
-		dependencies: { container },
-		invoke: () => {
-			throw new Error('This structural provider test must not invoke persistence.');
-		},
-		onCleanup: () => {},
-	};
-
-	const register = () =>
-		createApplicationConfigProvider(loadApplicationConfig(process.env), process.env).register?.(
-			context,
-		);
-
-	await register();
-	expect(container.resolve(APPLICATION_SETTINGS).csrfTargetOrigin).toBeUndefined();
+	expect(settings().csrfTargetOrigin).toBeUndefined();
 	process.env.CSRF_TARGET_ORIGIN = targetOrigin;
-	await register();
-	expect(container.resolve(APPLICATION_SETTINGS).csrfTargetOrigin).toBe(targetOrigin);
+	expect(settings().csrfTargetOrigin).toBe(targetOrigin);
 });
 
 for (const value of [null, 42, false, {}, []]) {

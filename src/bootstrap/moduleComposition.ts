@@ -1,10 +1,11 @@
 import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
+import { isPolicyClass } from '#core/auth/policy';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 import { bootRefusal } from './bootRefusal';
 import type { AppModule } from './contracts';
-import { isListener, isPolicyClass } from './discovery';
+import { isListener } from './listeners';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 
 type ModelEntry = NonNullable<DatabaseDefinition['models']>[number];

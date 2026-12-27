@@ -46,17 +46,9 @@ test('construction validates declarations without invoking setup or opening reso
 	};
 
 	const invalid = [
-		{ providers: [{ name: 'a', requires: ['missing'], setup }] },
-		{
-			providers: [
-				{ name: 'a', requires: ['b'], setup },
-				{ name: 'b', requires: ['a'], setup },
-			],
-		},
 		{ providers: [{ name: 'same', setup }], transports: [{ name: 'same', setup }] },
 		...[0, -1, NaN, Infinity, 1.5, 2_147_483_648].flatMap((value) => [
 			{ providers: [], shutdownTimeoutMs: value },
-			{ providers: [], startupCleanupTimeoutMs: value },
 		]),
 	];
 
@@ -110,17 +102,9 @@ test('invalid runtime declarations and non-plain configuration fail before effec
 		{ providers: [{ name: 'same' }] },
 		{ providers: [{ name: '', setup }] },
 		{ providers: [{ name: 7, setup }] },
-		{ providers: [{ name: 'same', requires: 'other', setup }] },
 		{ providers: [null] },
 		{ providers: [{ name: 'same', setup: 1 }] },
-		{ providers: [{ name: 'same', requires: [1], setup }] },
-		{ providers: [{ name: 'same', requires: ['same'], setup }] },
 		{ providers: [], transports: null },
-		{
-			providers: [{ name: 'api', requires: ['http'], setup }],
-			transports: [{ name: 'http', setup }],
-		},
-		{ providers: [], transports: [{ name: 'http', requires: ['missing'], setup }] },
 		...[
 			null,
 			0,

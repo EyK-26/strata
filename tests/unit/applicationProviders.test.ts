@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	createApplication,
-	defineProvider,
 	type ProviderScope,
 	resourceService,
 	valueService,
@@ -19,18 +18,7 @@ test('provider bindings compile once; every setup precedes boot and transports',
 
 	const app = createApplication({
 		providers: [
-			defineProvider({
-				name: 'second',
-				requires: ['first'],
-				setup(scope) {
-					assert.equal(scope.resolve(token), 42);
-					calls.push('second.setup');
-				},
-				boot() {
-					calls.push('second.boot');
-				},
-			}),
-			defineProvider({
+			{
 				name: 'first',
 				services: [valueService(token, 42)],
 				setup(scope) {
@@ -42,7 +30,17 @@ test('provider bindings compile once; every setup precedes boot and transports',
 					assert.equal(scope.resolve(token), 42);
 					calls.push('first.boot');
 				},
-			}),
+			},
+			{
+				name: 'second',
+				setup(scope) {
+					assert.equal(scope.resolve(token), 42);
+					calls.push('second.setup');
+				},
+				boot() {
+					calls.push('second.boot');
+				},
+			},
 		],
 		transports: [
 			{
@@ -71,22 +69,8 @@ test('provider declarations snapshot inputs and use graph duplicate/override rul
 
 	const services = [valueService(token, 1)];
 
-	const options = {
-		name: 'provider',
-		services,
-		boot: (): void => {
-			throw new Error('mutated');
-		},
-	};
+	const provider = { name: 'provider', services, setup() {}, boot() {} };
 
-	options.boot = () => {};
-	const provider = defineProvider(options);
-
-	services.push(valueService(token, 2));
-	options.boot = () => {
-		throw new Error('mutated');
-	};
-	assert.equal(Object.isFrozen(provider), true);
 	assert.throws(
 		() => createApplication({ providers: [provider], services: [valueService(token, 3)] }),
 		/DUPLICATE/,
@@ -94,6 +78,10 @@ test('provider declarations snapshot inputs and use graph duplicate/override rul
 	assert.throws(() => createApplication({ providers: [provider, provider] }), /Duplicate provider/);
 	const app = createApplication({ providers: [provider], overrides: [valueService(token, 4)] });
 
+	services.push(valueService(token, 2));
+	provider.boot = () => {
+		throw new Error('mutated');
+	};
 	await app.start();
 	assert.equal(await app.run((scope) => scope.resolve(token)), 4);
 	await app.stop();
@@ -108,7 +96,8 @@ test('failed setup skips all boot hooks and cleans graph-owned resources', async
 
 	const app = createApplication({
 		providers: [
-			defineProvider({
+			{
+				setup() {},
 				name: 'owner',
 				services: [
 					resourceService(token, {
@@ -126,13 +115,13 @@ test('failed setup skips all boot hooks and cleans graph-owned resources', async
 				boot() {
 					calls.push('boot');
 				},
-			}),
-			defineProvider({
+			},
+			{
 				name: 'failure',
 				setup() {
 					throw failure;
 				},
-			}),
+			},
 		],
 	});
 
@@ -148,7 +137,8 @@ test('boot failure cleans resources acquired through its provider owner', async 
 
 	const app = createApplication({
 		providers: [
-			defineProvider({
+			{
+				setup() {},
 				name: 'owner',
 				async boot(scope) {
 					await scope.acquire({
@@ -160,7 +150,7 @@ test('boot failure cleans resources acquired through its provider owner', async 
 					});
 					throw failure;
 				},
-			}),
+			},
 		],
 		transports: [
 			{
@@ -186,15 +176,13 @@ test('invalid provider hooks and declarations fail before startup', () => {
 		() => createApplication({ providers: [{ name: 'bad', setup() {}, boot: 1 as never }] }),
 		/boot must be a function/,
 	);
-	assert.throws(() => defineProvider({ name: '' }), /nonempty/);
-	assert.throws(() => defineProvider({ name: 'bad', boot: 1 as never }), /hooks/);
-	assert.throws(() => defineProvider({ name: 'bad', setup: 1 as never }), /hooks/);
-	assert.throws(() => defineProvider({ name: 'bad', requires: 'first' as never }), /dependencies/);
-	assert.throws(() => defineProvider({ name: 'bad', requires: [''] }), /dependencies/);
-	assert.throws(() => defineProvider({ name: 'bad', services: {} as never }), /array/);
-	assert.throws(() =>
-		createApplication({ providers: [defineProvider({ name: 'bad', services: [{} as never] })] }),
-	);
+	for (const [provider, message] of [
+		[{ name: '', setup() {} }, /nonempty/],
+		[{ name: 'bad', setup: 1 as never }, /setup must be a function/],
+		[{ name: 'bad', setup() {}, services: [{} as never] }, /./],
+	] as const) {
+		assert.throws(() => createApplication({ providers: [provider] }), message);
+	}
 });
 
 test('stop during boot retains owned resources until the hook settles and skips transports', async () => {
@@ -215,7 +203,8 @@ test('stop during boot retains owned resources until the hook settles and skips 
 	const app = createApplication({
 		shutdownTimeoutMs: 1,
 		providers: [
-			defineProvider({
+			{
+				setup() {},
 				name: 'blocked',
 				async boot(scope) {
 					await scope.acquire({
@@ -228,7 +217,7 @@ test('stop during boot retains owned resources until the hook settles and skips 
 					entered();
 					await blocked;
 				},
-			}),
+			},
 		],
 		transports: [
 			{

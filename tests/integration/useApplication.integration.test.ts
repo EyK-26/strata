@@ -15,7 +15,12 @@ import {
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
-import { resourceService, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import {
+	resourceService,
+	service,
+	type ServiceDeclaration,
+	valueService,
+} from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { DB, defineAccountModel, field } from '#core/database/model';
 import { Notification } from '#core/notifications/index';
@@ -1987,18 +1992,25 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 			}),
 		});
 
-		const failing = spyOn(moduleServices, 'createModuleServices').mockImplementation(() => {
-			throw new Error('no services');
+		const base = definition(false);
+
+		const failing = service(createServiceToken<string>('harness.failing'), {
+			dependencies: [open.token],
+			create: () => {
+				throw new Error('no services');
+			},
 		});
 
-		try {
-			await expect(startTestApplication({ ...options, app: providing(open) })).rejects.toThrow(
-				'no services',
-			);
-			expect(closed).toBe(1);
-		} finally {
-			failing.mockRestore();
-		}
+		await expect(
+			startTestApplication({
+				...options,
+				app: defineApplication({
+					...base,
+					register: { ...base.register, providers: [open, failing] },
+				}),
+			}),
+		).rejects.toThrow('no services');
+		expect(closed).toBe(1);
 
 		// Without `app`, the definition of the root's src/app.ts is booted.
 		Reflect.set(globalThis, 'harnessDefinition', definition(false));

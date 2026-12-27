@@ -193,22 +193,8 @@ function tracingRuntimeOptions(options: TracingOptions) {
 }
 
 function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
-	return createSdkRuntime(options, tracingRuntimeOptions(options));
-}
-
-/** The application provider never acquires the SDK when tracing is disabled. */
-function createTracingRuntimeIfEnabled(options: TracingOptions): TracingRuntime | undefined {
-	const configured = tracingRuntimeOptions(options);
-
-	return configured.disabled ? undefined : createSdkRuntime(options, configured);
-}
-
-function createSdkRuntime(
-	options: TracingOptions,
-	configured: ReturnType<typeof tracingRuntimeOptions>,
-): TracingRuntime {
 	const { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay } =
-		configured;
+		tracingRuntimeOptions(options);
 
 	const { context }: typeof import('@opentelemetry/api') = requireTelemetry('@opentelemetry/api');
 
@@ -301,10 +287,4 @@ function createSdkRuntime(
 }
 
 export type { TracingOptions, TracingRuntime };
-export {
-	captureTracingOptions,
-	createTracingRuntime,
-	createTracingRuntimeIfEnabled,
-	resolveTracingEndpoint,
-	tracingEnvSchema,
-};
+export { captureTracingOptions, createTracingRuntime, resolveTracingEndpoint, tracingEnvSchema };

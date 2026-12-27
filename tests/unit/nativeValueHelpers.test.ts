@@ -5,7 +5,7 @@ import { isAllowedMimeType } from '#core/http/uploads';
 import { renderMarkdownMail } from '#core/mail/markdownMail';
 import { sanitizeMailHtml } from '#core/mail/sanitizeMailHtml';
 import { isImageMimeType, normalizeMimeType } from '#core/media/imageTransform';
-import { renderKernelErrorChrome } from '#core/view/index';
+import { renderKernelErrorChrome } from '#core/view/webErrorView';
 
 test('MIME consumers agree on normalization while preserving explicit missing-type upload policy', async () => {
 	for (const type of ['IMAGE/PNG', ' image/png ; charset=binary', 'image/png']) {

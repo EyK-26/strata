@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { createApplication } from '#core/runtime/application';
 
 import { createHttpAssembly } from '../../src/bootstrap/application/http';
+import { HEALTH_PROBES_TOKEN } from '../../src/bootstrap/health';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { PAGE_ASSETS_TOKEN } from '../../src/bootstrap/viewProvider';
 import { createWebServer } from '../../src/bootstrap/web/server';
@@ -63,7 +64,6 @@ test('boot resolves the response policy once; opening the server reads no settin
 		logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
 		responsePolicy,
 		serverOptions: undefined,
-		healthProbes: () => ({}) as never,
 		buildRoutes: () => ({}),
 	});
 
@@ -165,17 +165,14 @@ test("a page's script carries the document response policy", async () => {
 		logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
 		responsePolicy: resolveHttpResponsePolicy({ APP_ENV: 'test' }),
 		serverOptions: undefined,
-		healthProbes: () => ({}) as never,
 		buildRoutes: () => ({}),
 	});
 
 	const container = new ServiceContainer();
 
 	container.set(PAGE_ASSETS_TOKEN, () => new Response('script'));
-	await http.assembly.boot?.({
-		dependencies: createMockDependencies(container),
-		onCleanup: () => {},
-	} as never);
+	container.set(HEALTH_PROBES_TOKEN, {} as never);
+	await http.assemble(createMockDependencies(container), {} as never);
 	const route = http.routes['/_strata/pages/:file'] as {
 		GET(request: Request): Promise<Response>;
 	};

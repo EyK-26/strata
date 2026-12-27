@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 
 import {
@@ -191,7 +192,9 @@ test('readModels hands over the registered models and a connection it closes, bo
 
 		const app = composeDefinition({
 			...definition,
-			createContextProviders: () => [{ name: 'witness', register: () => void ran++ }],
+			register: {
+				providers: [service(createServiceToken<number>('witness'), { create: () => ++ran })],
+			},
 		});
 
 		// The backend the work ran on, which must be gone once readModels has answered.

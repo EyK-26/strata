@@ -3,10 +3,8 @@ import { expect, spyOn, test } from 'bun:test';
 import { Policy, PolicyGate, policyResourceName } from '#core/auth/policy';
 import { CORE_POLICY_GATE_TOKEN } from '#core/contracts/serviceTokens';
 
-import { createPolicyProvider } from '../../src/bootstrap/application/policy';
-import { ServiceContainer } from '../../src/core/contracts/container';
-
-import { createMockDependencies } from './testHelpers';
+import { createPolicyServices } from '../../src/bootstrap/application/policy';
+import { startServices } from '../helpers/startServices';
 
 class ViewPolicy extends Policy {
 	override view() {
@@ -32,19 +30,11 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 		for (const APP_ENV of ['development', 'production', 'staging']) {
 			const environment = { APP_ENV };
 
-			const provider = createPolicyProvider(environment);
+			const services = createPolicyServices(environment, new Map());
 
 			environment.APP_ENV = 'changed-after-composition';
-			const container = new ServiceContainer();
+			const { container } = await startServices(services);
 
-			const dependencies = createMockDependencies(container);
-
-			await provider.register?.({
-				container,
-				dependencies,
-				invoke: dependencies.invoke,
-				onCleanup() {},
-			});
 			warn.mockClear();
 			expect(
 				await container.resolve(CORE_POLICY_GATE_TOKEN).allows('missing', 'viewAny', null),
@@ -56,16 +46,8 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 			}
 		}
 
-		const container = new ServiceContainer();
+		const { container } = await startServices(createPolicyServices({}, new Map()));
 
-		const dependencies = createMockDependencies(container);
-
-		await createPolicyProvider({}).register?.({
-			container,
-			dependencies,
-			invoke: dependencies.invoke,
-			onCleanup() {},
-		});
 		expect(container.has(CORE_POLICY_GATE_TOKEN)).toBe(true);
 	} finally {
 		warn.mockRestore();

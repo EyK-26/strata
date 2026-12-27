@@ -1,5 +1,5 @@
 import type { NonPromisePayload, ServiceDeclaration } from './services';
-import type { ServiceToken } from './token';
+import type { ServiceResolver, ServiceToken } from './token';
 
 /** Plain configuration data is copied and frozen before any application work begins. */
 type ApplicationConfigValue =
@@ -90,6 +90,8 @@ interface ProviderScope {
 	readonly applicationId: string;
 	readonly config: ApplicationConfig;
 	readonly signal: AbortSignal;
+	/** Every application service, readable for as long as the application lives. */
+	readonly services: ServiceResolver;
 	resolve<T>(token: ServiceToken<T>): T;
 	acquire<T>(spec: ResourceSpec<T>): Promise<T>;
 }
@@ -98,7 +100,6 @@ interface ProviderDefinition {
 	readonly name: string;
 	/** Declarative bindings compiled into the application graph before any setup runs. */
 	readonly services?: readonly ServiceDeclaration[];
-	readonly requires?: readonly string[];
 	readonly setup: (scope: ProviderScope) => void | Promise<void>;
 	/** Runs after every provider setup, before transports start. */
 	readonly boot?: (scope: ProviderScope) => void | Promise<void>;
@@ -119,7 +120,6 @@ interface RuntimeDefinition {
 	readonly services?: readonly ServiceDeclaration[];
 	readonly overrides?: readonly ServiceDeclaration[];
 	readonly shutdownTimeoutMs?: number;
-	readonly startupCleanupTimeoutMs?: number;
 	/** Cooperative post-commit observer budget, in milliseconds (default 30000). */
 	readonly postCommitTimeoutMs?: number;
 	/** Receives owner warnings such as an expired post-commit budget (default: `console.warn`). */

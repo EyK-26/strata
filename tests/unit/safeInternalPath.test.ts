@@ -5,7 +5,7 @@ import {
 	safeInternalRedirectPath,
 	sanitizeInternalPath,
 } from '#core/http/safeInternalPath';
-import { redirectResponse } from '#core/view/index';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 describe('sanitizeInternalPath', () => {
 	test('keeps same-origin paths and query strings', () => {

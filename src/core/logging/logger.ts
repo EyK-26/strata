@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { currentRequestMeta } from '../http/requestMetaContext';
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import { currentTenant } from '../tenant/tenantContext';
 import { traceContextStorage } from '../tracing/traceContext';
 
@@ -33,7 +34,7 @@ interface LoggerOptions {
 
 const levels: Readonly<Record<LogLevel, number>> = { debug: 0, info: 1, warn: 2, error: 3 };
 
-const loggerContext = createAsyncContextStore<LogWriter>('@getstrata/logger');
+const loggerContext = new AsyncLocalStorage<LogWriter>();
 
 function runWithLogger<T>(logger: LogWriter, work: () => T): T {
 	return logger === appLogger || loggerContext.getStore() === logger

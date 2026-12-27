@@ -38,6 +38,10 @@ type PolicyClass<Instance extends Policy = Policy> = (new () => Instance) & {
 	readonly resource?: string;
 };
 
+function isPolicyClass(value: unknown): value is PolicyClass {
+	return typeof value === 'function' && value.prototype instanceof Policy;
+}
+
 /** The name a policy class is registered and asked for under. */
 function policyResourceName(policy: PolicyClass): string {
 	const declared: unknown = policy.resource;
@@ -230,6 +234,7 @@ type PolicyRegistry = Pick<PolicyGate, 'problem' | 'register'>;
 export type { PolicyAuthorizer, PolicyDecision, PolicyClass, PolicyRegistry, RoutePolicy };
 export {
 	COLLECTION_POLICY_ACTIONS,
+	isPolicyClass,
 	Policy,
 	PolicyDeniedError,
 	PolicyGate,

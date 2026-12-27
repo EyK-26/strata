@@ -1066,7 +1066,6 @@ export default probeModule;
 			);
 			await boot.context.dispose();
 			server = undefined;
-			await context.drain();
 			await context.dispose();
 			// Invalid runtime options must also follow the generated startup cleanup path.
 			await expect(

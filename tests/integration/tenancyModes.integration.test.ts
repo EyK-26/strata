@@ -13,13 +13,13 @@ import {
 	type ApplicationAuthServices,
 	composeDefinition,
 } from '../../src/bootstrap/application/compose';
-import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { resolveOperationsDatabase } from '../../src/bootstrap/operationsDatabase';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { SqlOutbox } from '../../src/core/events/outbox/sqlOutbox';
+import { applicationServices } from '../helpers/applicationServices';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { openingRoute } from '../helpers/openingRoute';
@@ -59,9 +59,9 @@ test('an unknown tenancy is rejected at environment and programmatic entry point
 	expect(() => cacheStoreOptionsFromEnvironment(environment, { tenantScoped: false })).toThrow(
 		'TENANCY_DRIVER',
 	);
-	expect(() =>
-		createApplicationServices(environment, unavailable, '.', { config: {} as never }),
-	).toThrow('TENANCY_DRIVER');
+	expect(() => applicationServices(environment, unavailable, '.', { config: {} as never })).toThrow(
+		'TENANCY_DRIVER',
+	);
 });
 
 test('none and RLS retain their mode, cache partition and explicit operations contracts', () => {

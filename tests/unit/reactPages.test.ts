@@ -3,11 +3,15 @@ import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
+import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { valueService } from '#core/contracts/services';
 import { setLanguages, withLanguage } from '#core/language/language';
 import { appLogger } from '#core/logging/logger';
 
 import { buildPages, readPageBuild, writePageBuild } from '../../src/bootstrap/react/build';
 import { createPageRenderer, type PageRenderer } from '../../src/bootstrap/react/renderer';
+import { createViewServices } from '../../src/bootstrap/viewProvider';
+import { startServices } from '../helpers/startServices';
 
 const FIXTURE = join(import.meta.dir, '../fixtures/reactPages');
 
@@ -399,6 +403,29 @@ export default function Boxes() {
 		await release('1.0.1');
 
 		expect((await built(root)).hash).not.toBe(hash);
+	});
+
+	test('the pages of an application warn through its logger', async () => {
+		const root = await application({
+			'pages/live.tsx': page('<button onClick={() => 1}>x</button>', ''),
+		});
+
+		const warnings: string[] = [];
+
+		const ignore = () => {};
+
+		const started = await startServices([
+			valueService(LOGGER_TOKEN, {
+				debug: ignore,
+				info: ignore,
+				error: ignore,
+				warn: (message: string) => void warnings.push(message),
+			}),
+			...createViewServices({ env: { APP_ENV: 'test' }, root, serving: false, routes: {} }),
+		]);
+
+		await started.application.stop();
+		expect(warnings).toEqual([expect.stringContaining('does not run in the browser')]);
 	});
 
 	test('warns once about a page that needs hydrate to do what it says', async () => {

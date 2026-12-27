@@ -46,8 +46,6 @@ interface ModeAssembly<M extends BootMode> {
 
 interface BootProfile<M extends BootMode> {
 	readonly mode: M;
-	/** Command boots alone publish operator surfaces: outbox operations and the operations authority. */
-	readonly operator: boolean;
 	/** Refuses, before anything opens, an environment the mode cannot run with. */
 	prepare(
 		env: Readonly<Record<string, string | undefined>>,
@@ -56,7 +54,6 @@ interface BootProfile<M extends BootMode> {
 
 const http: BootProfile<'http'> = {
 	mode: 'http',
-	operator: false,
 	prepare: () => (parts) => ({
 		transports: [parts.http.transport],
 		fields() {
@@ -73,7 +70,6 @@ const http: BootProfile<'http'> = {
 
 const command: BootProfile<'command'> = {
 	mode: 'command',
-	operator: true,
 	prepare: () => () => ({
 		transports: [],
 		fields: ({ outbox, operations }) => ({
@@ -91,7 +87,6 @@ const command: BootProfile<'command'> = {
 
 const worker: BootProfile<'worker'> = {
 	mode: 'worker',
-	operator: false,
 	prepare(env) {
 		const redisUrl = env.REDIS_URL;
 
@@ -112,7 +107,6 @@ const worker: BootProfile<'worker'> = {
 
 const outboxWorker: BootProfile<'outbox-worker'> = {
 	mode: 'outbox-worker',
-	operator: false,
 	prepare: () => (parts) => {
 		const transport = createOutboxWorkerTransport(parts.outboxToken, { logger: parts.logger });
 

@@ -27,8 +27,7 @@ import type {
 	ShutdownPhase,
 } from '#core/lifecycle/gracefulShutdown';
 import { appLogger, type LogWriter, runWithLogger } from '#core/logging/logger';
-import type { WebErrorView } from '#core/view/index';
-import { notFoundHtmlResponse } from '#core/view/index';
+import { notFoundHtmlResponse, type WebErrorView } from '#core/view/webErrorView';
 
 import type { AppNativeRouteValue } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';

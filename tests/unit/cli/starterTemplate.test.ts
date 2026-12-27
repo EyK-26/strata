@@ -5,10 +5,7 @@ import { join } from 'node:path';
 import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { renderPackageJson } from '../../../packages/create-strata/src/renderProjectMetadata';
-import type { AssemblyStep } from '../../../src/bootstrap/application/assembly';
-import { createBootContainer } from '../../../src/bootstrap/application/bootContainer';
-import { createApplicationConfigProvider } from '../../../src/bootstrap/application/services';
-import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
+import { createApplicationSettings } from '../../../src/bootstrap/application/services';
 
 describe('starter template CLI', () => {
 	test('depends on the framework alone and uses strata scripts', async () => {
@@ -118,12 +115,12 @@ test('CSRF deployment guidance and env example describe the optional public targ
 	expect(env).toContain('# Production accepts form origins from APP_URL behind TLS offload.');
 	expect(docs).toContain('form posts from it are accepted when TLS ends at the proxy');
 	expect(env.split('\n').some((line) => line.startsWith('CSRF_TARGET_ORIGIN='))).toBe(false);
-	const values = await registerConfig(
-		createApplicationConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),
-	);
+	const values = createApplicationSettings('https://owner.test', {
+		CSRF_TARGET_ORIGIN: 'https://app.example.com',
+	});
 
 	expect(values.csrfTargetOrigin).toBe('https://app.example.com');
-	const unset = await registerConfig(createApplicationConfigProvider(appConfig, {}));
+	const unset = createApplicationSettings('https://owner.test', {});
 
 	expect(unset.csrfTargetOrigin).toBeUndefined();
 	const { createCsrfMiddleware } = await import('#core/http/csrfMiddleware');
@@ -138,42 +135,4 @@ test('CSRF deployment guidance and env example describe the optional public targ
 			targetOrigin: 'https://app.example.com/non-root-path',
 		}),
 	).toThrow(/CSRF targetOrigin/);
-});
-
-const appConfig = {
-	appUrl: 'https://owner.test',
-	databaseUrl: 'postgres://strata@127.0.0.1:1/unopened_test',
-	port: 3000,
-	shutdownTimeoutMs: 30000,
-	logLevel: 'info' as const,
-};
-
-async function registerConfig(provider: AssemblyStep) {
-	const container = createBootContainer();
-
-	const invoke = async () => {
-		throw new Error('Config registration must not invoke persistence.');
-	};
-
-	await provider.register?.({
-		container,
-		invoke,
-		dependencies: { container, invoke },
-		onCleanup: () => {},
-	});
-
-	return container.resolve(APPLICATION_SETTINGS);
-}
-
-test("config providers capture each owner's debug setting before registration", async () => {
-	const firstEnv = { APP_DEBUG: 'true' },
-		secondEnv = { APP_DEBUG: 'false' };
-
-	const first = createApplicationConfigProvider(appConfig, firstEnv),
-		second = createApplicationConfigProvider(appConfig, secondEnv);
-
-	firstEnv.APP_DEBUG = 'false';
-	secondEnv.APP_DEBUG = 'true';
-	expect((await registerConfig(first)).debug).toBe(true);
-	expect((await registerConfig(second)).debug).toBe(false);
 });

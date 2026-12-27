@@ -3,7 +3,7 @@ import { ValidationError } from '#core/errors/http';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
 import { visitorText } from '#core/language/language';
 import type { FrameworkText } from '#core/language/translate';
-import type { ViewRenderer } from '#core/view/index';
+import type { ViewRenderer } from '#core/view/viewRenderer';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 

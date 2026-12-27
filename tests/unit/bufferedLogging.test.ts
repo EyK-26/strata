@@ -7,21 +7,20 @@ import {
 	BufferedLogSink,
 	Logger,
 	type LogSink,
-	type LogWriter,
 	runWithLogger,
 } from '#core/logging/logger';
 import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
-import { createApplication, defineProvider } from '#core/runtime/application';
+import { createApplication } from '#core/runtime/application';
 import { runWithTenant } from '#core/tenant/tenantContext';
 import { runWithTraceContext } from '#core/tracing/traceContext';
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationLogging } from '../../src/bootstrap/application/logging';
-import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { createWebServer } from '../../src/bootstrap/web/server';
 import { deferred } from '../fixtures/applicationOwnershipSupport';
+import { applicationServices } from '../helpers/applicationServices';
 
 function output() {
 	const lines: string[] = [];
@@ -298,7 +297,7 @@ test('boot resolves LOG_LEVEL independently and pauses output until resource own
 	logging.logger.warn('before ownership');
 	await Promise.resolve();
 	expect(captured.lines).toEqual([]);
-	const services = createApplicationServices(
+	const services = applicationServices(
 		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
 		async () => {
 			throw new Error('No database work expected');
@@ -310,12 +309,12 @@ test('boot resolves LOG_LEVEL independently and pauses output until resource own
 	const app = createApplication({
 		services,
 		providers: [
-			defineProvider({
+			{
 				name: 'logging.test',
 				setup(scope) {
 					scope.resolve(LOGGER_TOKEN).error('owned');
 				},
-			}),
+			},
 		],
 	});
 
@@ -417,7 +416,7 @@ test('worker transport carries its logger across asynchronous polling and drains
 
 	const app = createApplication({
 		providers: [
-			defineProvider({
+			{
 				name: 'logs',
 				async setup(scope) {
 					await scope.acquire({
@@ -431,7 +430,7 @@ test('worker transport carries its logger across asynchronous polling and drains
 						close: () => logging.sink.close(),
 					});
 				},
-			}),
+			},
 		],
 		transports: [worker.transport],
 	});
@@ -532,7 +531,7 @@ test('application teardown bounds blocked log output and closes only its explici
 	);
 
 	const app = createApplication({
-		services: createApplicationServices(
+		services: applicationServices(
 			{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
 			async () => {
 				throw new Error('No database work expected');
@@ -541,12 +540,12 @@ test('application teardown bounds blocked log output and closes only its explici
 			{ logging },
 		),
 		providers: [
-			defineProvider({
+			{
 				name: 'blocked.logs',
 				setup(scope) {
 					scope.resolve(LOGGER_TOKEN).error('retained');
 				},
-			}),
+			},
 		],
 	});
 
@@ -576,7 +575,7 @@ test('startup failure rolls back the acquired logging resource', async () => {
 	);
 
 	const app = createApplication({
-		services: createApplicationServices(
+		services: applicationServices(
 			{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
 			async () => {
 				throw new Error('No database work expected');
@@ -585,13 +584,13 @@ test('startup failure rolls back the acquired logging resource', async () => {
 			{ logging },
 		),
 		providers: [
-			defineProvider({
+			{
 				name: 'startup.failure',
 				setup(scope) {
 					scope.resolve(LOGGER_TOKEN).info('starting');
 					throw new Error('setup failed');
 				},
-			}),
+			},
 		],
 	});
 
@@ -628,45 +627,6 @@ test('large admitted batches yield to native timers and keep the flush deadline 
 		await buffer.close().catch(() => {});
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		await buffer.flush();
-	}
-});
-
-test('reused service declarations still allocate an independent logger for each application owner', async () => {
-	const loggers: LogWriter[] = [];
-
-	const services = createApplicationServices(
-		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
-		async () => {
-			throw new Error('No database work expected');
-		},
-		'/tmp',
-	);
-
-	const owner = () =>
-		createApplication({
-			services,
-			providers: [
-				defineProvider({
-					name: 'logger.identity',
-					setup(scope) {
-						loggers.push(scope.resolve(LOGGER_TOKEN));
-					},
-				}),
-			],
-		});
-
-	const first = owner();
-
-	const second = owner();
-
-	try {
-		await first.start();
-		await second.start();
-		expect(loggers).toHaveLength(2);
-		expect(loggers[0]).not.toBe(loggers[1]);
-	} finally {
-		expect((await first.stop()).successful).toBe(true);
-		expect((await second.stop()).successful).toBe(true);
 	}
 });
 

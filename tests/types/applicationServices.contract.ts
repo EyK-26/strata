@@ -1,6 +1,5 @@
 /** Compiled in source and clean packed consumers; this function is never executed. */
 
-import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
 import {
 	aliasService,
 	resourceService,
@@ -86,7 +85,7 @@ export function applicationServiceContracts(scope: CommandScope): void {
 
 	const count: number = scope.resolve(rootToken<number>('root'));
 
-	const text: string = scope.resolve(bootstrapToken<string>('bootstrap'));
+	const text: string = scope.resolve(rootToken<string>('bootstrap'));
 
 	void [app, count, text, managed, aliasService(A, N)];
 	// @ts-expect-error Typed values cannot be widened to satisfy a wrong payload.
@@ -276,9 +275,9 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	});
 }
 
-// View ownership is explicit on every supported public surface.
-import * as PublicViews from '#core/view/index';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+// View ownership is explicit on every supported public surface.
+import * as PublicViews from '#core/view/webErrorView';
 
 const ownedErrorView: PublicViews.WebErrorView = PublicViews.createWebErrorView({
 	render(input) {

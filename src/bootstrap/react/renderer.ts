@@ -9,7 +9,7 @@ import type { FormState } from '#core/http/formState';
 import { errorResponse } from '#core/http/response';
 import { currentLanguage } from '#core/language/language';
 import { appLogger } from '#core/logging/logger';
-import type { PageReference } from '#core/view/index';
+import type { PageReference } from '#core/view/viewRenderer';
 
 import { type PageRoute, type PageState, withPageState } from '../react';
 

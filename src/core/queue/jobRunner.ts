@@ -1,10 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type { ExecutionContext } from '../contracts/application';
 import { appLogger } from '../logging/logger';
 import { describeThrownValue, failureDiagnostics } from '../logging/transportErrorCodes';
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import { validTraceparent } from '../tracing/traceContext';
 
 import { type FailureStage, jobFailureReasons } from './failedJobService';
@@ -268,7 +268,7 @@ function admitQueueMessage(
 	}
 }
 
-const jobExecution = createAsyncContextStore<true>('@getstrata/jobExecution');
+const jobExecution = new AsyncLocalStorage<true>();
 
 /** A job that runs inline inside a request still is a job, not the request. */
 export function insideQueueJob(): boolean {

@@ -254,7 +254,7 @@ console.log('Packed outbound consumers use injected resolvers, address pinning a
 	await Bun.write(
 		errorViewProbe,
 		`import assert from 'node:assert/strict';
-import {createWebErrorView,htmlErrorResponse,notFoundHtmlResponse} from '#core/view/index';
+import {createWebErrorView,htmlErrorResponse,notFoundHtmlResponse} from '#core/view/webErrorView';
 import {webErrorResponse} from '#core/http/webErrorResponse';
 import {runWithRequestMeta} from '#core/http/requestMetaContext';
 import {errorResponse,withErrorHandling} from '#core/http/response';
@@ -303,7 +303,6 @@ console.log('Packed error wrapper respects configured HTML, concurrent inputs, A
 		privateResponseProbe,
 		`import assert from 'node:assert/strict';
 import {privateJsonResponse,jsonResponse} from '#core/http/response';
-import {ViewRenderer} from '#core/view/index';
 const headers=new Headers({'Cache-Control':'public','X-Custom':'retained'});
 headers.append('Set-Cookie','one=1; HttpOnly');headers.append('Set-Cookie','two=2; HttpOnly');
 const json=privateJsonResponse({id:7},{status:201,headers});
@@ -313,16 +312,7 @@ assert.equal(json.headers.get('x-custom'),'retained');
 assert.deepEqual(json.headers.getSetCookie(),headers.getSetCookie());
 assert.equal(headers.get('cache-control'),'public');
 assert.equal(jsonResponse({id:7}).headers.get('cache-control'),null);
-const renderer=new ViewRenderer({async render(page,data,options){return String(page)+':'+String(options?.layout);}});
-const overrides=new Headers({'Cache-Control':'no-store'});overrides.append('Set-Cookie','override=1');overrides.append('Set-Cookie','another=2');
-const [normal,custom]=await Promise.all([
-renderer.render('login'),renderer.render('login',{}, {headers:overrides,status:202,statusText:'Accepted',layout:false})]);
-assert.equal(await normal.text(),'login:undefined');
-assert.equal(await custom.text(),'login:false');
-assert.equal(custom.status,202);assert.equal(custom.statusText,'Accepted');
-assert.equal(custom.headers.get('cache-control'),'no-store');
-assert.deepEqual(custom.headers.getSetCookie(),overrides.getSetCookie());
-console.log('Packed explicit private JSON and HTML responses preserve their headers.');
+console.log('Packed explicit private JSON responses preserve their headers.');
 `,
 	);
 	await run([privateResponseProbe]);

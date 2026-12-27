@@ -1,6 +1,6 @@
 /** Real installed consumers for the supported starter/framework compositions. */
 import assert from 'node:assert/strict';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
@@ -100,6 +100,11 @@ try {
 		await copyFile(
 			join(import.meta.dir, '../tests/fixtures/starter-combinations/ormMigration.ts'),
 			join(fixture.app, 'src/db/migrations/9999_combination.ts'),
+		);
+		await cp(
+			join(import.meta.dir, '../tests/fixtures/starter-combinations/src'),
+			join(fixture.app, 'src'),
+			{ recursive: true },
 		);
 	}
 

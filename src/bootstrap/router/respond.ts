@@ -4,7 +4,8 @@ import { etagFromModel } from '#core/http/etag';
 import { flashResponse } from '#core/http/flashSession';
 import { readFormState } from '#core/http/formState';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import { redirectResponse } from '#core/view/index';
+import { redirectResponse } from '#core/view/htmlResponse';
+import type { ViewRenderer } from '#core/view/viewRenderer';
 
 import { isPlain } from './snapshot';
 import type { OutputResource, RouteOutput } from './types';
@@ -176,7 +177,7 @@ function outputShape({ output, pagination }: ResponsePlan): unknown {
 async function page(
 	{ page: component, data, options }: ViewResult,
 	request: Request,
-	views: import('#core/view/index').ViewRenderer,
+	views: ViewRenderer,
 ): Promise<Response> {
 	const form = readFormState(request);
 
@@ -198,7 +199,7 @@ function respond(
 	plan: ResponsePlan,
 	value: unknown,
 	request: Request,
-	views: () => import('#core/view/index').ViewRenderer,
+	views: () => ViewRenderer,
 ): Response | Promise<Response> {
 	if (value instanceof Response) {
 		return value;

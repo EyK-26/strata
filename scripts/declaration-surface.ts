@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 /** How the framework assembles a boot. Applications declare services; none of this is theirs. */
-const INTERNAL_NAMES = /^(?:ServiceContainer|AssemblyStep|AssemblyContext|BootContainer)$/;
+const INTERNAL_NAMES = /^ServiceContainer$/;
 
 /** A name in one declaration file. */
 type Reference = readonly [file: string, name: string];

@@ -10,6 +10,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
+import { applicationServices } from '../../helpers/applicationServices';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 
 const tempDirectories: string[] = [];
@@ -198,10 +199,9 @@ describe('create-strata integration extras', () => {
 });
 
 test('packaged webhook options retain production private-network restriction and owner snapshot', async () => {
-	const { createApplicationServices, APPLICATION_WEBHOOKS } =
-		await import('../../../src/bootstrap/application/services');
+	const { APPLICATION_WEBHOOKS } = await import('../../../src/bootstrap/application/services');
 
-	const { createApplication, defineProvider } = await import('#core/runtime/application');
+	const { createApplication } = await import('#core/runtime/application');
 
 	for (const APP_ENV of ['local', 'production']) {
 		const environment = {
@@ -211,7 +211,7 @@ test('packaged webhook options retain production private-network restriction and
 			QUEUE_DRIVER: 'sync',
 		};
 
-		const services = createApplicationServices(
+		const services = applicationServices(
 			environment,
 			async () => {
 				throw new Error('No database should be used by webhook configuration.');
@@ -221,7 +221,7 @@ test('packaged webhook options retain production private-network restriction and
 
 		environment.WEBHOOK_ALLOW_PRIVATE = 'false';
 		const application = createApplication({
-			providers: [defineProvider({ name: 'webhook.options', services })],
+			providers: [{ setup() {}, name: 'webhook.options', services }],
 		});
 
 		try {

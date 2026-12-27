@@ -5,16 +5,14 @@ import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap
 import { defineRoutes, get } from '#bootstrap/routes';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { PolicyGate } from '#core/auth/policy';
-import { CacheRepository } from '#core/cache/repository';
-import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
+	LOGGER_TOKEN,
 } from '#core/contracts/serviceTokens';
-import { createDatabaseBindings } from '#core/database/bindings';
+import { valueService } from '#core/contracts/services';
 import { throttleAddressIdentity } from '#core/http/clientIp';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import {
@@ -28,8 +26,9 @@ import {
 	type ThrottleStore,
 	validateThrottles,
 } from '#core/http/throttleMiddleware';
+import { appLogger } from '#core/logging/logger';
 
-import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
+import { httpOwnershipServices } from '../../src/bootstrap/application/httpOwnership';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
@@ -37,12 +36,11 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { kernelRoutes } from '../helpers/kernelRoutes';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
-import { providerContext } from '../helpers/providerContext';
 import { routeHandler } from '../helpers/routeHandler';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { startServices } from '../helpers/startServices';
 import { createMockDependencies } from '../unit/testHelpers';
 
 type Phases = string[];
@@ -110,38 +108,6 @@ async function statuses(
 
 	return seen;
 }
-
-function fixtureDependencies(): AssemblyStep {
-	return {
-		name: 'fixture.dependencies',
-		register({ dependencies }) {
-			dependencies.cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(1000, 10)));
-			dependencies.storage = {
-				async put(path) {
-					return path;
-				},
-				async get() {
-					return null;
-				},
-				async delete() {},
-				async exists() {
-					return false;
-				},
-			};
-		},
-	};
-}
-
-const contextOptions = () => ({
-	connection: 'main',
-	definition: {
-		providers: [],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
-		}),
-	},
-});
 
 describe('API throttle composition', () => {
 	test('a full API store admits another client into bounded overflow without evicting the first lockout', async () => {
@@ -431,12 +397,13 @@ describe('API throttle composition', () => {
 		shared?.dispose();
 	});
 
-	test('the application context shares one store and closes it with the application', async () => {
-		const handle = providerContext([fixtureDependencies()], contextOptions());
+	test('the application shares one store and closes it when it stops', async () => {
+		const { application, container } = await startServices([
+			...httpOwnershipServices,
+			valueService(LOGGER_TOKEN, appLogger),
+		]);
 
-		const context = await handle.start();
-
-		const shared = context.container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
+		const shared = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
 
 		const store = createMemoryThrottleStore();
 
@@ -455,23 +422,30 @@ describe('API throttle composition', () => {
 		expect(creations).toBe(1);
 		expect(dispose).not.toHaveBeenCalled();
 
-		await handle.application.stop();
+		await application.stop();
 		expect(dispose).toHaveBeenCalledTimes(1);
 	});
 
-	test('a store created after the application closed is disposed, never leaked', async () => {
-		const handle = providerContext([fixtureDependencies()], contextOptions());
+	test('a stopped application creates no store', async () => {
+		const { application, container } = await startServices([
+			...httpOwnershipServices,
+			valueService(LOGGER_TOKEN, appLogger),
+		]);
 
-		const context = await handle.start();
+		const shared = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
 
-		const shared = context.container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
+		await application.stop();
 
-		await handle.application.stop();
+		let creations = 0;
 
-		const store = createMemoryThrottleStore();
+		expect(() =>
+			shared.resolve(() => {
+				creations += 1;
 
-		expect(() => shared.resolve(() => store)).toThrow();
-		expect(store.stats().disposed).toBe(true);
+				return createMemoryThrottleStore();
+			}),
+		).toThrow('disposed');
+		expect(creations).toBe(0);
 	});
 });
 

@@ -5,6 +5,7 @@ import { CORE_EXECUTION_OPERATIONS_TOKEN } from '../contracts/executionOperation
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '../contracts/executionOwnership';
 import {
 	aliasService,
+	assertServicePayload,
 	isServiceDeclaration,
 	resourceService,
 	type ResourceServiceDeclaration,
@@ -127,7 +128,7 @@ function dependencies(item: ServiceDeclaration): readonly AnyServiceToken[] {
 	return item.kind === 'factory' || item.kind === 'resource' ? item.dependencies : [];
 }
 
-/** Definitions and order only. ServiceContainer owns every initialized value and promise. */
+/** Definitions and order only. ServiceContainer holds every initialized value. */
 interface ServiceGraph {
 	readonly resourceGroups: readonly ResourceGroup[];
 	readonly executionResourceTemplates: readonly ExecutionResourceTemplate[];
@@ -178,7 +179,10 @@ function compileServiceGraph(
 		}
 
 		if (nodes.has(key)) {
-			return fail('DUPLICATE_TOKEN', `${serviceTokenName(item.token)} is registered twice`);
+			return fail(
+				'DUPLICATE_TOKEN',
+				`${serviceTokenName(item.token)} is registered twice. The framework or another provider already declares it`,
+			);
 		}
 
 		nodes.set(key, item);
@@ -348,67 +352,64 @@ function compileServiceGraph(
 		checkpoint: (() => void) | undefined,
 		acquisition: ResourceAcquisition,
 	): Promise<void> {
+		const proceed = () => {
+			checkpoint?.();
+			signal.throwIfAborted();
+		};
+
 		// Eager sequential initialization stops at the first rejection; stage accounting relies on it.
 		for (const step of byLifetime[lifetime]) {
 			const { item } = step;
 
-			checkpoint?.();
-
-			if (signal.aborted) {
-				throw signal.reason;
-			}
+			proceed();
 
 			const token = eraseServiceToken(item.token);
 
 			if (item.kind === 'value') {
 				container.set(token, item.value);
 			} else if (item.kind === 'alias') {
-				container.alias(token, eraseServiceToken(item.target));
+				container.set(token, container.resolve(eraseServiceToken(item.target)));
 			} else {
-				await container.initialize(
-					token,
-					() => {
-						const values = item.dependencies.map((dependency) =>
-							container.resolve(eraseServiceToken(dependency)),
-						);
+				// No factory runs in the caller's own turn: a cancellation made there still prevents it.
+				await undefined;
+				proceed();
 
-						// Erased signature: values were resolved from the declared dependency tuple.
-						const value = (item.create as (...values: unknown[]) => unknown)(...values);
-
-						if (step.group === undefined) {
-							return value;
-						}
-
-						// Descriptor assembly may itself cancel startup. No new admission follows it.
-						checkpoint?.();
-
-						if (signal.aborted) {
-							throw signal.reason;
-						}
-
-						return acquisition.acquire(
-							step.group,
-							// Erased descriptor: acquire() validates its fields before opening.
-							value as ResourceSpec<unknown>,
-							signal,
-							(payload) => {
-								valueService(token, payload);
-							},
-							checkpoint,
-						);
-					},
-					signal,
-					checkpoint,
+				const values = item.dependencies.map((dependency) =>
+					container.resolve(eraseServiceToken(dependency)),
 				);
+
+				// Erased signature: values were resolved from the declared dependency tuple.
+				const created = (item.create as (...values: unknown[]) => unknown)(...values);
+
+				// Descriptor assembly may itself cancel startup. No new admission follows it. A plain
+				// factory is running by now, so it is awaited before anything it uses can close.
+				if (step.group !== undefined) {
+					proceed();
+				}
+
+				const value =
+					step.group === undefined
+						? await created
+						: await acquisition.acquire(
+								step.group,
+								// Erased descriptor: acquire() validates its fields before opening.
+								created as ResourceSpec<unknown>,
+								signal,
+								(payload) => {
+									valueService(token, payload);
+								},
+								checkpoint,
+							);
+
+				proceed();
+				assertServicePayload(value);
+				// Payload reflection may cancel initialization or cross its execution deadline.
+				proceed();
+				container.set(token, value);
 			}
 		}
 
-		checkpoint?.();
-
-		if (signal.aborted) {
-			throw signal.reason;
-		}
-
+		proceed();
 		container.seal();
 	}
 

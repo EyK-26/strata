@@ -28,6 +28,7 @@ import {
 	resourceService,
 	service,
 	type ServiceDeclaration,
+	valueService,
 } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { defineModel, field } from '#core/database/model';
@@ -41,11 +42,9 @@ import {
 	type JobContext,
 	type QueueDispatcher,
 } from '#core/queue/index';
-import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 import { createJobFlowMigration, JobFlows } from '#core/queue/publicQueue';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import type { FailedJobRecord } from '#core/queue/types';
-import { defineProvider } from '#core/runtime/application';
 import { createScimTokenResolver } from '#core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
@@ -61,7 +60,7 @@ import {
 } from '../../src/bootstrap/application/compose';
 import type { ApplicationAuthOptions } from '../../src/bootstrap/application/compose';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
-import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN } from '../../src/bootstrap/applicationTokens';
+import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import {
 	createAccountServices,
 	createGuestServices,
@@ -297,6 +296,16 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 	};
 }
 
+/** The environment in which a boot may replace services, with `database` as the test database. */
+function testDatabaseEnvironment(database: IsolatedPostgres) {
+	return {
+		...process.env,
+		APP_ENV: 'test',
+		APP_DATABASE_URL: database.url,
+		TEST_DATABASE_URL: database.url,
+	};
+}
+
 /** Creates the outbox tables in the database, through the migration database the CLI uses. */
 async function createOutboxTables(database: IsolatedPostgres, rls = false) {
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
@@ -453,16 +462,7 @@ test.each([false, true])(
 					return new Response('accepted');
 				}),
 			}),
-			createContextProviders: () => [
-				{
-					name: 'fixture.retry',
-					register({ container }) {
-						container
-							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
-							.register(RetryJob.jobName, () => new RetryJob());
-					},
-				},
-			],
+			register: { jobs: [RetryJob] },
 		});
 
 		const native = connect(database);
@@ -553,24 +553,7 @@ test.each(['replay', 'dispatch-only'] as const)(
 			}
 		}
 
-		const { app, database } = await fixture({
-			createContextProviders: () => [
-				{
-					name: 'fixture.replacement-queue',
-					register({ container }) {
-						container.set(QUEUE_TOKEN, replacement);
-
-						if (replacementKind === 'replay') {
-							container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, { retryFailedJob: replay });
-						}
-
-						container
-							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
-							.register(RetryJob.jobName, () => new RetryJob());
-					},
-				},
-			],
-		});
+		const { app, database } = await fixture({ register: { jobs: [RetryJob] } });
 
 		const native = connect(database);
 
@@ -579,6 +562,15 @@ test.each(['replay', 'dispatch-only'] as const)(
 		const boot = await app.boot({
 			migrate: false,
 			mode: 'command',
+			environment: testDatabaseEnvironment(database),
+			testing: {
+				services: [
+					valueService(QUEUE_TOKEN, replacement),
+					...(replacementKind === 'replay'
+						? [valueService(CORE_FAILED_JOB_REPLAYER_TOKEN, { retryFailedJob: replay })]
+						: []),
+				],
+			},
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -1016,12 +1008,13 @@ test('canonical provider boot completes before application route factories', asy
 
 	const boot = await app.boot({
 		providers: [
-			defineProvider({
+			{
+				setup() {},
 				name: 'test.ready',
 				boot() {
 					ready = true;
 				},
-			}),
+			},
 		],
 		onConstructed: (owner) => {
 			owners.push(owner);
@@ -1114,7 +1107,7 @@ test('each boot renders pages and errors of the application with its own setting
 	}
 });
 
-test('per-boot context providers register after framework bindings and boot before native routes', async () => {
+test('declared services are opened per boot from its environment, before native routes', async () => {
 	const label = createServiceToken<string>('fixture.boot-label');
 
 	const configured: string[] = [];
@@ -1122,30 +1115,31 @@ test('per-boot context providers register after framework bindings and boot befo
 	const closed: string[] = [];
 
 	const { app } = await fixture({
-		createContextProviders(environment) {
-			expect(Object.isFrozen(environment)).toBe(true);
+		register: {
+			providers: [
+				resourceService(label, {
+					dependencies: [ENVIRONMENT_TOKEN, OUTBOX_TOKEN],
+					create: (environment, outbox) => {
+						expect(Object.isFrozen(environment)).toBe(true);
+						expect(typeof outbox.publish).toBe('function');
 
-			const name = environment.FIXTURE_OWNER;
+						const name = String(environment.FIXTURE_OWNER);
 
-			ok(name);
-			configured.push(name);
+						return {
+							name: 'fixture.owner',
+							async open() {
+								await Promise.resolve();
+								configured.push(name);
 
-			return [
-				{
-					name: 'fixture.owner',
-					register({ container, onCleanup }) {
-						expect(typeof container.resolve(OUTBOX_TOKEN).publish).toBe('function');
-						container.set(label, name);
-						onCleanup(() => {
-							closed.push(name);
-						});
+								return { ok: true, value: `ready:${name}` };
+							},
+							close: () => {
+								closed.push(name);
+							},
+						};
 					},
-					async boot({ container }) {
-						await Promise.resolve();
-						container.set(label, `ready:${container.resolve(label)}`);
-					},
-				},
-			];
+				}),
+			],
 		},
 		routes(dependencies) {
 			const owner = dependencies.container.resolve(label);
@@ -1192,24 +1186,30 @@ test('per-boot context providers register after framework bindings and boot befo
 	expect(closed).toEqual(['first', 'second']);
 });
 
-test('context provider startup failure cleans up before route assembly or transport admission', async () => {
+test('a declared service that fails to start is cleaned up before route assembly or transport admission', async () => {
 	const events: string[] = [];
 
+	const opened = createServiceToken<string>('fixture.opened');
+
 	const { app } = await fixture({
-		createContextProviders() {
-			return [
-				{
-					name: 'fixture.failure',
-					register({ onCleanup }) {
-						onCleanup(() => {
+		register: {
+			providers: [
+				resourceService(opened, {
+					create: () => ({
+						name: 'fixture.opened',
+						open: () => ({ ok: true, value: 'opened' }),
+						close: () => {
 							events.push('cleanup');
-						});
+						},
+					}),
+				}),
+				service(createServiceToken<string>('fixture.failure'), {
+					dependencies: [opened],
+					create: () => {
+						throw new Error('Declared service failed.');
 					},
-					boot() {
-						throw new Error('Context provider boot failed.');
-					},
-				},
-			];
+				}),
+			],
 		},
 		routes() {
 			events.push('routes');
@@ -1235,11 +1235,11 @@ test('context provider startup failure cleans up before route assembly or transp
 				},
 			],
 		}),
-	).rejects.toThrow('Context provider boot failed.');
+	).rejects.toThrow('Declared service failed.');
 	expect(events).toEqual(['cleanup']);
 });
 
-test('context providers share application services and their owner lifecycle', async () => {
+test('a consuming service shares the instance routes read and closes before it', async () => {
 	const token = createServiceToken<Readonly<{ label: string }>>('fixture.canonical');
 
 	const exposed = createServiceToken<Readonly<{ label: string }>>('fixture.exposed');
@@ -1270,23 +1270,22 @@ test('context providers share application services and their owner lifecycle', a
 					}),
 				}),
 				aliasService(exposed, token),
-			],
-		},
-		createContextProviders(environment) {
-			return [
-				{
-					name: 'fixture.consumer',
-					register({ container, onCleanup }) {
-						const resource = container.resolve(exposed);
+				resourceService(createServiceToken<boolean>('fixture.consumer'), {
+					dependencies: [exposed, ENVIRONMENT_TOKEN],
+					create: (resource, environment) => ({
+						name: 'fixture.consumer',
+						open() {
+							expect(resource.label).toBe(String(environment.FIXTURE_OWNER));
+							consumed.add(resource);
 
-						expect(resource.label).toBe(String(environment.FIXTURE_OWNER));
-						consumed.add(resource);
-						onCleanup(() => {
+							return { ok: true, value: true };
+						},
+						close: () => {
 							expect(closed).not.toContain(resource.label);
-						});
-					},
-				},
-			];
+						},
+					}),
+				}),
+			],
 		},
 		routes(dependencies) {
 			const resource = dependencies.container.resolve(exposed);
@@ -3171,16 +3170,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 	}
 
 	const { app, database } = await fixture({
-		createContextProviders: () => [
-			{
-				name: 'fixture.worker-job',
-				register({ container }) {
-					container
-						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
-						.register(WorkerJob.jobName, () => new WorkerJob());
-				},
-			},
-		],
+		register: { jobs: [WorkerJob] },
 	});
 
 	await connect(database).unsafe(failedJobSchema);
@@ -3297,16 +3287,7 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 	}
 
 	const { app, database } = await fixture({
-		createContextProviders: () => [
-			{
-				name: 'fixture.redis-retry-job',
-				register({ container }) {
-					container
-						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
-						.register(RetryJob.jobName, () => new RetryJob());
-				},
-			},
-		],
+		register: { jobs: [RetryJob] },
 	});
 
 	await connect(database).unsafe(failedJobSchema);
@@ -3428,30 +3409,23 @@ test.each(['default', 'replacement'] as const)(
 			webRoutes: defineRoutes({ queued: get('/queued-web', [DispatchController, 'submit']) }),
 		};
 
-		const { app } = await fixture({
+		const { app, database } = await fixture({
 			frontend: 'react',
 			routes: (dependencies) =>
 				buildApplicationRoutes(dependencies, [module], { frontend: 'react' }),
-			createContextProviders: () => [
-				{
-					name: 'fixture.controller-queue',
-					register({ container }) {
-						container
-							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
-							.register(ControllerJob.jobName, () => new ControllerJob());
-
-						if (selection === 'replacement') {
-							container.set(QUEUE_TOKEN, replacement);
-						}
-					},
-				},
-			],
+			register: { jobs: [ControllerJob] },
 		});
 
 		const boot = await app.boot({
 			mode: 'http',
+			...(selection === 'replacement'
+				? {
+						environment: testDatabaseEnvironment(database),
+						testing: { services: [valueService(QUEUE_TOKEN, replacement)] },
+					}
+				: {}),
 			providers: [
-				defineProvider({
+				{
 					name: 'fixture.queue-owner',
 					setup(scope) {
 						const owner = scope.resolve(APPLICATION_QUEUE);
@@ -3464,7 +3438,7 @@ test.each(['default', 'replacement'] as const)(
 							return close?.();
 						};
 					},
-				}),
+				},
 			],
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 			onConstructed(owner) {
@@ -3502,6 +3476,32 @@ test.each(['default', 'replacement'] as const)(
 	},
 );
 
+test('an application that cannot be handed over after its start is stopped', async () => {
+	const { app, database } = await fixture();
+
+	const constructed: Application[] = [];
+
+	await expect(
+		app.boot({
+			migrate: false,
+			mode: 'command',
+			environment: testDatabaseEnvironment(database),
+			testing: {
+				services: [
+					service(URL_TOKEN, {
+						lifetime: 'execution',
+						create: () => () => 'https://example.test/',
+					}),
+				],
+			},
+			onConstructed(owner) {
+				constructed.push(owner);
+			},
+		}),
+	).rejects.toThrow('Service "application.url" is not registered.');
+	expect(constructed.map(({ state }) => state.phase)).toEqual(['stopped']);
+});
+
 test('an externally owned queue replacement stays caller-managed after provider failure', async () => {
 	let closes = 0;
 
@@ -3512,22 +3512,22 @@ test('an externally owned queue replacement stays caller-managed after provider 
 		},
 	};
 
-	const failure = new Error('later provider failed');
+	const failure = new Error('later service failed');
 
-	const { app } = await fixture({
-		createContextProviders: () => [
-			{
-				name: 'fixture.queue-replacement-failure',
-				register({ container }) {
-					container.set(QUEUE_TOKEN, replacement);
-					throw failure;
-				},
-			},
-		],
-	});
+	const { app, database } = await fixture();
 
 	await expect(
 		app.boot({
+			environment: testDatabaseEnvironment(database),
+			testing: { services: [valueService(QUEUE_TOKEN, replacement)] },
+			services: [
+				service(createServiceToken<string>('fixture.failing'), {
+					dependencies: [QUEUE_TOKEN],
+					create: () => {
+						throw failure;
+					},
+				}),
+			],
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -3543,21 +3543,17 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 
 	let queue: ApplicationQueue | undefined;
 
-	const { app } = await fixture({
-		createContextProviders: () => [
-			{
-				name: 'fixture.select-managed-queue',
-				register({ container }) {
-					ok(queue);
-					container.set(QUEUE_TOKEN, queue);
-				},
-			},
-		],
-	});
+	const { app, database } = await fixture();
 
 	const boot = await app.boot({
+		environment: testDatabaseEnvironment(database),
+		testing: {
+			services: [
+				service(QUEUE_TOKEN, { dependencies: [APPLICATION_QUEUE], create: (managed) => managed }),
+			],
+		},
 		providers: [
-			defineProvider({
+			{
 				name: 'fixture.managed-queue',
 				setup(scope) {
 					queue = scope.resolve(APPLICATION_QUEUE);
@@ -3569,7 +3565,7 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 						return close?.();
 					};
 				},
-			}),
+			},
 		],
 		onConstructed(owner) {
 			owners.push(owner);

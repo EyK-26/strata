@@ -13,12 +13,10 @@ import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueServices } from '#core/queue/createAppQueue';
 import type { QueueDispatcher } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
-import { createApplication, defineProvider } from '#core/runtime/application';
+import { createApplication } from '#core/runtime/application';
 
-import {
-	APPLICATION_QUEUE_SERVICES,
-	createApplicationServices,
-} from '../../src/bootstrap/application/services';
+import { APPLICATION_QUEUE_SERVICES } from '../../src/bootstrap/application/services';
+import { applicationServices } from '../helpers/applicationServices';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 /**
@@ -51,14 +49,14 @@ async function compose(
 	const root = await mkdtemp(join(tmpdir(), 'strata-composition-'));
 
 	cleanups.push(() => rm(root, { recursive: true, force: true }));
-	const services = createApplicationServices(env, invoke, root, { operations });
+	const services = applicationServices(env, invoke, root, { operations });
 
 	let composed: Composed | undefined;
 
 	const app = createApplication({
 		services,
 		providers: [
-			defineProvider({
+			{
 				name: 'fixture.composition',
 				setup(scope) {
 					registerDefaultJobs(scope.resolve(QUEUE_JOB_REGISTRY_TOKEN));
@@ -67,7 +65,7 @@ async function compose(
 						queue: scope.resolve(QUEUE_TOKEN),
 					};
 				},
-			}),
+			},
 		],
 	});
 

@@ -7,7 +7,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { Policy, type PolicyClass, policyResourceName } from '#core/auth/policy';
+import { isPolicyClass, type PolicyClass, policyResourceName } from '#core/auth/policy';
 import { isServiceDeclaration, type ServiceDeclaration } from '#core/contracts/services';
 import type { ServiceResolver } from '#core/contracts/token';
 import { serviceTokenName } from '#core/contracts/token';
@@ -20,7 +20,13 @@ import { Job, type JobFactory } from '#core/queue/index';
 
 import { bootRefusal, redacted } from './bootRefusal';
 import type { AppModule, NamedCommand } from './contracts';
-import type { ListenerDeclarations } from './listeners';
+import {
+	isDurableListener,
+	isListener,
+	isListenerDeclarations,
+	type Listener,
+	type ListenerDeclarations,
+} from './listeners';
 import { assertModuleDeclarations } from './moduleComposition';
 import { isRouteSet } from './router/define';
 import type { ApplicationSchedule } from './schedule';
@@ -31,9 +37,6 @@ type Environment = Readonly<Record<string, string | undefined>>;
 type DiscoveredJobClass = (new (services: ServiceResolver) => Job) & { jobName: string };
 
 type JobManifestEntry = DiscoveredJobClass | { name: string; create: JobFactory };
-
-/** One entry of `listeners`: in-process declarations or a durable (outbox) listener. */
-type Listener = ListenerDeclarations | DurableListener;
 
 /** The default export of `src/schedule.ts`, and a module's `schedule`. */
 type ScheduleDefinition = (
@@ -121,38 +124,6 @@ function accepted<T>(value: unknown, is: (value: unknown) => value is T, reason:
 
 function isFunction<T>(value: unknown): value is T {
 	return typeof value === 'function';
-}
-
-function isPolicyClass(value: unknown): value is PolicyClass {
-	return typeof value === 'function' && value.prototype instanceof Policy;
-}
-
-function isDurableListener(value: unknown): value is DurableListener {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'name' in value &&
-		typeof value.name === 'string' &&
-		'event' in value &&
-		typeof value.event === 'string' &&
-		'handle' in value &&
-		typeof value.handle === 'function'
-	);
-}
-
-function isListenerDeclarations(value: unknown): value is ListenerDeclarations {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'services' in value &&
-		Array.isArray(value.services) &&
-		'modelEffects' in value &&
-		Array.isArray(value.modelEffects)
-	);
-}
-
-function isListener(value: unknown): value is Listener {
-	return isDurableListener(value) || isListenerDeclarations(value);
 }
 
 function isJob(value: unknown): value is JobManifestEntry {
@@ -778,8 +749,6 @@ export {
 	KINDS,
 	discover,
 	importApplicationFile,
-	isListener,
-	isPolicyClass,
 	misplacedDirectories,
 	partitionListeners,
 	snapshotRegistered,

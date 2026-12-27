@@ -7,7 +7,7 @@ import type { Middleware } from '#core/http/middleware';
 import type { PaginationQuery } from '#core/http/pagination';
 import type { OpenApiSchema } from '#core/openapi/registeredRoute';
 import type { TenantContext } from '#core/tenant/tenantContext';
-import type { ViewResponseOptions } from '#core/view/index';
+import type { ViewResponseOptions } from '#core/view/viewRenderer';
 
 import type { ModuleServices } from '../contracts';
 import type { RouteThrottleName, WebGuestHome } from '../httpRoutePolicy';

@@ -1,4 +1,4 @@
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 type CredentialSource = 'session' | 'bearer' | 'basic' | 'guest' | null;
 
@@ -30,11 +30,9 @@ function isTokenCredential(user: AuthUser | null, credentialSource: CredentialSo
 	return credentialSource === 'bearer' || user?.tokenId !== undefined;
 }
 
-const authContext = createAsyncContextStore<AuthUser | null>('@getstrata/authContext');
+const authContext = new AsyncLocalStorage<AuthUser | null>();
 
-const credentialSourceContext = createAsyncContextStore<CredentialSource>(
-	'@getstrata/credentialSource',
-);
+const credentialSourceContext = new AsyncLocalStorage<CredentialSource>();
 
 function runWithAuthUser<T>(user: AuthUser | null, callback: () => T | Promise<T>): T | Promise<T> {
 	return authContext.run(user, callback);

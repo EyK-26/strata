@@ -41,6 +41,9 @@ export interface ListenerDeclarations {
 	readonly modelEffects: readonly ModelEffectsDeclaration[];
 }
 
+/** One entry of `listeners`: in-process declarations or a durable (outbox) listener. */
+export type Listener = ListenerDeclarations | DurableListener;
+
 function isListenerModel(value: unknown): value is AnyModelClass {
 	return typeof value === 'function';
 }
@@ -280,4 +283,32 @@ export function defineDurableListener(definition: DurableListenerDefinition): Du
 			await handle(event, context, servicesOver(handlerResolve(execution, services)));
 		},
 	});
+}
+
+export function isDurableListener(value: unknown): value is DurableListener {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'name' in value &&
+		typeof value.name === 'string' &&
+		'event' in value &&
+		typeof value.event === 'string' &&
+		'handle' in value &&
+		typeof value.handle === 'function'
+	);
+}
+
+export function isListenerDeclarations(value: unknown): value is ListenerDeclarations {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'services' in value &&
+		Array.isArray(value.services) &&
+		'modelEffects' in value &&
+		Array.isArray(value.modelEffects)
+	);
+}
+
+export function isListener(value: unknown): value is Listener {
+	return isDurableListener(value) || isListenerDeclarations(value);
 }

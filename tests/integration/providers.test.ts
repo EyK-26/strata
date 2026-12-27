@@ -1,33 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { CACHE_TOKEN } from '#bootstrap/config';
-import { createServiceToken } from '#core/contracts/token';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import { ServiceContainer } from '../../src/core/contracts/container';
 import { defineTestApplication } from '../helpers/definedApplication';
-
-describe('service container', () => {
-	test('memoizes singleton services and creates transient bindings', () => {
-		const container = new ServiceContainer();
-
-		container.singleton(Singleton, () => ({ marker: Symbol('singleton') }));
-		container.bind(Transient, () => ({ marker: Symbol('transient') }));
-
-		const singletonA = container.resolve<{ marker: symbol }>(Singleton);
-
-		const singletonB = container.resolve<{ marker: symbol }>(Singleton);
-
-		const transientA = container.resolve<{ marker: symbol }>(Transient);
-
-		const transientB = container.resolve<{ marker: symbol }>(Transient);
-
-		expect(singletonA).toBe(singletonB);
-		expect(transientA).not.toBe(transientB);
-		expect(container.has(Singleton)).toBe(true);
-		expect(container.has(Transient)).toBe(true);
-	});
-});
 
 describe('defineApplication context', () => {
 	test('publishes the boot settings and one cache to the application context', async () => {
@@ -60,7 +36,3 @@ describe('defineApplication context', () => {
 		}
 	});
 });
-
-const Singleton = createServiceToken<{ marker: symbol }>('singleton');
-
-const Transient = createServiceToken<{ marker: symbol }>('transient');

@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import type { Server } from 'bun';
 
-import type { TransportDefinition } from '#core/contracts/application';
+import type { ProviderScope, TransportDefinition } from '#core/contracts/application';
 import type { AppRouteDeclarations } from '#core/contracts/di';
 import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import type { JsonErrorRenderer } from '#core/http/requestMetaContext';
@@ -12,15 +12,11 @@ import {
 } from '#core/http/throttleMiddleware';
 import type { LogWriter } from '#core/logging/logger';
 import type { OpenApiOperation, OpenApiResponse } from '#core/openapi/registeredRoute';
-import type { WebErrorView } from '#core/view/index';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+import type { WebErrorView } from '#core/view/webErrorView';
 
-import {
-	type AppDependencies,
-	type AppRouteMap,
-	assertAppDependenciesComplete,
-} from '../contracts';
-import { createHealthRoutes, type HealthProbeRuntime } from '../health';
+import type { AppDependencies, AppRouteMap } from '../contracts';
+import { createHealthRoutes, HEALTH_PROBES_TOKEN } from '../health';
 import { createHttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
@@ -29,7 +25,6 @@ import { recordRouteContract } from '../routeContract';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
 import { webServerResource } from '../web/server';
 
-import type { AssemblyStep } from './assembly';
 import type { BootstrapOptions } from './compose';
 import type { ApplicationConfig } from './config';
 import { maintenanceResource } from './maintenance';
@@ -43,7 +38,6 @@ interface HttpAssemblyOptions {
 	responsePolicy: ReturnType<typeof resolveHttpResponsePolicy>;
 	renderJsonError?: JsonErrorRenderer;
 	serverOptions: BootstrapOptions['server'];
-	healthProbes: () => HealthProbeRuntime;
 	createMetrics?: () => MetricsRuntime;
 	buildRoutes: (dependencies: AppDependencies) => AppRouteDeclarations;
 }
@@ -116,7 +110,6 @@ export function createHttpAssembly({
 	responsePolicy,
 	renderJsonError,
 	serverOptions,
-	healthProbes,
 	createMetrics,
 	buildRoutes,
 }: HttpAssemblyOptions) {
@@ -131,73 +124,75 @@ export function createHttpAssembly({
 
 	let errorView: WebErrorView | undefined;
 
-	const assembly: AssemblyStep = {
-		name: 'application.routes',
-		async boot({ dependencies, onCleanup }) {
-			assertAppDependenciesComplete(dependencies);
-			kernel = createHttpKernel(dependencies);
-			errorView = dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
-				? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
-				: undefined;
-			const metrics = createMetrics?.();
+	/** The kernel and every route, once the application's services exist. */
+	async function assemble(dependencies: AppDependencies, scope: ProviderScope) {
+		kernel = createHttpKernel(dependencies);
+		errorView = dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
+			? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
+			: undefined;
+		const metrics = createMetrics?.();
 
-			if (metrics) {
-				onCleanup(() => metrics.close(), 'drain');
-			}
+		if (metrics) {
+			await scope.acquire({
+				name: 'http.metrics',
+				open: () => ({ ok: true, value: metrics }),
+				drain: () => metrics.close(),
+				close: () => {},
+			});
+		}
 
-			const metricsToken = env.METRICS_TOKEN;
+		const metricsToken = env.METRICS_TOKEN;
 
-			routes = composeRouteMaps(
-				documentRoutes(
-					kernel,
-					createHealthRoutes(dependencies, {
-						pingOnHealth: true,
-						healthFormat: 'text',
-						probes: healthProbes(),
-					}),
-					probeContracts,
-				),
-				buildRoutes(dependencies),
-				...(dependencies.container.has(PAGE_ASSETS_TOKEN)
-					? [pageAssetRoutes(kernel, dependencies.container.resolve(PAGE_ASSETS_TOKEN))]
-					: []),
-				...(metrics
-					? [
-							documentRoutes(
-								kernel,
-								createMetricsRoutes({
-									...metrics.options,
-									registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
-									authorization: { token: metricsToken, production },
-								}),
-								{
-									'/metrics': {
-										summary: 'Scrape Prometheus metrics',
-										...(metricsToken ? { security: [{ metricsBearerAuth: [] }] } : {}),
-										responses: {
-											...(metricsToken || !production
-												? {
-														200: {
-															description: 'Prometheus metrics',
-															content: {
-																'text/plain; version=0.0.4': { schema: { type: 'string' } },
-															},
-															headers: { 'Cache-Control': { schema: { const: 'no-store' } } },
+		routes = composeRouteMaps(
+			documentRoutes(
+				kernel,
+				createHealthRoutes(dependencies, {
+					pingOnHealth: true,
+					healthFormat: 'text',
+					probes: dependencies.container.resolve(HEALTH_PROBES_TOKEN),
+				}),
+				probeContracts,
+			),
+			buildRoutes(dependencies),
+			...(dependencies.container.has(PAGE_ASSETS_TOKEN)
+				? [pageAssetRoutes(kernel, dependencies.container.resolve(PAGE_ASSETS_TOKEN))]
+				: []),
+			...(metrics
+				? [
+						documentRoutes(
+							kernel,
+							createMetricsRoutes({
+								...metrics.options,
+								registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
+								authorization: { token: metricsToken, production },
+							}),
+							{
+								'/metrics': {
+									summary: 'Scrape Prometheus metrics',
+									...(metricsToken ? { security: [{ metricsBearerAuth: [] }] } : {}),
+									responses: {
+										...(metricsToken || !production
+											? {
+													200: {
+														description: 'Prometheus metrics',
+														content: {
+															'text/plain; version=0.0.4': { schema: { type: 'string' } },
 														},
-													}
-												: {}),
-											...(metricsToken || production
-												? { 404: { description: 'Scrape unavailable' } }
-												: {}),
-										},
+														headers: { 'Cache-Control': { schema: { const: 'no-store' } } },
+													},
+												}
+											: {}),
+										...(metricsToken || production
+											? { 404: { description: 'Scrape unavailable' } }
+											: {}),
 									},
 								},
-							),
-						]
-					: []),
-			);
-		},
-	};
+							},
+						),
+					]
+				: []),
+		);
+	}
 
 	const transport: TransportDefinition = {
 		name: 'application.http',
@@ -232,7 +227,7 @@ export function createHttpAssembly({
 	};
 
 	return {
-		assembly,
+		assemble,
 		transport,
 		credentialAdmission,
 		get server() {

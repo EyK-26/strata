@@ -37,14 +37,6 @@ describe('boot profiles', () => {
 		}
 	});
 
-	test('only command boots publish operator surfaces', () => {
-		expect(
-			Object.fromEntries(
-				Object.values(BOOT_PROFILES).map((profile) => [profile.mode, profile.operator]),
-			),
-		).toEqual({ http: false, command: true, worker: false, 'outbox-worker': false });
-	});
-
 	test('each mode adds its own transport, and command none', () => {
 		const transports = (mode: BootMode) =>
 			bootProfile(mode)

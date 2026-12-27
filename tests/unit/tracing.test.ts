@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import {
 	type Context,
@@ -10,9 +10,12 @@ import {
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
-import { CORE_TRACING_RUNTIME_TOKEN } from '#core/contracts/serviceTokens';
+import { CORE_TRACING_RUNTIME_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { resourceService, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import { type RequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { appLogger } from '#core/logging/logger';
 import { currentTraceId } from '#core/tracing/traceContext';
 import {
 	createTracingMiddleware,
@@ -20,10 +23,10 @@ import {
 	type TracingRuntime,
 } from '#core/tracing/tracingMiddleware';
 
-import type { AssemblyContext } from '../../src/bootstrap/application/assembly';
-import { createTracingProvider } from '../../src/bootstrap/application/tracing';
+import { createTracingServices } from '../../src/bootstrap/application/tracing';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { startServices } from '../helpers/startServices';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -40,6 +43,11 @@ function memory(options: Parameters<typeof createTracingRuntime>[0] = {}) {
 	runtimes.push(runtime);
 
 	return { runtime, exporter, middleware: createTracingMiddleware(runtime) };
+}
+
+/** Tracing services, started with the logger every application has. */
+function startTraced(services: readonly ServiceDeclaration[]) {
+	return startServices([...services, valueService(LOGGER_TOKEN, appLogger)]);
 }
 
 const incoming = `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`;
@@ -349,83 +357,91 @@ test('shutdown flushes queued spans before resource close through the lifecycle 
 	expect((await lifecycle.shutdown()).successful).toBe(true);
 });
 
-test('a disabled tracing provider keeps the captured setting and acquires no runtime', async () => {
+test('disabled tracing declares nothing, from the setting captured at declaration', () => {
 	const env = { OTEL_SDK_DISABLED: 'true' };
 
-	const provider = createTracingProvider({ env });
+	const services = createTracingServices({ env });
 
 	env.OTEL_SDK_DISABLED = 'false';
-	const container = new ServiceContainer();
-
-	const context: AssemblyContext = {
-		container,
-		dependencies: { container },
-		invoke: () => {
-			throw new Error('No persistence in telemetry test.');
-		},
-		onCleanup() {
-			throw new Error('Disabled tracing must not acquire cleanup hooks.');
-		},
-	};
-
-	await provider.register?.(context);
-	expect(container.has(CORE_TRACING_RUNTIME_TOKEN)).toBe(false);
+	expect(services).toEqual([]);
 });
 
-test('interleaved application tracing providers own exporters, config, flush and shutdown', async () => {
+test('stopping flushes the spans before anything closes, and shuts down before the logger', async () => {
+	const events: string[] = [];
+
+	const closing = (name: string) => ({
+		create: () => ({
+			name,
+			open: () => ({ ok: true as const, value: appLogger }),
+			close: () => void events.push(`${name} close`),
+		}),
+	});
+
+	const { application, container } = await startServices([
+		...createTracingServices({ env: { OTEL_SDK_DISABLED: 'false' } }),
+		// Opened after tracing, so it closes before it.
+		resourceService(createServiceToken<object>('fixture.peer'), {
+			dependencies: [LOGGER_TOKEN],
+			...closing('peer'),
+		}),
+		resourceService(LOGGER_TOKEN, closing('logger')),
+	]);
+
+	const runtime = container.resolve(CORE_TRACING_RUNTIME_TOKEN);
+
+	runtimes.push(runtime);
+	const flush = runtime.forceFlush;
+
+	const shutdown = runtime.shutdown;
+
+	spyOn(runtime, 'forceFlush').mockImplementation(() => {
+		events.push('tracing flush');
+
+		return flush();
+	});
+	spyOn(runtime, 'shutdown').mockImplementation(() => {
+		events.push('tracing shutdown');
+
+		return shutdown();
+	});
+
+	expect((await application.stop()).successful).toBe(true);
+	expect(events).toEqual(['tracing flush', 'peer close', 'tracing shutdown', 'logger close']);
+});
+
+test('interleaved applications own exporters, config, flush and shutdown', async () => {
 	const exporterA = new InMemorySpanExporter();
 
 	const exporterB = new InMemorySpanExporter();
 
 	const env = { OTEL_SERVICE_NAME: 'app-a', OTEL_SDK_DISABLED: 'false' };
 
-	const providerA = createTracingProvider({
+	const servicesA = createTracingServices({
 		exporter: exporterA,
 		env,
 		scheduledDelayMillis: 60_000,
 	});
 
 	env.OTEL_SERVICE_NAME = 'app-b';
-	const providerB = createTracingProvider({
+	const servicesB = createTracingServices({
 		exporter: exporterB,
 		env,
 		scheduledDelayMillis: 60_000,
 	});
 
 	env.OTEL_SDK_DISABLED = 'true';
-	function registration() {
-		const handlers: Array<{ callback: () => void | Promise<void>; phase: string }> = [];
+	const appA = await startTraced(servicesA);
 
-		const container = new ServiceContainer();
+	const appB = await startTraced(servicesB);
 
-		const context: AssemblyContext = {
-			container,
-			dependencies: { container },
-			invoke: () => {
-				throw new Error('No persistence in telemetry test.');
-			},
-			onCleanup(callback, phase = 'close') {
-				handlers.push({ callback, phase });
-			},
-		};
-
-		return { container, context, handlers };
-	}
-
-	const appA = registration();
-
-	const appB = registration();
-
-	await providerA.register?.(appA.context);
-	await providerB.register?.(appB.context);
 	const runtimeA = appA.container.resolve(CORE_TRACING_RUNTIME_TOKEN);
 
 	const runtimeB = appB.container.resolve(CORE_TRACING_RUNTIME_TOKEN);
 
 	runtimes.push(runtimeA, runtimeB);
 	expect(runtimeA).not.toBe(runtimeB);
-	expect(() => providerA.register?.(appB.context)).toThrow('one application context');
-	expect(appB.container.resolve(CORE_TRACING_RUNTIME_TOKEN)).toBe(runtimeB);
+	const exportedA = spyOn(exporterA, 'export');
+
 	const middlewareA = createTracingMiddleware(runtimeA);
 
 	const middlewareB = createTracingMiddleware(runtimeB);
@@ -434,20 +450,13 @@ test('interleaved application tracing providers own exporters, config, flush and
 		middlewareA(new Request('http://app-a/private?secret=a'), async () => new Response()),
 		middlewareB(new Request('http://app-b/private?secret=b'), async () => new Response()),
 	]);
-	const flushA = appA.handlers.find((handler) => handler.phase === 'flush');
+	expect((await appA.application.stop()).successful).toBe(true);
+	// Stopping exports what is queued, however long the export delay is.
+	const [spans] = exportedA.mock.calls[0] ?? [[]];
 
-	const closeA = appA.handlers.find((handler) => handler.phase === 'close');
-
-	if (!flushA || !closeA) {
-		throw new Error('Missing telemetry lifecycle hooks.');
-	}
-
-	await flushA.callback();
-	expect(exporterA.getFinishedSpans()).toHaveLength(1);
+	expect(spans).toHaveLength(1);
+	expect(spans[0]?.resource.attributes['service.name']).toBe('app-a');
 	expect(exporterB.getFinishedSpans()).toHaveLength(0);
-	expect(exporterA.getFinishedSpans()[0]?.resource.attributes['service.name']).toBe('app-a');
-	await closeA.callback();
-	await closeA.callback();
 	expect(runtimeA.metrics().active).toBe(false);
 	expect(runtimeB.metrics().active).toBe(true);
 	await middlewareB(new Request('http://app-b/still-live'), async () => new Response());
@@ -458,6 +467,7 @@ test('interleaved application tracing providers own exporters, config, flush and
 			.getFinishedSpans()
 			.every((span) => span.resource.attributes['service.name'] === 'app-b'),
 	).toBe(true);
+	expect((await appB.application.stop()).successful).toBe(true);
 });
 
 test('declared application collectors retain their own endpoint and SDK credentials before delayed startup', async () => {
@@ -485,32 +495,22 @@ test('declared application collectors retain their own endpoint and SDK credenti
 		const env = { OTEL_SDK_DISABLED: 'false' };
 
 		process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS = 'authorization=Bearer%20app-a';
-		const appA = createTracingProvider({
+		const appA = createTracingServices({
 			env,
 			endpoint: `http://127.0.0.1:${collector.port}/app-a`,
 			scheduledDelayMillis: 60_000,
 		});
 
 		process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS = 'authorization=Bearer%20app-b';
-		const appB = createTracingProvider({
+		const appB = createTracingServices({
 			env,
 			endpoint: `http://127.0.0.1:${collector.port}/app-b`,
 			scheduledDelayMillis: 60_000,
 		});
 
 		process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS = 'authorization=Bearer%20later-app';
-		async function start(provider: ReturnType<typeof createTracingProvider>) {
-			const container = new ServiceContainer();
-
-			await provider.register?.({
-				container,
-				dependencies: { container },
-				invoke: () => {
-					throw new Error('No persistence.');
-				},
-				onCleanup() {},
-			});
-			const runtime = container.resolve(CORE_TRACING_RUNTIME_TOKEN);
+		async function start(services: ReturnType<typeof createTracingServices>) {
+			const runtime = (await startTraced(services)).container.resolve(CORE_TRACING_RUNTIME_TOKEN);
 
 			owned.push(runtime);
 

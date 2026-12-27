@@ -51,41 +51,6 @@ interface AppDependencies {
 	storage: Storage;
 }
 
-type MutableAppDependencies = Partial<Omit<AppDependencies, 'container'>> &
-	Pick<AppDependencies, 'container'>;
-
-const requiredDependencyKeys = [
-	'container',
-	'invoke',
-	'cache',
-	'storage',
-] as const satisfies readonly (keyof AppDependencies)[];
-
-export function getRequiredDependency<K extends keyof AppDependencies>(
-	dependencies: Partial<AppDependencies>,
-	key: K,
-): AppDependencies[K] {
-	const dependency = dependencies[key];
-
-	if (dependency === undefined) {
-		throw new Error(`Required dependency "${key}" is not registered.`);
-	}
-
-	return dependency;
-}
-
-function assertAppDependenciesComplete(
-	dependencies: MutableAppDependencies,
-): asserts dependencies is AppDependencies {
-	if (dependencies.invoke !== undefined && typeof dependencies.invoke !== 'function') {
-		throw new TypeError('Application persistence invocation must be a function.');
-	}
-
-	for (const key of requiredDependencyKeys) {
-		getRequiredDependency(dependencies, key);
-	}
-}
-
 export type {
 	AppDependencies,
 	AppNativeRouteValue,
@@ -96,6 +61,4 @@ export type {
 	AppRouteMethod,
 	AppRouteMethodMap,
 	AppRouteValue,
-	MutableAppDependencies,
 };
-export { assertAppDependenciesComplete };

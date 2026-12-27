@@ -463,7 +463,7 @@ import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
 import {Product} from './src/models/Product.ts';
-import {htmlResponse} from '#core/view/index';
+import {htmlResponse} from '#core/view/htmlResponse';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
 import Show from './resources/js/pages/contacts/show.tsx';

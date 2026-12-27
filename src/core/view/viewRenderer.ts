@@ -1,49 +1,22 @@
-import type { PageReference, ViewEngine, ViewEngineOptions } from './viewEngine';
+import type { FormState } from '../http/formState';
 
-interface ViewResponseOptions extends ViewEngineOptions {
+/** A page component, or the file name of a page the framework shows. */
+type PageReference = string | ((props: never) => unknown);
+
+interface ViewResponseOptions {
+	/** The request the page is shown to; the one being served when left out. */
+	request?: Request;
+	/** What the layout is given, or `false` for the page alone. */
+	layout?: false | Readonly<Record<string, unknown>>;
+	/** What a refused form post from this page left, beside the data and never in it. */
+	form?: FormState;
 	status?: number;
-	statusText?: string;
 	headers?: ConstructorParameters<typeof Headers>[0];
 }
 
-const HTML_TYPE = 'text/html; charset=utf-8';
-
-const htmlHeaders = new Headers({ 'Content-Type': HTML_TYPE });
-
-/** App-owned renderer; request data stays in the engine's async resolver. */
-class ViewRenderer {
-	constructor(private readonly engine: ViewEngine) {}
-
-	async render(
-		page: PageReference,
-		data: object = {},
-		options: ViewResponseOptions = {},
-	): Promise<Response> {
-		const html = await this.engine.render(page, data, {
-			request: options.request,
-			layout: options.layout,
-			form: options.form,
-		});
-
-		const overrides = options.headers;
-
-		let headers = htmlHeaders;
-
-		if (overrides !== undefined) {
-			const supplied = new Headers(overrides);
-
-			supplied.set('Content-Type', HTML_TYPE);
-			headers = supplied;
-		}
-
-		return new Response(html, {
-			status: options.status ?? 200,
-			statusText: options.statusText,
-			headers,
-		});
-	}
+/** Renders the pages of one application as HTML responses. */
+interface ViewRenderer {
+	render(page: PageReference, data?: object, options?: ViewResponseOptions): Promise<Response>;
 }
 
-export { CORE_VIEW_RENDERER_TOKEN } from './tokens';
-export type { ViewResponseOptions };
-export { ViewRenderer };
+export type { PageReference, ViewRenderer, ViewResponseOptions };

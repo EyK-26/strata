@@ -7,7 +7,7 @@ test("captured cookie policies preserve owner tokens and reject another owner's 
 	const { flashSessionOptionsFromEnvironment, createFlashCookie } =
 		await import('#core/http/flashSession');
 
-	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
+	const { createLayoutData } = await import('#bootstrap/layoutData');
 
 	const env = {
 		APP_ENV: 'development',
@@ -27,37 +27,34 @@ test("captured cookie policies preserve owner tokens and reject another owner's 
 		},
 	});
 
-	const options = { csrf: { ...csrf }, flash: { ...flash } };
+	const settings = { csrf: { ...csrf }, flash: { ...flash } };
 
-	const resolveFirst = createWebLayoutDataResolver(options);
+	const resolveFirst = createLayoutData(settings, {});
 
-	options.csrf.secret = 'mutated';
-	options.flash.secret = 'mutated';
-	const resolveSecond = createWebLayoutDataResolver({
-		csrf: csrfTokenOptionsFromEnvironment({
-			...env,
-			APP_KEY_PREFIX: 'second',
-			SESSION_SECRET: 'second-owner-secret',
-		}),
-		flash: flashSessionOptionsFromEnvironment({
-			...env,
-			APP_KEY_PREFIX: 'second',
-			SESSION_SECRET: 'second-owner-secret',
-		}),
-	});
+	settings.csrf.secret = 'mutated';
+	settings.flash.secret = 'mutated';
+	const resolveSecond = createLayoutData(
+		{
+			csrf: csrfTokenOptionsFromEnvironment({
+				...env,
+				APP_KEY_PREFIX: 'second',
+				SESSION_SECRET: 'second-owner-secret',
+			}),
+			flash: flashSessionOptionsFromEnvironment({
+				...env,
+				APP_KEY_PREFIX: 'second',
+				SESSION_SECRET: 'second-owner-secret',
+			}),
+		},
+		{},
+	);
 
-	const [firstData, secondData, ownerless] = await Promise.all([
-		resolveFirst(request),
-		resolveSecond(request),
-		createWebLayoutDataResolver()(request),
-	]);
+	const [firstData, secondData] = [resolveFirst(request), resolveSecond(request)];
 
 	expect(firstData.csrfToken).toBe(first.token);
 	expect(firstData.flash).toEqual({ level: 'info', message: 'first-only' });
 	expect(secondData.csrfToken).not.toBe(first.token);
 	expect(secondData.flash).toBeNull();
-	expect(ownerless.csrfToken).toBe('');
-	expect(ownerless.flash).toBeNull();
 });
 
 test('explicit request cannot borrow CSRF, flash, or nonce from another request context', async () => {
@@ -66,7 +63,9 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 
 	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
-	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
+	const { createLayoutData } = await import('#bootstrap/layoutData');
+
+	const { flashSessionOptionsFromEnvironment } = await import('#core/http/flashSession');
 
 	const csrf = csrfTokenOptionsFromEnvironment({
 		APP_ENV: 'development',
@@ -85,7 +84,10 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 		headers: { cookie: proofB.cookie.split(';')[0] ?? '' },
 	});
 
-	const resolve = createWebLayoutDataResolver({ csrf });
+	const resolve = createLayoutData(
+		{ csrf, flash: flashSessionOptionsFromEnvironment({ APP_ENV: 'development' }) },
+		{},
+	);
 
 	await runWithRequestMeta(
 		{
@@ -110,45 +112,56 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 	);
 });
 
+/** The layout data of an application with these settings. */
+async function layoutData() {
+	const { createLayoutData } = await import('#bootstrap/layoutData');
+
+	const { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } =
+		await import('#core/http/csrfToken');
+
+	const { flashSessionOptionsFromEnvironment } = await import('#core/http/flashSession');
+
+	const env = { APP_ENV: 'development', SESSION_SECRET: 'layout-data-secret' };
+
+	const csrf = csrfTokenOptionsFromEnvironment(env);
+
+	return {
+		resolve: createLayoutData({ csrf, flash: flashSessionOptionsFromEnvironment(env) }, {}),
+		issued: createCsrfTokenCookie(csrf),
+	};
+}
+
 test('layout without a request cannot adopt unbound request metadata', async () => {
 	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
-	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
+	const { resolve } = await layoutData();
 
 	const data = await runWithRequestMeta(
 		{ ipAddress: null, userAgent: null, resolveCspNonce: () => 'unbound' },
-		() => createWebLayoutDataResolver()(),
+		() => resolve(undefined),
 	);
 
-	expect(data.cspNonce).toBe('');
+	expect(data).toMatchObject({ cspNonce: '', csrfToken: '', flash: null, currentUser: null });
 });
 
 test('reuses the CSRF token already issued for the current request', async () => {
 	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
-	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
+	const { resolve, issued } = await layoutData();
 
 	const request = new Request('http://example.test/dashboard');
-
-	const resolve = createWebLayoutDataResolver();
 
 	const data = await runWithRequestMeta(
 		{
 			ipAddress: null,
 			userAgent: null,
 			request,
-			csrfToken: 'issued-token',
+			csrfToken: issued.token,
 			resolveCspNonce: () => 'n-1',
 		},
 		() => resolve(request),
 	);
 
-	expect(data).toMatchObject({ csrfToken: 'issued-token', cspNonce: 'n-1', flash: null });
-	expect(data.authUser).toBeNull();
-
-	const withoutToken = await runWithRequestMeta({ ipAddress: null, userAgent: null, request }, () =>
-		resolve(request),
-	);
-
-	expect(withoutToken).toMatchObject({ csrfToken: '', cspNonce: '' });
+	expect(data).toMatchObject({ csrfToken: issued.token, cspNonce: 'n-1', flash: null });
+	expect(data.currentUser).toBeNull();
 });

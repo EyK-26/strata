@@ -1,4 +1,3 @@
-export { createServiceToken, type ServiceResolver, type ServiceToken } from '#core/contracts/token';
 export type {
 	AppDependencies,
 	AppNativeRouteValue,
@@ -8,9 +7,7 @@ export type {
 	AppRouteMethod,
 	AppRouteMethodMap,
 	AppRouteValue,
-	MutableAppDependencies,
 } from '#core/contracts/di';
-export { assertAppDependenciesComplete, getRequiredDependency } from '#core/contracts/di';
 
 import type { QueueDispatcher } from '#core/queue/index';
 

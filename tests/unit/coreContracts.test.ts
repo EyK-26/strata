@@ -1,70 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 
-import { assertAppDependenciesComplete } from '#core/contracts/di';
-import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createServiceToken } from '#core/contracts/token';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 
-const invoke: PersistenceInvocation = async () => {
-	throw new Error('Persistence is not used by this contract fixture.');
-};
-
 describe('core contracts', () => {
-	test('ServiceContainer resolves singleton and transient bindings', () => {
-		const container = new ServiceContainer();
-
-		let singletonCount = 0;
-
-		let transientCount = 0;
-
-		container.singleton(Singleton, () => {
-			singletonCount += 1;
-
-			return { marker: singletonCount };
-		});
-		container.bind(Transient, () => {
-			transientCount += 1;
-
-			return { marker: transientCount };
-		});
-
-		expect(container.resolve<{ marker: number }>(Singleton)).toEqual({ marker: 1 });
-		expect(container.make<{ marker: number }>(Singleton)).toEqual({ marker: 1 });
-		expect(container.resolve<{ marker: number }>(Transient)).toEqual({ marker: 1 });
-		expect(container.resolve<{ marker: number }>(Transient)).toEqual({ marker: 2 });
-		expect(container.instance(Demo, 'value')).toBe('value');
-		expect(container.make<string>(Demo)).toBe('value');
-	});
-
-	test('typed tokens preserve opaque identity and binding lifecycle', () => {
+	test('typed tokens preserve opaque identity', () => {
 		const container = new ServiceContainer();
 
 		const token = createServiceToken<{ count: number }>('typed.counter');
 
 		expect(Object.isFrozen(token)).toBe(true);
-		expect(createServiceToken<{ count: number }>('typed.counter')).not.toBe(token);
-		let calls = 0;
-
-		container.singleton(token, () => ({ count: ++calls }));
-		expect(container.has(token)).toBe(true);
-		expect(container.get(token)).toBe(container.resolve(token));
-		expect(calls).toBe(1);
-		container.bind(token, () => ({ count: ++calls }));
-		expect(container.make(token).count).toBe(2);
-		expect(container.resolve(token).count).toBe(3);
-		const instance = { count: 10 };
-
-		expect(container.instance(token, instance)).toBe(instance);
-		expect(container.resolve(token)).toBe(instance);
 		const sameName = createServiceToken<{ count: number }>('typed.counter');
 
-		container.set(sameName, { count: 11 });
-		expect(container.resolve(token).count).toBe(10);
-		expect(container.resolve(sameName).count).toBe(11);
-		const dependencies = { container, invoke, cache: {} as never, storage: {} as never };
+		expect(sameName).not.toBe(token);
+		const instance = { count: 10 };
 
-		expect(dependencies.container.resolve(token).count).toBe(10);
+		expect(container.set(token, instance)).toBe(instance);
+		container.set(sameName, { count: 11 });
+		expect(container.has(token)).toBe(true);
+		expect(container.resolve(token)).toBe(instance);
+		expect(container.resolve(sameName).count).toBe(11);
 		expect(() => container.resolve(createServiceToken<number>('missing'))).toThrow(
 			'Service "missing" is not registered.',
 		);
@@ -73,31 +29,24 @@ describe('core contracts', () => {
 		);
 	});
 
-	test('assertAppDependenciesComplete requires cache and storage', () => {
-		const container = new ServiceContainer();
+	test('a container reads its sealed parent, and a sealed one takes no value', () => {
+		const token = createServiceToken<string>('inherited');
 
-		const dependencies = { container, invoke } as never;
+		const absent = createServiceToken<undefined>('undefined value');
 
-		expect(() => assertAppDependenciesComplete(dependencies)).toThrow(
-			'Required dependency "cache" is not registered.',
-		);
-	});
+		const parent = new ServiceContainer();
 
-	test('dependency validation rejects missing or malformed invocation before certifying a complete app', () => {
-		const base = { container: new ServiceContainer(), cache: {} as never, storage: {} as never };
+		parent.set(token, 'parent');
+		parent.set(absent, undefined);
+		expect(() => new ServiceContainer(parent)).toThrow('parent must be sealed');
+		parent.seal();
+		const child = new ServiceContainer(parent);
 
-		expect(() => assertAppDependenciesComplete(base)).toThrow(
-			'Required dependency "invoke" is not registered.',
-		);
-		expect(() => assertAppDependenciesComplete({ ...base, invoke: null } as never)).toThrow(
-			'Application persistence invocation must be a function.',
-		);
-		expect(() => assertAppDependenciesComplete({ ...base, invoke })).not.toThrow();
+		expect(child.has(absent)).toBe(true);
+		expect(child.resolve(absent)).toBeUndefined();
+		expect(child.resolve(token)).toBe('parent');
+		child.set(token, 'child');
+		expect([child.resolve(token), parent.resolve(token)]).toEqual(['child', 'parent']);
+		expect(() => parent.set(token, 'late')).toThrow('Service composition is sealed.');
 	});
 });
-
-const Singleton = createServiceToken<{ marker: number }>('singleton');
-
-const Transient = createServiceToken<{ marker: number }>('transient');
-
-const Demo = createServiceToken<string>('demo');

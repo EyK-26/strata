@@ -42,9 +42,9 @@ import { runWithLogger } from '#core/logging/logger';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import { currentTenant } from '#core/tenant/tenantContext';
 import { rule } from '#core/validation/rules';
-import { ViewRenderer } from '#core/view/index';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
+import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -766,14 +766,12 @@ describe('declared routes at runtime', () => {
 
 		container.set(
 			CORE_VIEW_RENDERER_TOKEN,
-			new ViewRenderer({
-				render: async (page, data) => {
-					if (page === Broken) {
-						throw new Error('template failed');
-					}
+			pageResponses(async (page, data) => {
+				if (page === Broken) {
+					throw new Error('template failed');
+				}
 
-					return `${(page as { name: string }).name} ${JSON.stringify(data)}`;
-				},
+				return `${(page as { name: string }).name} ${JSON.stringify(data)}`;
 			}),
 		);
 
@@ -842,9 +840,9 @@ describe('declared routes at runtime', () => {
 
 		container.set(
 			CORE_VIEW_RENDERER_TOKEN,
-			new ViewRenderer({
-				render: async (page, data) => `${(page as { name: string }).name} ${JSON.stringify(data)}`,
-			}),
+			pageResponses(
+				async (page, data) => `${(page as { name: string }).name} ${JSON.stringify(data)}`,
+			),
 		);
 
 		function Create(_props: { values: Record<string, unknown>; errors: unknown }) {

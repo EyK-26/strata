@@ -418,7 +418,6 @@ test.each([false, true])(
 			transports: [
 				{
 					name: 'http',
-					requires: ['backing'],
 					async setup(scope) {
 						const server = await scope.acquire(
 							webServerResource({

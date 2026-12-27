@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { htmlResponse, notFoundHtmlResponse, redirectResponse } from '#core/view/index';
+import { htmlResponse, redirectResponse } from '#core/view/htmlResponse';
+import { notFoundHtmlResponse } from '#core/view/webErrorView';
 
 describe('html response helpers', () => {
 	test('htmlResponse sets the HTML content type', async () => {

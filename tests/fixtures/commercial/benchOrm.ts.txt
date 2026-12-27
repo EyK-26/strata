@@ -12,11 +12,10 @@ import {
 } from '#core/http/csrfToken';
 import { buildPaginationMeta } from '#core/http/pagination';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import {
-	CORE_VIEW_RENDERER_TOKEN,
-	createWebLayoutDataResolver,
-	ViewRenderer,
-} from '#core/view/index';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
+import { createLayoutData } from '#bootstrap/layoutData';
+import { pageResponses } from '#bootstrap/viewProvider';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 
@@ -114,12 +113,10 @@ async function measureSsr(ctx: Context) {
 		resolveCspNonce: () => 'bench-nonce',
 		flash: null,
 	};
-	const loadLayout = createWebLayoutDataResolver(container, {
-		csrf,
-		userKey: 'currentUser',
-		loadUser: async () => user,
-		extra: { appName: 'Strata' },
-	});
+	const loadLayout = createLayoutData(
+		{ csrf, flash: flashSessionOptionsFromEnvironment(environment) },
+		{ appName: 'Strata' },
+	);
 	const inViewScope = <T>(work: () => T) =>
 		runWithRequestMeta(renderMeta, () =>
 			runWithEstablishedAuth(renderRequest, { user, credentialSource: 'session' }, work),
@@ -128,7 +125,7 @@ async function measureSsr(ctx: Context) {
 		'ssr-layout',
 		async () => {
 			const data = await inViewScope(() => loadLayout(renderRequest));
-			assert.equal(data.currentUser, user);
+			assert.equal((data.currentUser as { id: number }).id, user.id);
 			assert.equal(data.cspNonce, 'bench-nonce');
 		},
 		1,
@@ -141,11 +138,7 @@ async function measureSsr(ctx: Context) {
 		// The page alone: the layout's form hooks only run inside the framework's renderer.
 		const renderPage = () => renderToString(createElement(Catalog, props));
 		const html = renderPage();
-		const responseOnly = new ViewRenderer({
-			async render() {
-				return html;
-			},
-		});
+		const responseOnly = pageResponses(async () => html);
 		const n = size === 1000 ? Math.min(samples, 40) : samples;
 		assert.equal(html.match(/in stock/g)?.length, size);
 		await measure(

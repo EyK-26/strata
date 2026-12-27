@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 
+import { createLayoutData } from '#bootstrap/layoutData';
 import { runWithAuthContext } from '#core/auth/authContext';
 import { ValidationError } from '#core/errors/http';
 import { createCsrfLifecycle, createCsrfMiddleware } from '#core/http/csrfMiddleware';
@@ -10,9 +11,9 @@ import {
 	resolveCsrfTokenForRequest,
 	verifyCsrfTokenValue,
 } from '#core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { createWebErrorMiddleware } from '#core/http/response';
-import { createWebLayoutDataResolver } from '#core/view/webLayoutData';
 
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
@@ -60,7 +61,10 @@ async function fixture(work: (origin: string) => Promise<void>) {
 
 	const exempt = createCsrfMiddleware({ token: options, exempt: true });
 
-	const layout = createWebLayoutDataResolver({ csrf: options });
+	const layout = createLayoutData(
+		{ csrf: options, flash: flashSessionOptionsFromEnvironment({ APP_ENV: 'test' }) },
+		{},
+	);
 
 	const errors = createWebErrorMiddleware({
 		enabled: true,

@@ -1,7 +1,13 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createApplication, type OpenOutcome, type ResourceSpec } from '#core/runtime/application';
+import { createServiceToken } from '#core/contracts/token';
+import {
+	createApplication,
+	type OpenOutcome,
+	resourceService,
+	type ResourceSpec,
+} from '#core/runtime/application';
 
 import {
 	bounded,
@@ -10,6 +16,24 @@ import {
 	rejected,
 	resource,
 } from '../fixtures/applicationOwnershipSupport';
+
+/** A resource service and the one it depends on, which its outcome can keep open. */
+function backed(events: string[], dependent: ResourceSpec<string>) {
+	const backing = createServiceToken<string>('backing');
+
+	return [
+		resourceService(backing, {
+			lifetime: 'application',
+			dependencies: [],
+			create: () => resource('backing', events),
+		}),
+		resourceService(createServiceToken<string>('dependent'), {
+			lifetime: 'application',
+			dependencies: [backing],
+			create: () => dependent,
+		}),
+	];
+}
 
 test('a late producer is stopped even when open settles during another stop hook', async () => {
 	const openEntered = deferred();
@@ -44,7 +68,6 @@ test('a late producer is stopped even when open settles during another stop hook
 		transports: [
 			{
 				name: 'B',
-				requires: ['A'],
 				async setup(scope) {
 					try {
 						await scope.acquire(
@@ -306,38 +329,25 @@ for (const disposition of ['not-acquired', 'cleaned', 'unknown', 'raw'] as const
 		const events: string[] = [];
 
 		const app = createApplication({
-			providers: [
-				{
-					name: 'backing',
-					async setup(scope) {
-						await scope.acquire(resource('backing', events));
-					},
-				},
-				{
-					name: 'dependent',
-					requires: ['backing'],
-					async setup(scope) {
-						await scope.acquire<string>({
-							name: 'partial',
-							open() {
-								if (disposition === 'raw') {
-									throw marker;
-								}
+			providers: [],
+			services: backed(events, {
+				name: 'partial',
+				open() {
+					if (disposition === 'raw') {
+						throw marker;
+					}
 
-								return {
-									ok: false,
-									error: marker,
-									disposition,
-									...(disposition === 'unknown' ? { cleanupErrors: [cleanupMarker] } : {}),
-								};
-							},
-							close() {
-								assert.fail('No handle was returned');
-							},
-						});
-					},
+					return {
+						ok: false,
+						error: marker,
+						disposition,
+						...(disposition === 'unknown' ? { cleanupErrors: [cleanupMarker] } : {}),
+					};
 				},
-			],
+				close() {
+					assert.fail('No handle was returned');
+				},
+			}),
 		});
 
 		const failure = await rejected(app.start());
@@ -411,7 +421,7 @@ test('new acquire after cancellation is rejected before its factory can run', as
 	assert.equal(forbidden, 0);
 });
 
-test('failed-start cleanup budget is independent from the ordinary stop budget', async () => {
+test('the shutdown timeout bounds the cleanup of a failed start too', async () => {
 	const gate = deferred();
 
 	const entered = deferred();
@@ -419,8 +429,7 @@ test('failed-start cleanup budget is independent from the ordinary stop budget',
 	const primary = new Error('startup');
 
 	const app = createApplication({
-		shutdownTimeoutMs: 1000,
-		startupCleanupTimeoutMs: 25,
+		shutdownTimeoutMs: 25,
 		providers: [
 			{
 				name: 'same',
@@ -542,27 +551,14 @@ test('malformed or accessor open outcomes settle unknown rather than abandoning 
 		const events: string[] = [];
 
 		const app = createApplication({
-			providers: [
-				{
-					name: 'backing',
-					async setup(scope) {
-						await scope.acquire(resource('backing', events));
-					},
+			providers: [],
+			services: backed(events, {
+				name: 'malformed',
+				open: () => outcome as OpenOutcome<string>,
+				close() {
+					assert.fail('Malformed outcome returned a resource');
 				},
-				{
-					name: 'dependent',
-					requires: ['backing'],
-					async setup(scope) {
-						await scope.acquire({
-							name: 'malformed',
-							open: () => outcome as OpenOutcome<string>,
-							close() {
-								assert.fail('Malformed outcome returned a resource');
-							},
-						});
-					},
-				},
-			],
+			}),
 		});
 
 		await rejected(app.start());

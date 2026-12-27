@@ -738,7 +738,7 @@ test.each([
 
 	await expect(
 		app.boot({ environment: { ...environment, ...extra }, onConstructed }),
-	).rejects.toThrow(`Application service "${serviceTokenName(token)}" is already provided`);
+	).rejects.toThrow(`${serviceTokenName(token)} is registered twice`);
 });
 
 test("a replaced URL_TOKEN reaches an action's url and the application's", async () => {

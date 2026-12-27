@@ -1,29 +1,32 @@
 import { hkdfSync } from 'node:crypto';
-import { resolve } from 'node:path';
 
 import { type AuditExporter, createAuditExporter } from '#core/audit/exportAuditLogs';
 import { establishedAuthReader } from '#core/auth/authReader';
+import type { Policy } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
-import type { CacheLike } from '#core/cache/tokens';
 import { resolveEnv } from '#core/config/envSchema';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	LOGGER_TOKEN,
+	type SharedThrottleStore,
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
 import {
+	aliasService,
 	resourceService,
 	service,
 	type ServiceDeclaration,
 	valueService,
 } from '#core/contracts/services';
-import { createServiceToken } from '#core/contracts/token';
-import { appLogger, type LogWriter } from '#core/logging/logger';
+import { createServiceToken, eraseServiceToken, type ServiceResolver } from '#core/contracts/token';
+import type { ThrottleStore } from '#core/http/throttleMiddleware';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 import {
 	createProductionQueue,
@@ -33,18 +36,11 @@ import {
 	type QueueServices,
 } from '#core/queue/createAppQueue';
 import type { ApplicationQueue, JobContext } from '#core/queue/index';
+import { JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
-import { isProductionEnv } from '#core/runtime/appEnv';
 import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
-import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
-import {
-	createStorageDriver,
-	resolveStorageConfig,
-	type Storage,
-	type StorageDriver,
-	StorageManager,
-} from '#core/storage/storage';
+import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
+import { createStorageDriver, type StorageDriver, StorageManager } from '#core/storage/storage';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { resolveTenant } from '#core/tenant/resolveTenant';
 import { readTenancyDriver } from '#core/tenant/tenancyConfig';
@@ -52,34 +48,36 @@ import { currentTenant } from '#core/tenant/tenantContext';
 
 import { BILLING_TOKEN } from '../applicationTokens';
 import type { AccountCapabilityFlags } from '../auth/accounts';
-import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
 	APPLICATION_SETTINGS,
 	CACHE_TOKEN,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	EVENTS_TOKEN,
 	QUEUE_TOKEN,
 } from '../config';
+import type { JobManifestEntry } from '../discovery';
 import { createEventBindings } from '../events';
-import { type BillingService, createBillingService } from '../integrations/billingService';
+import { throttleStoreFactory } from '../httpKernel';
+import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
+import { createBillingService } from '../integrations/billingService';
 import { withApplicationModelScope } from '../modelInvocation';
+import type { HttpPersistenceOptions } from '../persistenceContracts';
 import { registerDefaultJobs, registerJobs, SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
-import { createViewProvider } from '../viewProvider';
+import { createViewServices } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
 
 import type { AppDefinition, ApplicationAuthServices } from './compose';
-import { selectedCapabilities } from './configuration';
+import { type ApplicationServiceConfig, selectedCapabilities } from './configuration';
 
 export { APPLICATION_WEBHOOKS } from '../webhooks';
 
-import type { AssemblyStep } from './assembly';
-import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
-import { createApplicationLogging, loggingEnvSchema } from './logging';
-import { createPolicyProvider } from './policy';
-import { createTracingProvider } from './tracing';
+import type { loadApplicationConfig } from './config';
+import { httpOwnershipServices } from './httpOwnership';
+import { type createApplicationLogging, loggingEnvSchema } from './logging';
+import { createPolicyServices } from './policy';
+import { createTracingServices } from './tracing';
 
 const frameworkAbilityChecker = createTokenAbilityChecker();
 
@@ -94,46 +92,6 @@ export const APPLICATION_QUEUE_SERVICES = createServiceToken<QueueServices>(
 export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>(
 	'application.auditExporter',
 );
-
-/** The settings the application services are built from, resolved once per boot. */
-type ApplicationServiceConfig = Readonly<{
-	retryPolicy: ReturnType<typeof resolveQueueConfig>;
-	runtime: ReturnType<typeof resolveQueueRuntimeConfig>;
-	storageConfig: ReturnType<typeof resolveStorageConfig>;
-	cacheOptions: ReturnType<typeof cacheStoreOptionsFromEnvironment>;
-	redisUrl: string | undefined;
-}>;
-
-/**
- * Resolves every deterministic service setting, so an invalid or incomplete one fails before
- * the application provisions or migrates anything. The services are then built from this.
- */
-export function resolveApplicationServiceConfig(
-	env: Readonly<Record<string, string | undefined>>,
-	root: string,
-	options: Readonly<{ tenantScopedCache?: boolean }> = {},
-): ApplicationServiceConfig {
-	const retryPolicy = resolveQueueConfig(env);
-
-	if (retryPolicy.driver === 'redis' && !env.REDIS_URL) {
-		throw new Error('QUEUE_DRIVER="redis" requires REDIS_URL to be set.');
-	}
-
-	const storagePath = env.STORAGE_PATH ?? 'storage';
-
-	return Object.freeze({
-		retryPolicy,
-		runtime: resolveQueueRuntimeConfig(env),
-		storageConfig: resolveStorageConfig({
-			...env,
-			STORAGE_PATH: storagePath.trim() ? resolve(root, storagePath) : storagePath,
-		}),
-		cacheOptions: cacheStoreOptionsFromEnvironment(env, {
-			tenantScoped: options.tenantScopedCache,
-		}),
-		redisUrl: env.REDIS_URL,
-	});
-}
 
 /**
  * The one check of operations authority: RLS needs a separate operations invocation, and only
@@ -228,21 +186,23 @@ export function workspaceQueueIdentity(env: Readonly<Record<string, string | und
 export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
-	root: string,
 	options: Readonly<{
-		tenantScopedCache?: boolean;
+		/** Every job the application, its modules and its integrations declare. */
+		jobs?: readonly JobManifestEntry[];
+		/** What a job resolves its services from. */
+		services: ServiceResolver;
 		resolveTenant?: DatabaseTenantResolver;
 		operations?: PersistenceInvocation;
-		/** Settings already resolved from the same environment; resolved here when absent. */
-		config?: ApplicationServiceConfig;
-		logging?: ReturnType<typeof createApplicationLogging>;
+		/** Settings and logging already resolved from the same environment. */
+		config: ApplicationServiceConfig;
+		logging: ReturnType<typeof createApplicationLogging>;
 		/** The application's storage driver; the configured local or S3 driver when absent. */
 		storage?: StorageDriver;
 		/** Which integrations `defineApplication` switched on. */
 		billing?: boolean;
 		plans?: Readonly<Record<string, string>>;
 		webhooks?: boolean;
-	}> = {},
+	}>,
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
 	readTenancyDriver(env);
@@ -254,8 +214,7 @@ export function createApplicationServices(
 
 	const workspaceJobs = env.TENANCY_DRIVER === 'rls' ? workspaceQueueIdentity(env) : undefined;
 
-	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
-		options.config ?? resolveApplicationServiceConfig(env, root, options);
+	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } = options.config;
 
 	const driver = retryPolicy.driver;
 
@@ -271,7 +230,7 @@ export function createApplicationServices(
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => {
-				const logging = options.logging ?? createApplicationLogging(env);
+				const { logging } = options;
 
 				return {
 					name: 'application.logging',
@@ -286,7 +245,7 @@ export function createApplicationServices(
 			},
 		}),
 		...createEventBindings(),
-		valueService(QUEUE_JOB_REGISTRY_TOKEN, new JobRegistry()),
+		service(QUEUE_JOB_REGISTRY_TOKEN, { create: () => jobRegistry(options) }),
 		service(QUEUE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
@@ -365,128 +324,113 @@ export function createApplicationServices(
 	]);
 }
 
-interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
-	definition: AppDefinition<A>;
-	/** Every job the application, its modules and its integrations declare. */
-	jobs?: readonly import('../discovery').JobManifestEntry[];
-	/** The application's directory, which holds the pages. */
-	root: string;
-	/** Whether this boot answers HTTP. */
-	serving: boolean;
-	env: Readonly<Record<string, string | undefined>>;
-	auth: A;
-	cache: CacheLike;
-	/** The framework queue's capabilities; its dispatcher is bound to QUEUE_TOKEN. */
-	queue: ApplicationQueue['capabilities'];
-	queueServices: QueueServices;
-	events: import('#core/events/index').EventDispatcher;
-	billing: Readonly<BillingService & { enabled: boolean; stripeSecret: string }>;
-	webhooks: OutboundWebhooks;
-	storage: Storage;
-	registry: JobRegistry;
-	appConfig?: ReturnType<typeof loadApplicationConfig>;
-	publicTenancy?: PublicTenancyOptions;
-	logger?: LogWriter;
+function jobRegistry({
+	jobs = [],
+	services,
+}: Readonly<{ jobs?: readonly JobManifestEntry[]; services: ServiceResolver }>): JobRegistry {
+	const registry = new JobRegistry();
+
+	registry.attachServices(services);
+	registerDefaultJobs(registry);
+	registerJobs(registry, jobs);
+
+	return registry;
 }
 
-export function createApplicationProviders<A extends ApplicationAuthServices>({
+interface FrameworkServiceOptions<A extends ApplicationAuthServices> {
+	readonly definition: AppDefinition<A>;
+	/** Whether this boot answers HTTP. */
+	readonly serving: boolean;
+	readonly env: Readonly<Record<string, string | undefined>>;
+	readonly frontend: FrontendMode;
+	readonly auth: A;
+	readonly appConfig: ReturnType<typeof loadApplicationConfig>;
+	readonly publicTenancy: PublicTenancyOptions | undefined;
+	readonly http: HttpPersistenceOptions;
+	readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
+	readonly policies: ReadonlyMap<string, Policy>;
+	/** The application's one resolver, under which its routes are named. */
+	readonly services: ServiceResolver;
+}
+
+/** What the HTTP kernel, the pages and the policies of one application are made from. */
+export function createFrameworkServices<A extends ApplicationAuthServices>({
 	definition,
-	jobs = [],
-	root,
 	serving,
 	env,
+	frontend,
 	auth,
-	cache,
-	queue,
-	queueServices,
-	events,
-	billing,
-	webhooks,
-	storage,
-	registry,
-	appConfig = loadApplicationConfig(env),
+	appConfig,
 	publicTenancy,
-	logger = appLogger,
-}: ApplicationProviderOptions<A>): readonly AssemblyStep[] {
-	env = Object.freeze({ ...env });
-
-	return Object.freeze([
-		{
-			name: 'application.logging',
-			register({ container }) {
-				container.set(LOGGER_TOKEN, logger);
-			},
-		},
-		createApplicationConfigProvider(appConfig, env, publicTenancy),
-		{
-			name: 'application.billingConfig',
-			register({ container }) {
-				container.set(BILLING_TOKEN, billing);
-			},
-		},
-		{
-			name: 'application.webhookConfig',
-			register({ container }) {
-				container.set(APPLICATION_WEBHOOKS, webhooks);
-			},
-		},
-		createTracingProvider({ env }),
-		{
-			name: 'application.cache',
-			register({ container, dependencies }) {
-				container.set(CACHE_TOKEN, cache);
-				dependencies.cache = cache;
-			},
-		},
-		{
-			name: 'application.storage',
-			register({ dependencies }) {
-				dependencies.storage = storage;
-			},
-		},
-		{
-			name: 'application.queue',
-			register({ container }) {
-				container.set(QUEUE_TOKEN, queue.dispatcher);
-				container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.failedJobs);
-				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
-				container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
-				// Jobs resolve application services from this container, never a copy of it.
-				registry.attachServices(container);
-				registerDefaultJobs(registry);
-
-				registerJobs(registry, jobs);
-			},
-		},
-		{
-			name: 'application.auth',
-			register({ container }) {
-				container.set(definition.auth.token, auth);
-				container.set(CORE_AUTH_TOKEN, establishedAuthReader);
-				container.set(CORE_ABILITY_CHECKER_TOKEN, frameworkAbilityChecker);
-			},
-		},
-		createViewProvider({
-			env,
-			enabled: isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
-			root,
-			serving,
-			data: {
-				userKey: 'currentUser',
-				extra: {
-					appName: env.APP_NAME?.trim() || 'Strata',
-					...accountPageData(selectedCapabilities(env, definition.auth.capabilities)),
-				},
-			},
+	http,
+	responsePolicy,
+	policies,
+	services,
+}: FrameworkServiceOptions<A>): readonly ServiceDeclaration[] {
+	return [
+		valueService(HTTP_PERSISTENCE_OPTIONS, http),
+		valueService(APPLICATION_SETTINGS, createApplicationSettings(appConfig.appUrl, env)),
+		// Cached route reads use this; FEATURE_ETAG=false turns their ETags off.
+		valueService(
+			CORE_JSON_RESPONSE_POLICY_TOKEN,
+			Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' }),
+		),
+		...(publicTenancy ? [valueService(CORE_PUBLIC_TENANCY_TOKEN, publicTenancy)] : []),
+		...(definition.throttles
+			? [valueService(CORE_HTTP_THROTTLES_TOKEN, definition.throttles)]
+			: []),
+		service(eraseServiceToken(definition.auth.token), { create: () => auth }),
+		valueService(CORE_AUTH_TOKEN, establishedAuthReader),
+		valueService(CORE_ABILITY_CHECKER_TOKEN, frameworkAbilityChecker),
+		aliasService(FAILED_JOB_SERVICE_TOKEN, APPLICATION_QUEUE_SERVICES),
+		service(CORE_FAILED_JOB_REPLAYER_TOKEN, {
+			dependencies: [APPLICATION_QUEUE],
+			create: (queue) => queue.capabilities.failedJobs,
 		}),
-		createPolicyProvider(env),
-		{
-			name: 'core.events',
-			register({ container }) {
-				container.set(EVENTS_TOKEN, events);
-			},
-		},
-	]);
+		...httpOwnershipServices,
+		service(JOB_THROTTLE_TOKEN, {
+			dependencies: [CORE_HTTP_THROTTLE_STORE_TOKEN],
+			create: (store) => jobThrottle(store, services, responsePolicy),
+		}),
+		...createTracingServices({ env }),
+		...createPolicyServices(env, policies),
+		...(isViewsMode(frontend)
+			? createViewServices({
+					env,
+					root: definition.root,
+					serving,
+					routes: services,
+					shared: accountPageData(selectedCapabilities(env, definition.auth.capabilities)),
+				})
+			: []),
+	];
+}
+
+/** The rate limits of jobs count in the HTTP throttle store, under the application's names. */
+function jobThrottle(
+	store: SharedThrottleStore,
+	services: ServiceResolver,
+	{ namespace, memoryThrottle }: NonNullable<HttpPersistenceOptions['responsePolicy']>,
+): Pick<ThrottleStore, 'attempt'> {
+	return Object.freeze({
+		attempt: (key, attempt) =>
+			store
+				.resolve(throttleStoreFactory(services, memoryThrottle))
+				.attempt(`${namespace}:${key}`, { ...attempt, scope: `${namespace}:${attempt.scope}` }),
+	} satisfies Pick<ThrottleStore, 'attempt'>);
+}
+
+/** What routes and controllers read of the application's settings. */
+export function createApplicationSettings(
+	appUrl: string,
+	env: Readonly<Record<string, string | undefined>>,
+) {
+	return Object.freeze({
+		redisUrl: env.REDIS_URL ?? '',
+		debug: env.APP_DEBUG === 'true',
+		appUrl,
+		...(env.CSRF_TARGET_ORIGIN !== undefined ? { csrfTargetOrigin: env.CSRF_TARGET_ORIGIN } : {}),
+	});
 }
 
 /** What the account pages show: one set of pages renders every configuration. */
@@ -494,39 +438,5 @@ function accountPageData(capabilities: AccountCapabilityFlags | undefined) {
 	return {
 		registrationEnabled: capabilities?.registration === true,
 		passkeysEnabled: capabilities?.passkeys === true,
-	};
-}
-
-export function createApplicationConfigProvider(
-	appConfig: ReturnType<typeof loadApplicationConfig>,
-	env: Readonly<Record<string, string | undefined>>,
-	publicTenancy?: PublicTenancyOptions,
-): AssemblyStep {
-	env = Object.freeze({ ...env });
-	appConfig = Object.freeze({ ...appConfig });
-
-	const settings = Object.freeze({
-		redisUrl: env.REDIS_URL ?? '',
-		debug: env.APP_DEBUG === 'true',
-		appUrl: appConfig.appUrl,
-		...(env.CSRF_TARGET_ORIGIN !== undefined ? { csrfTargetOrigin: env.CSRF_TARGET_ORIGIN } : {}),
-	});
-
-	// Cached route reads use this; FEATURE_ETAG=false turns their ETags off.
-	const jsonResponsePolicy = Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' });
-
-	return {
-		name: 'application.config',
-		register({ container }) {
-			container.set(APPLICATION_SETTINGS, settings);
-			container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, jsonResponsePolicy);
-
-			const tenantHosts =
-				publicTenancy ?? resolveApplicationPublicTenancy(appConfig.appUrl, isProductionEnv(env));
-
-			if (tenantHosts) {
-				container.set(CORE_PUBLIC_TENANCY_TOKEN, tenantHosts);
-			}
-		},
 	};
 }

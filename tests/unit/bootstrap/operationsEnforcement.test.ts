@@ -7,12 +7,10 @@ import { runWithTenant } from '#core/tenant/tenantContext';
 
 import type { ApplicationAuthServices } from '../../../src/bootstrap/application/compose';
 import { composeDefinition } from '../../../src/bootstrap/application/compose';
-import {
-	createApplicationServices,
-	workspaceQueueIdentity,
-} from '../../../src/bootstrap/application/services.ts';
+import { workspaceQueueIdentity } from '../../../src/bootstrap/application/services.ts';
 import { assertRlsLiveDatabaseRole } from '../../../src/bootstrap/secretsGuard.ts';
 import type { PersistenceInvocation } from '../../../src/core/contracts/persistence.ts';
+import { applicationServices } from '../../helpers/applicationServices';
 
 const runtimeUrl =
 	'postgresql://runtime:runtime-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
@@ -119,7 +117,7 @@ test('an unknown tenancy fails before boot construction or delegated service aut
 
 	for (const options of [{}, { operations }]) {
 		expect(() =>
-			createApplicationServices({ TENANCY_DRIVER: 'shared' }, invoke, tmpdir(), options),
+			applicationServices({ TENANCY_DRIVER: 'shared' }, invoke, tmpdir(), options),
 		).toThrow('TENANCY_DRIVER');
 	}
 });
@@ -132,17 +130,17 @@ test('application services cannot fall back to main or accept privileged authori
 	const operations: PersistenceInvocation = (...args) => invoke(...args);
 
 	for (const options of [{}, { operations: invoke }]) {
-		expect(() =>
-			createApplicationServices({ TENANCY_DRIVER: 'rls' }, invoke, tmpdir(), options),
-		).toThrow('require an isolated operations invocation');
+		expect(() => applicationServices({ TENANCY_DRIVER: 'rls' }, invoke, tmpdir(), options)).toThrow(
+			'require an isolated operations invocation',
+		);
 	}
 
 	for (const TENANCY_DRIVER of ['none']) {
+		expect(() => applicationServices({ TENANCY_DRIVER }, invoke, tmpdir(), { operations })).toThrow(
+			'only supported by RLS',
+		);
 		expect(() =>
-			createApplicationServices({ TENANCY_DRIVER }, invoke, tmpdir(), { operations }),
-		).toThrow('only supported by RLS');
-		expect(() =>
-			createApplicationServices(
+			applicationServices(
 				{ TENANCY_DRIVER, OPERATIONS_DATABASE_URL: operationsUrl },
 				invoke,
 				tmpdir(),
@@ -151,7 +149,7 @@ test('application services cannot fall back to main or accept privileged authori
 	}
 
 	expect(() =>
-		createApplicationServices(
+		applicationServices(
 			{
 				APP_ENV: 'test',
 				TENANCY_DRIVER: 'rls',

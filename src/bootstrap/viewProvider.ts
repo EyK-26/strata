@@ -1,25 +1,21 @@
+import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { service, type ServiceDeclaration } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { runWithLogger } from '#core/logging/logger';
 import { isProductionEnv } from '#core/runtime/appEnv';
-import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
-import type { ViewEngine, WebErrorViewOptions, WebLayoutDataOptions } from '#core/view/index';
+import { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+import type { PageReference, ViewRenderer, ViewResponseOptions } from '#core/view/viewRenderer';
 import {
 	createWebErrorView,
-	createWebLayoutDataResolver,
 	errorTemplateName,
 	renderKernelErrorChrome,
-	ViewRenderer,
-} from '#core/view/index';
-import {
-	CORE_VIEW_RENDERER_TOKEN,
-	CORE_VIEW_TOKEN,
-	CORE_WEB_ERROR_VIEW_TOKEN,
-} from '#core/view/tokens';
+} from '#core/view/webErrorView';
 
-import type { AssemblyStep } from './application/assembly';
 import { accountFormRoute } from './auth/accountFormRoutes';
+import { createLayoutData } from './layoutData';
 import type { PageRenderer, PageRendererOptions } from './react/renderer';
 import { namedRoute } from './router/registry';
 
@@ -33,149 +29,139 @@ async function pageRenderer(options: PageRendererOptions): Promise<PageRenderer>
 /** What serves the scripts of the pages that hydrate. */
 const PAGE_ASSETS_TOKEN = createServiceToken<PageRenderer['asset']>('strata.pageAssets');
 
-interface ViewProviderOptions {
-	env?: Readonly<Record<string, string | undefined>>;
-	enabled?: boolean;
-	/** The application's directory, which holds `resources/js`. */
-	root?: string;
-	/** Whether this boot answers HTTP, where a missing page build must be refused at once. */
-	serving?: boolean;
-	createRenderer?: (options: PageRendererOptions) => Promise<PageRenderer>;
-	data?: WebLayoutDataOptions;
-	error?: WebErrorViewOptions;
-}
+const PAGE_RENDERER_TOKEN = createServiceToken<PageRenderer>('strata.pageRenderer');
 
-/**
- * The account a layout shows, on pages and error pages alike: the one the request established
- * for display. One that is no member of the workspace has no role.
- */
-function displayedUser(request: Request | undefined) {
-	const meta = currentRequestMeta();
+const HTML_TYPE = 'text/html; charset=utf-8';
 
-	const user = request && request === meta.request ? meta.presentation?.user : undefined;
+const htmlHeaders = new Headers({ 'Content-Type': HTML_TYPE });
 
-	if (!user) {
-		return null;
-	}
+/** The HTML of a page, with what its layout is given. */
+type PageDocument = (
+	page: PageReference,
+	data: object,
+	options: ViewResponseOptions,
+) => Promise<string>;
 
+/** Pages as responses, which are HTML whatever headers the caller adds. */
+function pageResponses(document: PageDocument): ViewRenderer {
 	return {
-		id: user.id,
-		name: user.name ?? '',
-		email: user.email ?? '',
-		role: user.role,
-		abilities: user.abilities ?? [],
-	};
-}
+		async render(page, data = {}, options = {}) {
+			const html = await document(page, data, options);
 
-/** Captures the page renderer and shared data once, before registration or request execution. */
-function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
-	const env = { ...options.env };
+			let headers = htmlHeaders;
 
-	const enabled = options.enabled ?? isViewsMode(parseFrontendMode(env.FRONTEND_MODE));
-
-	const { root = process.cwd(), serving = false, createRenderer = pageRenderer } = options;
-
-	const appName = env.APP_NAME?.trim() || 'Strata';
-
-	const extra = options.data?.extra;
-
-	const defaults = { appName, currentOrganization: null, organizations: [] };
-
-	const data = {
-		...options.data,
-		csrf: options.data?.csrf
-			? { ...options.data.csrf }
-			: enabled
-				? csrfTokenOptionsFromEnvironment(env)
-				: undefined,
-		flash: options.data?.flash
-			? { ...options.data.flash }
-			: enabled
-				? flashSessionOptionsFromEnvironment(env)
-				: undefined,
-		extra:
-			typeof extra === 'function'
-				? async (user: Record<string, unknown> | null) => ({ ...defaults, ...(await extra(user)) })
-				: { ...defaults, ...extra },
-	};
-
-	const customErrorRender = options.error?.render;
-
-	return {
-		name: 'view',
-		async register({ container }) {
-			if (!enabled) {
-				return;
+			if (options.headers !== undefined) {
+				headers = new Headers(options.headers);
+				headers.set('Content-Type', HTML_TYPE);
 			}
 
-			const renderer = await createRenderer({
-				root,
-				serving,
-				production: isProductionEnv(env),
-				recording: env.APP_ENV === 'test',
-				route: (name) => namedRoute(container, name),
-			});
-
-			container.set(PAGE_ASSETS_TOKEN, renderer.asset);
-
-			const shared = createWebLayoutDataResolver(data);
-
-			const engine: ViewEngine = {
-				async render(page, props = {}, options) {
-					const request = options?.request ?? currentRequestMeta().request;
-
-					const layoutData = await shared(request, displayedUser(request));
-
-					return renderer.render(page, props, {
-						csrfToken: String(layoutData.csrfToken),
-						form: options?.form,
-						layoutData,
-						layout: options?.layout,
-						route: (name) => accountFormRoute(request, name),
-					});
-				},
-			};
-
-			container.set(CORE_VIEW_TOKEN, engine);
-			container.set(CORE_VIEW_RENDERER_TOKEN, new ViewRenderer(engine));
-			container.set(
-				CORE_WEB_ERROR_VIEW_TOKEN,
-				createWebErrorView({
-					render:
-						customErrorRender ??
-						(async (input) => {
-							const specific = errorTemplateName(input.status);
-
-							const name = renderer.has(specific) ? specific : 'errors/error';
-
-							if (!renderer.has(name)) {
-								return renderKernelErrorChrome(input);
-							}
-
-							const layoutData = await shared(input.request, displayedUser(input.request));
-
-							return renderer.render(
-								name,
-								{
-									status: input.status,
-									title: input.title,
-									message: input.message,
-									errors: input.errors ?? {},
-								},
-								{
-									csrfToken: String(layoutData.csrfToken),
-									layoutData,
-									layout: { title: input.title },
-									// The layout may post to an account route here too, such as sign out.
-									route: (name) => accountFormRoute(input.request, name),
-								},
-							);
-						}),
-				}),
-			);
+			return new Response(html, { status: options.status ?? 200, headers });
 		},
 	};
 }
 
-export type { ViewProviderOptions };
-export { CORE_VIEW_TOKEN, createViewProvider, PAGE_ASSETS_TOKEN };
+interface ViewServiceOptions {
+	env: Readonly<Record<string, string | undefined>>;
+	/** The application's directory, which holds `resources/js`. */
+	root: string;
+	/** Whether this boot answers HTTP, where a missing page build must be refused at once. */
+	serving: boolean;
+	/** The object the application's routes are named under. */
+	routes: object;
+	/** What every layout is given besides the request's own values. */
+	shared?: Readonly<Record<string, unknown>>;
+}
+
+/** What the page renderer of one boot is made with. */
+function pageRendererOptions({
+	env,
+	root,
+	serving,
+	routes,
+}: ViewServiceOptions): PageRendererOptions {
+	return {
+		root,
+		serving,
+		production: isProductionEnv(env),
+		recording: env.APP_ENV === 'test',
+		route: (name) => namedRoute(routes, name),
+	};
+}
+
+/** The pages of an application: their renderer, responses and error pages. */
+function createViewServices(options: ViewServiceOptions): readonly ServiceDeclaration[] {
+	const { env, shared } = options;
+
+	const settings = pageRendererOptions(options);
+
+	const layoutData = createLayoutData(
+		{
+			csrf: csrfTokenOptionsFromEnvironment(env),
+			flash: flashSessionOptionsFromEnvironment(env),
+		},
+		{ appName: env.APP_NAME?.trim() || 'Strata', ...shared },
+	);
+
+	const documents =
+		(renderer: PageRenderer): PageDocument =>
+		(page, data, { request = currentRequestMeta().request, layout, form }) => {
+			const values = layoutData(request);
+
+			return renderer.render(page, data, {
+				csrfToken: String(values.csrfToken),
+				form,
+				layoutData: values,
+				layout,
+				// The layout may post to an account route on an error page too, such as sign out.
+				route: (name) => accountFormRoute(request, name),
+			});
+		};
+
+	return [
+		// Loading the pages warns about them, in the application's log.
+		service(PAGE_RENDERER_TOKEN, {
+			dependencies: [LOGGER_TOKEN],
+			create: (logger) => runWithLogger(logger, () => pageRenderer(settings)),
+		}),
+		service(PAGE_ASSETS_TOKEN, {
+			dependencies: [PAGE_RENDERER_TOKEN],
+			create: (renderer) => renderer.asset,
+		}),
+		service(CORE_VIEW_RENDERER_TOKEN, {
+			dependencies: [PAGE_RENDERER_TOKEN],
+			create: (renderer) => pageResponses(documents(renderer)),
+		}),
+		service(CORE_WEB_ERROR_VIEW_TOKEN, {
+			dependencies: [PAGE_RENDERER_TOKEN],
+			create: (renderer) => {
+				const document = documents(renderer);
+
+				return createWebErrorView({
+					async render({ status, title, message, errors = {}, request }) {
+						const specific = errorTemplateName(status);
+
+						const name = renderer.has(specific) ? specific : 'errors/error';
+
+						if (!renderer.has(name)) {
+							return renderKernelErrorChrome({ status, title, message, errors, request });
+						}
+
+						return document(
+							name,
+							{ status, title, message, errors },
+							{ request, layout: { title } },
+						);
+					},
+				});
+			},
+		}),
+	];
+}
+
+export {
+	createViewServices,
+	PAGE_ASSETS_TOKEN,
+	PAGE_RENDERER_TOKEN,
+	pageRendererOptions,
+	pageResponses,
+};

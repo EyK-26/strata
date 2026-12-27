@@ -1,4 +1,3 @@
-import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
 import {
 	createMailDriver,
 	type MailDriver,
@@ -6,9 +5,7 @@ import {
 	type MailSender,
 	resolveSmtpConfig,
 } from '#core/mail/mailer';
-import { assertStorageDriver, type Storage, type StorageDriver } from '#core/storage/storage';
-
-import type { AssemblyStep } from './assembly';
+import { assertStorageDriver, type StorageDriver } from '#core/storage/storage';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -58,18 +55,4 @@ export function resolveApplicationDrivers(
 	}
 
 	return Object.freeze({ mail: new Mailer(mail), storage });
-}
-
-/** Binds the documented capability tokens in every boot mode. */
-export function createApplicationDriverProvider(drivers: {
-	readonly mail: MailSender;
-	readonly storage: Storage;
-}): AssemblyStep {
-	return {
-		name: 'application.drivers',
-		register({ container }) {
-			container.set(MAIL_TOKEN, drivers.mail);
-			container.set(STORAGE_TOKEN, drivers.storage);
-		},
-	};
 }

@@ -3,49 +3,39 @@ import { afterAll, expect, test } from 'bun:test';
 import { ValidationError } from '#core/errors/http';
 import { createWebErrorMiddleware } from '#core/http/response';
 import { tooManyRequestsResponse } from '#core/http/throttleResponse';
-import * as view from '#core/view/index';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+import * as view from '#core/view/webErrorView';
 
-import * as providers from '../../src/bootstrap/viewProvider';
 import { fakePageRenderer } from '../helpers/fakePageRenderer';
-import { inMemoryDependencies, startProviderContext } from '../helpers/providerContext';
+import { startViews } from '../helpers/startViews';
 
 /** A JavaScript route handler that resolves null, which the route map type rejects. */
 const resolvesNull = (async () => null) as never;
 
-const applications: Awaited<ReturnType<typeof startProviderContext>>[] = [];
+const applications: Awaited<ReturnType<typeof startViews>>['application'][] = [];
 
 afterAll(async () => {
-	await Promise.all(applications.map((app) => app.dispose()));
+	await Promise.all(applications.map((application) => application.stop()));
 });
 
 async function owner(name: string) {
-	const data = { extra: { app: name } };
+	const env = { APP_ENV: 'test', APP_NAME: name };
 
-	const options = {
-		enabled: true,
-		env: { APP_ENV: 'test', APP_NAME: name },
-		createRenderer: fakePageRenderer(
+	const started = startViews({
+		env,
+		pages: fakePageRenderer(
 			(page, props, { layoutData }) =>
-				`<main>${name}:${layoutData?.app}:<h1>${name}:${page.split('/').at(-1)}:${(props as { message: string }).message}</h1></main>`,
+				`<main>${name}:${layoutData?.appName}:<h1>${name}:${page.split('/').at(-1)}:${(props as { message: string }).message}</h1></main>`,
 		),
-		data,
-	};
-
-	const provider = providers.createViewProvider(options);
-
-	// Neither caller mutation nor later environment changes can retarget this owner.
-	options.createRenderer = fakePageRenderer(() => 'retargeted');
-	options.enabled = false;
-	data.extra.app = 'mutated';
-	const app = await startProviderContext([inMemoryDependencies(), provider], {
-		connection: 'main',
-		definition: { services: [], providers: [] },
 	});
 
-	applications.push(app);
+	// Later caller mutation cannot retarget this owner.
+	env.APP_NAME = 'mutated';
+	const { application, container } = await started;
 
-	return app.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN);
+	applications.push(application);
+
+	return container.resolve(CORE_WEB_ERROR_VIEW_TOKEN);
 }
 
 test('custom error pages, chrome, and owner data remain isolated across interleaved requests', async () => {

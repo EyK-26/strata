@@ -1,11 +1,12 @@
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { currentTenant, type TenantContext } from '../tenant/tenantContext';
 
 import type { CacheScopeResolver } from './scopedCacheStore';
 
 type ExplicitScope = { readonly scope: string | null };
 
-const explicitCacheScope = createAsyncContextStore<ExplicitScope>('@getstrata/cacheScope');
+const explicitCacheScope = new AsyncLocalStorage<ExplicitScope>();
 
 const TENANT_SCOPE = /^tenant:[1-9]\d*$/;
 

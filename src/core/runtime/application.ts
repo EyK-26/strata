@@ -134,10 +134,6 @@ class OwnedApplication implements Application {
 
 		const transportKeyed = definition.transports.map(keyed);
 
-		const providerKeys = new Map(
-			[...providerKeyed, ...transportKeyed].map(({ provider, key }) => [provider.name, key]),
-		);
-
 		const managedKeys = definition.services.resourceGroups.map((group) => group.key);
 
 		const providerKeysOnly = providerKeyed.map(({ key }) => key);
@@ -150,16 +146,7 @@ class OwnedApplication implements Application {
 			group: Object.freeze({
 				key,
 				name: provider.name,
-				requires: Object.freeze([
-					...managedKeys,
-					...(transport ? providerKeysOnly : []),
-					// normalize() rejects unknown dependency names, so every lookup succeeds.
-					...(provider.requires ?? []).flatMap((name) => {
-						const required = providerKeys.get(name);
-
-						return required === undefined ? [] : [required];
-					}),
-				]),
+				requires: Object.freeze([...managedKeys, ...(transport ? providerKeysOnly : [])]),
 			}),
 		});
 
@@ -811,6 +798,7 @@ class OwnedApplication implements Application {
 					applicationId: this.id,
 					config: this.definition.config,
 					signal: this.cancellation.signal,
+					services: this.services,
 					resolve: <T>(token: ServiceToken<T>): T => {
 						if (!active) {
 							throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
@@ -860,7 +848,7 @@ class OwnedApplication implements Application {
 				this.boot = 'failed';
 			}
 
-			this.beginStop('startup-failed', this.definition.startupCleanupTimeoutMs);
+			this.beginStop('startup-failed', this.definition.shutdownTimeoutMs);
 		} finally {
 			this.startupRunning = false;
 			this.publish();
@@ -1038,8 +1026,6 @@ function createApplication(definition: RuntimeDefinition): Application {
 
 export { aliasService, resourceService, service, valueService } from '../contracts/services';
 export type * from '../contracts/application';
-export type * from '../contracts/provider';
-export { defineProvider } from '../contracts/provider';
 export type * from '../contracts/services';
 export { ApplicationStateError, CORE_EXECUTION_CONTEXT_TOKEN, createApplication };
 /** Validated, detached copy of an execution envelope; read a caller's envelope once through it. */

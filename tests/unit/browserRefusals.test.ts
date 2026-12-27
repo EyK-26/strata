@@ -10,9 +10,9 @@ import { ForbiddenError } from '#core/errors/http';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { rule, validateObject } from '#core/validation/rules';
-import { ViewRenderer } from '#core/view/index';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
+import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
@@ -71,7 +71,7 @@ function application() {
 	});
 	container.set(
 		CORE_VIEW_RENDERER_TOKEN,
-		new ViewRenderer({ render: async () => '<p>unused</p>' }),
+		pageResponses(async () => '<p>unused</p>'),
 	);
 
 	return buildModuleRoutes(dependencies, {

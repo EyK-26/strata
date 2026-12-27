@@ -7,6 +7,7 @@ import { RedisClient } from 'bun';
 
 import type { Application } from '#core/contracts/application';
 import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
+import { valueService } from '#core/contracts/services';
 /**
  * A composeDefinition application gives its jobs and durable listeners its own container: discovered
  * job classes and manifest factories are constructed with it, and `context.services` resolves
@@ -53,7 +54,7 @@ afterEach(async () => {
 /** An application service its providers bind: what jobs and listeners deliver through. */
 const MAILER = createServiceToken<{ readonly sent: string[] }>('fixture.application-mailer');
 
-function definition(root: string, database: IsolatedPostgres, sent: string[]) {
+function definition(root: string, database: IsolatedPostgres) {
 	/** Discovered as a class: each attempt constructs it with the application's services. */
 	class WelcomeJob extends Job<{ to: string }> {
 		static override readonly jobName = 'fixture.welcome';
@@ -105,14 +106,6 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 		},
 		tenancy: 'none',
 		frontend: 'api',
-		createContextProviders: () => [
-			{
-				name: 'fixture.mailer',
-				register({ container }) {
-					container.set(MAILER, { sent });
-				},
-			},
-		],
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('fixture.job-services.auth'),
 			create: () => ({
@@ -159,11 +152,13 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 	);
 	const sent: string[] = [];
 
-	const { app, WelcomeJob, DigestJob } = definition(root, database, sent);
+	const { app, WelcomeJob, DigestJob } = definition(root, database);
 
 	const options = {
 		mode,
 		migrate: false,
+		// The mailer the jobs and listeners read, declared for this boot.
+		services: [valueService(MAILER, { sent })],
 		environment: {
 			APP_ENV: 'development',
 			APP_URL: 'http://localhost:3000',

@@ -1,12 +1,13 @@
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type {
 	ApplicationConfig,
-	ApplicationConfigValue,
 	ExecutionActor,
 	ExecutionContext,
 	ExecutionEnvelope,
 	TenantRef,
 } from '../contracts/application';
+
+import { isConfigRecord } from './declarations';
 
 type EnvelopeHead = ExecutionEnvelope extends infer Envelope
 	? Envelope extends ExecutionEnvelope
@@ -94,11 +95,6 @@ function readDrainOnStop(options: unknown): boolean {
 	}
 
 	return drainOnStop === true;
-}
-
-/** The only non-array object member of the plain-data union is the config record itself. */
-function isConfigRecord(value: ApplicationConfigValue): value is ApplicationConfig {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function invalidMetadata(): never {

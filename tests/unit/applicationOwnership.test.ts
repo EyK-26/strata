@@ -1,6 +1,8 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type Application,
 	createApplication,
@@ -23,8 +25,13 @@ test('one owner runs phases in dependency order and releases resources LIFO exac
 	const app = createApplication({
 		providers: [
 			{
+				name: 'backing',
+				async setup(scope) {
+					await scope.acquire(resource('A', events));
+				},
+			},
+			{
 				name: 'dependent',
-				requires: ['backing'],
 				async setup(scope) {
 					const firstOpen = deferred<OpenOutcome<string>>();
 
@@ -56,12 +63,6 @@ test('one owner runs phases in dependency order and releases resources LIFO exac
 					firstOpen.resolve({ ok: true, value: 'B1' });
 					await first;
 					events.push('B1.acquired');
-				},
-			},
-			{
-				name: 'backing',
-				async setup(scope) {
-					await scope.acquire(resource('A', events));
 				},
 			},
 		],
@@ -145,7 +146,6 @@ for (const boundary of ['before-first', 'after-first', 'after-second', 'transpor
 				},
 				{
 					name: 'B',
-					requires: ['A'],
 					async setup(scope) {
 						await scope.acquire(resource('B', events));
 
@@ -244,34 +244,36 @@ test('unconfirmed dependent close retains its backing provider while unrelated c
 
 	const failure = new Error('dependent close unconfirmed');
 
+	const backing = createServiceToken<string>('B');
+
+	const held =
+		(name: string, extra: Parameters<typeof resource>[2] = {}) =>
+		() =>
+			resource(name, events, extra);
+
 	const app = createApplication({
-		providers: [
-			{
-				name: 'C',
-				async setup(scope) {
-					await scope.acquire(resource('C', events));
-				},
-			},
-			{
-				name: 'B',
-				async setup(scope) {
-					await scope.acquire(resource('B', events));
-				},
-			},
-			{
-				name: 'A',
-				requires: ['B'],
-				async setup(scope) {
-					await scope.acquire(
-						resource('A', events, {
-							close() {
-								events.push('A.close');
-								throw failure;
-							},
-						}),
-					);
-				},
-			},
+		providers: [],
+		services: [
+			resourceService(createServiceToken<string>('C'), {
+				lifetime: 'application',
+				dependencies: [],
+				create: held('C'),
+			}),
+			resourceService(backing, {
+				lifetime: 'application',
+				dependencies: [],
+				create: held('B'),
+			}),
+			resourceService(createServiceToken<string>('A'), {
+				lifetime: 'application',
+				dependencies: [backing],
+				create: held('A', {
+					close() {
+						events.push('A.close');
+						throw failure;
+					},
+				}),
+			}),
 		],
 	});
 

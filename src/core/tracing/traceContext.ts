@@ -1,4 +1,4 @@
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 type TraceContext = {
 	traceId: string;
@@ -7,9 +7,7 @@ type TraceContext = {
 	traceFlags?: number;
 };
 
-const traceContextStorage = createAsyncContextStore<TraceContext | undefined>(
-	'@getstrata/traceContext',
-);
+const traceContextStorage = new AsyncLocalStorage<TraceContext | undefined>();
 
 function runWithTraceContext<T>(
 	context: TraceContext,

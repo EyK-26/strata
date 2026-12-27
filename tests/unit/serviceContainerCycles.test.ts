@@ -1,36 +1,17 @@
-import { describe, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
-import { isServiceDeclaration, resourceService, valueService } from '#core/contracts/services';
+import {
+	isServiceDeclaration,
+	resourceService,
+	service,
+	valueService,
+} from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileServiceGraph } from '../../src/core/runtime/serviceGraph';
 
-test('concurrent initialization of one token shares its factory and published value', async () => {
-	const token = createServiceToken<object>('shared initialization');
-
-	const container = new ServiceContainer();
-
-	const signal = new AbortController().signal;
-
-	const value = {};
-
-	const initial = container.initialize(token, () => value, signal);
-
-	const duplicate = container.initialize(
-		token,
-		() => {
-			throw new Error('The pending factory already owns initialization');
-		},
-		signal,
-	);
-
-	expect(duplicate).toBe(initial);
-	expect(await duplicate).toBe(value);
-	expect(container.resolve(token)).toBe(value);
-});
-
-test('aborted initialization never publishes a service at any admission checkpoint', async () => {
+test('a cancelled start publishes no service at any admission checkpoint', async () => {
 	const reason = new Error('Initialization cancelled');
 
 	for (const phase of ['before-factory', 'after-factory', 'during-reflection'] as const) {
@@ -42,36 +23,112 @@ test('aborted initialization never publishes a service at any admission checkpoi
 
 		let calls = 0;
 
+		const graph = compileServiceGraph([
+			service(token, {
+				lifetime: 'application',
+				create: () => {
+					calls++;
+
+					if (phase === 'after-factory') {
+						cancellation.abort(reason);
+					}
+
+					return new Proxy(
+						{},
+						{
+							getOwnPropertyDescriptor(target, property) {
+								cancellation.abort(reason);
+
+								return Reflect.getOwnPropertyDescriptor(target, property);
+							},
+						},
+					);
+				},
+			}),
+		]);
+
 		if (phase === 'before-factory') {
 			cancellation.abort(reason);
 		}
 
-		const outcome = container.initialize(
-			token,
-			() => {
-				calls++;
-
-				if (phase === 'after-factory') {
-					cancellation.abort(reason);
-				}
-
-				return new Proxy(
-					{},
-					{
-						getOwnPropertyDescriptor(target, property) {
-							cancellation.abort(reason);
-
-							return Reflect.getOwnPropertyDescriptor(target, property);
-						},
-					},
-				);
-			},
-			cancellation.signal,
-		);
-
-		await expect(outcome).rejects.toBe(reason);
+		await expect(
+			graph.start(container, cancellation.signal, {
+				acquire: () => {
+					throw new Error('No resource is declared.');
+				},
+			}),
+		).rejects.toBe(reason);
 		expect(container.has(token)).toBe(false);
 		expect(calls).toBe(phase === 'before-factory' ? 0 : 1);
+	}
+});
+
+test('a factory that is running is awaited before a cancelled or expired start rejects', async () => {
+	for (const lifetime of ['application', 'execution'] as const) {
+		const token = createServiceToken<object>(`slow ${lifetime}`);
+
+		const cancellation = new AbortController();
+
+		const release = Promise.withResolvers<object>();
+
+		const entered = Promise.withResolvers<void>();
+
+		let expired = false;
+
+		const graph = compileServiceGraph([
+			service(token, {
+				lifetime,
+				create: () => {
+					// Both admission checks refuse from here on.
+					if (lifetime === 'application') {
+						cancellation.abort(new Error('cancelled'));
+					} else {
+						expired = true;
+					}
+
+					entered.resolve();
+
+					return release.promise;
+				},
+			}),
+		]);
+
+		const container = new ServiceContainer();
+
+		const acquisition = {
+			acquire: () => {
+				throw new Error('No resource is declared.');
+			},
+		};
+
+		let settled = false;
+
+		const started = (
+			lifetime === 'application'
+				? graph.start(container, cancellation.signal, acquisition)
+				: graph.startExecution(
+						container,
+						cancellation.signal,
+						() => {
+							if (expired) {
+								throw new Error('deadline passed');
+							}
+						},
+						acquisition,
+					)
+		).finally(() => {
+			settled = true;
+		});
+
+		await entered.promise;
+		await Bun.sleep(0);
+		// The caller closes what the factory uses only after this settles.
+		expect(settled).toBe(false);
+		const failure = new Error('factory failed after the cancellation');
+
+		release.reject(failure);
+		await expect(started).rejects.toBe(failure);
+		expect(container.has(token)).toBe(false);
 	}
 });
 
@@ -160,102 +217,6 @@ test('service declaration detection rejects scalars and accepts the original dec
 	expect(isServiceDeclaration(valueService(token, 1))).toBe(true);
 });
 
-describe('synchronous service factory dependency paths', () => {
-	test.each(['singleton', 'bind'] as const)('reports self resolution for %s', (registration) => {
-		const container = new ServiceContainer();
-
-		container[registration](Self, (services) => services.resolve(Self));
-		expect(() => container.resolve(Self)).toThrow('Circular service dependency: self -> self.');
-	});
-
-	test('reports mixed singleton/transient cycles with the requesting path', () => {
-		const container = new ServiceContainer();
-
-		container.singleton(Root, (services) => services.get(First));
-		container.bind(First, (services) => services.make(Second));
-		container.singleton(Second, (services) => services.get(First));
-		expect(() => container.get(Root)).toThrow(
-			'Circular service dependency: root -> first -> second -> first.',
-		);
-		container.set(Second, 'repaired');
-		expect(container.get(Root)).toBe('repaired');
-	});
-
-	test('clears factory resolution state on failure without caching failures', () => {
-		const container = new ServiceContainer();
-
-		const failure = new Error('Dependency temporarily unavailable');
-
-		let attempts = 0;
-
-		container.singleton(Retry, () => {
-			if (++attempts === 1) {
-				throw failure;
-			}
-
-			return { ready: true };
-		});
-		expect(() => container.get(Retry)).toThrow(failure);
-		const value = container.get(Retry);
-
-		expect(container.get(Retry)).toBe(value);
-		expect(attempts).toBe(2);
-	});
-
-	test('preserves acyclic singleton identity and transient factory behavior', () => {
-		const container = new ServiceContainer();
-
-		let attempts = 0;
-
-		container.singleton(Shared, () => ({ shared: true }));
-		container.bind(Transient, (services) => ({
-			sequence: ++attempts,
-			shared: services.get(Shared),
-		}));
-		const first = container.get<{ sequence: number; shared: object }>(Transient);
-
-		const second = container.get<typeof first>(Transient);
-
-		expect(first).not.toBe(second);
-		expect([first.sequence, second.sequence]).toEqual([1, 2]);
-		expect(first.shared).toBe(second.shared);
-	});
-
-	test('resolution paths belong to each container and retain undefined singleton values', () => {
-		const first = new ServiceContainer();
-
-		const second = new ServiceContainer();
-
-		let attempts = 0;
-
-		second.singleton(SharedKey, () => {
-			attempts++;
-
-			return undefined;
-		});
-		first.singleton(SharedKey, () => second.get(SharedKey));
-		expect(first.get(SharedKey)).toBeUndefined();
-		expect(first.get(SharedKey)).toBeUndefined();
-		expect(attempts).toBe(1);
-	});
-});
-
-const Self = createServiceToken<string>('self');
-
-const Root = createServiceToken<string>('root');
-
-const First = createServiceToken<string>('first');
-
-const Second = createServiceToken<string>('second');
-
-const Retry = createServiceToken<{ ready: boolean }>('retry');
-
-const Shared = createServiceToken<{ shared: boolean }>('shared');
-
-const Transient = createServiceToken<{ sequence: number; shared: object }>('transient');
-
-const SharedKey = createServiceToken<undefined>('shared-key');
-
 test('untyped string service keys reject before changing existing registrations', () => {
 	const container = new ServiceContainer();
 
@@ -264,16 +225,8 @@ test('untyped string service keys reject before changing existing registrations'
 	container.set(token, 7);
 	for (const operation of [
 		() => container.set('name' as never, 1),
-		() => container.singleton('name' as never, () => 1),
-		() => container.bind('name' as never, () => 1),
-		() => container.instance('name' as never, 1),
-		() => container.initialize('name' as never, () => 1, new AbortController().signal),
-		() => container.get('name' as never),
 		() => container.resolve('name' as never),
-		() => container.make('name' as never),
 		() => container.has('name' as never),
-		() => container.alias(token, 'name' as never),
-		() => container.alias<number>('name' as never, token),
 	]) {
 		expect(operation).toThrow('Expected an opaque service token.');
 		expect(container.resolve(token)).toBe(7);
@@ -308,7 +261,7 @@ test('service graph errors name the services and tokens involved', () => {
 		],
 		[
 			() => compileServiceGraph([valueService(reports, {}), valueService(reports, {})]),
-			'SERVICE_GRAPH_DUPLICATE_TOKEN: reports.service is registered twice',
+			'SERVICE_GRAPH_DUPLICATE_TOKEN: reports.service is registered twice. The framework or another provider already declares it',
 		],
 		[
 			() => compileServiceGraph([], [valueService(reports, {})]),

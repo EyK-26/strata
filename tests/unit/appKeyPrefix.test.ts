@@ -81,11 +81,6 @@ describe('appKeyPrefix', () => {
 			local,
 		);
 
-		// Every bundled copy of the module reads one process-wide store, so a token hashed
-		// through one package entry verifies through another.
-		const store: unknown = Reflect.get(globalThis, Symbol.for('strata.developmentSecrets'));
-
-		expect(store instanceof Map && store.get(JSON.stringify(['strata', 'jwt-secret']))).toBe(local);
 		expect(
 			requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {
 				APP_ENV: 'local',
