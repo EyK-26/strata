@@ -1,8 +1,8 @@
 import { DEFAULT_QUEUE_VISIBILITY_MS } from '#core/queue/queueConfig';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 /** Single-key steps of the Streams worker, for tests that hold a reservation themselves. */
 import {
 	pollStreamPriorities,
-	streamQueueKey,
 	type StreamReservation,
 	streamRetryKey,
 } from '#core/queue/redisStreamsProtocol';

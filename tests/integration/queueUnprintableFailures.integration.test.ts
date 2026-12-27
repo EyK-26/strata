@@ -7,12 +7,10 @@ import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createRedisQueueQuarantine } from '#core/queue/queueQuarantine';
 import type { QueueServices } from '#core/queue/queueServices';
-import {
-	RedisStreamsQueue,
-	RedisStreamsWorker,
-	STREAM_GROUP,
-	streamQueueKey,
-} from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
+import { STREAM_GROUP, streamRetryKey } from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 import { ResilientQueue } from '#core/queue/resilientQueue';
 
 import { withOutboxes } from '../helpers/outboxApplication';
@@ -160,19 +158,24 @@ describe.skipIf(!redisUrl)('the Streams delivery limit', () => {
 
 			let calls = 0;
 
-			// A retry delay Redis refuses: the handler fails, and its retry can never be scheduled.
+			const keys = queueKeys('unsettled');
+
+			const retries = streamRetryKey(keys[1]);
+
+			const client = new RedisClient(redisUrl);
+
+			// The handler fails, and Redis cannot store its retry under a key of another type.
 			const job = new (class extends Job {
 				override readonly maxAttempts = 3;
-				override readonly backoffMs = -1;
 				async handle() {
 					calls++;
+					await client.set(retries, 'occupied');
 					throw new Error('retryable failure');
 				}
 			})();
 
 			registry.register('unsettled.job', () => job);
 			registry.track('unsettled.job', job);
-			const keys = queueKeys('unsettled');
 
 			const queue = new RedisStreamsQueue(redisUrl, registry, keys);
 
@@ -180,8 +183,6 @@ describe.skipIf(!redisUrl)('the Streams delivery limit', () => {
 				redisUrl,
 				keys,
 			});
-
-			const client = new RedisClient(redisUrl);
 
 			const stream = streamQueueKey(keys[1]);
 
@@ -216,6 +217,8 @@ describe.skipIf(!redisUrl)('the Streams delivery limit', () => {
 						expect(await worker.processNext()).toBe(true);
 					} finally {
 						worker.close();
+						// The next poll reads the retries before it takes the entry again.
+						await client.del(retries);
 					}
 
 					expect(await quarantine.list()).toHaveLength(delivery < 5 ? 0 : 1);

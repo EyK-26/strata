@@ -1,14 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
 import { setLanguages, withLanguage } from '#core/language/language';
-import { Mailer } from '#core/mail/mailer';
 import {
 	markdownToHtml,
 	renderMarkdownMail,
 	stripMarkdown,
 	wrapMarkdownMailLayout,
 } from '#core/mail/markdownMail';
-import { buildMarkdownMailMessage, sendMarkdownMail } from '#core/mail/markdownMailable';
+import { buildMarkdownMailMessage } from '#core/mail/markdownMailable';
 
 describe('markdown mail', () => {
 	test('markdownToHtml converts headings and links', () => {
@@ -145,28 +144,5 @@ describe('markdown mail', () => {
 		expect(message.subject).toBe('Welcome');
 		expect(message.body).toContain('Hello there');
 		expect(message.html).toContain('<strong>there</strong>');
-	});
-
-	test('sendMarkdownMail delegates to mailer', async () => {
-		const sent: Array<{ body: string; html?: string }> = [];
-
-		const mailer = new Mailer(
-			new (class {
-				send(message: { body: string; html?: string }) {
-					sent.push(message);
-
-					return Promise.resolve();
-				}
-			})(),
-		);
-
-		await sendMarkdownMail(mailer, {
-			to: 'user@example.test',
-			subject: 'Ping',
-			markdown: 'Ping body',
-		});
-
-		expect(sent).toHaveLength(1);
-		expect(sent[0]?.html).toContain('Ping body');
 	});
 });

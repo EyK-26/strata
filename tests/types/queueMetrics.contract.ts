@@ -21,8 +21,7 @@ export async function queueMetricsContract(): Promise<void> {
 
 	// @ts-expect-error Redis URL is mandatory for an opt-in collector.
 	createMetricsRoutes({ queue: { timeoutMs: 1000 } });
-	const lateness: number | null | undefined =
-		snapshot.priorities[0]?.retryActionableLatenessSeconds;
+	const lateness: number | undefined = snapshot.priorities[0]?.retryActionableLatenessSeconds;
 
 	void lateness;
 	void ready;

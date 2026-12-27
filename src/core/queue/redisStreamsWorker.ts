@@ -1,13 +1,13 @@
 import { RedisClient } from 'bun';
 
-import { databaseUnavailable } from '../database/errors';
 import { appLogger } from '../logging/logger';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 import { runWithTraceparent } from '../tracing/traceContext';
 
+import { parseQueueJobEnvelope, type QueueJobEnvelope } from './jobEnvelope';
 import type { JobRegistry } from './jobRegistry';
-import { admitQueueMessage, runQueueJob } from './jobRunner';
+import { attemptFields, recordQueueFailure, runQueueAttempt } from './jobRunner';
 import {
 	DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	DEFAULT_QUEUE_RETRY_POLICY,
@@ -17,24 +17,22 @@ import {
 	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 } from './queueConfig';
-import type { QueueQuarantineReason } from './queueQuarantine';
+import type { QueueQuarantineReason, QueueReservationAction } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 import { redisConnectionClosed } from './redisCodes';
-import { defaultQueueKeys } from './redisQueueKeys';
+import { defaultQueueKeys, streamDeliveryKey } from './redisQueueKeys';
 import {
 	ensureStreamGroup,
 	pollStreamPriorities,
-	readStreamCancellation,
-	readStreamTime,
 	scheduleStreamRetry,
-	streamControlKey,
-	streamQueueKey,
 	updateStreamReservation,
-	watchStreamDeadline,
 } from './redisStreamsProtocol';
 import type { CountedStreamReservation } from './redisStreamsProtocol';
 
 const FAILURE_STORAGE_DELIVERY_LIMIT = 5;
+
+/** How many visibility windows a job without a time limit runs before the log names it. */
+const LONG_RUNNING_VISIBILITY_WINDOWS = 10;
 
 const CONNECTION_WARNING_INTERVAL_MS = 30_000;
 
@@ -54,7 +52,31 @@ function isGroupMissing(error: unknown): boolean {
 	return error instanceof Error && error.message.includes('NOGROUP');
 }
 
-type StreamWorkerServices = Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> &
+/**
+ * What is to happen to a message once its attempt is over. `finished` deletes it. `pending`
+ * leaves it alone: it is delivered again, or its next attempt has already replaced it.
+ * `unstored` delivers it again too, but only up to the delivery limit, because the job's code may
+ * have run and what came of it could not be stored.
+ */
+type Settlement =
+	'finished' | 'pending' | 'unstored' | { readonly quarantine: QueueQuarantineReason };
+
+/** A reservation whose lease a heartbeat keeps. */
+interface HeldLease {
+	readonly key: string;
+	readonly reservation: CountedStreamReservation;
+	/** Aborts when the lease is lost, the worker closes or a sibling's failure ends the run. */
+	readonly signal: AbortSignal;
+	/**
+	 * Throws unless the lease is still held. A paused event loop can outlive a lease even with a
+	 * successful renewal reply in flight, so this waits for that reply and asks Redis once more.
+	 */
+	confirm(): Promise<void>;
+	/** Ends the heartbeat; `signal` then tells whether the lease was held to the end. */
+	release(): Promise<void>;
+}
+
+type StreamWorkerServices = Pick<QueueServices, 'recordFailure' | 'runAttempt'> &
 	Partial<Pick<QueueServices, 'assertStorageReady'>>;
 
 /**
@@ -104,7 +126,7 @@ class RedisStreamsWorker {
 	private readonly active = new Set<AbortController>();
 	constructor(
 		private readonly redisUrl: string,
-		private readonly failedJobs: StreamWorkerServices,
+		private readonly services: StreamWorkerServices,
 		private readonly registry: JobRegistry,
 		private readonly timeoutSeconds = 5,
 		private readonly queueKeys: readonly string[] = defaultQueueKeys(),
@@ -181,7 +203,7 @@ class RedisStreamsWorker {
 		}
 
 		if (!this.storageReady) {
-			await this.failedJobs.assertStorageReady?.();
+			await this.services.assertStorageReady?.();
 			this.storageReady = true;
 		}
 
@@ -200,7 +222,7 @@ class RedisStreamsWorker {
 		try {
 			const next = await this.reserveNext(this.owner);
 
-			if (!next) {
+			if (!next || this.halted) {
 				return false;
 			}
 
@@ -211,10 +233,14 @@ class RedisStreamsWorker {
 			this.processing = false;
 		}
 	}
+	/** No further job may start: the worker stops, or something failed and the run is to recover. */
+	private get halted(): boolean {
+		return this.stopping || this.runFailed;
+	}
 	private async reserveNext(
 		owner: string,
 	): Promise<{ key: string; reservation: CountedStreamReservation } | null> {
-		if (this.stopping || this.runFailed) {
+		if (this.halted) {
 			return null;
 		}
 
@@ -222,7 +248,7 @@ class RedisStreamsWorker {
 		const deadline = performance.now() + this.timeoutSeconds * 1000;
 
 		do {
-			if (this.stopping || this.runFailed) {
+			if (this.halted) {
 				return null;
 			}
 
@@ -263,180 +289,67 @@ class RedisStreamsWorker {
 					throw new Error('Invalid Redis stream poll response');
 				}
 
-				return this.stopping || this.runFailed
-					? null
-					: { key, reservation: polled.hit.reservation };
+				return { key, reservation: polled.hit.reservation };
 			}
 
-			if (performance.now() >= deadline || this.stopping || this.runFailed) {
+			if (performance.now() >= deadline || this.halted) {
 				return null;
 			}
 
 			await Bun.sleep(Math.min(100, Math.max(1, deadline - performance.now())));
-		} while (!this.stopping && !this.runFailed);
+		} while (!this.halted);
 
 		return null;
 	}
+	/** Runs the job of one reservation and settles its message at most once. */
 	private async handle(key: string, reservation: CountedStreamReservation): Promise<void> {
-		const admission = admitQueueMessage(reservation.payload);
+		const envelope = parseQueueJobEnvelope(reservation.payload);
 
-		if ('quarantine' in admission) {
-			await updateStreamReservation(
-				this.client,
-				key,
-				reservation,
-				admission,
-				undefined,
-				this.visibilityMs,
+		if (!envelope) {
+			await this.settle(key, reservation, { quarantine: 'QUEUE_ENVELOPE_INVALID' });
+
+			return;
+		}
+
+		const lease = this.hold(key, reservation);
+
+		let settlement: Settlement;
+
+		try {
+			settlement = await runWithTraceparent(envelope.traceparent, () =>
+				this.attempt(lease, envelope),
 			);
-
-			return;
+		} finally {
+			await lease.release();
 		}
 
-		const { envelope } = admission;
-
-		if (envelope.cancellable || envelope.deadlineAtMs !== undefined) {
-			const verified = this.failedJobs.admit(envelope, {
-				jobId: envelope.jobId,
-				signal: new AbortController().signal,
-				deadlineAtMs: envelope.deadlineAtMs,
-				attempt: envelope.attempts + 1,
-			});
-
-			if ('quarantine' in verified) {
-				await updateStreamReservation(
-					this.client,
-					key,
-					reservation,
-					verified,
-					undefined,
-					this.visibilityMs,
-				);
-
-				return;
-			}
+		if (!lease.signal.aborted) {
+			await this.settle(key, reservation, settlement);
 		}
+	}
+	/** Renews the lease of a reservation until it is released. */
+	private hold(key: string, reservation: CountedStreamReservation): HeldLease {
+		const ownership = new AbortController();
 
-		let controlKey: string | undefined;
+		const { signal } = ownership;
 
-		if (envelope.cancellable) {
-			try {
-				controlKey = streamControlKey(key, envelope.jobId);
-			} catch {
-				await updateStreamReservation(
-					this.client,
-					key,
-					reservation,
-					{ quarantine: 'QUEUE_CONTROL_INVALID' },
-					undefined,
-					this.visibilityMs,
-				);
-
-				return;
-			}
-		}
-
-		// Named so failure logs can tell a cancellation from an expiry without the message.
-		const cancellationError = Object.assign(new Error('Streams job cancelled'), {
-			name: 'QueueJobCancelledError',
-		});
-
-		const deadlineError = Object.assign(new Error('Streams job deadline exceeded'), {
-			name: 'QueueJobDeadlineError',
-		});
-
-		let cancellationRequested =
-			controlKey !== undefined && (await readStreamCancellation(this.client, controlKey));
-
-		const remainingMs =
-			cancellationRequested || envelope.deadlineAtMs === undefined
-				? undefined
-				: envelope.deadlineAtMs - (await readStreamTime(this.client));
-
-		if (this.closed || this.runFailed) {
-			return;
-		}
-
-		const controller = new AbortController();
-
-		this.active.add(controller);
-		let acknowledge = false;
-
-		let quarantine: QueueQuarantineReason | undefined;
-
-		let released = false;
-
-		let ownershipLost = false;
-
-		let deadlineExpired = remainingMs !== undefined && remainingMs <= 0;
-
-		let failureRecorded = false;
-
-		let failureStorageUnavailable = false;
-
-		// The job's code ran, but neither its failure nor its retry could be stored.
-		let outcomeUnsettled = false;
-
-		let controlledFailure: { error: unknown } | undefined;
-
-		const loseOwnership = (error: unknown) => {
-			ownershipLost = true;
-			// A holder that gave the lease up never renews it again.
-			void heartbeat.stop();
-			controller.abort(error);
-		};
-
-		const stopDeadlineWatch =
-			deadlineExpired || remainingMs === undefined || envelope.deadlineAtMs === undefined
-				? undefined
-				: watchStreamDeadline(
-						this.client,
-						envelope.deadlineAtMs,
-						remainingMs,
-						() => {
-							deadlineExpired = true;
-							controller.abort(deadlineError);
-						},
-						loseOwnership,
-					);
-
+		this.active.add(ownership);
 		const heartbeat = runLeaseHeartbeat({
 			leaseMs: this.visibilityMs,
-			renew: async (purpose) => {
-				if (
-					!(await updateStreamReservation(
-						this.client,
-						key,
-						reservation,
-						'renew',
-						controlKey,
-						this.visibilityMs,
-					))
-				) {
-					return false;
-				}
-
-				if (
-					purpose === 'heartbeat' &&
-					controlKey &&
-					(await readStreamCancellation(this.client, controlKey))
-				) {
-					cancellationRequested = true;
-					controller.abort(cancellationError);
-				}
-
-				return true;
-			},
+			renew: () => this.update(key, reservation, 'renew'),
 			onLost: (loss) => {
+				// A holder that gave the lease up never renews it again.
+				void heartbeat.stop();
+
 				if (loss.reason !== 'failed') {
-					loseOwnership(
+					ownership.abort(
 						new Error(loss.reason === 'lost' ? 'Queue lease lost' : 'Queue lease expired'),
 					);
 
 					return;
 				}
 
-				loseOwnership(loss.error);
+				ownership.abort(loss.error);
 
 				if (isRedisConnectionClosed(loss.error)) {
 					this.reportConnectionLoss();
@@ -446,248 +359,174 @@ class RedisStreamsWorker {
 			},
 		});
 
-		const jobId = envelope.jobId;
-
-		// A paused event loop can outlive a lease even with a successful heartbeat
-		// reply in flight. Serialize behind that reply and fence again in Redis.
-		const fenceFailure = async () => {
-			if (!ownershipLost && !this.closed && !this.runFailed) {
-				if (!(await heartbeat.confirm())) {
-					return false;
-				}
-			}
-
-			return heartbeat.check() && !ownershipLost && !this.closed && !this.runFailed;
-		};
-
-		// Reclaims keep the same physical entry. A replay gets a new entry even
-		// when the logical ID, payload and attempt count are identical.
-		const recordFailure = async (input: Parameters<QueueServices['recordFailure']>[0]) => {
-			try {
-				return await this.failedJobs.recordFailure({
-					...input,
-					deliveryKey: new Bun.CryptoHasher('sha256')
-						.update(JSON.stringify([streamQueueKey(key), reservation.id, jobId]))
-						.digest('hex'),
-				});
-			} catch (error) {
-				failureStorageUnavailable = true;
-				appLogger.warn('Queue failure storage unavailable', {
-					jobName: envelope.name,
-					jobId,
-					attempt: envelope.attempts + 1,
-					...failureDiagnostics(error),
-				});
-				throw error;
-			}
-		};
-
-		// Set once the job's own code runs. Every later outcome then counts towards the delivery
-		// limit when it cannot be stored, so the handler never runs again without bound.
-		let attemptStarted = false;
-
-		const attempts = {
-			runAttempt: (...[job, context, work]: Parameters<QueueServices['runAttempt']>) =>
-				this.failedJobs.runAttempt(job, context, (scoped, execution) => {
-					attemptStarted = true;
-
-					return work(scoped, execution);
-				}),
-			recordFailure: async (input: Parameters<QueueServices['recordFailure']>[0]) => {
-				await fenceFailure();
+		return {
+			key,
+			reservation,
+			signal,
+			async confirm() {
+				signal.throwIfAborted();
+				await heartbeat.confirm();
 				heartbeat.check();
-				controller.signal.throwIfAborted();
-
-				return recordFailure(input);
+				signal.throwIfAborted();
+			},
+			release: async () => {
+				await heartbeat.stop();
+				heartbeat.check();
+				this.active.delete(ownership);
 			},
 		};
+	}
+	/** Runs one attempt and stores what it leaves behind: the next attempt or the failed job. */
+	private async attempt(lease: HeldLease, envelope: QueueJobEnvelope): Promise<Settlement> {
+		const { key, reservation, signal } = lease;
+
+		let unsettled: Settlement = 'pending';
 
 		try {
-			if (!cancellationRequested && !deadlineExpired) {
-				try {
-					await runWithTraceparent(envelope.traceparent, () =>
-						runQueueJob(envelope, attempts, this.registry, {
-							retryPolicy: this.retryPolicy,
-							recordFactoryFailure: true,
-							onAdmissionRejected: (reason) => {
-								quarantine = reason;
-							},
-							context: {
-								jobId,
-								signal: controller.signal,
-								deadlineAtMs: envelope.deadlineAtMs,
-							},
-							deferRetry: async (next, delayMs) => {
-								controller.signal.throwIfAborted();
-								await scheduleStreamRetry(
-									this.client,
-									key,
-									reservation,
-									next,
-									delayMs,
-									this.visibilityMs,
-								);
-								released = true;
-								void heartbeat.stop();
-							},
-							onFailureRecorded: () => {
-								acknowledge = true;
-								failureRecorded = true;
-							},
+			const outcome = await runQueueAttempt(envelope, this.services, this.registry, {
+				retryPolicy: this.retryPolicy,
+				signal,
+				longRunningMs: this.visibilityMs * LONG_RUNNING_VISIBILITY_WINDOWS,
+			});
+
+			// The attempt was made. Were the message delivered without bound, so would the job run.
+			unsettled = 'unstored';
+
+			switch (outcome.kind) {
+				case 'completed':
+					return 'finished';
+				case 'refused':
+					return { quarantine: outcome.quarantine };
+				case 'retry':
+					await scheduleStreamRetry(
+						this.client,
+						key,
+						reservation,
+						outcome.envelope,
+						outcome.delayMs,
+						this.visibilityMs,
+					);
+
+					return 'pending';
+				case 'failed':
+					await lease.confirm();
+					await recordQueueFailure(outcome.failure, (failure) =>
+						this.services.recordFailure({
+							...failure,
+							deliveryKey: streamDeliveryKey(key, reservation.id, envelope.jobId),
 						}),
 					);
-					acknowledge = true;
-				} catch (error) {
-					if (
-						!quarantine &&
-						!failureRecorded &&
-						!failureStorageUnavailable &&
-						!controller.signal.aborted
-					) {
-						appLogger.error('Queue reservation could not settle', {
-							jobName: envelope.name,
-							jobId,
-							attempt: envelope.attempts + 1,
-							...failureDiagnostics(error),
-						});
-						outcomeUnsettled = attemptStarted;
-					}
-				}
+
+					return 'finished';
+			}
+		} catch (error) {
+			if (!signal.aborted) {
+				appLogger.error('Queue reservation could not settle', {
+					...attemptFields(envelope),
+					...failureDiagnostics(error),
+				});
 			}
 
-			// A terminal SQL write may take longer than a visibility window. Keep
-			// renewing until it settles, including for jobs cancelled before execution.
-			if (!quarantine && !ownershipLost && !released && !this.closed && !this.runFailed) {
-				const cancelled =
-					cancellationRequested ||
-					(controlKey && (await readStreamCancellation(this.client, controlKey)));
-
-				const expired =
-					deadlineExpired ||
-					(!cancelled &&
-						envelope.deadlineAtMs !== undefined &&
-						envelope.deadlineAtMs <= (await readStreamTime(this.client)));
-
-				if (
-					(cancelled || expired) &&
-					!failureRecorded &&
-					!failureStorageUnavailable &&
-					(await fenceFailure()) &&
-					heartbeat.check()
-				) {
-					const stopped = cancelled ? cancellationError : deadlineError;
-
-					const failure = {
-						jobName: envelope.name,
-						jobId,
-						attempt: envelope.attempts + 1,
-					};
-
-					let record: Awaited<ReturnType<typeof recordFailure>> | undefined;
-
-					try {
-						try {
-							record = await recordFailure({
-								jobName: envelope.name,
-								jobId,
-								...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-								payload: envelope.payload,
-								exception: stopped.message,
-							});
-						} finally {
-							appLogger.error('Queue job failed', {
-								...failure,
-								nextDelayMs: null,
-								...(record ? { failedJobId: record.id } : {}),
-								...failureDiagnostics(stopped),
-							});
-						}
-
-						acknowledge = true;
-					} catch (error) {
-						if (reservation.deliveries < FAILURE_STORAGE_DELIVERY_LIMIT) {
-							throw error;
-						}
-
-						controlledFailure = { error };
-					}
-				}
-			}
-		} finally {
-			stopDeadlineWatch?.();
-			await heartbeat.stop();
-			heartbeat.check();
-			this.active.delete(controller);
-		}
-
-		if (this.closed || this.runFailed) {
-			ownershipLost = true;
-		}
-
-		if (quarantine && !ownershipLost && !released) {
-			await updateStreamReservation(
-				this.client,
-				key,
-				reservation,
-				{ quarantine },
-				controlKey,
-				this.visibilityMs,
-			);
-
-			return;
-		}
-
-		if (
-			(failureStorageUnavailable || outcomeUnsettled) &&
-			!ownershipLost &&
-			reservation.deliveries >= FAILURE_STORAGE_DELIVERY_LIMIT
-		) {
-			const quarantined = await updateStreamReservation(
-				this.client,
-				key,
-				reservation,
-				{
-					quarantine: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
-					minDeliveries: FAILURE_STORAGE_DELIVERY_LIMIT,
-				},
-				controlKey,
-				this.visibilityMs,
-			);
-
-			if (quarantined) {
-				return;
-			}
-		}
-
-		if (controlledFailure) {
-			throw controlledFailure.error;
-		}
-
-		if (acknowledge && !ownershipLost && !released && !this.closed && !this.runFailed) {
-			await updateStreamReservation(
-				this.client,
-				key,
-				reservation,
-				'ack',
-				controlKey,
-				this.visibilityMs,
-			);
+			return unsettled;
 		}
 	}
+	private async settle(
+		key: string,
+		reservation: CountedStreamReservation,
+		settlement: Settlement,
+	): Promise<void> {
+		if (settlement === 'finished') {
+			await this.update(key, reservation, 'ack');
+		} else if (settlement === 'unstored') {
+			if (reservation.deliveries >= FAILURE_STORAGE_DELIVERY_LIMIT) {
+				await this.quarantine(key, reservation, {
+					quarantine: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
+					minDeliveries: FAILURE_STORAGE_DELIVERY_LIMIT,
+				});
+			}
+		} else if (settlement !== 'pending') {
+			await this.quarantine(key, reservation, settlement);
+		}
+	}
+	private async quarantine(
+		key: string,
+		reservation: CountedStreamReservation,
+		action: Exclude<QueueReservationAction, string>,
+	): Promise<void> {
+		if (await this.update(key, reservation, action)) {
+			appLogger.warn('Queue message quarantined', {
+				queue: key,
+				entryId: reservation.id,
+				reason: action.quarantine,
+			});
+		}
+	}
+	/** Changes a reservation this worker still holds; false once another worker holds it. */
+	private update(
+		key: string,
+		reservation: CountedStreamReservation,
+		action: QueueReservationAction,
+	): Promise<boolean> {
+		return updateStreamReservation(this.client, key, reservation, action, this.visibilityMs);
+	}
+	/** Works until `requestStop`, over lost Redis connections and lost consumer groups. */
 	async run(): Promise<void> {
 		if (this.running || this.processing) {
 			throw new Error('Queue worker already running or processing a job.');
 		}
 
 		this.running = true;
-		this.runFailed = false;
-		const active = new Map<number, Promise<void>>();
 
-		let releaseCapacity: (() => void) | undefined;
+		try {
+			while (!this.stopping) {
+				const failures = await this.serve();
+
+				// A new group reads its stream from the start. Settled entries are deleted, so
+				// that repeats no finished job; an unfinished one is delivered again. The jobs
+				// of this process have ended. One still running in another process can run
+				// beside its second delivery until its next lease renewal aborts it.
+				if (
+					!failures.every((failure) => isRedisConnectionClosed(failure) || isGroupMissing(failure))
+				) {
+					throw failures.length === 1
+						? failures[0]
+						: new AggregateError(failures, 'Queue worker attempts failed.');
+				}
+
+				if (failures.length) {
+					await this.reconnect();
+				}
+			}
+		} finally {
+			this.running = false;
+			this.runFailed = false;
+		}
+	}
+	/** Leaves the failed connection behind, unless the worker stops meanwhile. */
+	private async reconnect(): Promise<void> {
+		this.client.close();
+
+		if (!this.stopping) {
+			await Bun.sleep(RECOVERY_PAUSE_MS);
+		}
+
+		if (!this.stopping) {
+			this.client = openClient(this.redisUrl, this.commandTimeoutMs);
+			this.initialized = false;
+			this.cursors.clear();
+			this.runFailed = false;
+		}
+	}
+	/**
+	 * Fills every free slot with the next job until the worker stops or something fails, then
+	 * waits for the jobs that still run. Returns the failures.
+	 */
+	private async serve(): Promise<unknown[]> {
+		const attempts = new Map<number, Promise<void>>();
 
 		const failures: unknown[] = [];
 
-		let databaseLost = false;
+		let releaseCapacity: (() => void) | undefined;
 
 		// A pending Redis poll must not delay cancellation of admitted siblings.
 		const fail = (error: unknown) => {
@@ -702,107 +541,43 @@ class RedisStreamsWorker {
 			}
 		};
 
-		try {
-			while (true) {
-				if (failures.length) {
-					await Promise.all(active.values());
-					// A new group reads its stream from the start. Settled entries are deleted, so
-					// that repeats no finished job; an unfinished one is delivered again. The jobs
-					// of this process end first. One still running in another process can run
-					// beside its second delivery until its next lease renewal aborts it.
-					const recoverable = failures.every(
-						(failure) => isRedisConnectionClosed(failure) || isGroupMissing(failure),
-					);
-
-					if (!recoverable) {
-						if (failures.length === 1) {
-							throw failures[0];
-						}
-
-						throw new AggregateError(failures, 'Queue worker attempts failed.');
-					}
-
-					// Drain all old leases before a different connection can carry any mutation.
-					this.client.close();
-
-					if (this.stopping) {
-						return;
-					}
-
-					await Bun.sleep(RECOVERY_PAUSE_MS);
-
-					if (this.stopping) {
-						return;
-					}
-
-					this.client = openClient(this.redisUrl, this.commandTimeoutMs);
-					this.initialized = false;
-					this.cursors.clear();
-					this.runFailed = false;
-					failures.length = 0;
-					continue;
-				}
-
-				if (this.stopping) {
-					await Promise.all(active.values());
-
-					if (failures.length) {
-						continue;
-					}
-
-					return;
-				}
-
-				if (databaseLost) {
-					databaseLost = false;
-					await Bun.sleep(RECOVERY_PAUSE_MS);
-					continue;
-				}
-
-				if (active.size >= this.concurrency) {
-					await new Promise<void>((resolve) => {
-						releaseCapacity = resolve;
-					});
-					continue;
-				}
-
-				let slot = 0;
-
-				while (active.has(slot)) {
-					slot++;
-				}
-
-				try {
-					// One poller preserves priority/cursor order; each live slot owns a distinct consumer.
-					const next = await this.reserveNext(`${this.owner}:${slot}`);
-
-					if (next) {
-						const attempt = this.handle(next.key, next.reservation)
-							.catch((error: unknown) => {
-								// The message stays pending, so its failure is stored when it is delivered again.
-								if (databaseUnavailable(error)) {
-									databaseLost = true;
-								} else {
-									fail(error);
-								}
-							})
-							.finally(() => {
-								active.delete(slot);
-								releaseCapacity?.();
-								releaseCapacity = undefined;
-							});
-
-						active.set(slot, attempt);
-					}
-				} catch (error) {
-					fail(error);
-				}
+		while (!this.halted) {
+			if (attempts.size >= this.concurrency) {
+				await new Promise<void>((resolve) => {
+					releaseCapacity = resolve;
+				});
+				continue;
 			}
-		} finally {
-			await Promise.all(active.values());
-			this.running = false;
-			this.runFailed = false;
+
+			let slot = 0;
+
+			while (attempts.has(slot)) {
+				slot++;
+			}
+
+			try {
+				// One poller preserves priority/cursor order; each live slot owns a distinct consumer.
+				const next = await this.reserveNext(`${this.owner}:${slot}`);
+
+				if (next && !this.halted) {
+					const attempt = this.handle(next.key, next.reservation)
+						.catch(fail)
+						.finally(() => {
+							attempts.delete(slot);
+							releaseCapacity?.();
+							releaseCapacity = undefined;
+						});
+
+					attempts.set(slot, attempt);
+				}
+			} catch (error) {
+				fail(error);
+			}
 		}
+
+		await Promise.all(attempts.values());
+
+		return failures;
 	}
 }
 

@@ -1,4 +1,4 @@
-import type { MailMessage, MailSender } from './mailer.ts';
+import type { MailMessage } from './mailer.ts';
 import { type MarkdownMailLayoutOptions, renderMarkdownMail } from './markdownMail.ts';
 
 interface MarkdownMailableInput {
@@ -22,8 +22,4 @@ function buildMarkdownMailMessage(input: MarkdownMailableInput): MailMessage {
 	};
 }
 
-async function sendMarkdownMail(mailer: MailSender, input: MarkdownMailableInput): Promise<void> {
-	await mailer.send(buildMarkdownMailMessage(input));
-}
-
-export { buildMarkdownMailMessage, sendMarkdownMail };
+export { buildMarkdownMailMessage };

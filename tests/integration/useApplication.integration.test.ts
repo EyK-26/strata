@@ -25,7 +25,7 @@ import { createServiceToken } from '#core/contracts/token';
 import { DB, defineAccountModel, field } from '#core/database/model';
 import { Notification } from '#core/notifications/index';
 import { Job } from '#core/queue/index';
-import * as publicQueue from '#core/queue/publicQueue';
+import * as queueFactory from '#core/queue/queueFactory';
 import { safeFetch } from '#core/security/safeFetch';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application/definition';
@@ -762,7 +762,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 
 		const serve = spyOn(Bun, 'serve');
 
-		const worker = spyOn(publicQueue, 'createQueueWorker');
+		const worker = spyOn(queueFactory, 'createQueueWorker');
 
 		try {
 			for (const mode of ['http', 'worker', 'outbox-worker'] as const) {

@@ -1,25 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
 import { defineJob } from '#bootstrap/jobs';
-import { createCacheStore } from '#core/cache/createCacheStore';
-import { CacheRepository } from '#core/cache/repository';
-import { CACHE_TOKEN, type CacheLike } from '#core/cache/tokens';
 import type { ExecutionEnvelope } from '#core/contracts/application';
 import type { ScopedPolicy } from '#core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import type { ThrottleStore } from '#core/http/throttleMiddleware';
 import { Job, type JobContext } from '#core/queue/index';
-import {
-	JOB_THROTTLE_TOKEN,
-	type JobMiddleware,
-	rateLimited,
-	withoutOverlapping,
-} from '#core/queue/job';
+import { type JobMiddleware, rateLimited, withoutOverlapping } from '#core/queue/job';
+import { createJobLock, type JobLock } from '#core/queue/jobLock';
+import { JOB_LOCK_TOKEN, JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { runQueueJob } from '#core/queue/jobRunner';
+import { runQueueAttempt } from '#core/queue/jobRunner';
+import { DEFAULT_QUEUE_RETRY_POLICY } from '#core/queue/queueConfig';
 import { createQueueServices, type QueueInvocation } from '#core/queue/queueServices';
-import type { FailedJobRecord } from '#core/queue/types';
 import { currentTenant } from '#core/tenant/tenantContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -34,8 +28,6 @@ function harness(
 	settle?: () => Promise<void>,
 ) {
 	const scopes: unknown[] = [];
-
-	const failures: unknown[] = [];
 
 	const policy = {
 		run: (selected: unknown, scope: unknown, work: (child: TransactionSession) => unknown) => {
@@ -62,18 +54,7 @@ function harness(
 		recoveryEnvelope: () => ({ kind: 'command', actor: { kind: 'system', policy: 'fixture' } }),
 	});
 
-	return {
-		scopes,
-		failures,
-		failedJobs: {
-			runAttempt: services.runAttempt,
-			recordFailure: async (input: unknown) => {
-				failures.push(input);
-
-				return {} as FailedJobRecord;
-			},
-		},
-	};
+	return { scopes, services };
 }
 
 class ScopedReport extends Job<{ value: string }> {
@@ -96,8 +77,8 @@ class PlainReport extends Job<{ value: string }> {
 	}
 }
 
-const withCache = (cache: CacheLike) => (services: ServiceContainer) =>
-	services.set(CACHE_TOKEN, cache);
+const withLocks = (locks: JobLock) => (services: ServiceContainer) =>
+	services.set(JOB_LOCK_TOKEN, locks);
 
 const withThrottle = (store: ThrottleStore) => (services: ServiceContainer) =>
 	services.set(JOB_THROTTLE_TOKEN, store);
@@ -122,13 +103,32 @@ function registryWith(
 
 const envelope = { name: 'report', jobId: 'report-1', attempts: 0, payload: { value: 'x' } };
 
+/** Runs one attempt: null when it completes, otherwise the message it fails with. */
+async function attempt(
+	{ services }: Pick<ReturnType<typeof harness>, 'services'>,
+	registry: JobRegistry,
+	job = envelope,
+): Promise<string | null> {
+	const outcome = await runQueueAttempt(job, services, registry, {
+		retryPolicy: DEFAULT_QUEUE_RETRY_POLICY,
+	});
+
+	if (outcome.kind === 'completed') {
+		return null;
+	}
+
+	expect(outcome).toMatchObject({ kind: 'failed', failure: { error: expect.any(Error) } });
+
+	return outcome.kind === 'failed' ? String(outcome.failure.error) : '';
+}
+
 describe('job tenantScope = database', () => {
 	test('runs the attempt in the tenant scope and exposes only the scoped transaction', async () => {
 		const job = new ScopedReport();
 
-		const { scopes, failedJobs } = harness({ id: 5 });
+		const { scopes, services } = harness({ id: 5 });
 
-		await runQueueJob(envelope, failedJobs, registryWith(job));
+		expect(await attempt({ services }, registryWith(job))).toBeNull();
 
 		expect(scopes).toEqual([{ kind: 'tenant', tenantId: 5 }]);
 		expect(job.seen?.context.tenantDatabase).toBe(scoped);
@@ -137,36 +137,33 @@ describe('job tenantScope = database', () => {
 		expect(job.seen?.tenant).toBe(5);
 	});
 
-	test('a scoped job dispatched without a tenant fails and is recorded, not run unscoped', async () => {
+	test('a scoped job dispatched without a tenant fails, not run unscoped', async () => {
 		const job = new ScopedReport();
 
-		const { scopes, failures, failedJobs } = harness();
+		const { scopes, services } = harness();
 
-		await expect(runQueueJob(envelope, failedJobs, registryWith(job))).rejects.toThrow(
+		expect(await attempt({ services }, registryWith(job))).toContain(
 			'Job "report" runs in its tenant\'s database scope but was dispatched without a tenant.',
 		);
 		expect(job.seen).toBeUndefined();
 		expect(scopes).toEqual([]);
-		expect(failures).toHaveLength(1);
 	});
 
 	test('a scoped job without an owned policy fails instead of running unscoped', async () => {
 		const job = new ScopedReport();
 
-		const { failedJobs } = harness({ id: 5 }, false);
+		const { services } = harness({ id: 5 }, false);
 
-		await expect(runQueueJob(envelope, failedJobs, registryWith(job))).rejects.toThrow(
-			'needs an application queue',
-		);
+		expect(await attempt({ services }, registryWith(job))).toContain('needs an application queue');
 		expect(job.seen).toBeUndefined();
 	});
 
 	test('tenant jobs without tenantScope only receive the short transaction capability', async () => {
 		const job = new PlainReport();
 
-		const { scopes, failedJobs } = harness({ id: 5 });
+		const { scopes, services } = harness({ id: 5 });
 
-		await runQueueJob(envelope, failedJobs, registryWith(job));
+		expect(await attempt({ services }, registryWith(job))).toBeNull();
 
 		expect(scopes).toEqual([]);
 		expect(job.seen?.database).toBeUndefined();
@@ -182,9 +179,7 @@ describe('job middleware', () => {
 
 		const store = createMemoryThrottleStore();
 
-		const cache = new CacheRepository(
-			createCacheStore({ driver: 'array', ttlMs: 1000, tenantScoped: false }),
-		);
+		const locks = createJobLock({ app: 'fixture' });
 
 		const Report = defineJob({
 			name: 'report',
@@ -206,24 +201,23 @@ describe('job middleware', () => {
 			},
 		});
 
-		const registry = registryWith(new Report(), withCache(cache), withThrottle(store));
+		const registry = registryWith(new Report(), withLocks(locks), withThrottle(store));
 
 		const one = harness({ id: 1 });
 
 		try {
-			await runQueueJob(envelope, one.failedJobs, registry);
-			await expect(runQueueJob(envelope, one.failedJobs, registry)).rejects.toThrow('quota');
-			expect(one.failures).toHaveLength(1);
-			await runQueueJob(envelope, harness({ id: 2 }).failedJobs, registry);
+			expect(await attempt(one, registry)).toBeNull();
+			expect(await attempt(one, registry)).toContain('quota');
+			expect(await attempt(harness({ id: 2 }), registry)).toBeNull();
 			expect(order).toEqual(['enter', 'report', 'leave', 'enter', 'report', 'leave']);
 		} finally {
 			store.dispose();
-			await cache.close();
+			locks.close();
 		}
 	});
 
 	test('the overlap lock covers tenant transaction settlement after the handler returns', async () => {
-		const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 1000 }));
+		const locks = createJobLock({ app: 'fixture' });
 
 		const entered = Promise.withResolvers<void>();
 
@@ -233,35 +227,33 @@ describe('job middleware', () => {
 			override readonly middleware = [withoutOverlapping('settle', 5000)];
 		}
 
-		const registry = registryWith(new Edit(), withCache(cache));
+		const registry = registryWith(new Edit(), withLocks(locks));
 
 		const owner = harness({ id: 1 }, true, async () => {
 			entered.resolve();
 			await release.promise;
 		});
 
-		const holder = runQueueJob(envelope, owner.failedJobs, registry);
+		const holder = attempt(owner, registry);
 
 		const peer = harness({ id: 1 });
 
 		try {
 			await entered.promise;
-			await expect(runQueueJob(envelope, peer.failedJobs, registry)).rejects.toThrow('overlap');
+			expect(await attempt(peer, registry)).toContain('overlap');
 			expect(peer.scopes).toHaveLength(0);
 			release.resolve();
-			await holder;
-			await runQueueJob(envelope, peer.failedJobs, registry);
+			expect(await holder).toBeNull();
+			expect(await attempt(peer, registry)).toBeNull();
 			expect(peer.scopes).toHaveLength(1);
 		} finally {
 			release.resolve();
 			await holder;
-			await cache.close();
+			locks.close();
 		}
 	});
 	test('overlap excludes peers in one workspace even across physical retry IDs', async () => {
-		const cache = new CacheRepository(
-			createCacheStore({ driver: 'array', ttlMs: 1000, tenantScoped: false }),
-		);
+		const locks = createJobLock({ app: 'fixture' });
 
 		const entered = Promise.withResolvers<void>();
 
@@ -277,25 +269,25 @@ describe('job middleware', () => {
 			}
 		}
 
-		const registry = registryWith(new Imported(), withCache(cache));
+		const registry = registryWith(new Imported(), withLocks(locks));
 
-		const holder = runQueueJob(envelope, harness({ id: 1 }).failedJobs, registry);
+		const holder = attempt(harness({ id: 1 }), registry);
 
 		await entered.promise;
 		try {
-			await runQueueJob(envelope, harness({ id: 2 }).failedJobs, registry);
-			await expect(
-				runQueueJob({ ...envelope, jobId: 'retry' }, harness({ id: 1 }).failedJobs, registry),
-			).rejects.toThrow('overlap');
+			expect(await attempt(harness({ id: 2 }), registry)).toBeNull();
+			expect(
+				await attempt(harness({ id: 1 }), registry, { ...envelope, jobId: 'retry' }),
+			).toContain('overlap');
 		} finally {
 			release.resolve();
 			await holder;
-			await cache.close();
+			locks.close();
 		}
 	});
 
 	test('two jobs that lock on one key do not block each other', async () => {
-		const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 1000 }));
+		const locks = createJobLock({ app: 'fixture' });
 
 		const entered = Promise.withResolvers<void>();
 
@@ -315,20 +307,20 @@ describe('job middleware', () => {
 
 		const other = new Other();
 
-		const registry = registryWith(new Held(), withCache(cache));
+		const registry = registryWith(new Held(), withLocks(locks));
 
 		registry.register('other', () => other);
 
-		const holder = runQueueJob(envelope, harness().failedJobs, registry);
+		const holder = attempt(harness(), registry);
 
 		await entered.promise;
 		try {
-			await runQueueJob({ ...envelope, name: 'other' }, harness().failedJobs, registry);
+			expect(await attempt(harness(), registry, { ...envelope, name: 'other' })).toBeNull();
 			expect(other.seen).toBeDefined();
 		} finally {
 			release.resolve();
 			await holder;
-			await cache.close();
+			locks.close();
 		}
 	});
 
@@ -367,13 +359,8 @@ describe('job middleware', () => {
 					},
 				});
 
-				const one = harness();
-
-				await expect(
-					runQueueJob(envelope, one.failedJobs, registryWith(new Bad(), withThrottle(store))),
-				).rejects.toThrow();
+				expect(await attempt(harness(), registryWith(new Bad(), withThrottle(store)))).toBeString();
 				expect(calls).toBe(index === 1 || index === 2 ? 1 : 0);
-				expect(one.failures).toHaveLength(1);
 			}
 		} finally {
 			store.dispose();

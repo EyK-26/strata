@@ -6,7 +6,7 @@ import {
 import { sessionTtlSeconds } from '#core/auth/sessionCookie';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { isProductionEnv } from '#core/runtime/appEnv';
-import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { createScimTokenResolver } from '#core/security/scimTenantTokens';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
@@ -102,8 +102,7 @@ export function createAuthRuntimeConfig(
 	);
 
 	const sessionCookie = Object.freeze({
-		cookieName:
-			env.SESSION_COOKIE_NAME?.trim() || `${env.APP_KEY_PREFIX?.trim() || 'strata'}_session`,
+		cookieName: env.SESSION_COOKIE_NAME?.trim() || `${appKeyPrefix(env)}_session`,
 		maxAgeSeconds: sessionTtlSeconds(env),
 		production,
 	});
@@ -145,9 +144,9 @@ export function createAuthRuntimeConfig(
 			clientSecret: github?.GITHUB_CLIENT_SECRET?.trim() ?? '',
 			redirectUri: github?.GITHUB_REDIRECT_URI?.trim() || `${appUrl}/auth/github/callback`,
 			production,
-			userAgent: github?.APP_USER_AGENT?.trim() || env.APP_KEY_PREFIX?.trim() || 'strata',
+			userAgent: github?.APP_USER_AGENT?.trim() || appKeyPrefix(env),
 		}),
-		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
+		throttleNamespace: appKeyPrefix(env),
 		scimTenantForToken: scim ? createScimTokenResolver(env) : () => null,
 		tokenExpiryDays: features.token ? tokenExpiryDays : null,
 		signatureSecret,

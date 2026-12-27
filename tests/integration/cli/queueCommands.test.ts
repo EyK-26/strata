@@ -11,9 +11,12 @@ import { runQueueWorkerCommand } from '#cli/queueWorker';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { Logger, runWithLogger } from '#core/logging/logger';
 import { type FailedJobReplayer, Job } from '#core/queue/index';
+import type { QueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { runQueueJob } from '#core/queue/jobRunner';
+import { recordQueueFailure, runQueueAttempt } from '#core/queue/jobRunner';
+import { DEFAULT_QUEUE_RETRY_POLICY } from '#core/queue/queueConfig';
 import type { QueueQuarantine } from '#core/queue/queueQuarantine';
+import type { QueueServices } from '#core/queue/queueServices';
 import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -83,6 +86,23 @@ async function record(
 		payload: { marker: 'payload' },
 		exception: 'failure',
 	});
+}
+
+/** Runs an attempt that ends its job and stores the failure, as every driver does. */
+async function failLastAttempt(
+	envelope: QueueJobEnvelope,
+	services: Pick<QueueServices, 'runAttempt' | 'recordFailure'>,
+	registry: JobRegistry,
+): Promise<void> {
+	const outcome = await runQueueAttempt(envelope, services, registry, {
+		retryPolicy: DEFAULT_QUEUE_RETRY_POLICY,
+	});
+
+	if (outcome.kind !== 'failed') {
+		throw new Error(`The attempt ended as ${outcome.kind}.`);
+	}
+
+	await recordQueueFailure(outcome.failure, services.recordFailure);
 }
 
 describe('queueWorkCommand', () => {
@@ -408,15 +428,13 @@ describe('queueFailedCommand', () => {
 
 		try {
 			registry.register(name, () => new Confirmation());
-			await expect(
-				runWithLogger(logger, () =>
-					runQueueJob(
-						{ name, jobId, payload: { marker: 'private-payload' }, attempts: 2 },
-						fixture.services,
-						registry,
-					),
+			await runWithLogger(logger, () =>
+				failLastAttempt(
+					{ name, jobId, payload: { marker: 'private-payload' }, attempts: 2 },
+					fixture.services,
+					registry,
 				),
-			).rejects.toThrow(reason);
+			);
 			expect(workerLogs).toHaveLength(1);
 			expect(JSON.parse(workerLogs[0] ?? '')).toMatchObject({
 				jobId,
@@ -635,14 +653,11 @@ describe('queueRetryCommand', () => {
 
 		try {
 			// A worker running the previous deployment receives a job it does not have yet.
-			await expect(
-				runQueueJob(
-					{ name, payload: { marker: 'payload' }, jobId: 'later-fixture', attempts: 0 },
-					fixture.services,
-					jobRegistry,
-					{ deferRetry: () => Promise.reject(new Error('An unknown job is not retried in place')) },
-				),
-			).rejects.toThrow(`Unknown job "${name}".`);
+			await failLastAttempt(
+				{ name, payload: { marker: 'payload' }, jobId: 'later-fixture', attempts: 0 },
+				fixture.services,
+				jobRegistry,
+			);
 
 			const [row] = await fixture.services.listRecent();
 

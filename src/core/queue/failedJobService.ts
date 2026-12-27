@@ -41,10 +41,6 @@ function failedJobReason(exception: string): string {
 		}
 	}
 
-	if (exception === 'Streams job cancelled' || exception === 'Streams job deadline exceeded') {
-		return exception;
-	}
-
 	return 'See worker diagnostics';
 }
 

@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
+import { Logger, runWithLogger } from '#core/logging/logger';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createQueueHandoff, QueueHandoffError } from '#core/queue/queueHandoff';
@@ -10,14 +11,11 @@ import {
 	type QueueInvocation,
 	type QueueServices,
 } from '#core/queue/queueServices';
-import {
-	RedisStreamsWorker,
-	STREAM_GROUP,
-	streamDeadLetterKey,
-	streamQueueKey,
-} from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { STREAM_GROUP, streamDeadLetterKey } from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
-import { streamControlKey, streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
+import { streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
 import { redisTest } from '../helpers/infrastructure';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
@@ -35,7 +33,6 @@ async function fixture(
 		counts(): { verifications: number; invocations: number };
 		failVerification(error?: Error): void;
 		failRecording(error?: Error): void;
-		delayRecording(ms: number): void;
 		age(): Promise<void>;
 		assertAcknowledged(): Promise<void>;
 		reasons(): Promise<string[]>;
@@ -70,8 +67,6 @@ async function fixture(
 
 	let recordingError: Error | undefined;
 
-	let recordingDelay = 0;
-
 	const invoke: QueueInvocation = (envelope, run, options) => {
 		if (envelope.kind === 'job') {
 			invocations++;
@@ -98,10 +93,6 @@ async function fixture(
 		recordFailure: async (failure: Failure) => {
 			if (recordingError) {
 				throw recordingError;
-			}
-
-			if (recordingDelay) {
-				await Bun.sleep(recordingDelay);
 			}
 
 			failures.push(failure);
@@ -146,6 +137,7 @@ async function fixture(
 					typeof value === 'string'
 						? value
 						: JSON.stringify({
+								version: 2,
 								jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
 								attempts: 0,
 								...value,
@@ -158,9 +150,6 @@ async function fixture(
 			},
 			failRecording: (error) => {
 				recordingError = error;
-			},
-			delayRecording: (ms) => {
-				recordingDelay = ms;
 			},
 			age: async () => {
 				const pending = (await client.send('XPENDING', [
@@ -209,83 +198,11 @@ async function fixture(
 	} finally {
 		worker.close();
 		try {
-			const controls = (await client.send('KEYS', [
-				`${streamQueueKey(key)}:control:*`,
-			])) as string[];
-
-			await client.del(
-				streamQueueKey(key),
-				streamDeadLetterKey(key),
-				streamRetryKey(key),
-				...controls,
-			);
+			await client.del(streamQueueKey(key), streamDeadLetterKey(key), streamRetryKey(key));
 		} finally {
 			client.close();
 			expect((await persistence.close()).successful).toBe(true);
 		}
-	}
-}
-
-for (const state of ['cancelled', 'expired'] as const) {
-	for (const identity of ['valid', 'missing', 'invalid'] as const) {
-		redisTest(`${state} checks ${identity} identity before controls`, async () => {
-			await fixture(async (f) => {
-				let constructed = 0;
-
-				f.registry.register('controlled', () => {
-					constructed++;
-
-					return {
-						handle: async () => {
-							throw new Error('Must not execute.');
-						},
-					};
-				});
-				const jobId = `${streamQueueKey(f.key)}/${crypto.randomUUID()}`;
-
-				const control = streamControlKey(f.key, jobId);
-
-				if (state === 'cancelled') {
-					await f.client.send('HSET', [control, 'state', 'cancelled']);
-				}
-
-				await f.push({
-					name: 'controlled',
-					payload: {},
-					jobId,
-					...(state === 'cancelled' ? { cancellable: true } : { deadlineAtMs: 1 }),
-					...(identity === 'missing'
-						? {}
-						: { handoff: identity === 'valid' ? f.sign('controlled') : 'invalid.signature' }),
-				});
-				// Cross the 200 ms visibility window before acknowledging either terminal state.
-				f.delayRecording(350);
-				expect(await f.worker.processNext()).toBe(true);
-				expect(constructed).toBe(0);
-				await f.assertAcknowledged();
-
-				if (identity === 'valid') {
-					expect(f.failures).toHaveLength(1);
-					expect(f.failures[0]?.exception).toBe(
-						state === 'cancelled' ? 'Streams job cancelled' : 'Streams job deadline exceeded',
-					);
-					expect(await f.reasons()).toEqual([]);
-					expect(await f.client.send('EXISTS', [control])).toBe(0);
-				} else {
-					expect(f.failures).toEqual([]);
-					expect(await f.reasons()).toEqual(['QUEUE_HANDOFF_INVALID']);
-
-					if (state === 'cancelled') {
-						expect(await f.client.send('HGET', [control, 'state'])).toBe('cancelled');
-					}
-				}
-
-				expect(f.counts()).toEqual({
-					verifications: identity === 'missing' ? 0 : 1,
-					invocations: 0,
-				});
-			});
-		});
 	}
 }
 
@@ -306,13 +223,35 @@ redisTest('malformed execution data is quarantined before factories or execution
 		});
 		const deep = `${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}`;
 
-		await f.push(`{"name":"malformed","jobId":"malformed-1","attempts":0,"payload":${deep}}`);
-		await f.push('{"name":"malformed","jobId":"malformed-2","attempts":0,"payload":{"n":1e400}}');
+		await f.push(
+			`{"version":2,"name":"malformed","jobId":"malformed-1","attempts":0,"payload":${deep}}`,
+		);
+		await f.push(
+			'{"version":2,"name":"malformed","jobId":"malformed-2","attempts":0,"payload":{"n":1e400}}',
+		);
 
-		for (let index = 0; index < 3; index++) {
-			expect(await f.worker.processNext()).toBe(true);
-		}
+		const lines: string[] = [];
 
+		const logger = new Logger('queue', { sink: { write: (line) => void lines.push(line) } });
+
+		await runWithLogger(logger, async () => {
+			for (let index = 0; index < 3; index++) {
+				expect(await f.worker.processNext()).toBe(true);
+			}
+		});
+
+		// One line for each message, naming where it was and not what it held.
+		expect(lines.map((line) => JSON.parse(line))).toEqual(
+			Array(3).fill({
+				level: 'warn',
+				message: 'Queue message quarantined',
+				channel: 'queue',
+				queue: f.key,
+				entryId: expect.stringMatching(/^\d+-\d+$/),
+				reason: 'QUEUE_ENVELOPE_INVALID',
+				timestamp: expect.any(String),
+			}),
+		);
 		await f.assertAcknowledged();
 		expect(await f.reasons()).toEqual(Array(3).fill('QUEUE_ENVELOPE_INVALID'));
 		expect(constructed).toBe(0);
@@ -380,14 +319,17 @@ redisTest('factory failures retain reservations until recording succeeds', async
 
 redisTest('operational admission errors remain pending and recover', async () => {
 	await fixture(async (f) => {
-		await f.push({
-			name: 'expired',
-			payload: {},
-			deadlineAtMs: 1,
-			handoff: f.sign('expired'),
-		});
+		let handled = 0;
+
+		f.registry.register('verified', () => ({
+			handle: async () => {
+				handled++;
+			},
+		}));
+		await f.push({ name: 'verified', payload: {}, handoff: f.sign('verified') });
 		f.failVerification(new Error('Verifier temporarily unavailable.'));
-		await expect(f.worker.processNext()).rejects.toThrow('Verifier temporarily unavailable.');
+		expect(await f.worker.processNext()).toBe(true);
+		expect(handled).toBe(0);
 		expect(await f.client.send('XLEN', [streamQueueKey(f.key)])).toBe(1);
 		expect(await f.reasons()).toEqual([]);
 		expect(f.failures).toEqual([]);
@@ -395,7 +337,8 @@ redisTest('operational admission errors remain pending and recover', async () =>
 		await f.age();
 		expect(await f.worker.processNext()).toBe(true);
 		await f.assertAcknowledged();
-		expect(f.failures[0]?.exception).toBe('Streams job deadline exceeded');
+		expect(handled).toBe(1);
+		expect(f.failures).toEqual([]);
 	});
 });
 

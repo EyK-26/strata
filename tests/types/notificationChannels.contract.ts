@@ -1,6 +1,5 @@
 import { MAIL_TOKEN } from '#core/contracts/serviceTokens';
 import type { MailSender } from '#core/mail/mailer';
-import { sendMarkdownMail } from '#core/mail/markdownMailable';
 import {
 	type NotificationChannel,
 	type NotificationChannels,
@@ -35,7 +34,6 @@ export function notificationChannelContracts(): void {
 	const channels: NotificationChannels = { sms };
 
 	new NotificationDispatcher(resolved, null, channels);
-	void sendMarkdownMail(sender, { to: 'user@example.test', subject: 'Hello', markdown: 'Hi' });
 	// @ts-expect-error A channel must expose the asynchronous delivery capability.
 	const invalid: NotificationChannel = { send: () => 'delivered' };
 

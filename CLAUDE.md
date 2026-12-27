@@ -122,8 +122,7 @@ Check these invariants before handing a change over.
     the app's defaults and the test's values. `check:ambient-env` counts both.
 13. **Keep outcomes typed.** Decide a transport outcome (retry, record, quarantine) from a
     typed result, never with `instanceof` on what user code threw.
-14. **Verify a message's identity before acting on what it says**, including its expiry and
-    cancellation.
+14. **Verify a message's identity before acting on what it says.**
 15. **When you replace a check, keep one test per input class it rejected.**
 16. **A model test uses `defineModel({ table, fields })`.** A synthetic pool is only for a
     failure that PostgreSQL cannot be made to produce.

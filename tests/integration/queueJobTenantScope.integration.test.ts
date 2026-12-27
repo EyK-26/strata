@@ -6,8 +6,8 @@ import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvo
 import { createDatabaseBindings } from '../../src/core/database/bindings';
 import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
-import { runQueueJob } from '../../src/core/queue/jobRunner';
-import { createProductionQueue } from '../../src/core/queue/publicQueue';
+import { runQueueAttempt } from '../../src/core/queue/jobRunner';
+import { createProductionQueue } from '../../src/core/queue/queueFactory';
 import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import { createApplication } from '../../src/core/runtime/application';
@@ -102,7 +102,7 @@ postgresAdminTest(
 				registry.register('increment', () => new Increment());
 
 				const dispatch = (payload: Payload) =>
-					runQueueJob(
+					runQueueAttempt(
 						{
 							name: 'increment',
 							jobId: crypto.randomUUID(),
@@ -115,10 +115,14 @@ postgresAdminTest(
 						},
 						services,
 						registry,
+						{ retryPolicy: { maxAttempts: 1, backoffMs: 0 } },
 					);
 
-				await dispatch({});
-				await expect(dispatch({ fail: true })).rejects.toThrow('fail after writing');
+				expect(await dispatch({})).toEqual({ kind: 'completed' });
+				expect(await dispatch({ fail: true })).toMatchObject({
+					kind: 'failed',
+					failure: { stage: 'handler', error: { message: 'fail after writing' } },
+				});
 
 				expect(members).toEqual([[10], [10]]);
 				// Tenant 1 has two rows; tenant 2's row is invisible to the scoped transaction.

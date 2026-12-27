@@ -4,12 +4,13 @@ import { createHmac } from 'node:crypto';
 
 import type { ExecutionEnvelope } from '../../src/core/contracts/application';
 import { Job } from '../../src/core/queue/index';
-import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import {
 	parseQueueJobEnvelope,
-	runQueueJob,
+	serializeQueueJobEnvelope,
 	snapshotQueueJobEnvelope,
-} from '../../src/core/queue/jobRunner';
+} from '../../src/core/queue/jobEnvelope';
+import { JobRegistry } from '../../src/core/queue/jobRegistry';
+import { runQueueAttempt } from '../../src/core/queue/jobRunner';
 import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import { ResilientQueue } from '../../src/core/queue/resilientQueue';
@@ -28,40 +29,7 @@ const key = new Uint8Array(32).fill(71);
 
 const policy = { maxAttempts: 2, backoffMs: 0 };
 
-test('a job the registry cannot construct is recorded under its name and never retried', async () => {
-	await withQueuePersistence(async (fixture) => {
-		const registry = new JobRegistry();
-
-		registry.register('missing', () => undefined as never);
-		const services = createSystemQueueServices(fixture.invoke);
-
-		const recorded: Array<{ jobName: string; jobId?: string; exception: string }> = [];
-
-		await expect(
-			runQueueJob(
-				{ name: 'missing', payload: { n: 1 }, jobId: 'missing-fixture', attempts: 0 },
-				{
-					runAttempt: services.runAttempt,
-					recordFailure: async (input) => {
-						recorded.push(input);
-
-						return services.recordFailure(input);
-					},
-				},
-				registry,
-				{
-					retryPolicy: policy,
-					deferRetry: () => {
-						throw new Error('A job that cannot be constructed is not retried');
-					},
-				},
-			),
-		).rejects.toThrow('Unknown job "missing".');
-		expect(recorded).toHaveLength(1);
-		expect(recorded[0]).toMatchObject({ jobName: 'missing', jobId: 'missing-fixture' });
-		expect(recorded[0]?.exception).toContain('Unknown job "missing".');
-	});
-});
+const refused = { kind: 'refused', quarantine: 'QUEUE_HANDOFF_INVALID' };
 
 describe('authenticated queue identity handoff', () => {
 	test('enters fresh owned attempts for the signed identity and retries it unchanged', async () => {
@@ -220,9 +188,9 @@ describe('authenticated queue identity handoff', () => {
 					),
 				},
 			]) {
-				await expect(
-					runQueueJob(bad, services, registry, { retryPolicy: policy }),
-				).rejects.toThrow();
+				expect(
+					await runQueueAttempt(bad, services, registry, { retryPolicy: policy }),
+				).toMatchObject(refused);
 			}
 
 			// A valid signature cannot make an expanded tenant a valid tenant reference.
@@ -242,26 +210,27 @@ describe('authenticated queue identity handoff', () => {
 			expect(() => handoff.verify(expanded)).toThrow('handoff is invalid');
 			expect(handoff.verify(good)).toEqual(identity);
 
-			await expect(
-				runQueueJob(good, createSystemQueueServices(fixture.invoke), registry, {
+			expect(
+				await runQueueAttempt(good, createSystemQueueServices(fixture.invoke), registry, {
 					retryPolicy: policy,
 				}),
-			).rejects.toThrow('handoff is invalid');
+			).toMatchObject(refused);
 			expect(factories).toBe(0);
 			expect(invocations).toBe(0);
 			expect(
 				parseQueueJobEnvelope(
-					JSON.stringify({
+					serializeQueueJobEnvelope({
 						name: 'work',
+						jobId: 'work-1',
+						attempts: 0,
 						payload: {},
-						actor: identity.actor,
-						tenant: identity.tenant,
+						...identity,
 					}),
 				),
 			).toBeNull();
 			for (const handoff of [null, 7, {}, '', 'x'.repeat(32769)]) {
 				expect(
-					parseQueueJobEnvelope(JSON.stringify({ name: 'work', payload: {}, handoff })),
+					parseQueueJobEnvelope(serializeQueueJobEnvelope({ ...good, handoff: handoff as never })),
 				).toBeNull();
 			}
 		});
@@ -404,7 +373,7 @@ describe('authenticated queue identity handoff', () => {
 				handoff: handoff.seal('work', original, identity),
 			};
 
-			const pending = runQueueJob(envelope, services, registry, { retryPolicy: policy });
+			const pending = runQueueAttempt(envelope, services, registry, { retryPolicy: policy });
 
 			await entered;
 			envelope.name = 'wrong';
@@ -412,7 +381,15 @@ describe('authenticated queue identity handoff', () => {
 			original.nested.amount = 999;
 			envelope.handoff = 'tampered.after.admission';
 			release();
-			await pending;
+			const outcome = await pending;
+
+			if (outcome.kind !== 'retry') {
+				throw new Error(`The first attempt ${outcome.kind}.`);
+			}
+
+			expect(
+				await runQueueAttempt(outcome.envelope, services, registry, { retryPolicy: policy }),
+			).toEqual({ kind: 'completed' });
 			expect(observed).toEqual([
 				{ amount: 1, nested: { amount: 2 } },
 				{ amount: 1, nested: { amount: 2 } },

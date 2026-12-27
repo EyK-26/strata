@@ -2,7 +2,7 @@ import { assertStorable } from '../runtime/storedValues';
 
 import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags, invalidationTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
-import { withCacheLock } from './lock';
+import { createMemoryLocks, withLock } from './lock';
 import type { LockWork, Refresh } from './store';
 
 type CacheEntry<T> = {
@@ -29,39 +29,7 @@ function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): v
 }
 
 class SimpleCache {
-	private readonly locks = new Map<string, { token: string; expires: number }>();
-	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
-		return withCacheLock(
-			async (action, name, token, ms) => {
-				const now = performance.now();
-
-				const record = this.locks.get(name);
-
-				const active = record && record.expires > now;
-
-				if (
-					action === 'claim'
-						? active
-						: !record || record.token !== token || (action === 'renew' && !active)
-				) {
-					return false;
-				}
-
-				if (action === 'release') {
-					this.locks.delete(name);
-
-					return Boolean(active);
-				} else {
-					this.locks.set(name, { token, expires: now + ms });
-				}
-
-				return true;
-			},
-			key,
-			leaseMs,
-			work,
-		);
-	}
+	private readonly locks = createMemoryLocks();
 	private readonly cache = new Map<string, CacheEntry<unknown>>();
 	private readonly inflight = new Map<string, Fill>();
 	private invalidationEpoch = 0n;
@@ -77,6 +45,10 @@ class SimpleCache {
 		private readonly maxEntries: number = 100,
 	) {
 		validateSimpleCacheOptions(ttlMs, maxEntries);
+	}
+
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		return withLock(this.locks, key, leaseMs, work);
 	}
 
 	get<T>(key: string): T | undefined {

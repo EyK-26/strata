@@ -16,7 +16,7 @@ import {
 } from '#core/contracts/token';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { runQueueJob } from '#core/queue/jobRunner';
+import { runQueueAttempt } from '#core/queue/jobRunner';
 import { createApplication } from '#core/runtime/application';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -99,6 +99,24 @@ test('defined job validation and a missing service fails the attempt', async () 
 
 	expect(() => defineJob({ name: ' ', handle })).toThrow('nonempty name');
 
+	for (const [limit, minimum, maximum] of [
+		['maxAttempts', 1, Number.MAX_SAFE_INTEGER],
+		['backoffMs', 0, 2_147_483_647],
+		['timeoutMs', 1, 2_147_483_647],
+	] as const) {
+		for (const value of [minimum - 1, maximum + 1, minimum + 0.5, Number.NaN]) {
+			expect(() => defineJob({ name: 'notify', handle, [limit]: value })).toThrow(
+				`Job ${limit} must be an integer between ${minimum} and ${maximum}.`,
+			);
+		}
+
+		for (const value of [minimum, maximum]) {
+			const Limited = defineJob({ name: 'notify', handle, [limit]: value });
+
+			expect(new Limited()[limit]).toBe(value);
+		}
+	}
+
 	const Notify = defineJob({ name: 'notify', handle });
 
 	const registry = new JobRegistry();
@@ -107,36 +125,20 @@ test('defined job validation and a missing service fails the attempt', async () 
 	registry.register(Notify.jobName, () => new Notify());
 	await expect(new Notify().handle({})).rejects.toThrow('queue attempt context');
 
-	const failures: unknown[] = [];
-
-	await expect(
-		runQueueJob(
+	expect(
+		await runQueueAttempt(
 			{ name: Notify.jobName, jobId: 'missing', attempts: 0, payload: {} },
-			{
-				runAttempt: (_envelope, context, work) => work(context),
-				recordFailure: async (failure) => {
-					failures.push(failure);
-
-					return {
-						id: 1,
-						job_name: failure.jobName,
-						job_id: failure.jobId,
-						payload: failure.payload,
-						exception: failure.exception,
-						failed_at: new Date(),
-					};
-				},
-			},
+			{ runAttempt: (_envelope, context, work) => work(context) },
 			registry,
 			{ retryPolicy: { maxAttempts: 1, backoffMs: 0 } },
 		),
-	).rejects.toThrow('Service "fixture.greeting" is not registered.');
-	expect(failures).toEqual([
-		expect.objectContaining({
-			jobName: 'notify',
-			exception: expect.stringContaining('Service "fixture.greeting" is not registered.'),
-		}),
-	]);
+	).toMatchObject({
+		kind: 'failed',
+		failure: {
+			stage: 'handler',
+			error: { message: 'Service "fixture.greeting" is not registered.' },
+		},
+	});
 });
 
 describe('job registry services', () => {
@@ -223,16 +225,14 @@ describe('job registry services', () => {
 
 		registry.register('recorded', () => new Recorded());
 
-		await runQueueJob(
-			{ name: 'recorded', jobId: 'recorded-1', attempts: 0, payload: {} },
-			{
-				runAttempt: (_envelope, context, work) => work(context),
-				recordFailure: async () => {
-					throw new Error('The attempt must not fail.');
-				},
-			},
-			registry,
-		);
+		expect(
+			await runQueueAttempt(
+				{ name: 'recorded', jobId: 'recorded-1', attempts: 0, payload: {} },
+				{ runAttempt: (_envelope, context, work) => work(context) },
+				registry,
+				{ retryPolicy: { maxAttempts: 1, backoffMs: 0 } },
+			),
+		).toEqual({ kind: 'completed' });
 
 		expect(seen).toHaveLength(1);
 		expect(seen[0]?.services).toBe(registry.services);

@@ -55,7 +55,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	migrations: {
 		values:
-			'createAccountSchemaMigration createAccountStateMigration createBillingSchemaMigration createFrameworkSchemaMigration createJobFlowMigration createScimSchemaMigration createWebhooksSchemaMigration',
+			'createAccountSchemaMigration createAccountStateMigration createBillingSchemaMigration createFrameworkSchemaMigration createScimSchemaMigration createWebhooksSchemaMigration',
 		types: 'PostgresRuntimeGrants',
 	},
 	model: {
@@ -63,7 +63,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'ClassModelKey ModelAttributes',
 	},
 	queue: {
-		values: 'defineJob JobFlows rateLimited withoutOverlapping',
+		values: 'defineJob rateLimited withoutOverlapping',
 		types: 'JobMiddleware',
 	},
 	react: {

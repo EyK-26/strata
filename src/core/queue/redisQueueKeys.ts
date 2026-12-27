@@ -1,8 +1,6 @@
 import type { QueuePriority } from './index';
 import { DEFAULT_QUEUE_RUNTIME_CONFIG } from './queueConfig';
 
-const [QUEUE_HIGH_KEY, QUEUE_DEFAULT_KEY, QUEUE_LOW_KEY] = DEFAULT_QUEUE_RUNTIME_CONFIG.queueKeys;
-
 function defaultQueueKeys(): readonly [string, string, string] {
 	return DEFAULT_QUEUE_RUNTIME_CONFIG.queueKeys;
 }
@@ -18,6 +16,16 @@ function streamQueueKey(queueKey: string): string {
 	return `${queueKey}:stream`;
 }
 
+/**
+ * Names one stored entry of a queue. Deliveries of the same entry share it, so the job fails once
+ * however often the entry is delivered; a replay is a new entry, even with the same job id.
+ */
+function streamDeliveryKey(queueKey: string, entryId: string, jobId: string): string {
+	return new Bun.CryptoHasher('sha256')
+		.update(JSON.stringify([streamQueueKey(queueKey), entryId, jobId]))
+		.digest('hex');
+}
+
 // A failed inline job can later be replayed by Streams in the same application.
 function createQueueJobId(queueKey: string): string {
 	return `${streamQueueKey(queueKey)}/${crypto.randomUUID()}`;
@@ -26,9 +34,7 @@ function createQueueJobId(queueKey: string): string {
 export {
 	createQueueJobId,
 	defaultQueueKeys,
-	QUEUE_DEFAULT_KEY,
-	QUEUE_HIGH_KEY,
-	QUEUE_LOW_KEY,
 	queueKeyForPriority,
+	streamDeliveryKey,
 	streamQueueKey,
 };

@@ -14,6 +14,7 @@ import {
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
+	FAILED_JOB_SERVICE_TOKEN,
 	LOGGER_TOKEN,
 	type SharedThrottleStore,
 	STORAGE_TOKEN,
@@ -28,16 +29,13 @@ import {
 import { createServiceToken, eraseServiceToken, type ServiceResolver } from '#core/contracts/token';
 import type { ThrottleStore } from '#core/http/throttleMiddleware';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
-import {
-	createProductionQueue,
-	createQueueHandoff,
-	createSystemQueueServices,
-	FAILED_JOB_SERVICE_TOKEN,
-	type QueueServices,
-} from '#core/queue/createAppQueue';
 import type { ApplicationQueue, JobContext } from '#core/queue/index';
-import { JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
+import { createJobLock } from '#core/queue/jobLock';
+import { JOB_LOCK_TOKEN, JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import { createProductionQueue } from '#core/queue/queueFactory';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices, type QueueServices } from '#core/queue/queueServices';
 import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 import { createStorageDriver, type StorageDriver, StorageManager } from '#core/storage/storage';
@@ -135,7 +133,7 @@ export function createApplicationQueueServices(
 	options: Readonly<{
 		operations: PersistenceInvocation;
 		/** Under RLS, verifies the workspace a job was signed for at dispatch. */
-		handoff?: import('#core/queue/createAppQueue').QueueHandoff;
+		handoff?: import('#core/queue/queueHandoff').QueueHandoff;
 		resolveTenant?: DatabaseTenantResolver;
 		jobContext: Readonly<Required<Pick<JobContext, 'cache' | 'auditExport'>>>;
 	}>,
@@ -300,6 +298,22 @@ export function createApplicationServices(
 				name: 'application.cache',
 				open: () => ({ ok: true, value: new CacheRepository(createCacheStore(cacheOptions)) }),
 				close: (cache) => cache.close(),
+			}),
+		}),
+		resourceService(JOB_LOCK_TOKEN, {
+			lifetime: 'application',
+			dependencies: [] as const,
+			create: () => ({
+				name: 'application.job-lock',
+				open: () => ({
+					ok: true,
+					value: createJobLock({
+						redisUrl,
+						app: appKeyPrefix(env),
+						commandTimeoutMs: runtime.commandTimeoutMs,
+					}),
+				}),
+				close: (lock) => lock.close(),
 			}),
 		}),
 		resourceService(APPLICATION_QUEUE, {

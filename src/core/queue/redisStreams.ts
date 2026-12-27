@@ -10,31 +10,23 @@ import type {
 	FailedJobReplayer,
 	Job,
 	QueueCapabilities,
-	QueueController,
 	QueueDispatchOptions,
 } from './index';
+import { serializeQueueJobEnvelope } from './jobEnvelope';
 import type { JobRegistry } from './jobRegistry';
 import { DEFAULT_QUEUE_COMMAND_TIMEOUT_MS, readQueueCommandTimeoutMs } from './queueConfig';
 import { snapshotQueuePayload } from './queuePayload';
 import { queueRedisDeadline } from './redisCodes';
-import { createQueueJobId, defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
 import {
-	cancelStreamJob,
-	MAX_TIMER_MS,
-	readStreamTime,
-	streamControlKey,
+	createQueueJobId,
+	defaultQueueKeys,
+	queueKeyForPriority,
 	streamQueueKey,
-} from './redisStreamsProtocol';
-import type { StreamsEnqueueOptions } from './redisStreamsProtocol';
-import { ENQUEUE_CONTROLLED } from './redisStreamsScripts.ts';
+} from './redisQueueKeys';
 import type { FailedJobRecord } from './types';
 
-class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobReplayer {
-	/** Streams offers every capability: dispatch, job control and failed-job replay. */
-	readonly capabilities: QueueCapabilities & {
-		readonly controller: QueueController;
-		readonly failedJobs: FailedJobReplayer;
-	};
+class RedisStreamsQueue implements ApplicationQueue, FailedJobReplayer {
+	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
 	private readonly channel: RedisCommandChannel;
 	constructor(
 		redisUrl: string,
@@ -62,11 +54,8 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 			closedError: () => new Error('Redis Streams queue is closed.'),
 		});
 		this.capabilities = Object.freeze({
+			driver: 'redis',
 			dispatcher: Object.freeze({ dispatch: this.dispatch.bind(this) }),
-			controller: Object.freeze({
-				enqueue: this.enqueue.bind(this),
-				cancel: this.cancel.bind(this),
-			}),
 			failedJobs: Object.freeze({ retryFailedJob: this.retryFailedJob.bind(this) }),
 		});
 	}
@@ -85,14 +74,7 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 		payload: TPayload,
 		options?: QueueDispatchOptions,
 	): Promise<void> {
-		await this.admit(job, payload, {}, undefined, options?.handoff, options?.immediate !== true);
-	}
-	async enqueue<TPayload extends object>(
-		job: Job<TPayload>,
-		payload: TPayload,
-		options: StreamsEnqueueOptions = {},
-	): Promise<string> {
-		return this.admit(job, payload, options);
+		await this.admit(job, payload, undefined, options?.handoff, options?.immediate !== true);
 	}
 	async replay<TPayload extends object>(
 		job: Job<TPayload>,
@@ -111,7 +93,7 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 			throw new Error('Replay identity does not belong to this Streams namespace');
 		}
 
-		await this.admit(job, payload, {}, jobId, options?.handoff);
+		await this.admit(job, payload, jobId, options?.handoff);
 	}
 	/** A failed job is replayed under its recorded logical ID. */
 	async retryFailedJob<TPayload extends object>(
@@ -134,24 +116,10 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 	private async admit<TPayload extends object>(
 		job: Job<TPayload>,
 		payload: TPayload,
-		options: StreamsEnqueueOptions,
 		replayId?: string,
 		handoff?: string,
 		allowDeferral = false,
-	): Promise<string> {
-		if (options.cancellable !== undefined && typeof options.cancellable !== 'boolean') {
-			throw new Error('cancellable must be a boolean');
-		}
-
-		if (
-			options.timeoutMs !== undefined &&
-			(!Number.isSafeInteger(options.timeoutMs) ||
-				options.timeoutMs <= 0 ||
-				options.timeoutMs > MAX_TIMER_MS)
-		) {
-			throw new Error('Streams timeoutMs must be an integer between 1 and 2147483647');
-		}
-
+	): Promise<void> {
 		const name = this.registry.requireName(job);
 
 		// The worker admits exactly this form; anything JSON would drop or change is refused here.
@@ -163,77 +131,33 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 
 		const key = queueKeyForPriority(job.priority, this.queueKeys);
 
-		const jobId = replayId ?? createQueueJobId(key);
-
 		const traceparent = currentTraceparent();
 
-		const deadlineAtMs =
-			options.timeoutMs === undefined
-				? undefined
-				: (await this.command(readStreamTime)) + options.timeoutMs;
-
-		const envelope = JSON.stringify({
+		const envelope = serializeQueueJobEnvelope({
 			name,
 			payload: snapshot,
 			attempts: 0,
 			...(traceparent === undefined ? {} : { traceparent }),
 			...(handoff === undefined ? {} : { handoff }),
-			jobId,
-			deadlineAtMs,
-			...(options.cancellable ? { cancellable: true } : {}),
+			jobId: replayId ?? createQueueJobId(key),
 		});
 
-		if (options.cancellable) {
-			await this.command((client) =>
-				client.send('EVAL', [
-					ENQUEUE_CONTROLLED,
-					'2',
-					streamQueueKey(key),
-					streamControlKey(key, jobId),
-					envelope,
-				]),
-			);
-		} else {
-			const publish = async () => {
-				await this.command((client) =>
-					client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]),
-				);
-			};
+		const publish = async () => {
+			await this.command(async (client) => {
+				const id = await client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]);
 
-			if (!allowDeferral || !this.defer?.(publish)) {
-				await publish();
-			}
+				// Any other reply does not say that the message is stored.
+				if (typeof id !== 'string' || !/^\d+-\d+$/.test(id)) {
+					throw new Error('Invalid Redis stream entry response');
+				}
+			});
+		};
+
+		if (!allowDeferral || !this.defer?.(publish)) {
+			await publish();
 		}
-
-		return jobId;
-	}
-	async cancel(jobId: string): Promise<boolean> {
-		const key = this.queueKeys.find((key) => jobId.startsWith(`${streamQueueKey(key)}/`));
-
-		if (!key) {
-			throw new Error('Invalid cancellable Streams job ID');
-		}
-
-		return this.command((client) => cancelStreamJob(client, key, jobId));
 	}
 }
 
 // Internal protocol helpers, not exported as a package subpath.
-export type { StreamReservation, StreamsEnqueueOptions } from './redisStreamsProtocol';
-export {
-	cancelStreamJob,
-	ensureStreamGroup,
-	pollStreamPriorities,
-	readStreamCancellation,
-	readStreamTime,
-	STREAM_GROUP,
-	scheduleStreamRetry,
-	streamControlKey,
-	streamDeadLetterKey,
-	streamQueueKey,
-	streamRetryKey,
-	updateStreamReservation,
-	watchStreamDeadline,
-} from './redisStreamsProtocol';
-export { RedisStreamsWorker } from './redisStreamsWorker';
 export { RedisStreamsQueue };

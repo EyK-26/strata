@@ -38,7 +38,7 @@ try {
 		mode: redisUrl ? 'worker' : 'command',
 	});
 	owner = app.application;
-	const failed: import('#core/queue/createAppQueue').QueueServices = app.queueServices;
+	const failed: import('#core/queue/queueServices').QueueServices = app.queueServices;
 	const run = <T>(work: (database: DatabaseSession) => T | Promise<T>): Promise<T> =>
 		app.invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'fixture.webhook' } },

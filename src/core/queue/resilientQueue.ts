@@ -5,8 +5,9 @@ import type {
 	QueueCapabilities,
 	QueueDispatchOptions,
 } from './index';
+import { type QueueJobEnvelope, snapshotQueueJobEnvelope } from './jobEnvelope';
 import type { JobRegistry } from './jobRegistry';
-import { runQueueJob, snapshotQueueJobEnvelope } from './jobRunner';
+import { recordQueueFailure, runQueueAttempt } from './jobRunner';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
@@ -22,13 +23,13 @@ import type { FailedJobRecord } from './types';
 /** The sync driver: runs each job inline, and records and replays its failures. */
 class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
-	private readonly active = new Set<Promise<void>>();
+	private readonly active = new Set<Promise<unknown>>();
 	private closing?: Promise<void>;
 	private closed = false;
 	private readonly retryPolicy: QueueRetryPolicy;
 	private readonly queueKeys: QueueRuntimeConfig['queueKeys'];
 	constructor(
-		private readonly failedJobs: Pick<
+		private readonly services: Pick<
 			QueueServices,
 			'recordFailure' | 'recordRetryFailure' | 'runAttempt'
 		>,
@@ -41,8 +42,8 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 		this.queueKeys = snapshotQueueRuntimeConfig(runtime).queueKeys;
 		this.capabilities = Object.freeze({
+			driver: 'sync',
 			dispatcher: Object.freeze({ dispatch: this.dispatch.bind(this) }),
-			controller: undefined,
 			failedJobs: Object.freeze({ retryFailedJob: this.retryFailedJob.bind(this) }),
 		});
 	}
@@ -72,7 +73,7 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 		job: Job<TPayload>,
 		record: FailedJobRecord,
 	): Promise<boolean> {
-		const recordRetryFailure = this.failedJobs.recordRetryFailure.bind(this.failedJobs);
+		const recordRetryFailure = this.services.recordRetryFailure.bind(this.services);
 
 		if (this.registry.resolveName(job) !== record.job_name) {
 			throw new Error('Replay job does not match the failed-job record.');
@@ -92,7 +93,7 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 		payload: object,
 		options?: QueueDispatchOptions,
 		jobId?: string,
-		recordFailure = this.failedJobs.recordFailure.bind(this.failedJobs),
+		recordFailure = this.services.recordFailure.bind(this.services),
 		allowDeferral = false,
 	): Promise<boolean> {
 		this.assertOpen();
@@ -113,32 +114,12 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 			...(handoff === undefined ? {} : { handoff }),
 		});
 
-		let failed = false;
+		let completed = true;
 
 		const publish = async () => {
 			this.assertOpen();
-			await this.track(
-				Promise.resolve().then(async () => {
-					try {
-						await runQueueJob(
-							envelope,
-							{ runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs), recordFailure },
-							this.registry,
-							{
-								retryPolicy: this.retryPolicy,
-								inline: true,
-								recordFactoryFailure: true,
-								onFailureRecorded: () => {
-									failed = true;
-								},
-							},
-						);
-					} catch (error) {
-						if (!failed) {
-							throw error;
-						}
-					}
-				}),
+			completed = await this.track(
+				Promise.resolve().then(() => this.execute(envelope, recordFailure)),
 			);
 		};
 
@@ -146,7 +127,34 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 			await publish();
 		}
 
-		return !failed;
+		return completed;
+	}
+
+	/** Runs a job to its end; false once its failure is recorded. */
+	private async execute(
+		envelope: QueueJobEnvelope,
+		recordFailure: QueueServices['recordFailure'],
+	): Promise<boolean> {
+		while (true) {
+			const outcome = await runQueueAttempt(envelope, this.services, this.registry, {
+				retryPolicy: this.retryPolicy,
+				inline: true,
+			});
+
+			switch (outcome.kind) {
+				case 'completed':
+					return true;
+				case 'refused':
+					throw outcome.error;
+				case 'retry':
+					envelope = outcome.envelope;
+					break;
+				case 'failed':
+					await recordQueueFailure(outcome.failure, recordFailure);
+
+					return false;
+			}
+		}
 	}
 
 	private assertOpen(): void {
@@ -156,11 +164,8 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 	}
 
 	/** Join admitted work without consuming the dispatch caller's failure. */
-	private track(running: Promise<void>): Promise<void> {
-		const settled = running.then(
-			() => {},
-			() => {},
-		);
+	private track<T>(running: Promise<T>): Promise<T> {
+		const settled = running.catch(() => {});
 
 		this.active.add(settled);
 		void settled.then(() => {

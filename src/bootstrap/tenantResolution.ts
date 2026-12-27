@@ -1,5 +1,5 @@
 import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
-import type { QueueTenantResolver } from '#core/queue/createAppQueue';
+import type { QueueTenantResolver } from '#core/queue/queueServices';
 import { resolveTenant } from '#core/tenant/resolveTenant';
 import type { TenantContext } from '#core/tenant/tenantContext';
 

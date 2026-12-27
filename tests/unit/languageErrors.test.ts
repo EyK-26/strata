@@ -21,8 +21,7 @@ import { webErrorResponse } from '#core/http/webErrorResponse';
 import { appLogger, Logger, runWithLogger } from '#core/logging/logger';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { runQueueJob } from '#core/queue/jobRunner';
-import type { QueueServices } from '#core/queue/queueServices';
+import { recordQueueFailure, runQueueAttempt } from '#core/queue/jobRunner';
 import { htmlErrorResponse, notFoundHtmlResponse } from '#core/view/webErrorView';
 
 import { expectMarked, useMarkedLanguage } from '../helpers/markedLanguage';
@@ -142,34 +141,33 @@ describe('records and roles', () => {
 		);
 		const recorded: string[] = [];
 
-		const services: Pick<QueueServices, 'runAttempt' | 'recordFailure'> = {
-			runAttempt: (_job, context, work) => work(context),
-			async recordFailure(input) {
+		const logger = new Logger('queue', { level: 'info', sink: { write: () => {} } });
+
+		await runWithLogger(logger, async () => {
+			const outcome = await runQueueAttempt(
+				{ name: 'missing-record', jobId: 'queue:1', payload: {}, attempts: 0 },
+				{ runAttempt: (_job, context, work) => work(context) },
+				registry,
+				{ retryPolicy: { maxAttempts: 1, backoffMs: 0 } },
+			);
+
+			if (outcome.kind !== 'failed') {
+				throw new Error(`The attempt ${outcome.kind}.`);
+			}
+
+			await recordQueueFailure(outcome.failure, async (input) => {
 				recorded.push(input.exception);
 
 				return {
 					id: 1,
 					job_name: input.jobName,
-					job_id: input.jobId ?? null,
+					job_id: input.jobId,
 					payload: input.payload,
 					exception: input.exception,
 					failed_at: new Date(),
 				};
-			},
-		};
-
-		const logger = new Logger('queue', { level: 'info', sink: { write: () => {} } });
-
-		await runWithLogger(logger, () =>
-			expect(
-				runQueueJob(
-					{ name: 'missing-record', jobId: 'queue:1', payload: {}, attempts: 0 },
-					services,
-					registry,
-					{ inline: true },
-				),
-			).rejects.toThrow('name 999 not found.'),
-		);
+			});
+		});
 		expect(recorded).toEqual([expect.stringContaining('name 999 not found.')]);
 		expect(recorded[0]).not.toContain('[[');
 	});

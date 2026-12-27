@@ -4,15 +4,13 @@ import { RedisClient } from 'bun';
 
 import { PersistenceError } from '#core/database/errors';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
-import {
-	createProductionQueue,
-	createQueueHandoff,
-	createSystemQueueServices,
-} from '#core/queue/createAppQueue';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
-import { streamQueueKey } from '#core/queue/redisQueue';
+import { createProductionQueue } from '#core/queue/queueFactory';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices } from '#core/queue/queueServices';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import { createIdentityQueue } from '../helpers/identityQueue';
 import { withQueuePersistence } from '../helpers/queuePersistence';

@@ -1,39 +1,12 @@
 // Atomic Redis protocol scripts. Callers depend on the key and ARGV order.
-const ENQUEUE_CONTROLLED = `
-local kind = redis.call('TYPE', KEYS[1]).ok
-if kind ~= 'none' and kind ~= 'stream' then return redis.error_reply('Invalid stream admission key type') end
-if redis.call('EXISTS', KEYS[2]) ~= 0 then return redis.error_reply('Streams control identity already exists') end
-redis.call('XADD', KEYS[1], '*', 'payload', ARGV[1])
-redis.call('HSET', KEYS[2], 'state', 'active')
-return 1
-`;
-
-const CANCEL_STREAM = `
-local state = redis.call('HGET', KEYS[1], 'state')
-if not state then return 0 end
-local kind = redis.call('TYPE', KEYS[2]).ok
-if kind ~= 'none' and kind ~= 'zset' then return redis.error_reply('Invalid stream retry key type') end
-local payload = redis.call('HGET', KEYS[1], 'retryPayload')
-if payload and redis.call('ZSCORE', KEYS[2], payload) then redis.call('ZADD', KEYS[2], 0, payload) end
-redis.call('HSET', KEYS[1], 'state', 'cancelled')
-return 1
-`;
-
 const SCHEDULE_RETRY = `
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[3] or tonumber(pending[1][3]) >= tonumber(ARGV[4]) then return 0 end
 local kind = redis.call('TYPE', KEYS[2]).ok
 if kind ~= 'none' and kind ~= 'zset' then return redis.error_reply('Invalid stream retry key type') end
-if ARGV[8] == '1' then
-  local state = redis.call('HGET', KEYS[3], 'state')
-  if state == 'cancelled' then return redis.error_reply('Streams job cancelled') end
-  if state ~= 'active' then return redis.error_reply('Missing or invalid Streams control state') end
-end
 local now = redis.call('TIME')
 local due = tonumber(now[1])*1000 + math.floor(tonumber(now[2])/1000) + tonumber(ARGV[5])
-if ARGV[7] ~= '' then due = math.min(due, tonumber(ARGV[7])) end
 redis.call('ZADD', KEYS[2], due, ARGV[6])
-if ARGV[8] == '1' then redis.call('HSET', KEYS[3], 'retryPayload', ARGV[6]) end
 redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
 redis.call('XDEL', KEYS[1], ARGV[2])
 if #redis.call('XPENDING', KEYS[1], ARGV[1], '-', '+', 1, ARGV[3]) == 0 then redis.call('XGROUP', 'DELCONSUMER', KEYS[1], ARGV[1], ARGV[3]) end
@@ -99,28 +72,21 @@ return {'0', unpack(cursors)}
 const UPDATE_STREAM = `
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[3] or tonumber(pending[1][3]) >= tonumber(ARGV[4]) then return 0 end
-if ARGV[7] == '1' then
-  local kind = redis.call('TYPE', KEYS[3]).ok
-  if kind ~= 'none' and kind ~= 'hash' then return redis.error_reply('Invalid stream control key type') end
-end
 if ARGV[5] == 'renew' then
   local claimed = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
   return #claimed
 end
 if ARGV[5] == 'quarantine' then
-  local minDeliveries = tonumber(ARGV[9])
+  local minDeliveries = tonumber(ARGV[8])
   if minDeliveries and pending[1][4] < minDeliveries then return 0 end
   local kind = redis.call('TYPE', KEYS[2]).ok
   if kind ~= 'none' and kind ~= 'stream' then return redis.error_reply('Invalid stream quarantine key type') end
-  redis.call('XADD', KEYS[2], '*', 'sourceId', ARGV[2], 'payload', ARGV[6], 'reason', ARGV[8])
+  redis.call('XADD', KEYS[2], '*', 'sourceId', ARGV[2], 'payload', ARGV[6], 'reason', ARGV[7])
 end
 local acknowledged = redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
-if acknowledged == 1 then
-  redis.call('XDEL', KEYS[1], ARGV[2])
-  if ARGV[7] == '1' then redis.call('DEL', KEYS[3]) end
-end
+if acknowledged == 1 then redis.call('XDEL', KEYS[1], ARGV[2]) end
 if #redis.call('XPENDING', KEYS[1], ARGV[1], '-', '+', 1, ARGV[3]) == 0 then redis.call('XGROUP', 'DELCONSUMER', KEYS[1], ARGV[1], ARGV[3]) end
 return acknowledged
 `;
 
-export { CANCEL_STREAM, ENQUEUE_CONTROLLED, POLL_STREAM_PRIORITIES, SCHEDULE_RETRY, UPDATE_STREAM };
+export { POLL_STREAM_PRIORITIES, SCHEDULE_RETRY, UPDATE_STREAM };

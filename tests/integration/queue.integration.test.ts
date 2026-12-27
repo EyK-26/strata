@@ -8,9 +8,13 @@ const jobRegistry = new JobRegistry();
 
 import { RedisClient } from 'bun';
 
-import { type QueueJobEnvelope, runQueueJob } from '#core/queue/jobRunner';
-import { QUEUE_DEFAULT_KEY, RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
+import { parseQueueJobEnvelope } from '#core/queue/jobEnvelope';
+import { runQueueAttempt } from '#core/queue/jobRunner';
+import { DEFAULT_QUEUE_RETRY_POLICY } from '#core/queue/queueConfig';
+import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
+import { defined } from '../helpers/defined';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 interface EchoPayload {
@@ -41,11 +45,11 @@ describe('Redis queue integration', () => {
 
 		try {
 			await withQueuePersistence(async ({ services: failedJobs }) => {
-				await client.del(streamQueueKey(QUEUE_DEFAULT_KEY));
+				await client.del(streamQueueKey(queueKeyForPriority()));
 				await queue.dispatch(echoJob, { message: 'redis-integration' });
 
 				const entries = (await client.send('XRANGE', [
-					streamQueueKey(QUEUE_DEFAULT_KEY),
+					streamQueueKey(queueKeyForPriority()),
 					'-',
 					'+',
 				])) as Array<[string, string[]]>;
@@ -56,14 +60,17 @@ describe('Redis queue integration', () => {
 
 				expect(rawPayload).toBeString();
 
-				const envelope = JSON.parse(rawPayload ?? '') as QueueJobEnvelope;
+				const envelope = defined(parseQueueJobEnvelope(rawPayload ?? ''));
 
-				await runQueueJob(envelope, failedJobs, jobRegistry);
-
+				expect(
+					await runQueueAttempt(envelope, failedJobs, jobRegistry, {
+						retryPolicy: DEFAULT_QUEUE_RETRY_POLICY,
+					}),
+				).toEqual({ kind: 'completed' });
 				expect(messages).toEqual(['redis-integration']);
 			});
 		} finally {
-			await client.del(streamQueueKey(QUEUE_DEFAULT_KEY));
+			await client.del(streamQueueKey(queueKeyForPriority()));
 			queue.close();
 			client.close();
 		}

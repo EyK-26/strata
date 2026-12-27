@@ -6,7 +6,8 @@ import type { createBunSqlPool } from '#core/database/bunSql';
 import { defineDurableListener } from '#bootstrap/listeners';
 import { Job, type JobContext } from '#core/queue/index';
 import { defineJob } from '#bootstrap/jobs';
-import { streamQueueKey, streamRetryKey } from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { streamRetryKey } from '#core/queue/redisStreamsProtocol';
 import { runWithTenant } from '#core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 

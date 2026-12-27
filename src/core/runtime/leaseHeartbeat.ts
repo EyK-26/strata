@@ -7,9 +7,6 @@ type LeaseLoss =
 	/** A renewal failed, so ownership is unknown. */
 	| { readonly reason: 'failed'; readonly error: unknown };
 
-/** `heartbeat` for a periodic renewal; `fence` for one the holder asks for before acting. */
-type LeaseRenewalPurpose = 'heartbeat' | 'fence';
-
 interface LeaseHeartbeatOptions {
 	/** How long one renewal keeps the lease. */
 	readonly leaseMs: number;
@@ -18,7 +15,7 @@ interface LeaseHeartbeatOptions {
 	/** Between renewals; at most a third of the lease, which is the default. */
 	readonly intervalMs?: number;
 	/** Renews the lease: true while this holder owns it, false once another does. */
-	readonly renew: (purpose: LeaseRenewalPurpose) => Promise<boolean>;
+	readonly renew: () => Promise<boolean>;
 	/** Called once, on the first loss; the holder aborts its work. */
 	readonly onLost: (loss: LeaseLoss) => void;
 }
@@ -99,7 +96,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 		expiry = setTimeout(() => lose({ reason: 'expired' }), Math.ceil(deadline - at));
 	};
 
-	const renewOnce = (purpose: LeaseRenewalPurpose): Promise<void> | undefined => {
+	const renewOnce = (): Promise<void> | undefined => {
 		const sentAt = now();
 
 		// After a pause, the timer may not have reported that ownership already expired.
@@ -111,7 +108,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 		const attempt = (async () => {
 			try {
-				const held = await options.renew(purpose);
+				const held = await options.renew();
 
 				const receivedAt = now();
 
@@ -163,7 +160,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 			return;
 		}
 
-		void renewOnce('heartbeat');
+		void renewOnce();
 	};
 
 	const settled = async () => {
@@ -199,7 +196,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 				return false;
 			}
 
-			await renewOnce('fence');
+			await renewOnce();
 
 			return !ownershipEnded(now());
 		},
@@ -223,5 +220,5 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 	};
 }
 
-export type { LeaseHeartbeat, LeaseLoss, LeaseRenewalPurpose };
+export type { LeaseHeartbeat, LeaseLoss };
 export { runLeaseHeartbeat };

@@ -10,9 +10,9 @@ import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
-import type { QueueServices } from '#core/queue/createAppQueue';
 import type { QueueDispatcher } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import type { QueueServices } from '#core/queue/queueServices';
 import { createApplication } from '#core/runtime/application';
 
 import { APPLICATION_QUEUE_SERVICES } from '../../src/bootstrap/application/services';

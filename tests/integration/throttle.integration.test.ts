@@ -14,7 +14,8 @@ import {
 } from '#core/http/scimThrottleMiddleware';
 import { redisThrottleKey } from '#core/http/throttleMiddleware';
 import type { JobContext } from '#core/queue/job';
-import { JOB_THROTTLE_TOKEN, rateLimited } from '#core/queue/job';
+import { rateLimited } from '#core/queue/job';
+import { JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import {

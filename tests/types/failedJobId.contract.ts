@@ -1,7 +1,7 @@
 /** Compiled against source and packaged declarations; not executed. */
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
-import type { QueueServices } from '#core/queue/createAppQueue';
+import type { QueueServices } from '#core/queue/queueServices';
 import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
 
 export async function failedJobIdentityContract(database: DatabaseSession, queue: QueueServices) {

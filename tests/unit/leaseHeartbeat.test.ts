@@ -8,15 +8,11 @@ import {
 	SchedulerRunError,
 } from '#core/scheduler/schedule';
 
-import {
-	type LeaseLoss,
-	type LeaseRenewalPurpose,
-	runLeaseHeartbeat,
-} from '../../src/core/runtime/leaseHeartbeat';
+import { type LeaseLoss, runLeaseHeartbeat } from '../../src/core/runtime/leaseHeartbeat';
 
 /** Renewals that settle only when the test says so. */
 function controlledRenewals() {
-	const calls: { purpose: LeaseRenewalPurpose; reply: PromiseWithResolvers<boolean> }[] = [];
+	const calls: PromiseWithResolvers<boolean>[] = [];
 
 	const losses: LeaseLoss[] = [];
 
@@ -30,12 +26,12 @@ function controlledRenewals() {
 				throw new Error(`Missing renewal ${index + 1}.`);
 			}
 
-			return call.reply;
+			return call;
 		},
-		renew: (purpose: LeaseRenewalPurpose) => {
+		renew: () => {
 			const reply = Promise.withResolvers<boolean>();
 
-			calls.push({ purpose, reply });
+			calls.push(reply);
 
 			return reply.promise;
 		},
@@ -75,12 +71,14 @@ test('a confirmation waits for the current heartbeat and takes precedence over a
 	const confirmed = heartbeat.confirm();
 
 	jest.advanceTimersByTime(20);
-	expect(control.calls.map((call) => call.purpose)).toEqual(['heartbeat']);
+	expect(control.calls).toHaveLength(1);
 	control.reply(0).resolve(true);
 	await settleReply();
-	expect(control.calls.map((call) => call.purpose)).toEqual(['heartbeat', 'fence']);
+	expect(control.calls).toHaveLength(2);
+	// The second renewal is the confirmation's, so its reply is all the confirmation waits for.
 	control.reply(1).resolve(true);
 	expect(await confirmed).toBe(true);
+	expect(control.calls).toHaveLength(2);
 	await heartbeat.stop();
 	expect(jest.getTimerCount()).toBe(0);
 	expect(control.losses).toEqual([]);
@@ -105,24 +103,24 @@ test.each([2, 4, 8])('%i simultaneous confirmations serialize individually', asy
 	expect(control.losses).toEqual([]);
 });
 
-test.each(['heartbeat', 'fence'] as const)(
+test.each(['periodic', 'requested'] as const)(
 	'a tick due during a %s renewal follows it immediately without overlapping',
-	async (purpose) => {
+	async (renewal) => {
 		const control = controlledRenewals();
 
 		const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, intervalMs: 10 });
 
-		if (purpose === 'fence') {
+		if (renewal === 'requested') {
 			void heartbeat.confirm();
 		} else {
 			jest.advanceTimersByTime(10);
 		}
 
 		jest.advanceTimersByTime(10);
-		expect(control.calls.map((call) => call.purpose)).toEqual([purpose]);
+		expect(control.calls).toHaveLength(1);
 		control.reply(0).resolve(true);
 		await settleReply();
-		expect(control.calls.map((call) => call.purpose)).toEqual([purpose, 'heartbeat']);
+		expect(control.calls).toHaveLength(2);
 		control.reply(1).resolve(true);
 		await heartbeat.stop();
 		expect(jest.getTimerCount()).toBe(0);
@@ -331,7 +329,7 @@ test('scheduler assertions serialize and a late assertion cannot authorize the n
 
 	const store: SchedulerLeaseStore = {
 		acquire: async () => true,
-		renew: () => control.renew('fence'),
+		renew: () => control.renew(),
 		complete: async () => {
 			outcomes.push('completed');
 
@@ -497,7 +495,7 @@ test.each([1, 2])(
 
 		const store: SchedulerLeaseStore = {
 			acquire: async () => true,
-			renew: () => control.renew('fence'),
+			renew: () => control.renew(),
 			complete: async () => {
 				completed.push('completed');
 

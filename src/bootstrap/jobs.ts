@@ -8,6 +8,7 @@ import {
 	type JobTenantScope,
 	type QueuePriority,
 } from '#core/queue/job';
+import { readJobLimits } from '#core/queue/jobLimits';
 
 import type { ModuleServices } from './contracts';
 import { servicesOver } from './moduleServices';
@@ -16,6 +17,8 @@ interface JobDefinition<P extends object> {
 	readonly name: string;
 	readonly maxAttempts?: number;
 	readonly backoffMs?: number;
+	/** How long one attempt may take; without it there is no limit. */
+	readonly timeoutMs?: number;
 	readonly priority?: QueuePriority;
 	readonly tenantScope?: JobTenantScope;
 	readonly middleware?: readonly JobMiddleware[];
@@ -30,11 +33,13 @@ type DefinedJob<P extends object> = (new () => Job<P>) & { readonly jobName: str
 
 /** Construct a dispatchable job class whose handler receives the application's services. */
 function defineJob<P extends object>(definition: JobDefinition<P>): DefinedJob<P> {
-	const { name, handle, maxAttempts, backoffMs, priority, tenantScope } = definition;
+	const { name, handle, priority, tenantScope } = definition;
 
 	if (typeof name !== 'string' || !name.trim() || typeof handle !== 'function') {
 		throw new TypeError('Job definitions require a nonempty name and a handler.');
 	}
+
+	const { maxAttempts, backoffMs, timeoutMs } = readJobLimits(definition);
 
 	const middleware = definition.middleware && Object.freeze([...definition.middleware]);
 
@@ -42,6 +47,7 @@ function defineJob<P extends object>(definition: JobDefinition<P>): DefinedJob<P
 		static override readonly jobName = name;
 		override readonly maxAttempts = maxAttempts;
 		override readonly backoffMs = backoffMs;
+		override readonly timeoutMs = timeoutMs;
 		override readonly priority = priority;
 		override readonly tenantScope = tenantScope;
 		override readonly middleware = middleware;

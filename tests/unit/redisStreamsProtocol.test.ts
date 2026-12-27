@@ -5,17 +5,14 @@ import { RedisClient } from 'bun';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 
+import { RedisStreamsQueue } from '../../src/core/queue/redisStreams';
 import {
 	ensureStreamGroup,
+	parseStreamEntry,
 	pollStreamPriorities,
-	readStreamCancellation,
-	readStreamTime,
-	RedisStreamsQueue,
-	RedisStreamsWorker,
 	scheduleStreamRetry,
-	watchStreamDeadline,
-} from '../../src/core/queue/redisStreams';
-import { parseStreamEntry } from '../../src/core/queue/redisStreamsProtocol';
+} from '../../src/core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '../../src/core/queue/redisStreamsWorker';
 
 test('streams dispatch requires a registered job before contacting Redis', async () => {
 	class UnknownJob extends Job {
@@ -51,7 +48,7 @@ test('stopping a Streams worker during group initialization prevents the first p
 
 	const worker = new RedisStreamsWorker(
 		'redis://127.0.0.1:1',
-		{ admit: unexpected, recordFailure: unexpected, runAttempt: unexpected },
+		{ recordFailure: unexpected, runAttempt: unexpected },
 		new JobRegistry(),
 		1,
 		['fixture'],
@@ -95,7 +92,7 @@ test('a hit on an empty priority key is rejected before job admission', async ()
 
 	const worker = new RedisStreamsWorker(
 		'redis://127.0.0.1:1',
-		{ admit: unexpected, recordFailure: unexpected, runAttempt: unexpected },
+		{ recordFailure: unexpected, runAttempt: unexpected },
 		new JobRegistry(),
 		0,
 		[''],
@@ -111,119 +108,6 @@ test('a hit on an empty priority key is rejected before job admission', async ()
 });
 
 describe('Streams protocol boundaries', () => {
-	test('missing and unexpected cancellation states fail closed', async () => {
-		for (const state of [null, 'unknown']) {
-			await expect(readStreamCancellation(replies([state]) as never, 'control')).rejects.toThrow(
-				'control state',
-			);
-		}
-
-		expect(await readStreamCancellation(replies(['active']) as never, 'control')).toBe(false);
-		expect(await readStreamCancellation(replies(['cancelled']) as never, 'control')).toBe(true);
-	});
-	test('deadline clock rejects malformed Redis replies', async () => {
-		for (const value of [
-			null,
-			[],
-			[null, '0'],
-			['1', null],
-			['', '0'],
-			['1', 'bad'],
-			['bad', '0'],
-			['-1', '0'],
-			['1', '1000000'],
-			['1', '-1'],
-			['1.5', '0'],
-			[String(Number.MAX_SAFE_INTEGER), '0'],
-		]) {
-			await expect(readStreamTime(replies([value]) as never)).rejects.toThrow('TIME response');
-		}
-
-		expect(await readStreamTime(replies([['10', '250000']]) as never)).toBe(10250);
-	});
-	test('deadline watch rechecks the clock and propagates infrastructure failures', async () => {
-		// Wait for the protocol outcome. A delayed event loop can dispatch a
-		// fixed-duration sleep before the second TIME request is even scheduled.
-		const expired = Promise.withResolvers<void>();
-
-		const samples = [
-			['0', '1000'],
-			['1', '0'],
-		];
-
-		const stop = watchStreamDeadline(
-			replies(samples) as never,
-			10,
-			1,
-			expired.resolve,
-			expired.reject,
-		);
-
-		try {
-			await expired.promise;
-			expect(samples).toEqual([]);
-		} finally {
-			stop();
-		}
-
-		const failed = Promise.withResolvers<unknown>();
-
-		const stopFailure = watchStreamDeadline(
-			replies([]) as never,
-			1,
-			1,
-			() => failed.reject(new Error('A failed TIME request must not expire the job')),
-			failed.resolve,
-		);
-
-		try {
-			expect(await failed.promise).toEqual(new Error('Unexpected protocol call'));
-		} finally {
-			stopFailure();
-		}
-	});
-	test('deadline cleanup suppresses in-flight clock results and errors', async () => {
-		for (const reject of [false, true]) {
-			const started = Promise.withResolvers<void>();
-
-			const reply = Promise.withResolvers<string[]>();
-
-			const clock = {
-				send: () => {
-					started.resolve();
-
-					return reply.promise;
-				},
-			};
-
-			let callbacks = 0;
-
-			const stop = watchStreamDeadline(
-				clock as never,
-				1,
-				1,
-				() => {
-					callbacks++;
-				},
-				() => {
-					callbacks++;
-				},
-			);
-
-			await started.promise;
-			stop();
-
-			if (reject) {
-				reply.reject(new Error('Closed connection'));
-			} else {
-				reply.resolve(['1', '0']);
-			}
-
-			// Drain continuations of the in-flight TIME request before checking both callbacks.
-			await new Promise<void>((resolve) => setImmediate(resolve));
-			expect(callbacks).toBe(0);
-		}
-	});
 	test('rejects retry delays that cannot be represented safely before accessing Redis', async () => {
 		for (const delay of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
 			await expect(

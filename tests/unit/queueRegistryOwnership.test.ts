@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 
 import { registerJobs } from '#bootstrap/queue/defaultJobs';
 import { Job } from '#core/queue/index';
+import { parseQueueJobEnvelope, serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { parseQueueJobEnvelope, runQueueJob } from '#core/queue/jobRunner';
+import { runQueueAttempt } from '#core/queue/jobRunner';
 import type { QueueServices } from '#core/queue/queueServices';
 import { ResilientQueue } from '#core/queue/resilientQueue';
 
@@ -90,16 +91,11 @@ test('validation never invokes factories; admitted execution creates exactly onc
 	});
 	const stored = { name: 'owned', jobId: 'owned-1', attempts: 0, payload: {} };
 
-	for (const extra of [
-		{ attempts: -1 },
-		{ payload: [] },
-		{ cancellable: 'yes' },
-		{ deadlineAtMs: 0 },
-	]) {
-		expect(parseQueueJobEnvelope(JSON.stringify({ ...stored, ...extra }))).toBeNull();
+	for (const extra of [{ attempts: -1 }, { payload: [] }, { unknown: 'yes' }]) {
+		expect(parseQueueJobEnvelope(serializeQueueJobEnvelope({ ...stored, ...extra }))).toBeNull();
 	}
 
-	const envelope = parseQueueJobEnvelope(JSON.stringify(stored));
+	const envelope = parseQueueJobEnvelope(serializeQueueJobEnvelope(stored));
 
 	expect(envelope).not.toBeNull();
 
@@ -115,18 +111,20 @@ test('validation never invokes factories; admitted execution creates exactly onc
 		},
 	};
 
-	await expect(runQueueJob(envelope, denied, registry)).rejects.toThrow('Admission refused');
+	const retryPolicy = { maxAttempts: 1, backoffMs: 0 };
+
+	await expect(runQueueAttempt(envelope, denied, registry, { retryPolicy })).rejects.toThrow(
+		'Admission refused',
+	);
 	expect(created).toBe(0);
 	const controller = new AbortController();
 
 	controller.abort(new Error('Cancelled before admission'));
 	await expect(
-		runQueueJob(envelope, admitted, registry, {
-			context: { jobId: 'cancelled', signal: controller.signal },
-		}),
+		runQueueAttempt(envelope, admitted, registry, { retryPolicy, signal: controller.signal }),
 	).rejects.toThrow('Cancelled before admission');
 	expect(created).toBe(0);
-	await runQueueJob(envelope, admitted, registry);
+	await runQueueAttempt(envelope, admitted, registry, { retryPolicy });
 	expect([created, handled]).toEqual([1, 1]);
 });
 

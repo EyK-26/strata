@@ -1,10 +1,10 @@
 import type { Application } from '#core/contracts/application';
 import { maskSensitiveText } from '#core/logging/logger';
-import type { QueueInvocation, QueueServices } from '#core/queue/createAppQueue';
 import { assertFailedJobId, failedJobReason } from '#core/queue/failedJobService';
 import type { QueueCapabilities } from '#core/queue/index';
 import type { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueQuarantine } from '#core/queue/queueQuarantine';
+import type { QueueInvocation, QueueServices } from '#core/queue/queueServices';
 import type { QueueWorkerConnectionMetrics } from '#core/queue/queueWorkerTransport';
 import type { FailedJobRecord } from '#core/queue/types';
 

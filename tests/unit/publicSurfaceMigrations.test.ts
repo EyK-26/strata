@@ -15,7 +15,6 @@ const FEATURES: ReadonlyArray<readonly [feature: string, factory: Factory, table
 		migrations.createFrameworkSchemaMigration,
 		'audit_log failed_job strata_outbox_delivery strata_outbox_event',
 	],
-	['job flows', migrations.createJobFlowMigration, 'strata_job_flow'],
 	[
 		'accounts',
 		migrations.createAccountSchemaMigration,
@@ -41,12 +40,7 @@ async function createdBy(factory: Factory): Promise<ReadonlySet<string>> {
 		},
 	};
 
-	// The job flow table is scoped by itself, and its factory takes no option for it.
-	await (
-		factory === migrations.createJobFlowMigration
-			? factory('probe')
-			: factory('probe', { rls: true })
-	).up(db);
+	await factory('probe', { rls: true }).up(db);
 
 	return new Set(
 		[...statements.join('\n').matchAll(/CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)/g)].map(

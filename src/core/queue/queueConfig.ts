@@ -1,4 +1,5 @@
 import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { appKeyPrefix } from '../runtime/appKeyPrefix';
 
 const DEFAULT_QUEUE_VISIBILITY_MS = 60000;
 
@@ -10,8 +11,6 @@ const MAX_QUEUE_CONCURRENCY = 256;
 const QUEUE_DRIVERS = ['sync', 'redis'] as const;
 
 const MAX_TIMER_MS = 2147483647;
-
-const MAX_STREAM_RETRY_DELAY_MS = Math.floor(Number.MAX_SAFE_INTEGER / 2);
 
 /** Every queue variable the framework reads, with the defaults its readers apply. */
 const queueEnvSchema = defineEnvSchema({
@@ -47,8 +46,8 @@ interface QueueRuntimeConfig {
 	readonly visibilityMs: number;
 	readonly queueKeys: readonly [string, string, string];
 	/**
-	 * Bound on one dispatch's Redis calls and on each call of a worker; omitted means
-	 * DEFAULT_QUEUE_COMMAND_TIMEOUT_MS.
+	 * Bound on one dispatch's Redis calls and on each call of a worker and of the job lock;
+	 * omitted means DEFAULT_QUEUE_COMMAND_TIMEOUT_MS.
 	 */
 	readonly commandTimeoutMs?: number;
 }
@@ -156,7 +155,7 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 }
 
 function resolveQueueRuntimeConfig(env: QueueEnvironment): QueueRuntimeConfig {
-	const prefix = env.APP_KEY_PREFIX?.trim() || 'strata';
+	const prefix = appKeyPrefix(env);
 
 	return snapshotQueueRuntimeConfig({
 		concurrency: readQueueConcurrency(env),
@@ -179,7 +178,7 @@ export {
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	MAX_QUEUE_CONCURRENCY,
-	MAX_STREAM_RETRY_DELAY_MS,
+	MAX_TIMER_MS,
 	queueEnvSchema,
 	readQueueCommandTimeoutMs,
 	readQueueConcurrency,

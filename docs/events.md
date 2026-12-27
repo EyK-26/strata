@@ -91,6 +91,24 @@ bun strata outbox:work
 
 Delivery is at least once: make listeners safe to repeat. Publishing needs at least one durable listener for the name.
 
+A chain is the next event, published in the listener's transaction. An `id` makes an event happen once: publishing the same `id` again with the same content does nothing, and with other content throws. Here `order.invoiced` has a durable listener of its own.
+
+```ts
+// src/listeners/invoiceOrder.ts
+import { DB } from '@getstrata/framework/database';
+import { defineDurableListener } from '@getstrata/framework/listeners';
+
+export default defineDurableListener({
+	name: 'invoice-order',
+	event: 'order.shipped',
+	async handle(event, _context, { outbox }) {
+		await DB.transaction(async (tx) => {
+			await outbox.publish(tx, 'order.invoiced', event.payload, { id: `invoiced.${event.id}` });
+		});
+	},
+});
+```
+
 ## Failed deliveries
 
 | Setting in `defineApplication` | Default                                                |

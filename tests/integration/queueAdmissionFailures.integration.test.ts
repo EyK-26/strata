@@ -9,10 +9,11 @@ import { CacheRepository } from '../../src/core/cache/repository';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { createServiceToken } from '../../src/core/contracts/token';
 import { InvalidateCacheTagsJob } from '../../src/core/jobs/invalidateCacheTagsJob';
-import type { QueueIdentity } from '../../src/core/queue/createAppQueue';
 import { Job } from '../../src/core/queue/index';
+import { serializeQueueJobEnvelope } from '../../src/core/queue/jobEnvelope';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import type { QueueRetryPolicy } from '../../src/core/queue/queueConfig';
+import type { QueueIdentity } from '../../src/core/queue/queueHandoff';
 import { createQueueHandoff, type QueueHandoff } from '../../src/core/queue/queueHandoff';
 import {
 	createRedisQueueQuarantine,
@@ -24,13 +25,13 @@ import {
 	type QueueInvocation,
 	type QueueTenantResolver,
 } from '../../src/core/queue/queueServices';
+import { streamQueueKey } from '../../src/core/queue/redisQueueKeys';
 import {
 	ensureStreamGroup,
-	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamDeadLetterKey,
-	streamQueueKey,
-} from '../../src/core/queue/redisStreams';
+} from '../../src/core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '../../src/core/queue/redisStreamsWorker';
 import { ResilientQueue } from '../../src/core/queue/resilientQueue';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { reserveStreamJob } from '../helpers/redisStreams';
@@ -71,6 +72,8 @@ interface Scenario {
 	readonly factoryFailure?: boolean;
 	/** The factory resolves an application service its container does not bind. */
 	readonly missingService?: boolean;
+	/** The job says how often it may run with a value that is not a number. */
+	readonly unusableLimit?: boolean;
 	readonly terminalStorageFailure?: boolean;
 	readonly maxAttempts?: number;
 	readonly expected: {
@@ -86,7 +89,7 @@ interface Scenario {
 const signed =
 	(identity: QueueIdentity, payload: object = PAYLOAD) =>
 	(handoff: QueueHandoff) =>
-		JSON.stringify({
+		serializeQueueJobEnvelope({
 			name: JOB,
 			jobId: JOB_ID,
 			payload,
@@ -97,11 +100,17 @@ const signed =
 const tenantJob = signed({ actor: SYSTEM, tenant: { id: 2 } });
 
 const unsigned = (fields: object) => () =>
-	JSON.stringify({ jobId: JOB_ID, attempts: 0, ...fields });
+	JSON.stringify({ version: 2, jobId: JOB_ID, attempts: 0, ...fields });
+
+/** A signed message with `fields` changed: a form a queue writer never produces. */
+const altered =
+	(fields: object) =>
+	(handoff: QueueHandoff): string =>
+		JSON.stringify({ ...JSON.parse(signed({ actor: SYSTEM })(handoff)), ...fields });
 
 /** A signed message with `field` left out: the form a queue writer never produces. */
 const without =
-	(field: 'jobId' | 'attempts' | 'payload') =>
+	(field: 'version' | 'jobId' | 'attempts' | 'payload') =>
 	(handoff: QueueHandoff): string => {
 		const { [field]: _omitted, ...stored } = JSON.parse(signed({ actor: SYSTEM })(handoff));
 
@@ -111,7 +120,7 @@ const without =
 const signedFor =
 	(name: string, identity: QueueIdentity) =>
 	(handoff: QueueHandoff): string =>
-		JSON.stringify({
+		serializeQueueJobEnvelope({
 			name,
 			jobId: JOB_ID,
 			payload: PAYLOAD,
@@ -122,7 +131,7 @@ const signedFor =
 const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'a blank job id',
-		message: unsigned({ name: JOB, payload: PAYLOAD, jobId: ' \t ' }),
+		message: altered({ jobId: ' \t ' }),
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
@@ -143,7 +152,7 @@ const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'a payload nested beyond the snapshot limit',
 		message: () =>
-			`{"name":"report","jobId":"${JOB_ID}","attempts":0,"payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
+			`{"version":2,"name":"report","jobId":"${JOB_ID}","attempts":0,"payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
@@ -163,6 +172,12 @@ const SCENARIOS: readonly Scenario[] = [
 		},
 	},
 	{
+		name: 'a job with a limit that the queue cannot keep',
+		message: signed({ actor: SYSTEM }),
+		unusableLimit: true,
+		expected: { outcome: 'recorded', failure: 'Job maxAttempts must be an integer', lookups: 0 },
+	},
+	{
 		name: 'a signed job without a tenant',
 		message: signed({ actor: SYSTEM }),
 		expected: { outcome: 'handled', lookups: 0 },
@@ -179,7 +194,17 @@ const SCENARIOS: readonly Scenario[] = [
 	},
 	{
 		name: 'an envelope with an unknown field',
-		message: unsigned({ name: JOB, payload: PAYLOAD, extra: true }),
+		message: altered({ extra: true }),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
+		name: 'an envelope of another version',
+		message: altered({ version: 1 }),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
+		name: 'an envelope without a version',
+		message: without('version'),
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
@@ -209,21 +234,6 @@ const SCENARIOS: readonly Scenario[] = [
 		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
-		name: 'an expired job with an unverified identity',
-		message: unsigned({ name: JOB, payload: PAYLOAD, deadlineAtMs: 1 }),
-		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
-	},
-	{
-		name: 'a cancellable job whose id cannot address its cancellation state',
-		message: (handoff) =>
-			JSON.stringify({
-				...JSON.parse(signed({ actor: SYSTEM })(handoff)),
-				jobId: 'not-a-stream-job-id',
-				cancellable: true,
-			}),
-		expected: { outcome: 'quarantined', reason: 'QUEUE_CONTROL_INVALID', lookups: 0 },
-	},
-	{
 		name: 'a tampered handoff signature',
 		message: (handoff) => {
 			const stored = JSON.parse(signed({ actor: SYSTEM })(handoff));
@@ -235,7 +245,7 @@ const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'a handoff sealed for another payload',
 		message: (handoff) =>
-			JSON.stringify({
+			serializeQueueJobEnvelope({
 				name: JOB,
 				jobId: JOB_ID,
 				payload: { n: 2 },
@@ -375,7 +385,24 @@ const VISIBILITY_MS = 300;
 
 const UNBOUND = createServiceToken<object>('fixture.unbound');
 
-async function admit(scenario: Scenario) {
+/** A Streams worker with the scenario's services and an empty queue of its own. */
+interface ScenarioWorker {
+	readonly redis: RedisClient;
+	readonly keys: [string, string, string];
+	readonly worker: RedisStreamsWorker;
+	readonly registry: JobRegistry;
+	readonly handoff: QueueHandoff;
+	readonly services: ReturnType<typeof createSystemQueueServices>;
+	readonly counts: { factories: number; handled: number; lookups: number };
+	pending(): Promise<number>;
+	/** Makes PostgreSQL refuse every new failed job. */
+	refuseFailedJobs(): Promise<void>;
+}
+
+async function withScenarioWorker<T>(
+	scenario: Omit<Scenario, 'name' | 'message' | 'expected'>,
+	work: (fixture: ScenarioWorker) => Promise<T>,
+): Promise<T> {
 	const prefix = `strata:queue-admission:${crypto.randomUUID()}`;
 
 	const keys: [string, string, string] = [`${prefix}:high`, `${prefix}:default`, `${prefix}:low`];
@@ -385,7 +412,7 @@ async function admit(scenario: Scenario) {
 	return withQueuePersistence(async ({ invoke, run }) => {
 		const handoff = createQueueHandoff({ key: KEY, audience: 'admission' });
 
-		let lookups = 0;
+		const counts = { factories: 0, handled: 0, lookups: 0 };
 
 		let startFailures = scenario.startFailures ?? 0;
 
@@ -409,7 +436,7 @@ async function admit(scenario: Scenario) {
 			...(resolver
 				? {
 						resolveTenant: (id: number) => {
-							lookups++;
+							counts.lookups++;
 
 							return resolver(id);
 						},
@@ -421,18 +448,16 @@ async function admit(scenario: Scenario) {
 
 		registry.attachServices(new ServiceContainer());
 
-		let factories = 0;
-
-		let handled = 0;
-
 		class Report extends Job<typeof PAYLOAD> {
+			override readonly maxAttempts = scenario.unusableLimit ? Number.NaN : undefined;
+
 			override async handle() {
-				handled++;
+				counts.handled++;
 			}
 		}
 
 		registry.register(JOB, (services) => {
-			factories++;
+			counts.factories++;
 
 			if (scenario.factoryFailure) {
 				throw new Error('factory failed');
@@ -445,87 +470,36 @@ async function admit(scenario: Scenario) {
 			return new Report();
 		});
 
-		const maxAttempts = scenario.maxAttempts ?? 3;
-
-		const policy = { maxAttempts, backoffMs: 0 };
-
 		const worker = new RedisStreamsWorker(
 			redisUrl,
 			services,
 			registry,
 			0,
 			keys,
-			policy,
+			{ maxAttempts: scenario.maxAttempts ?? 3, backoffMs: 0 },
 			VISIBILITY_MS,
 		);
 
-		const pending = async () =>
-			Number((await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]))[0]);
-
 		try {
-			const stored = scenario.message(handoff);
-
-			await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', stored]);
-
-			if (scenario.terminalStorageFailure) {
-				await run((database) =>
-					database.execute({
-						text: 'ALTER TABLE failed_job ADD CONSTRAINT fixture_deny_record CHECK (false) NOT VALID',
-						params: [],
-					}),
-				);
-				await ensureStreamGroup(redis, keys[1]);
-				const { reservation } = await reserveStreamJob(redis, keys[1], 'previous-worker');
-
-				if (!reservation) {
-					throw new Error('Expected the prior worker to reserve the entry');
-				}
-
-				await redis.send('XCLAIM', [
-					streamQueueKey(keys[1]),
-					STREAM_GROUP,
-					reservation.owner,
-					'0',
-					reservation.id,
-					'IDLE',
-					String(VISIBILITY_MS),
-					'RETRYCOUNT',
-					'4',
-					'JUSTID',
-				]);
-			}
-
-			// Streams schedule retries as new entries; give every attempt a chance to run.
-			for (let pass = 0; pass < maxAttempts + 1; pass++) {
-				await worker.processNext();
-			}
-
-			const pendingBeforeRedelivery = await pending();
-
-			const handledBeforeRedelivery = handled;
-
-			if (scenario.startFailures) {
-				// The reservation stays in place; the next worker pass reclaims it after its lease.
-				await Bun.sleep(VISIBILITY_MS + 200);
-				await worker.processNext();
-			}
-
-			const quarantine = createRedisQueueQuarantine({ redisUrl, keys });
-
-			const reasons = (await quarantine.list()).map((message) => message.reason);
-
-			quarantine.close();
-
-			return {
-				factories,
-				handled,
-				handledBeforeRedelivery,
-				lookups,
-				pending: await pending(),
-				pendingBeforeRedelivery,
-				reasons,
-				failures: (await services.listRecent()).map((record) => record.exception),
-			};
+			return await work({
+				redis,
+				keys,
+				worker,
+				registry,
+				handoff,
+				services,
+				counts,
+				pending: async () =>
+					Number((await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]))[0]),
+				refuseFailedJobs: async () => {
+					await run((database) =>
+						database.execute({
+							text: 'ALTER TABLE failed_job ADD CONSTRAINT fixture_deny_record CHECK (false) NOT VALID',
+							params: [],
+						}),
+					);
+				},
+			});
 		} finally {
 			worker.close();
 			await redis.send('DEL', [
@@ -535,6 +509,74 @@ async function admit(scenario: Scenario) {
 			]);
 			redis.close();
 		}
+	});
+}
+
+/** The reasons of every quarantined message. */
+async function quarantineReasons(keys: [string, string, string]) {
+	const quarantine = createRedisQueueQuarantine({ redisUrl, keys });
+
+	try {
+		return (await quarantine.list()).map((message) => message.reason);
+	} finally {
+		quarantine.close();
+	}
+}
+
+function admit(scenario: Scenario) {
+	return withScenarioWorker(scenario, async (fixture) => {
+		const { counts, handoff, keys, pending, redis, services, worker } = fixture;
+
+		const stored = scenario.message(handoff);
+
+		await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', stored]);
+
+		if (scenario.terminalStorageFailure) {
+			await fixture.refuseFailedJobs();
+			await ensureStreamGroup(redis, keys[1]);
+			const { reservation } = await reserveStreamJob(redis, keys[1], 'previous-worker');
+
+			if (!reservation) {
+				throw new Error('Expected the prior worker to reserve the entry');
+			}
+
+			await redis.send('XCLAIM', [
+				streamQueueKey(keys[1]),
+				STREAM_GROUP,
+				reservation.owner,
+				'0',
+				reservation.id,
+				'IDLE',
+				String(VISIBILITY_MS),
+				'RETRYCOUNT',
+				'4',
+				'JUSTID',
+			]);
+		}
+
+		// Streams schedule retries as new entries; give every attempt a chance to run.
+		for (let pass = 0; pass < (scenario.maxAttempts ?? 3) + 1; pass++) {
+			await worker.processNext();
+		}
+
+		const pendingBeforeRedelivery = await pending();
+
+		const handledBeforeRedelivery = counts.handled;
+
+		if (scenario.startFailures) {
+			// The reservation stays in place; the next worker pass reclaims it after its lease.
+			await Bun.sleep(VISIBILITY_MS + 200);
+			await worker.processNext();
+		}
+
+		return {
+			...counts,
+			handledBeforeRedelivery,
+			pending: await pending(),
+			pendingBeforeRedelivery,
+			reasons: await quarantineReasons(keys),
+			failures: (await services.listRecent()).map((record) => record.exception),
+		};
 	});
 }
 
@@ -558,7 +600,9 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					expect(result.reasons).toEqual([]);
 					break;
 				case 'recorded':
-					expect(result.factories).toBe(scenario.factoryFailure || scenario.missingService ? 1 : 0);
+					expect(result.factories).toBe(
+						scenario.factoryFailure || scenario.missingService || scenario.unusableLimit ? 1 : 0,
+					);
 					expect(result.handled).toBe(0);
 					expect(result.failures).toHaveLength(1);
 					expect(result.failures[0]).toContain(failure ?? '');
@@ -578,6 +622,126 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					break;
 			}
 		});
+	}
+});
+
+/** One message for each way a delivery can go, and where it ends with and without its storage. */
+const DELIVERIES = [
+	{ scenario: 'a signed job without a tenant', stored: 'handled', refused: 'handled' },
+	{ scenario: 'malformed JSON', stored: 'quarantined', refused: 'quarantined' },
+	{ scenario: 'a tampered handoff signature', stored: 'quarantined', refused: 'quarantined' },
+	{ scenario: 'a signed job this worker does not know', stored: 'recorded', refused: 'unstored' },
+	{ scenario: 'a tenant that no longer exists', stored: 'recorded', refused: 'unstored' },
+	{ scenario: 'an execution that cannot start yet', stored: 'pending', refused: 'pending' },
+	{ scenario: 'a failing handler', stored: 'recorded', refused: 'unstored' },
+] as const;
+
+describe.skipIf(!redisUrl)('a worker goes on after every admission result', () => {
+	for (const storage of ['stored', 'refused'] as const) {
+		for (const delivery of DELIVERIES) {
+			const end = delivery[storage];
+
+			test(`${delivery.scenario}, with failed jobs ${storage}, is ${end}`, async () => {
+				const scenario = SCENARIOS.find((candidate) => candidate.name === delivery.scenario);
+
+				await withScenarioWorker(scenario ?? {}, async (fixture) => {
+					const { counts, handoff, keys, registry, redis, services, worker } = fixture;
+
+					const stream = streamQueueKey(keys[1]);
+
+					let failures = 0;
+
+					let ordinary = 0;
+
+					registry.register(
+						'failing',
+						() =>
+							new (class extends Job {
+								override readonly maxAttempts = 1;
+								override async handle() {
+									failures++;
+									throw new Error('handler failed');
+								}
+							})(),
+					);
+					registry.register(
+						'ordinary',
+						() =>
+							new (class extends Job {
+								override async handle() {
+									ordinary++;
+									worker.requestStop();
+								}
+							})(),
+					);
+
+					if (storage === 'refused') {
+						await fixture.refuseFailedJobs();
+					}
+
+					const message = scenario?.message ?? signedFor('failing', { actor: SYSTEM });
+
+					const entry = String(
+						await redis.send('XADD', [stream, '*', 'payload', message(handoff)]),
+					);
+
+					await redis.send('XADD', [
+						stream,
+						'*',
+						'payload',
+						signedFor('ordinary', { actor: SYSTEM })(handoff),
+					]);
+
+					await worker.run();
+					expect(ordinary).toBe(1);
+
+					const waits = end === 'pending' || end === 'unstored';
+
+					expect(await fixture.pending()).toBe(waits ? 1 : 0);
+					expect(counts.handled).toBe(end === 'handled' ? 1 : 0);
+					expect(failures).toBe(delivery.scenario === 'a failing handler' ? 1 : 0);
+					expect(await services.listRecent()).toHaveLength(end === 'recorded' ? 1 : 0);
+					expect(await quarantineReasons(keys)).toHaveLength(end === 'quarantined' ? 1 : 0);
+
+					if (end !== 'unstored') {
+						return;
+					}
+
+					// Every later delivery tries to store it again, up to the delivery limit.
+					const next = new RedisStreamsWorker(
+						redisUrl,
+						services,
+						registry,
+						0,
+						keys,
+						{ maxAttempts: 1, backoffMs: 0 },
+						VISIBILITY_MS,
+					);
+
+					try {
+						for (let pass = 0; pass < 6 && (await fixture.pending()) > 0; pass++) {
+							await redis.send('XCLAIM', [
+								stream,
+								STREAM_GROUP,
+								'expired-owner',
+								'0',
+								entry,
+								'IDLE',
+								String(VISIBILITY_MS),
+								'JUSTID',
+							]);
+							await next.processNext();
+						}
+					} finally {
+						next.close();
+					}
+
+					expect(await quarantineReasons(keys)).toEqual(['QUEUE_FAILURE_STORAGE_UNAVAILABLE']);
+					expect(await services.listRecent()).toEqual([]);
+					expect(failures).toBe(delivery.scenario === 'a failing handler' ? 5 : 0);
+				});
+			});
+		}
 	}
 });
 
@@ -658,7 +822,7 @@ describe.skipIf(!redisUrl)('a cache invalidation message without a scope', () =>
 					streamQueueKey(keys[1]),
 					'*',
 					'payload',
-					JSON.stringify({
+					serializeQueueJobEnvelope({
 						name,
 						jobId: JOB_ID,
 						payload,

@@ -2,7 +2,6 @@ import type { TransportDefinition } from '../contracts/application';
 import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
 
 import type { JobRegistry } from './jobRegistry';
-import { createQueueWorker } from './publicQueue';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
@@ -12,6 +11,7 @@ import {
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
+import { createQueueWorker } from './queueFactory';
 import type { StreamWorkerServices } from './redisStreamsWorker';
 
 /** Process-local Redis outage observations of a worker. */

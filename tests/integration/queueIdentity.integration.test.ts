@@ -9,14 +9,14 @@ import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
+import { streamQueueKey } from '../../src/core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '../../src/core/queue/redisStreams';
 import {
-	RedisStreamsQueue,
-	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamDeadLetterKey,
-	streamQueueKey,
 	streamRetryKey,
-} from '../../src/core/queue/redisStreams';
+} from '../../src/core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '../../src/core/queue/redisStreamsWorker';
 import { createApplication } from '../../src/core/runtime/application';
 import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
 import { defined } from '../helpers/defined';

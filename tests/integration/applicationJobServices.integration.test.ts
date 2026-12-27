@@ -16,7 +16,7 @@ import { valueService } from '#core/contracts/services';
  */
 import { createServiceToken, type ServiceResolver } from '#core/contracts/token';
 import { Job, type JobContext } from '#core/queue/index';
-import { streamQueueKey } from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import {
 	type ApplicationAuthServices,

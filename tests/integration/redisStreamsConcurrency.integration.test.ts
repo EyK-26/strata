@@ -2,23 +2,23 @@ import { describe, expect, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
-import { classifyPostgresFailure, PersistenceError } from '#core/database/errors';
-import { createQueueWorker } from '#core/queue/createAppQueue';
+import { PersistenceError } from '#core/database/errors';
 import { Job, type JobContext } from '#core/queue/index';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
+import { createQueueWorker } from '#core/queue/queueFactory';
 import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import {
-	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamDeadLetterKey,
-	streamQueueKey,
 	streamRetryKey,
-} from '#core/queue/redisQueue';
-import { streamControlKey } from '#core/queue/redisStreamsProtocol';
+} from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
-import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';
+import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -85,7 +85,7 @@ async function fixture(
 					streamQueueKey(keys[0]),
 					'*',
 					'payload',
-					JSON.stringify({
+					serializeQueueJobEnvelope({
 						jobId: crypto.randomUUID(),
 						name: 'bounded',
 						payload,
@@ -711,173 +711,86 @@ return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
 		});
 	});
 
-	test('concurrent terminal failures are retained once and every attempt is joined', async () => {
+	test('a failure the database cannot store is stored on redelivery and leaves a sibling alone', async () => {
 		await fixture(async ({ client, key, keys, registry, persistence, add }) => {
-			const entered = deferred();
+			const siblingStarted = deferred();
 
-			const release = deferred();
+			const stored = deferred();
 
-			const errors = [new Error('first terminal failure'), new Error('second terminal failure')];
+			let siblingAborted = false;
 
-			let recording = 0;
+			let writes = 0;
 
-			let settled = 0;
-
-			let constructed = 0;
-
-			registry.register('bounded', () => {
-				constructed++;
-				throw new Error('Expired work constructed a handler');
-			});
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle(_payload: object, context?: JobContext) {
+							siblingStarted.resolve();
+							await stored.promise;
+							siblingAborted = context?.signal.aborted ?? true;
+						}
+					})(),
+			);
+			registry.register(
+				'failing',
+				() =>
+					new (class extends Job {
+						async handle() {
+							await siblingStarted.promise;
+							throw new Error('terminal failure');
+						}
+					})(),
+			);
 			const worker = createQueueWorker(
 				redisUrl,
-				overrideQueueRecorder(persistence, {
-					async recordFailure() {
-						const index = recording++;
-
-						if (recording === 2) {
-							entered.resolve();
+				{
+					...persistence.services,
+					async recordFailure(input) {
+						if (++writes === 1) {
+							throw new PersistenceError('DATABASE_UNAVAILABLE', {
+								cause: Object.assign(new Error('timed out'), {
+									code: 'ERR_POSTGRES_POOL_TIMEOUT',
+								}),
+							});
 						}
 
-						await release.promise;
-						settled++;
-						throw errors[index];
+						const record = await persistence.services.recordFailure(input);
+
+						worker.requestStop();
+						stored.resolve();
+
+						return record;
 					},
-				}),
+				},
 				registry,
 				{
-					runtime: { queueKeys: keys, visibilityMs: 60000, concurrency: 2 },
+					runtime: { queueKeys: keys, visibilityMs, concurrency: 2 },
 					retryPolicy: { maxAttempts: 1, backoffMs: 0 },
 				},
 			);
 
-			await add({}, { deadlineAtMs: 1 });
-			await add({}, { deadlineAtMs: 1 });
-			await add({}, { deadlineAtMs: 1 });
-			const outcome = worker.run().then(
-				() => ({ error: undefined }),
-				(error: unknown) => ({ error }),
-			);
+			const jobId = `${streamQueueKey(key)}/${crypto.randomUUID()}`;
 
 			try {
-				await bounded(entered.promise);
-				expect(worker.isRunning()).toBe(true);
-				expect(recording).toBe(2);
-				expect(settled).toBe(0);
-				release.resolve();
-				const result = await bounded(outcome);
+				await add({}, { name: 'failing', jobId });
+				await add({});
+				await bounded(worker.run());
 
-				expect(result.error).toBeInstanceOf(AggregateError);
-
-				if (!(result.error instanceof AggregateError)) {
-					throw new Error('Concurrent failures were not aggregated');
-				}
-
-				expect(result.error.errors).toHaveLength(2);
-				for (const error of errors) {
-					expect(result.error.errors).toContain(error);
-				}
-
-				expect(settled).toBe(2);
-				expect(constructed).toBe(0);
-				expect(worker.isRunning()).toBe(false);
-				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(3);
-				const pending = await client.send('XPENDING', [streamQueueKey(key), STREAM_GROUP]);
-
-				expect(Number(pending[0])).toBe(2);
-				expect(await persistence.services.listRecent()).toEqual([]);
+				expect(writes).toBe(2);
+				expect(siblingAborted).toBe(false);
+				expect(await persistence.services.listRecent()).toMatchObject([{ job_id: jobId }]);
+				expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
 			} finally {
-				release.resolve();
+				stored.resolve();
 				worker.close();
-				await outcome;
 			}
 		});
 	});
 
-	for (const state of ['cancelled', 'expired'] as const) {
-		test(`a worker waits for the database that is to store a failure of a job that is ${state}`, async () => {
-			await fixture(async ({ client, key, keys, registry, persistence, add }) => {
-				const jobId = `${streamQueueKey(key)}/${crypto.randomUUID()}`;
-
-				const control = streamControlKey(key, jobId);
-
-				const siblingStarted = deferred();
-
-				const storedAgain = deferred();
-
-				let siblingAborted = false;
-
-				let attempts = 0;
-
-				registry.register(
-					'bounded',
-					() =>
-						new (class extends Job {
-							async handle(_payload: object, context?: JobContext) {
-								siblingStarted.resolve();
-								await storedAgain.promise;
-								siblingAborted = context?.signal.aborted ?? true;
-							}
-						})(),
-				);
-				const worker = createQueueWorker(
-					redisUrl,
-					{
-						...persistence.services,
-						async recordFailure(input) {
-							await siblingStarted.promise;
-
-							if (++attempts === 1) {
-								throw new PersistenceError('DATABASE_UNAVAILABLE', {
-									cause: Object.assign(new Error('timed out'), {
-										code: 'ERR_POSTGRES_POOL_TIMEOUT',
-									}),
-								});
-							}
-
-							const record = await persistence.services.recordFailure(input);
-
-							worker.requestStop();
-							storedAgain.resolve();
-
-							return record;
-						},
-					},
-					registry,
-					{ runtime: { queueKeys: keys, visibilityMs, concurrency: 2 } },
-				);
-
-				try {
-					await client.send('HSET', [control, 'state', 'cancelled']);
-					await add(
-						{},
-						state === 'cancelled' ? { jobId, cancellable: true } : { jobId, deadlineAtMs: 1 },
-					);
-					await add({});
-					await bounded(worker.run());
-
-					expect(attempts).toBe(2);
-					expect(siblingAborted).toBe(false);
-					expect(await persistence.services.listRecent()).toMatchObject([
-						{
-							job_id: jobId,
-							exception:
-								state === 'cancelled' ? 'Streams job cancelled' : 'Streams job deadline exceeded',
-						},
-					]);
-					expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
-					expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
-				} finally {
-					storedAgain.resolve();
-					worker.close();
-					await client.del(control);
-				}
-			});
-		});
-	}
-
 	test('an infrastructure failure aborts and joins siblings before rejecting the run', async () => {
-		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
+		await fixture(async ({ worker, registry, add, client, key }) => {
 			const gate = latch();
 
 			let signal: AbortSignal | undefined;
@@ -903,16 +816,16 @@ return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
 
 			try {
 				await until(() => signal !== undefined);
-				await persistence.run((db) => db.execute({ text: 'DROP TABLE failed_job', params: [] }));
-				await add({}, { deadlineAtMs: Date.now() - 60000 });
+				// Redis refuses the quarantine write of a malformed message.
+				await client.set(streamDeadLetterKey(key), 'wrong type');
+				await add({}, { attempts: -1 });
 				await until(() => signal?.aborted === true);
 				expect(drained).toBe(false);
 				expect(worker.isRunning()).toBe(true);
 				gate.release();
 				const result = await outcome;
 
-				expect(result.error).toMatchObject({ code: 'DATABASE_OPERATION_FAILED' });
-				expect(classifyPostgresFailure(result.error)?.sqlState).toBe('42P01');
+				expect(String(result.error)).toContain('Invalid stream quarantine key type');
 				expect(drained).toBe(true);
 				expect(worker.isRunning()).toBe(false);
 				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(2);

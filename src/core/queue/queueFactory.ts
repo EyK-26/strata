@@ -1,9 +1,6 @@
 import { deferUntilCommit } from '../database/transactionSession';
 
-import FailedJobService from './failedJobService.ts';
-import type { Job } from './index.ts';
 import type { JobRegistry } from './jobRegistry.ts';
-import { runQueueJob } from './jobRunner.ts';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
@@ -13,23 +10,11 @@ import {
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
-import {
-	createFailedJobService,
-	createQueueServices,
-	createSystemQueueServices,
-	type QueueServices,
-} from './queueServices';
-import { RedisStreamsQueue, RedisStreamsWorker } from './redisStreams';
+import type { QueueServices } from './queueServices';
+import { RedisStreamsQueue } from './redisStreams';
+import { RedisStreamsWorker } from './redisStreamsWorker';
 import type { StreamWorkerServices } from './redisStreamsWorker';
 import { ResilientQueue } from './resilientQueue.ts';
-
-function createTrackedJob<TPayload extends object>(
-	registry: JobRegistry,
-	name: string,
-	job: Job<TPayload>,
-): Job<TPayload> {
-	return registry.track(name, job);
-}
 
 interface ProductionQueueOptions {
 	redisUrl?: string;
@@ -113,25 +98,4 @@ function createQueueWorker(
 	);
 }
 
-export type { QueueHandoff, QueueIdentity } from './queueHandoff';
-export { createQueueHandoff } from './queueHandoff';
-export type { QueueInvocation, QueueInvocationConfig, QueueServices } from './queueServices';
-export {
-	createFailedJobService,
-	createProductionQueue,
-	createQueueServices,
-	createQueueWorker,
-	createSystemQueueServices,
-	createTrackedJob,
-	FailedJobService,
-	RedisStreamsQueue,
-	RedisStreamsWorker,
-	ResilientQueue,
-	runQueueJob,
-};
-export {
-	createJobFlowMigration,
-	JobFlows,
-	type JobFlowProgress,
-	type JobFlowStep,
-} from './jobFlows';
+export { createProductionQueue, createQueueWorker };

@@ -8,7 +8,7 @@ import {
 	type RedisQueueSnapshot,
 	renderRedisQueueMetrics,
 } from '#core/queue/queueMetrics';
-import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueue';
+import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -45,6 +45,7 @@ const healthyRow: QueuePrioritySnapshot = {
 	inflightCapped: false,
 	retryDue: 0,
 	retryWaiting: 0,
+	retryActionableLatenessSeconds: 0,
 	quarantined: 0,
 	oldestStreamEntryAgeSeconds: null,
 };
@@ -129,25 +130,21 @@ describe('readRedisQueueSnapshot rejects malformed Redis replies', () => {
 
 	test('non-numeric or out-of-range counters', async () => {
 		await expect(
-			readRedisQueueSnapshot(
-				serveEval(evalReply(['0', '0', 'NaN', '0', '0', '0', '0', '-1', '-1'])),
-			),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', 'NaN', '0', '0', '0', '0', '0', '0']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 
 	test('impossible lateness, capped flag or age values', async () => {
 		await expect(
-			readRedisQueueSnapshot(
-				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '0', '-0.5'])),
-			),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '0', '-1']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '2', '0', '0', '0', '0', '-1']))),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '2', '0', '0', '0', '0', '0']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1']))),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '0']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 });

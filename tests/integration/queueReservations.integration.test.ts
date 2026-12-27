@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { Job } from '#core/queue/index';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
@@ -9,12 +10,9 @@ const jobRegistry = new JobRegistry();
 import { RedisClient } from 'bun';
 
 import type { QueueServices } from '#core/queue/queueServices';
-import {
-	RedisStreamsWorker,
-	STREAM_GROUP,
-	streamQueueKey,
-	streamRetryKey,
-} from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { STREAM_GROUP, streamRetryKey } from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
@@ -78,7 +76,7 @@ describeRedis('Streams reservation shutdown boundary', () => {
 					streamQueueKey(key),
 					'*',
 					'payload',
-					JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name, payload: {} }),
+					serializeQueueJobEnvelope({ jobId: crypto.randomUUID(), attempts: 0, name, payload: {} }),
 				]);
 			}
 

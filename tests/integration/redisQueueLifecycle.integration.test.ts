@@ -5,17 +5,17 @@ import { RedisClient } from 'bun';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueServices } from '#core/queue/queueServices';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 import {
 	ensureStreamGroup,
-	RedisStreamsQueue,
-	RedisStreamsWorker,
 	STREAM_GROUP,
-	streamQueueKey,
 	streamRetryKey,
 	updateStreamReservation,
-} from '#core/queue/redisQueue';
+} from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
-import { pollStreamPriorities } from '../../src/core/queue/redisStreams';
+import { pollStreamPriorities } from '../../src/core/queue/redisStreamsProtocol';
 import { reserveStreamJob } from '../helpers/redisStreams';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 

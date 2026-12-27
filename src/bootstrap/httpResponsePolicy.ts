@@ -4,6 +4,7 @@ import { type CorsOptions, resolveCorsConfig } from '#core/http/corsMiddleware';
 import { type ProxyTrust, proxyTrustFromEnvironment } from '#core/http/proxyTrust';
 import { resolveMaxUploadBytes } from '#core/http/uploads';
 import { isDevelopmentEnv, isProductionEnv } from '#core/runtime/appEnv';
+import { appKeyPrefix } from '#core/runtime/appKeyPrefix';
 import { type FrontendMode, parseFrontendMode } from '#core/runtime/frontendMode';
 
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -63,7 +64,7 @@ export function resolveHttpResponsePolicy(
 		memoryThrottle: Object.freeze({
 			maxBuckets: resolveEnv(rateLimitEnvSchema, source).THROTTLE_MAX_BUCKETS,
 		}),
-		namespace: source.APP_KEY_PREFIX?.trim() || 'strata',
+		namespace: appKeyPrefix(source),
 		proxyTrust: proxyTrustFromEnvironment(source),
 		loginRateLimit: Object.freeze(resolveLoginRateLimit(source)),
 		registerRateLimit: Object.freeze(resolveRegisterRateLimit(source)),

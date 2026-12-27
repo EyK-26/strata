@@ -45,7 +45,7 @@ if(query.text.includes('failed_job')){if(broken.failedJobs==='query')throw new E
 const wanted=query.params[0];return wanted===null||wanted.includes('products')?[{name:'products',readable:true,columns:wanted?[{name:'id',type:'integer',nullable:false,base:'integer',enumerated:false}]:null,indexes:wanted?['products_pkey']:null}]:[];
 }}});
 return {models:env.models??[],operations:env.rls?invoke:undefined,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
-queueCapabilities:{controller:env.redis},config:{appKeyPrefix:'inventory'},
+queueCapabilities:{driver:env.redis?'redis':'sync'},config:{appKeyPrefix:'inventory'},
 invoke,
 context:{container,dispose(){state.disposed++;if(broken.dispose)throw new TypeError('confidential')}}};
 }
@@ -323,6 +323,7 @@ test('doctor reports a queue it cannot read and a boot that fails', async () => 
 				inflightCapped: false,
 				retryDue: 0,
 				retryWaiting: 0,
+				retryActionableLatenessSeconds: 0,
 				quarantined: 0,
 				oldestStreamEntryAgeSeconds: null,
 			},
@@ -371,6 +372,7 @@ test('queue:monitor reads bounded stream state under application keys and applie
 						inflightCapped: false,
 						retryDue: 1,
 						retryWaiting: 1,
+						retryActionableLatenessSeconds: 0,
 						quarantined: 0,
 						oldestStreamEntryAgeSeconds: null,
 					},

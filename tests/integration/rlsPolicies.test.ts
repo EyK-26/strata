@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
-import { createJobFlowMigration } from '#core/queue/jobFlows';
 import { enableTenantRlsSql, generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
@@ -36,7 +35,6 @@ describe('tenant RLS inventory', () => {
 				await createAccountSchemaMigration('0002_account_schema', { rls: true }).up(sql);
 				await createBillingSchemaMigration('0003_billing_schema', { rls: true }).up(sql);
 				await createWebhooksSchemaMigration('0004_webhooks_schema', { rls: true }).up(sql);
-				await createJobFlowMigration('0005_job_flows').up(sql);
 
 				const tables: Array<{ name: string; enabled: boolean; forced: boolean; policies: number }> =
 					await sql.unsafe(`

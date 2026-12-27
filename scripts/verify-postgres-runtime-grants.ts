@@ -101,7 +101,7 @@ const contract = `import assert from "node:assert/strict";
 import type { SQL } from "bun";
 import { createBunSqlPool } from "#core/database/bunSql";
 import type { Application } from "#core/contracts/application";
-import { createFailedJobService } from "#core/queue/createAppQueue";
+import { createFailedJobService } from "#core/queue/queueServices";
 import {defineTable} from '#core/database/table';
 import {bootApplication} from '#bootstrap/application';import definition from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";

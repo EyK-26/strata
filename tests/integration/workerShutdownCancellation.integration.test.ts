@@ -7,10 +7,12 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createOutboxWorkerTransport, createSqlOutboxBindings } from '#core/events/outbox/index';
 import { Job, type JobContext } from '#core/queue/index';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createSystemQueueServices } from '#core/queue/queueServices';
 import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
-import { streamDeadLetterKey, streamQueueKey, streamRetryKey } from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { streamDeadLetterKey, streamRetryKey } from '#core/queue/redisStreamsProtocol';
 import { createApplication } from '#core/runtime/application';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -137,7 +139,7 @@ const workers: Record<string, (database: Database, sql: SQL) => Promise<Running>
 			streamQueueKey(keys[0]),
 			'*',
 			'payload',
-			JSON.stringify({ jobId: 'held-1', name: 'held', payload: {}, attempts: 0 }),
+			serializeQueueJobEnvelope({ jobId: 'held-1', name: 'held', payload: {}, attempts: 0 }),
 		]);
 		await sql.unsafe('BEGIN');
 		await sql.unsafe('LOCK TABLE held IN ACCESS EXCLUSIVE MODE');

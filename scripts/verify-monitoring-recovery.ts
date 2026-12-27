@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
-import { streamQueueKey } from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import {
 	availablePort,

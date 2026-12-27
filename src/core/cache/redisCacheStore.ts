@@ -15,7 +15,7 @@ import {
 	invalidationTags,
 } from './entryTags';
 import { resolveCacheTtl } from './expiration';
-import { withCacheLock } from './lock';
+import { createRedisLocks, withLock } from './lock';
 import { CACHE_SCRIPT } from './redisCacheScript.ts';
 import type { CacheStore, LockWork, Refresh } from './store';
 
@@ -176,35 +176,9 @@ class RedisCacheStore implements CacheStore {
 	}
 
 	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
-		const lockScript = `
- if ARGV[1]=='claim' then
- return redis.call('SET',KEYS[1],ARGV[2],'NX','PX',ARGV[3]) and 1 or 0
- end
- if redis.call('GET',KEYS[1])~=ARGV[2] then return 0 end
- if ARGV[1]=='renew' then return redis.call('PEXPIRE',KEYS[1],ARGV[3]) end
- return redis.call('DEL',KEYS[1])`;
-
-		return withCacheLock(
-			(op, name, token, ms) =>
-				this.channel.run(async (client) => {
-					const id = new Bun.CryptoHasher('sha256').update(name).digest('hex');
-
-					return (
-						(await client.send('EVAL', [
-							lockScript,
-							'1',
-							`${this.base}mutex:${id}`,
-							op,
-							token,
-							String(ms),
-						])) === 1
-					);
-				}),
-			key,
-			leaseMs,
-			work,
-		);
+		return withLock(createRedisLocks(this.channel, `${this.base}mutex:`), key, leaseMs, work);
 	}
+
 	close(): void {
 		this.closed = true;
 		this.closing.abort(new Error('Redis cache store is closed.'));

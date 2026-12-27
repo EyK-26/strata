@@ -2,10 +2,10 @@ import { afterEach, expect } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
-import { createProductionQueue } from '#core/queue/createAppQueue';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { streamQueueKey } from '#core/queue/redisQueue';
+import { createProductionQueue } from '#core/queue/queueFactory';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import { redisTest } from '../helpers/infrastructure';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
@@ -100,8 +100,7 @@ for (const kind of drivers) {
 			registry.register(Other.jobName, () => new Other());
 			const { queue, fixture, identity, admitted } = await driver(kind, registry, seen);
 
-			// Only Streams has job IDs, deadlines and cancellation; no member of the record throws.
-			expect(queue.capabilities.controller === undefined).toBe(kind === 'sync');
+			expect(queue.capabilities.driver).toBe(kind);
 			const replayer = queue.capabilities.failedJobs;
 
 			if (!replayer) {

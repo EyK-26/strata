@@ -6,6 +6,7 @@ import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { CacheStore } from '#core/cache/store';
 import { resolveTenantCacheScope, runInCacheScope } from '#core/cache/tenantCacheScope';
+import { createJobLock } from '#core/queue/jobLock';
 import { runWithTenant, type TenantContext } from '#core/tenant/tenantContext';
 
 import { DEFAULT_CACHE_NAMESPACE } from '../../src/core/cache/redisCacheStore';
@@ -320,6 +321,59 @@ for (const driver of ['array', 'redis'] as const) {
 				expect(await cache.forget(key)).toBeTrue();
 			} finally {
 				await cache.clear();
+				await cache.close();
+			}
+		},
+	);
+}
+
+for (const driver of ['array', 'redis'] as const) {
+	(driver === 'array' || redisUrl ? test : test.skip)(
+		`${driver} job locks are apart from cache locks, cache flushes and other applications`,
+		async () => {
+			const app = `job-lock-${crypto.randomUUID()}`;
+
+			const shared = driver === 'redis' ? { redisUrl } : {};
+
+			const cache = new CacheRepository(
+				createCacheStore({ driver, ttlMs: 60_000, redisUrl, namespace: `${app}:cache:v5:` }),
+			);
+
+			const locks = createJobLock({ ...shared, app });
+
+			const peer = driver === 'redis' ? createJobLock({ ...shared, app }) : locks;
+
+			const stranger = createJobLock({ ...shared, app: `${app}-2` });
+
+			const done = async () => 'done';
+
+			const free = { acquired: true, value: 'done' } as const;
+
+			try {
+				const held = await locks.lock('orders', 5000, async ({ assertOwnership }) => {
+					expect(await cache.lock('orders', 5000, done)).toEqual(free);
+					await cache.clear();
+					expect(await peer.lock('orders', 5000, done)).toEqual({ acquired: false });
+					expect(await peer.lock('invoices', 5000, done)).toEqual(free);
+					expect(await stranger.lock('orders', 5000, done)).toEqual(free);
+					await assertOwnership();
+
+					if (driver === 'redis') {
+						const id = new Bun.CryptoHasher('sha256').update('orders').digest('hex');
+
+						expect(await Bun.redis.keys(`${app}:job-lock:*`)).toEqual([`${app}:job-lock:${id}`]);
+					}
+
+					return 'done';
+				});
+
+				expect(held).toEqual(free);
+				expect(await peer.lock('orders', 5000, done)).toEqual(free);
+			} finally {
+				for (const lock of [locks, peer, stranger]) {
+					lock.close();
+				}
+
 				await cache.close();
 			}
 		},

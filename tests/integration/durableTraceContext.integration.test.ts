@@ -2,18 +2,20 @@ import { expect, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
+import { Logger, runWithLogger } from '#core/logging/logger';
 import { Job, type JobContext } from '#core/queue/index';
+import {
+	parseQueueJobEnvelope,
+	serializeQueueJobEnvelope,
+	snapshotQueueJobEnvelope,
+} from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { parseQueueJobEnvelope, snapshotQueueJobEnvelope } from '#core/queue/jobRunner';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices } from '#core/queue/queueServices';
-import {
-	RedisStreamsQueue,
-	RedisStreamsWorker,
-	streamDeadLetterKey,
-	streamQueueKey,
-	streamRetryKey,
-} from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
+import { streamDeadLetterKey, streamRetryKey } from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 import {
 	currentTraceId,
 	currentTraceparent,
@@ -77,7 +79,7 @@ test('durable metadata validates identities and restores the caller scope', asyn
 	);
 	expect(
 		parseQueueJobEnvelope(
-			JSON.stringify({
+			serializeQueueJobEnvelope({
 				jobId: crypto.randomUUID(),
 				attempts: 0,
 				name: 'job',
@@ -197,7 +199,7 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 				streamQueueKey(keys[1]),
 				'*',
 				'payload',
-				JSON.stringify({
+				serializeQueueJobEnvelope({
 					jobId: crypto.randomUUID(),
 					attempts: 0,
 					name: 'trace.job',
@@ -216,7 +218,7 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 				streamQueueKey(keys[1]),
 				'*',
 				'payload',
-				JSON.stringify({
+				serializeQueueJobEnvelope({
 					jobId: crypto.randomUUID(),
 					attempts: 0,
 					name: 'trace.job',
@@ -240,6 +242,85 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 			producer.close();
 			for (const key of keys) {
 				await client.del(streamQueueKey(key), streamRetryKey(key), streamDeadLetterKey(key));
+			}
+
+			client.close();
+		}
+	});
+});
+
+redisTest('the failure lines of a Streams job name the trace that dispatched it', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const url = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+		const prefix = `durable-trace-log-${crypto.randomUUID()}`;
+
+		const keys = [`${prefix}:h`, `${prefix}:d`, `${prefix}:l`] as const;
+
+		const client = new RedisClient(url);
+
+		const registry = new JobRegistry();
+
+		const job = new (class extends Job {
+			override readonly maxAttempts = 2;
+			override readonly backoffMs = 0;
+
+			async handle() {
+				throw new Error('handler failure');
+			}
+		})();
+
+		registry.register('trace.failing', () => job);
+		registry.track('trace.failing', job);
+		const producer = new RedisStreamsQueue(url, registry, keys);
+
+		const lines: Array<Record<string, unknown>> = [];
+
+		const logger = new Logger('queue', {
+			level: 'info',
+			sink: { write: (line) => void lines.push(JSON.parse(line)) },
+		});
+
+		const unavailable = async () => {
+			throw new Error('storage unavailable');
+		};
+
+		try {
+			for (const [recordFailure, ends] of [
+				[services.recordFailure.bind(services), []],
+				[unavailable, ['Queue reservation could not settle']],
+			] as const) {
+				const worker = new RedisStreamsWorker(
+					url,
+					{ runAttempt: services.runAttempt.bind(services), recordFailure },
+					registry,
+					0,
+					keys,
+				);
+
+				try {
+					await runWithTraceContext(origin, () => producer.dispatch(job, {}));
+					await runWithTraceContext(unrelated, () =>
+						runWithLogger(logger, async () => {
+							await expect(worker.processNext()).resolves.toBe(true);
+							await expect(worker.processNext()).resolves.toBe(true);
+						}),
+					);
+				} finally {
+					worker.close();
+				}
+
+				expect(lines.splice(0).map(({ message, traceId }) => ({ message, traceId }))).toEqual(
+					['Queue job attempt failed', 'Queue job failed', ...ends].map((message) => ({
+						message,
+						traceId: origin.traceId,
+					})),
+				);
+			}
+		} finally {
+			producer.close();
+			for (const key of keys) {
+				await client.del(streamQueueKey(key), streamRetryKey(key));
 			}
 
 			client.close();

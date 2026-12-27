@@ -11,15 +11,13 @@ import { aliasService, resourceService, type ServiceDeclaration } from '#core/co
  */
 import { createServiceToken, type ServiceResolver } from '#core/contracts/token';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
-import {
-	createProductionQueue,
-	createQueueHandoff,
-	createSystemQueueServices,
-	type QueueServices,
-} from '#core/queue/createAppQueue';
 import { Job, type JobContext, type QueueDispatcher } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { RedisStreamsWorker, streamQueueKey } from '#core/queue/redisStreams';
+import { createProductionQueue } from '#core/queue/queueFactory';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices, type QueueServices } from '#core/queue/queueServices';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 import { currentTenant } from '#core/tenant/tenantContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';

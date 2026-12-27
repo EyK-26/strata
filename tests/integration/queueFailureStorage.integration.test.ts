@@ -5,7 +5,7 @@ import { SQL } from 'bun';
 import { queueFailedCommand } from '#cli/queueFailed';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
-import { RedisStreamsWorker } from '#core/queue/redisQueue';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

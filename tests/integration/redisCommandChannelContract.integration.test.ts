@@ -4,8 +4,9 @@ import { setImmediate as yieldTurn } from 'node:timers/promises';
 import RedisCacheStore from '#core/cache/redisCacheStore';
 import { createRedisThrottleConsumer } from '#core/http/redisThrottleStore';
 import { Job } from '#core/queue/index';
+import { createJobLock } from '#core/queue/jobLock';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { RedisStreamsQueue } from '#core/queue/redisQueue';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 import { RedisSchedulerLeaseStore } from '#core/scheduler/schedule';
 
 import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -77,17 +78,14 @@ const users: readonly ChannelUser[] = [
 	},
 	{
 		name: 'Redis Streams queue',
-		head: 'TIME',
-		replies: {
-			TIME: '*2\r\n$10\r\n1700000000\r\n$6\r\n000000\r\n',
-			XADD: '$3\r\n1-0\r\n',
-		},
+		head: 'XADD',
+		replies: { XADD: '$3\r\n1-0\r\n' },
 		deadline: /did not finish within 50 ms/,
 		closed: 'Redis Streams queue is closed.',
 		open(url) {
 			const queue = new RedisStreamsQueue(url, registry, undefined, undefined, TIMEOUT_MS);
 
-			return { op: () => queue.enqueue(job, {}, { timeoutMs: 1000 }), close: () => queue.close() };
+			return { op: () => queue.dispatch(job, {}), close: () => queue.close() };
 		},
 	},
 	{
@@ -100,6 +98,23 @@ const users: readonly ChannelUser[] = [
 			const consume = createRedisThrottleConsumer({ redisUrl: url, commandTimeoutMs: TIMEOUT_MS });
 
 			return { op: () => consume('key', 60), close: () => consume.dispose() };
+		},
+	},
+	{
+		name: 'job lock',
+		head: 'EVAL',
+		// Somebody else holds the lock: the operation is one command.
+		replies: { EVAL: ':0\r\n' },
+		deadline: 'Redis job lock command deadline exceeded.',
+		closed: 'Job locks are closed.',
+		open(url) {
+			const locks = createJobLock({
+				redisUrl: url,
+				app: 'contract',
+				commandTimeoutMs: TIMEOUT_MS,
+			});
+
+			return { op: () => locks.lock('key', 1000, async () => {}), close: () => locks.close() };
 		},
 	},
 ];

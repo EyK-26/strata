@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { RedisStreamsQueue } from '#core/queue/redisQueue';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
 class TimedJob extends Job {
 	static override readonly jobName = 'queue.command-timeout';
@@ -65,10 +65,10 @@ test('each producer operation fails at the command timeout when Redis does not a
 
 	const operations: [string, () => Promise<unknown>][] = [
 		['dispatch', () => queue.dispatch(job, {})],
-		['enqueue', () => queue.enqueue(job, {})],
-		['enqueue with a deadline', () => queue.enqueue(job, {}, { timeoutMs: 1000 })],
-		['cancellable enqueue', () => queue.enqueue(job, {}, { cancellable: true })],
-		['cancel', () => queue.cancel(`${'strata:queue:default'}:stream/${crypto.randomUUID()}`)],
+		[
+			'replay',
+			() => queue.replay(job, {}, `${'strata:queue:default'}:stream/${crypto.randomUUID()}`),
+		],
 	];
 
 	for (const [name, operation] of operations) {

@@ -5,7 +5,8 @@ import { RedisClient } from 'bun';
 import { Job, type QueueDispatcher } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
-import { RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 import { ResilientQueue } from '#core/queue/resilientQueue';
 
 import { createIdentityQueue } from '../helpers/identityQueue';

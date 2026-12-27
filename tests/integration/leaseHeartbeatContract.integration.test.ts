@@ -6,16 +6,15 @@ import RedisCacheStore from '#core/cache/redisCacheStore';
 import type { DurableListener } from '#core/events/outbox/index';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import {
-	RedisStreamsQueue,
-	RedisStreamsWorker,
-	streamDeadLetterKey,
-	streamQueueKey,
-} from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
+import { streamDeadLetterKey } from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 import { runDueScheduledTasks, Schedule, type SchedulerLeaseStore } from '#core/scheduler/schedule';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
-import { streamRetryKey } from '../../src/core/queue/redisStreams';
+import { streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
+import { UPDATE_STREAM } from '../../src/core/queue/redisStreamsScripts';
 import { withOutboxes } from '../helpers/outboxApplication';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -515,7 +514,8 @@ const worker: HeartbeatUser = {
 		) {
 			if (
 				command === 'EVAL' &&
-				args[9] === 'renew' &&
+				args[0] === UPDATE_STREAM &&
+				args[8] === 'renew' &&
 				keys.some((key) => args[2] === streamQueueKey(key))
 			) {
 				return control

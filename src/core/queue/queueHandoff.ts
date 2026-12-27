@@ -4,7 +4,7 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import type { ExecutionActor, TenantRef } from '../contracts/application';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 
-import type { QueueJobIdentityFields } from './jobRunner';
+import type { QueueJobIdentityFields } from './jobEnvelope';
 import { snapshotQueuePayload } from './queuePayload';
 
 /** Captured at initial admission only. A replay retains its stored handoff. */

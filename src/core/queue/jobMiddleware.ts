@@ -1,8 +1,8 @@
-import { CACHE_TOKEN } from '../cache/tokens';
 import { createServiceToken } from '../contracts/token';
 import type { ThrottleStore } from '../http/throttleMiddleware';
 
 import type { Job, JobContext } from './job';
+import type { JobLock } from './jobLock';
 
 interface JobInvocation {
 	/** The registered name of the job. */
@@ -35,31 +35,20 @@ function identity(key: JobKey, input: JobInvocation, ...within: readonly string[
 export const JOB_THROTTLE_TOKEN =
 	createServiceToken<Pick<ThrottleStore, 'attempt'>>('core.jobThrottle');
 
+/** Where `withoutOverlapping` locks: the application binds its own store. */
+export const JOB_LOCK_TOKEN = createServiceToken<JobLock>('core.jobLock');
+
 /**
- * One attempt of a job at a time for each key. Locks in the application cache; the job name and
- * the verified workspace are part of the lock, also in an unpartitioned store.
+ * One attempt of a job at a time for each key, in every worker of the application. The job name
+ * and the verified workspace are part of the lock.
  */
 export function withoutOverlapping(key: JobKey, leaseMs: number): JobMiddleware {
 	return async (input, next) => {
-		const cache = input.context.services.resolve(CACHE_TOKEN);
+		const locks = input.context.services.resolve(JOB_LOCK_TOKEN);
 
-		const lockKey = `jobs:${identity(key, input, input.name)}`;
+		const lockKey = identity(key, input, input.name);
 
-		const flow = input.context.flow;
-
-		if (flow) {
-			// A flow's outer outbox transaction owns final commit after this middleware returns.
-			const [row] = await flow.transaction.execute<{ acquired: boolean }>({
-				text: 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired',
-				params: [lockKey],
-			});
-
-			if (!row?.acquired) {
-				throw new Error('Job overlap prevented.');
-			}
-		}
-
-		const result = await cache.lock(lockKey, leaseMs, ({ signal }) => next(signal));
+		const result = await locks.lock(lockKey, leaseMs, ({ signal }) => next(signal));
 
 		if (!result.acquired) {
 			throw new Error('Job overlap prevented.');

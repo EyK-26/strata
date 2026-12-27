@@ -5,8 +5,8 @@ import {
 	type QueueRuntimeConfig,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
-import { STREAM_GROUP, streamDeadLetterKey, streamQueueKey, streamRetryKey } from './redisQueue';
-import { defaultQueueKeys } from './redisQueueKeys';
+import { defaultQueueKeys, streamQueueKey } from './redisQueueKeys';
+import { STREAM_GROUP, streamDeadLetterKey, streamRetryKey } from './redisStreamsProtocol';
 
 interface RedisQueueSnapshotOptions {
 	queueKeys?: QueueRuntimeConfig['queueKeys'];
@@ -22,8 +22,8 @@ interface QueuePrioritySnapshot {
 	inflightCapped: boolean;
 	retryDue: number;
 	retryWaiting: number;
-	/** Oldest positive due-score lateness; unavailable for cancellation sentinels. */
-	retryActionableLatenessSeconds?: number | null;
+	/** How late the oldest due retry is; zero when none is due. */
+	retryActionableLatenessSeconds: number;
 	quarantined: number;
 	/** Residence age of the oldest current stream entry, not original job age across retries. */
 	oldestStreamEntryAgeSeconds: number | null;
@@ -59,8 +59,7 @@ if due > 0 then
   if not score or score < 0 or score ~= math.floor(score) or score > ms then
     return redis.error_reply('Invalid retry due score')
   end
-  -- Cancellation sets score zero to request immediate promotion/cleanup; it is not a timestamp.
-  lateness = score == 0 and -1 or (ms-score)/1000
+  lateness = (ms-score)/1000
 end
 local first = redis.call('XRANGE', KEYS[1], '-', '+', 'COUNT', 1)
 local age = 0
@@ -68,7 +67,6 @@ if #first > 0 then
   local timestamp = tonumber(string.match(first[1][1], '^(%d+)-'))
   age = math.max(0, ms-timestamp)/1000
 end
--- Streams quarantine is itself a stream (every release has written it with XADD).
 return {size+retries, ready, inflight, capped, due, retries-due, redis.call('XLEN', KEYS[3]), tostring(age), tostring(lateness)}
 `;
 
@@ -146,7 +144,7 @@ async function readRedisQueueSnapshot(
 					quarantined === undefined ||
 					age === undefined ||
 					lateness === undefined ||
-					(lateness < 0 && lateness !== -1) ||
+					lateness < 0 ||
 					(capped !== 0 && capped !== 1) ||
 					age < 0
 				) {
@@ -161,7 +159,7 @@ async function readRedisQueueSnapshot(
 					inflightCapped: capped === 1,
 					retryDue,
 					retryWaiting,
-					retryActionableLatenessSeconds: lateness === -1 ? null : lateness,
+					retryActionableLatenessSeconds: lateness,
 					quarantined,
 					oldestStreamEntryAgeSeconds: age,
 				};
@@ -206,9 +204,8 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 				(value) => !Number.isSafeInteger(value) || value < 0,
 			) ||
 			(row.ready !== null && (!Number.isSafeInteger(row.ready) || row.ready < 0)) ||
-			(row.retryActionableLatenessSeconds != null &&
-				(!Number.isFinite(row.retryActionableLatenessSeconds) ||
-					row.retryActionableLatenessSeconds < 0)) ||
+			!Number.isFinite(row.retryActionableLatenessSeconds) ||
+			row.retryActionableLatenessSeconds < 0 ||
 			(row.oldestStreamEntryAgeSeconds !== null &&
 				(!Number.isFinite(row.oldestStreamEntryAgeSeconds) || row.oldestStreamEntryAgeSeconds < 0))
 		) {
@@ -228,7 +225,7 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 		'# TYPE strata_queue_inflight_sample_capped gauge',
 		'# HELP strata_queue_oldest_stream_entry_age_seconds Oldest current stream entry residence age; resets when a retry is promoted.',
 		'# TYPE strata_queue_oldest_stream_entry_age_seconds gauge',
-		'# HELP strata_queue_retry_actionable_lateness_seconds Oldest retry due-score lateness; unavailable for cancellation sentinels.',
+		'# HELP strata_queue_retry_actionable_lateness_seconds How late the oldest due retry is; zero when none is due.',
 		'# TYPE strata_queue_retry_actionable_lateness_seconds gauge',
 	];
 
@@ -250,13 +247,10 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 			}
 		}
 
-		lines.push(`strata_queue_inflight_sample_capped{${label}} ${Number(priority.inflightCapped)}`);
-
-		if (priority.retryActionableLatenessSeconds != null) {
-			lines.push(
-				`strata_queue_retry_actionable_lateness_seconds{${label}} ${priority.retryActionableLatenessSeconds}`,
-			);
-		}
+		lines.push(
+			`strata_queue_inflight_sample_capped{${label}} ${Number(priority.inflightCapped)}`,
+			`strata_queue_retry_actionable_lateness_seconds{${label}} ${priority.retryActionableLatenessSeconds}`,
+		);
 
 		if (priority.oldestStreamEntryAgeSeconds !== null) {
 			lines.push(

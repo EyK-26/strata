@@ -52,16 +52,19 @@ bun strata queue:work
 
 ## Options
 
-| Option of `defineJob` | Meaning                                                                                                                         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                | Required and stable.                                                                                                            |
-| `maxAttempts`         | Attempts before the job is recorded as failed. Default `QUEUE_MAX_ATTEMPTS`, 3.                                                 |
-| `backoffMs`           | Base delay. The wait grows with each attempt. Default `QUEUE_BACKOFF_MS`, 1000.                                                 |
-| `priority`            | `high`, `default` or `low`. High jobs run first and can starve low ones.                                                        |
-| `middleware`          | `withoutOverlapping(key, leaseMs)`, `rateLimited({ key, maxAttempts, decaySeconds })`. A refused attempt counts and is retried. |
-| `tenantScope`         | `"database"`, see [below](#jobs-in-a-workspace).                                                                                |
+| Option of `defineJob` | Meaning                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`                | Required and stable.                                                                                                                 |
+| `maxAttempts`         | Attempts before the job is recorded as failed. Default `QUEUE_MAX_ATTEMPTS`, 3.                                                      |
+| `backoffMs`           | Base delay. The wait grows with each attempt. Default `QUEUE_BACKOFF_MS`, 1000.                                                      |
+| `timeoutMs`           | Time limit of one attempt. After it `context.signal` aborts, a running query is cancelled and the attempt has failed. Default: none. |
+| `priority`            | `high`, `default` or `low`. High jobs run first and can starve low ones.                                                             |
+| `middleware`          | `withoutOverlapping(key, leaseMs)`, `rateLimited({ key, maxAttempts, decaySeconds })`. A refused attempt counts and is retried.      |
+| `tenantScope`         | `"database"`, see [below](#jobs-in-a-workspace).                                                                                     |
 
-`handle(payload, context, services)` gets `context.signal` (aborted when the worker loses the job or it is cancelled), `context.attempt`, `context.jobId` and `context.database`. Pass the signal to your I/O.
+`handle(payload, context, services)` gets `context.signal` (aborted when the worker loses the job or its time is over), `context.attempt`, `context.jobId` and `context.database`. Pass the signal to your I/O: an attempt past its `timeoutMs` has failed, but the next one starts only after `handle` has ended.
+
+`withoutOverlapping` and `rateLimited` hold for all workers when `REDIS_URL` is set, whatever `CACHE_DRIVER` is. Without it they hold in one process. Use `withoutOverlapping` to keep two runs of a job apart: when another worker takes over the job of a silent one, the first may still be running it.
 
 ```ts
 // src/jobs/SyncRatesJob.ts
@@ -132,18 +135,14 @@ The logs show job name, id, attempt, error class and the `failed_job` row's id, 
 
 Use a Redis without key eviction and monitor failures. On `SIGTERM` the worker finishes the running job, see [deployment](deployment.md).
 
-## Deadlines and cancellation
-
-With the Redis driver, `(await bootApplication(app)).queueCapabilities.controller` offers `enqueue(job, payload, { timeoutMs, cancellable: true })`, which returns an id, and `cancel(id)`. Check the caller's right to cancel first. Both are cooperative: the job must watch `context.signal`.
-
-For chains and batches of database steps, `JobFlows` from `@getstrata/framework/queue` runs on the outbox. Its table comes from `createJobFlowMigration` in `@getstrata/framework/migrations`.
-
 ## What goes wrong
 
-| Message                       | Fix                                                                                    |
-| ----------------------------- | -------------------------------------------------------------------------------------- |
-| `Queue job payload ...`       | Send plain JSON values.                                                                |
-| `ERR_QUEUE_REDIS_DEADLINE`    | Redis is unreachable. The job may have been queued: dispatch again only if it is safe. |
-| `Unknown job "name".`         | The worker runs older code. Deploy, then `queue:retry`.                                |
-| `DATABASE_POST_COMMIT_FAILED` | The data is saved, the publish failed. Do not repeat the write.                        |
-| Jobs stay waiting             | No `queue:work` process, or another `APP_KEY_PREFIX` or `REDIS_URL`.                   |
+| Message                                     | Fix                                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `Queue job payload ...`                     | Send plain JSON values.                                                                |
+| `ERR_QUEUE_REDIS_DEADLINE`                  | Redis is unreachable. The job may have been queued: dispatch again only if it is safe. |
+| `Unknown job "name".`                       | The worker runs older code. Deploy, then `queue:retry`.                                |
+| `Queue job still runs after its time limit` | `handle` ignores `context.signal`.                                                     |
+| `Job maxAttempts must be an integer ...`    | A limit in `defineJob` is no whole number in range, such as `Number(undefined)`.       |
+| `DATABASE_POST_COMMIT_FAILED`               | The data is saved, the publish failed. Do not repeat the write.                        |
+| Jobs stay waiting                           | No `queue:work` process, or another `APP_KEY_PREFIX` or `REDIS_URL`.                   |

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { defineJob } from '#bootstrap/jobs';
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '#cli/outboxWorker';
@@ -31,7 +30,6 @@ import {
 	type DurableListener,
 	type SqlOutbox,
 } from '#core/events/outbox/index';
-import { createJobFlowMigration, JobFlows } from '#core/queue/publicQueue';
 import { createApplication } from '#core/runtime/application';
 import { currentTenant } from '#core/tenant/tenantContext';
 
@@ -118,23 +116,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	const operationsSession = createServiceToken<DatabaseSession>('fixture.sql-outbox.operations');
 
 	let outbox: SqlOutbox;
-
-	const FlowStep = defineJob({
-		name: 'effect.flow',
-		async handle({ key }: { key: string }, ctx) {
-			if (!ctx.withTenantDatabase || !ctx.tenant) {
-				throw new Error('Missing tenant.');
-			}
-
-			const id = ctx.tenant.id;
-
-			await ctx.withTenantDatabase((tx) =>
-				tx.execute({ text: 'INSERT INTO effects VALUES ($1,$2)', params: [key, id] }),
-			);
-		},
-	});
-
-	const flows = new JobFlows(() => outbox, [FlowStep]);
 
 	let handler: DurableListener['handle'] = async () => {};
 
@@ -256,7 +237,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			resolveTenant: async () => tenant,
 			services: listenerServices,
 			listeners: [
-				flows.listener,
 				{
 					name: 'effect',
 					event: 'order',
@@ -337,60 +317,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		return outbox;
 	};
-
-	test('job flows use only the restricted tenant execution for admission, progress, cancellation and writes', async () => {
-		const flowMigration = createJobFlowMigration('flows');
-
-		await flowMigration.up(admin);
-		const [runtime] = await pool.unsafe<{ name: string }[]>('SELECT current_user AS name');
-
-		if (!runtime || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(runtime.name)) {
-			throw new Error('Missing fixture role.');
-		}
-
-		await admin.unsafe(`GRANT SELECT, INSERT, UPDATE ON strata_job_flow TO "${runtime.name}"`);
-		const step = flows.step(FlowStep, { key: 'flow.clock' });
-
-		try {
-			await expect(runInTransaction((tx) => flows.chain(tx, [step]))).rejects.toThrow();
-			const id = await runWithTenantDatabase(tenant, (tx) =>
-				flows.unique(tx, 'same', FlowStep, { key: 'flow.clock' }),
-			);
-
-			if (!id) {
-				throw new Error('Flow missing.');
-			}
-
-			const other = { ...tenant, id: 202 };
-
-			await runWithTenantDatabase(other, async (tx) => {
-				expect(await flows.status(tx, id)).toBeNull();
-				expect(await flows.cancel(tx, id)).toBe(false);
-				const second = await flows.chain(tx, [step], { unique: 'same' });
-
-				if (!second) {
-					throw new Error('Unexpected cross-tenant collision.');
-				}
-
-				expect(await flows.cancel(tx, second)).toBe(true);
-			});
-			await admin.unsafe('DELETE FROM strata_outbox_event WHERE tenant_id=202 AND name=$1', [
-				flows.listener.event,
-			]);
-			expect(await outbox.processNext()).toBe(true);
-			expect(await runWithTenantDatabase(tenant, (tx) => flows.status(tx, id))).toMatchObject({
-				completed: 1,
-				finished: true,
-			});
-			expect(
-				await admin.unsafe("SELECT tenant_id FROM effects WHERE event_id='flow.clock'"),
-			).toEqual([{ tenant_id: tenant.id }]);
-		} finally {
-			await admin.unsafe("DELETE FROM effects WHERE event_id='flow.clock'");
-			await admin.unsafe('DELETE FROM strata_outbox_event WHERE name=$1', [flows.listener.event]);
-			await admin.unsafe('DROP TABLE strata_job_flow');
-		}
-	});
 
 	test('platform observations are bounded, read-only and restore restricted-role scope', async () => {
 		const collector = collect({ sampleLimit: 2 });

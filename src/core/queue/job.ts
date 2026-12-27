@@ -1,11 +1,6 @@
 import type { JobMiddleware } from './jobMiddleware';
 
-export {
-	JOB_THROTTLE_TOKEN,
-	type JobMiddleware,
-	rateLimited,
-	withoutOverlapping,
-} from './jobMiddleware';
+export { type JobMiddleware, rateLimited, withoutOverlapping } from './jobMiddleware';
 import type { ExecutionContext } from '../contracts/application';
 
 /**
@@ -21,12 +16,6 @@ type QueuePriority = 'high' | 'default' | 'low';
  * replay.
  */
 interface JobAttemptContext {
-	/** A durable flow's zero-based step and its database unit of work. */
-	readonly flow?: {
-		readonly id: string;
-		readonly index: number;
-		readonly transaction: import('../database/session').TransactionSession;
-	};
 	/** Verified execution identity supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
 	/**
@@ -53,7 +42,6 @@ interface JobAttemptContext {
 	readonly jobId: string;
 	/** Cooperative cancellation for the job attempt. Post-commit callbacks have their own execution context signal. */
 	readonly signal: AbortSignal;
-	readonly deadlineAtMs?: number;
 }
 
 /** What a job's `handle` receives: its attempt and the application's services. */
@@ -86,6 +74,11 @@ abstract class Job<TPayload extends object = object> {
 	static readonly jobName?: string;
 	readonly maxAttempts?: number;
 	readonly backoffMs?: number;
+	/**
+	 * How long one attempt may take. After it `context.signal` aborts and the attempt has failed,
+	 * even if `handle` returns later.
+	 */
+	readonly timeoutMs?: number;
 	readonly priority?: QueuePriority;
 	readonly tenantScope?: JobTenantScope;
 	readonly middleware?: readonly JobMiddleware[];

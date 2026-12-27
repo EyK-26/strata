@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { SQL } from 'bun';
+import { RedisClient, SQL } from 'bun';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
@@ -31,6 +31,7 @@ import { createServiceToken, type ServiceToken, serviceTokenName } from '#core/c
 import { defineModel, field } from '#core/database/model';
 import type { MailSender } from '#core/mail/mailer';
 import { Job, type JobContext, rateLimited, withoutOverlapping } from '#core/queue/job';
+import { JOB_LOCK_TOKEN } from '#core/queue/jobMiddleware';
 import { LocalStorageDriver } from '#core/storage/storage';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
@@ -45,6 +46,7 @@ import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/
  */
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { APPLICATION_INVOKE } from '../../src/bootstrap/moduleServices';
+import { deferred } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -144,6 +146,18 @@ const Gated = defineJob({
 		rateLimited({ key: 'probe', maxAttempts: 1, decaySeconds: 60 }),
 	],
 	handle: () => void attempts.push('handled'),
+});
+
+const held = { started: deferred(), release: deferred() };
+
+const Held = defineJob({
+	name: 'probe.held',
+	middleware: [withoutOverlapping('held', 30_000)],
+	async handle() {
+		held.started.resolve();
+		await held.release.promise;
+		attempts.push('held');
+	},
 });
 
 class Note extends defineModel({
@@ -264,7 +278,7 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 				...providers,
 			],
 			modules: [probeModule],
-			jobs: [DefinedProbe, ClassProbe, Gated],
+			jobs: [DefinedProbe, ClassProbe, Gated, Held],
 			listeners: [
 				...(partitioned ? workspaceListeners : []),
 				defineEventListener('probe.event', (_payload, _context, services) =>
@@ -561,6 +575,75 @@ test('two applications on one Redis count their job quotas apart', async () => {
 	}
 
 	expect(attempts).toEqual(['handled', 'handled']);
+});
+
+test('an application that stops keeps the locks of its running jobs until they end', async () => {
+	const { app, environment, onConstructed } = await fixture();
+
+	const prefix = `stopping-${crypto.randomUUID()}`;
+
+	const redis = new RedisClient(process.env.REDIS_URL);
+
+	const locks = () => redis.send('KEYS', [`${prefix}:job-lock:*`]);
+
+	attempts.length = 0;
+
+	try {
+		const boot = await app.boot({
+			environment: { ...environment, REDIS_URL: process.env.REDIS_URL, APP_KEY_PREFIX: prefix },
+			onConstructed,
+		});
+
+		const running = boot.queue.dispatch(new Held(), {});
+
+		await held.started.promise;
+		const stopping = boot.application.stop({ reason: 'TEST_DONE' });
+
+		// Time for the shutdown to go as far as it can while the job runs.
+		await Bun.sleep(50);
+		expect(await locks()).toHaveLength(1);
+		expect(attempts).toEqual([]);
+		held.release.resolve();
+		expect((await stopping).successful).toBe(true);
+		await running;
+		expect(attempts).toEqual(['held']);
+		expect(await locks()).toEqual([]);
+	} finally {
+		held.release.resolve();
+		redis.close();
+	}
+});
+
+test('QUEUE_COMMAND_TIMEOUT_MS limits the Redis calls of the job lock', async () => {
+	const { app, environment, onConstructed } = await fixture();
+
+	// Accepts connections and never answers.
+	const silent = Bun.listen({
+		hostname: '127.0.0.1',
+		port: 0,
+		socket: { data() {} },
+	});
+
+	try {
+		const boot = await app.boot({
+			environment: {
+				...environment,
+				REDIS_URL: `redis://127.0.0.1:${silent.port}`,
+				QUEUE_COMMAND_TIMEOUT_MS: '50',
+			},
+			onConstructed,
+		});
+
+		const started = performance.now();
+
+		await expect(
+			boot.services.resolve(JOB_LOCK_TOKEN).lock('probe', 1000, async () => {}),
+		).rejects.toThrow('Redis job lock command deadline exceeded.');
+		// The default limit is 5000 ms.
+		expect(performance.now() - started).toBeLessThan(4000);
+	} finally {
+		silent.stop(true);
+	}
 });
 
 test('a test replaces a service by its token, and an unknown token is refused', async () => {

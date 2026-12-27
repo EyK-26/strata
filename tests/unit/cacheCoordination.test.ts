@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SimpleCache } from '#core/cache/simpleCache';
 
-import { withCacheLock } from '../../src/core/cache/lock';
+import { withLock } from '../../src/core/cache/lock';
 
 test('a late acquisition never invokes the callback and stale releases cannot succeed', async () => {
 	for (const failure of ['renew', 'release']) {
@@ -10,7 +10,7 @@ test('a late acquisition never invokes the callback and stale releases cannot su
 
 		const tokenSet = new Set<string>();
 
-		const attempt = withCacheLock(
+		const attempt = withLock(
 			async (action, key, token) => {
 				expect(key).toBe('item');
 				tokenSet.add(token);
@@ -39,7 +39,7 @@ test('a concurrent release failure retains the original work error and both caus
 
 	const release = Error('release');
 
-	const result = withCacheLock(
+	const result = withLock(
 		async (action) => {
 			if (action === 'release') {
 				throw release;

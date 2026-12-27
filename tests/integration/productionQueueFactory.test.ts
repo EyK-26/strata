@@ -4,13 +4,10 @@ import { RedisClient } from 'bun';
 
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import {
-	createProductionQueue,
-	createTrackedJob,
-	type QueueServices,
-	RedisStreamsQueue,
-} from '#core/queue/publicQueue';
-import { streamQueueKey } from '#core/queue/redisQueue';
+import { createProductionQueue } from '#core/queue/queueFactory';
+import type { QueueServices } from '#core/queue/queueServices';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
 import { workspaceQueueIdentity } from '../../src/bootstrap/application/services';
 import { runWithTenant } from '../../src/core/tenant/tenantContext';
@@ -35,13 +32,13 @@ class AnonymousJob extends Job<{ id: number }> {
 	override async handle(): Promise<void> {}
 }
 
-test('createTrackedJob names an otherwise unregistered job instance', () => {
+test('tracking a job names an otherwise unregistered job instance', () => {
 	const registry = new JobRegistry();
 
 	const job = new AnonymousJob();
 
 	expect(registry.resolveName(job)).toBeUndefined();
-	expect(createTrackedJob(registry, 'orders.ship', job)).toBe(job);
+	expect(registry.track('orders.ship', job)).toBe(job);
 	expect(registry.resolveName(job)).toBe('orders.ship');
 });
 
@@ -71,7 +68,7 @@ test('the Redis driver writes tracked jobs to the configured priority stream', a
 
 	try {
 		expect(queue).toBeInstanceOf(RedisStreamsQueue);
-		await queue.dispatch(createTrackedJob(registry, 'orders.ship', new AnonymousJob()), { id: 7 });
+		await queue.dispatch(registry.track('orders.ship', new AnonymousJob()), { id: 7 });
 
 		const key = streamQueueKey(queueKeys[1]);
 
@@ -92,7 +89,7 @@ test('the Redis driver writes tracked jobs to the configured priority stream', a
 	}
 });
 
-test('workspace job identity is bound to the payload at both Redis admission paths and retained on replay', async () => {
+test('workspace job identity is bound to the payload at Redis admission and retained on replay', async () => {
 	const registry = new JobRegistry();
 
 	const keys = [
@@ -115,14 +112,14 @@ test('workspace job identity is bound to the payload at both Redis admission pat
 		captureIdentity: capture,
 	});
 
-	const job = createTrackedJob(registry, 'orders.ship', new AnonymousJob());
+	const job = registry.track('orders.ship', new AnonymousJob());
 
 	const key = streamQueueKey(keys[1]);
 
 	try {
 		await runWithTenant({ id: 9, slug: 'nine' }, async () => {
 			await queue.capabilities.dispatcher.dispatch(job, { id: 5 });
-			await queue.capabilities.controller.enqueue(job, { id: 6 });
+			await queue.dispatch(job, { id: 6 });
 		});
 		await queue.dispatch(job, { id: 7 });
 		const entries = await client.send('XRANGE', [key, '-', '+']);

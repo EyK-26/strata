@@ -8,8 +8,7 @@ import { RedisClient, SQL } from 'bun';
 
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import { HEALTH_PROBES_TOKEN } from '#bootstrap/health';
-import { defineJob } from '#bootstrap/jobs';
-import { defineModelListener } from '#bootstrap/listeners';
+import { defineDurableListener, defineModelListener } from '#bootstrap/listeners';
 import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
 import { defineRoutes, get } from '#bootstrap/routes';
 import { queueRetryCommand } from '#cli/queueFailed';
@@ -31,19 +30,18 @@ import {
 	valueService,
 } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, field } from '#core/database/model';
+import { DB, defineModel, field } from '#core/database/model';
 import { BadRequestError } from '#core/errors/http';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { appLogger } from '#core/logging/logger';
-import { createSystemQueueServices } from '#core/queue/createAppQueue';
 import {
 	type ApplicationQueue,
 	Job,
 	type JobContext,
 	type QueueDispatcher,
 } from '#core/queue/index';
-import { createJobFlowMigration, JobFlows } from '#core/queue/publicQueue';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices } from '#core/queue/queueServices';
 import type { FailedJobRecord } from '#core/queue/types';
 import { createScimTokenResolver } from '#core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
@@ -375,9 +373,8 @@ export default {
 		'/ready',
 	]);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
-	// The sync driver has no job IDs, deadlines or cancellation, so that capability is absent.
 	expect(boot.queueCapabilities.dispatcher).toBe(boot.queue);
-	expect(boot.queueCapabilities.controller).toBeUndefined();
+	expect(boot.queueCapabilities.driver).toBe('sync');
 	expect(Object.keys(boot.queueCapabilities.failedJobs ?? {})).toEqual(['retryFailedJob']);
 	expect(
 		(
@@ -481,7 +478,7 @@ test.each([false, true])(
 		});
 
 		expect(Object.keys(http.queue)).toEqual(['dispatch']);
-		expect(http.queueCapabilities.controller).toBeUndefined();
+		expect(http.queueCapabilities.driver).toBe('sync');
 		ok(http.server);
 		const response = await fetch(new URL('/dispatch', http.server.url));
 
@@ -1673,93 +1670,76 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	}
 });
 
-test('starter flow jobs bind each boot to its own publish-only outbox', async () => {
-	const entered = Promise.withResolvers<string>();
+test('a durable listener publishes the next event of a chain in its own transaction, once for its id', async () => {
+	const finished = Promise.withResolvers<string>();
 
-	const Task = defineJob({
-		name: 'fixture.flow.task',
-		handle({ message }: { message: string }) {
-			entered.resolve(message);
+	let attempts = 0;
+
+	const reserve = defineDurableListener({
+		name: 'fixture.reserve',
+		event: 'fixture.ordered',
+		async handle(event, _context, { outbox }) {
+			await DB.transaction(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO steps VALUES ($1)', params: [event.id] });
+
+				// The same id twice is one event, as when a listener runs again after its commit.
+				for (let copy = 0; copy < 2; copy++) {
+					await outbox.publish(tx, 'fixture.reserved', event.payload, { id: `next.${event.id}` });
+				}
+
+				if (++attempts === 1) {
+					throw new Error('The first attempt rolls back.');
+				}
+			});
 		},
 	});
 
-	const flows = JobFlows.define(OUTBOX_TOKEN, [Task]);
+	const ship = defineDurableListener({
+		name: 'fixture.ship',
+		event: 'fixture.reserved',
+		handle: ({ id }) => finished.resolve(id),
+	});
 
-	const { app, database } = await fixture({ register: { listeners: [flows.listener] } });
+	const { app, database } = await fixture({
+		outbox: { retryDelayMs: 1 },
+		register: { listeners: [reserve, ship] },
+	});
 
 	await createOutboxTables(database);
 	const sql = connect(database);
 
-	await createJobFlowMigration('flows').up(sql);
+	await sql.unsafe('CREATE TABLE steps (event_id text)');
 	const onConstructed: NonNullable<BootstrapOptions['onConstructed']> = (owner) => {
 		owners.push(owner);
 	};
 
-	const producer = await app.boot({ onConstructed });
-
 	const worker = await app.boot({ mode: 'outbox-worker', migrate: false, onConstructed });
 
-	expect(Object.keys(producer.outbox)).toEqual(['publish']);
-	expect(Object.keys(worker.outbox)).toEqual(['publish']);
-	const envelope = { kind: 'command', actor: { kind: 'system', policy: 'fixture' } } as const;
-
-	const work = flows.using(producer.outbox);
-
-	expect(flows.using(producer.outbox)).toBe(work);
-	expect(flows.using(worker.outbox)).not.toBe(work);
-	const other = JobFlows.define(OUTBOX_TOKEN, [Task]).using(producer.outbox);
-
-	await expect(
-		producer.invoke(envelope, ({ database }) =>
-			database.transaction((tx) =>
-				other.chain(tx, [other.step(Task, { message: 'wrong listener' })]),
-			),
-		),
-	).rejects.toThrow('registered flow listener');
-	const step = work.step(Task, { message: 'dispatched' });
-
-	const id = await producer.invoke(envelope, ({ database }) =>
-		database.transaction((tx) => work.chain(tx, [step])),
+	const id = await worker.invoke(
+		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' } },
+		({ database }) =>
+			database.transaction((tx) => worker.outbox.publish(tx, 'fixture.ordered', { order: 1 })),
 	);
 
-	ok(id);
-	await expect(
-		worker.invoke(envelope, ({ database }) => database.transaction((tx) => work.status(tx, id))),
-	).rejects.toThrow();
-	const fake = flows.using({ publish: producer.outbox.publish });
-
-	await expect(
-		producer.invoke(envelope, ({ database }) => database.transaction((tx) => fake.status(tx, id))),
-	).rejects.toThrow();
 	const polling = worker.outboxWorker.start();
 
 	try {
-		expect(await bounded(entered.promise, 'flow worker')).toBe('dispatched');
-		// Stop only after the worker commits progress and acknowledges the delivery.
-		const deadline = Date.now() + 3000;
-
-		const completed = async () =>
-			(
-				await sql.unsafe<{ status: string }[]>(
-					'SELECT status FROM strata_outbox_delivery WHERE event_id=$1',
-					[`flow.${id}.0`],
-				)
-			)[0]?.status === 'completed';
-
-		while (!(await completed()) && Date.now() < deadline) {
-			await Bun.sleep(10);
-		}
-
-		expect(await completed()).toBe(true);
-		expect(
-			await producer.invoke(envelope, ({ database }) =>
-				database.transaction((tx) => work.status(tx, id)),
-			),
-		).toMatchObject({ finished: true, completed: 1 });
+		expect(await bounded(finished.promise, 'chained event')).toBe(`next.${id}`);
 	} finally {
 		await worker.outboxWorker.stop();
 		await polling;
 	}
+
+	expect(attempts).toBe(2);
+	expect([...(await sql.unsafe('SELECT event_id FROM steps'))]).toEqual([{ event_id: id }]);
+	expect([
+		...(await sql.unsafe(
+			'SELECT listener_name, attempts, status FROM strata_outbox_delivery ORDER BY listener_name',
+		)),
+	]).toEqual([
+		{ listener_name: 'fixture.reserve', attempts: 2, status: 'completed' },
+		{ listener_name: 'fixture.ship', attempts: 1, status: 'completed' },
+	]);
 });
 
 test('starter command outbox operations reuse the publishing owner and stay out of HTTP and workers', async () => {
@@ -3217,57 +3197,8 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 
 		const stream = `${prefix}:queue:default:stream`;
 
-		const expiredId = `${stream}/${crypto.randomUUID()}`;
-
-		await client.send('XADD', [
-			stream,
-			'*',
-			'payload',
-			JSON.stringify({
-				name: WorkerJob.jobName,
-				payload: { id: 2 },
-				jobId: expiredId,
-				attempts: 0,
-				deadlineAtMs: 1,
-			}),
-		]);
-		expect(await bounded(worker.processNext(), 'expired owned worker job')).toBe(true);
-		expect(handled).toEqual([{ id: 1 }]);
-		const terminalFailures = await boot.queueServices.listRecent();
-
-		expect(terminalFailures).toHaveLength(2);
-		expect(terminalFailures).toContainEqual(
-			expect.objectContaining({
-				job_id: expiredId,
-				exception: 'Streams job deadline exceeded',
-				payload: { id: 2 },
-			}),
-		);
 		expect(await client.send('XLEN', [stream])).toBe(0);
-
-		// Deadlines and cancellation through the application's own keys, which this worker reads.
-		const control = boot.queueCapabilities.controller;
-
-		ok(control);
-		const cancelledId = await control.enqueue(new WorkerJob(), { id: 3 }, { cancellable: true });
-
-		expect(cancelledId.startsWith(`${stream}/`)).toBe(true);
-		expect(await control.cancel(cancelledId)).toBe(true);
-		expect(await bounded(worker.processNext(), 'cancelled owned worker job')).toBe(true);
-
-		const deadlineId = await control.enqueue(new WorkerJob(), { id: 4 }, { timeoutMs: 60_000 });
-
-		expect(deadlineId.startsWith(`${stream}/`)).toBe(true);
-		expect(await bounded(worker.processNext(), 'deadline-bearing owned worker job')).toBe(true);
-		expect(handled).toEqual([{ id: 1 }, { id: 4 }]);
-		expect(await boot.queueServices.listRecent()).toContainEqual(
-			expect.objectContaining({
-				job_id: cancelledId,
-				exception: 'Streams job cancelled',
-				payload: { id: 3 },
-			}),
-		);
-		expect(await client.send('XLEN', [stream])).toBe(0);
+		expect(boot.queueCapabilities.driver).toBe('redis');
 
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	} finally {

@@ -8,13 +8,12 @@ import {
 	readRedisQueueSnapshot,
 	renderRedisQueueMetrics,
 } from '#core/queue/queueMetrics';
+import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
 import {
-	queueKeyForPriority,
 	STREAM_GROUP,
 	streamDeadLetterKey,
-	streamQueueKey,
 	streamRetryKey,
-} from '#core/queue/redisQueue';
+} from '#core/queue/redisStreamsProtocol';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -93,7 +92,7 @@ describe('bounded Redis queue observations', () => {
 				'9007199254740991',
 				'private-future',
 			]);
-			// What a Streams worker's quarantine step writes (every release has used XADD).
+			// What a Streams worker's quarantine step writes.
 			await client.send('XADD', [
 				streamDeadLetterKey(key),
 				'*',
@@ -120,7 +119,7 @@ describe('bounded Redis queue observations', () => {
 		});
 	});
 
-	test('retry lateness uses Redis time, excludes future waits and omits cancellation sentinel age', async () => {
+	test('retry lateness uses Redis time and excludes future waits', async () => {
 		await fixture(async (client, key, queueKeys) => {
 			const retries = streamRetryKey(key);
 
@@ -147,15 +146,7 @@ describe('bounded Redis queue observations', () => {
 				'strata_queue_retry_actionable_lateness_seconds{priority="default"}',
 			);
 			expect(await client.send('ZRANGE', [retries, '0', '-1', 'WITHSCORES'])).toEqual(before);
-			await client.send('ZADD', [retries, '0', 'private-cancelled']);
-			const cancelled = await read();
-
-			expect(cancelled.priorities[1]?.retryActionableLatenessSeconds).toBeNull();
-			expect(cancelled.priorities[1]?.retryDue).toBe(2);
-			expect(renderRedisQueueMetrics(cancelled)).not.toContain(
-				'strata_queue_retry_actionable_lateness_seconds{priority="default"}',
-			);
-			await client.send('ZREM', [retries, 'private-cancelled', 'private-overdue']);
+			await client.send('ZREM', [retries, 'private-overdue']);
 			expect((await read()).priorities[1]?.retryActionableLatenessSeconds).toBe(0);
 			for (const invalid of ['-1', '1.5']) {
 				await client.send('ZADD', [retries, invalid, 'private-invalid-score']);

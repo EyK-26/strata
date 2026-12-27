@@ -23,7 +23,6 @@ import { whileTablesEmptySql } from '../../src/core/database/migrations/rollback
 import type { Migration } from '../../src/core/database/migrations/types';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
-import { createJobFlowMigration } from '../../src/core/queue/jobFlows';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 
@@ -251,74 +250,50 @@ const GUARD = whileTablesEmptySql({
 	statements: ['DROP TABLE guarded'],
 });
 
-const flows = createJobFlowMigration('flows');
+test('a row another transaction has not committed yet still stops the shared guard', () =>
+	withIsolatedPostgres(async (database) => {
+		const options = { ...postgresUrlOptions(database.url), max: 1 };
 
-for (const { name, prepare, insert, down, refusal } of [
-	{
-		name: 'the shared guard',
-		prepare: async (sql: SQL) => {
-			await sql.unsafe('CREATE TABLE guarded (id INTEGER)');
-		},
-		insert: 'INSERT INTO guarded VALUES (1)',
-		down: async (sql: SQL) => {
-			await sql.unsafe(GUARD);
-		},
-		refusal: 'Held.',
-	},
-	{
-		name: 'the job flow schema',
-		prepare: (sql: SQL) => flows.up(sql),
-		insert: `INSERT INTO strata_job_flow (id, kind, total, plan)
-			VALUES (gen_random_uuid(), 'chain', 1, '[]')`,
-		down: (sql: SQL) => flows.down(sql),
-		refusal: 'outstanding work remains',
-	},
-]) {
-	test(`a row another transaction has not committed yet still stops ${name}`, () =>
-		withIsolatedPostgres(async (database) => {
-			const options = { ...postgresUrlOptions(database.url), max: 1 };
+		const writer = new SQL(options);
 
-			const writer = new SQL(options);
+		const rollback = new SQL(options);
 
-			const rollback = new SQL(options);
+		try {
+			await writer.unsafe('CREATE TABLE guarded (id INTEGER)');
+			const held = await writer.reserve();
 
-			try {
-				await prepare(writer);
-				const held = await writer.reserve();
+			await held.unsafe('BEGIN');
+			await held.unsafe('INSERT INTO guarded VALUES (1)');
+			const outcome = rollback.unsafe(GUARD).then(
+				() => 'dropped',
+				(error: unknown) => String(error),
+			);
 
-				await held.unsafe('BEGIN');
-				await held.unsafe(insert);
-				const outcome = down(rollback).then(
-					() => 'dropped',
-					(error: unknown) => String(error),
-				);
+			const observer = new SQL(options);
 
-				const observer = new SQL(options);
+			const deadline = Date.now() + 5_000;
 
-				const deadline = Date.now() + 5_000;
+			const waiting = async () =>
+				(
+					await observer.unsafe(
+						"SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+					)
+				).length;
 
-				const waiting = async () =>
-					(
-						await observer.unsafe(
-							"SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-						)
-					).length;
-
-				while (!(await waiting()) && Date.now() < deadline) {
-					await Bun.sleep(5);
-				}
-
-				await observer.close();
-				await held.unsafe('COMMIT');
-				held.release();
-
-				expect(await outcome).toContain(refusal);
-			} finally {
-				await writer.close();
-				await rollback.close();
+			while (!(await waiting()) && Date.now() < deadline) {
+				await Bun.sleep(5);
 			}
-		}));
-}
+
+			await observer.close();
+			await held.unsafe('COMMIT');
+			held.release();
+
+			expect(await outcome).toContain('Held.');
+		} finally {
+			await writer.close();
+			await rollback.close();
+		}
+	}));
 
 test('the guard leaves row security as it found it for the rest of its transaction', () =>
 	withConnection(async (sql) => {

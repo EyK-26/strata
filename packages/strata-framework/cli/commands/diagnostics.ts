@@ -87,7 +87,7 @@ function redisSnapshot(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot
 async function queue(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
 	const failed = await app.queueServices.countForMetrics();
 
-	if (!app.queueCapabilities.controller) {
+	if (app.queueCapabilities.driver !== 'redis') {
 		return { failed, transport: 'inline', unfinished: 0 };
 	}
 
@@ -299,7 +299,9 @@ export async function runDiagnostic(
 				project,
 				environment,
 				tables,
-				app.queueCapabilities.controller ? () => redisSnapshot(booted, readSnapshot) : undefined,
+				app.queueCapabilities.driver === 'redis'
+					? () => redisSnapshot(booted, readSnapshot)
+					: undefined,
 			);
 		} catch (error) {
 			report = {

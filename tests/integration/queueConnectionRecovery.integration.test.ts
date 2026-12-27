@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 
 import { runWithLogger } from '#core/logging/logger';
 import { Job, type JobContext } from '#core/queue/index';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { readRedisQueueSnapshot } from '#core/queue/queueMetrics';
 
@@ -9,8 +10,11 @@ const jobRegistry = new JobRegistry();
 
 import { RedisClient } from 'bun';
 
-import { createQueueWorker } from '#core/queue/publicQueue';
-import { RedisStreamsWorker, STREAM_GROUP, streamQueueKey } from '#core/queue/redisQueue';
+import { createQueueWorker } from '#core/queue/queueFactory';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
+import { STREAM_GROUP } from '#core/queue/redisStreamsProtocol';
+import { UPDATE_STREAM } from '#core/queue/redisStreamsScripts';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { overrideQueueRecorder, withQueuePersistence } from '../helpers/queuePersistence';
@@ -62,7 +66,7 @@ for (const boundary of ['poll', 'ack'] as const) {
 			jobRegistry.track(name, job);
 			// Producer uses priority keys; explicitly copy only this fixture envelope
 			// into the worker's isolated key, independent of shared queue namespaces.
-			const encoded = JSON.stringify({
+			const encoded = serializeQueueJobEnvelope({
 				jobId: crypto.randomUUID(),
 				name,
 				payload: {},
@@ -160,7 +164,12 @@ test('Streams counts each Redis outage without flooding warnings during a short 
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name: 'flapping', payload: {} }),
+				serializeQueueJobEnvelope({
+					jobId: crypto.randomUUID(),
+					attempts: 0,
+					name: 'flapping',
+					payload: {},
+				}),
 			]);
 			await runWithLogger(
 				{
@@ -201,55 +210,45 @@ test('Streams explicit close during reconnection backoff stays terminal', async 
 		expect(worker.isRunning()).toBe(false);
 	});
 });
-for (const error of [
-	null,
-	'plain failure',
-	new Error('protocol failure'),
-	Object.assign(new Error('NOPERM'), { code: 'ERR_REDIS_AUTHENTICATION_FAILED' }),
-]) {
-	test(`Streams non-connection failures remain fatal: ${String(error)}`, async () => {
-		await withQueuePersistence(async ({ services: failedJobs }) => {
-			const key = `queue-admission-failure-${crypto.randomUUID()}`;
 
-			const oracle = new RedisClient(url);
+test('Streams non-connection failures remain fatal', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const key = `queue-poll-refused-${crypto.randomUUID()}`;
 
-			const worker = new RedisStreamsWorker(
-				url,
-				{
-					...failedJobs,
-					admit: () => {
-						throw error;
-					},
-				},
-				jobRegistry,
-				0,
-				[key],
-			);
+		const user = key;
 
-			try {
-				await oracle.send('XADD', [
-					streamQueueKey(key),
-					'*',
-					'payload',
-					JSON.stringify({
-						name: 'failure',
-						payload: {},
-						attempts: 0,
-						jobId: 'failure',
-						cancellable: true,
-					}),
-				]);
-				await expect(worker.run()).rejects.toBe(error);
-				expect(worker.isRunning()).toBe(false);
-				expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(1);
-			} finally {
-				worker.close();
-				await oracle.del(streamQueueKey(key));
-				oracle.close();
-			}
-		});
+		const password = crypto.randomUUID();
+
+		const oracle = new RedisClient(url);
+
+		// Redis refuses the poll itself, on a connection that stays open.
+		await oracle.send('ACL', ['SETUSER', user, 'on', `>${password}`, '~*', '+@all', '-eval']);
+
+		const limited = new URL(url);
+
+		limited.username = user;
+		limited.password = password;
+		const worker = new RedisStreamsWorker(limited.href, services, jobRegistry, 0, [key]);
+
+		try {
+			await oracle.send('XADD', [
+				streamQueueKey(key),
+				'*',
+				'payload',
+				serializeQueueJobEnvelope({ name: 'refused', payload: {}, attempts: 0, jobId: 'refused' }),
+			]);
+			await expect(worker.run()).rejects.toThrow('NOPERM');
+			expect(worker.isRunning()).toBe(false);
+			expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
+			expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(1);
+		} finally {
+			worker.close();
+			await oracle.send('ACL', ['DELUSER', user]);
+			await oracle.del(streamQueueKey(key));
+			oracle.close();
+		}
 	});
-}
+});
 
 function response(values: readonly string[]): string {
 	return (
@@ -258,12 +257,24 @@ function response(values: readonly string[]): string {
 	);
 }
 
-function reserved(name: string, id: string, extra: object = {}, deliveries = 1): string {
+/** The action and entry of a reservation update, or null for any other command. */
+function reservationUpdate(command: readonly string[]) {
+	const [name, script, , , , , id = '', , , action = ''] = command;
+
+	return name === 'EVAL' && script === UPDATE_STREAM ? { id, action } : null;
+}
+
+function reserved(name: string, id: string, deliveries = 1): string {
 	return response([
 		'1',
 		'1',
 		id,
-		JSON.stringify({ jobId: crypto.randomUUID(), name, payload: {}, attempts: 0, ...extra }),
+		serializeQueueJobEnvelope({
+			jobId: crypto.randomUUID(),
+			name,
+			payload: {},
+			attempts: 0,
+		}),
 		String(deliveries),
 		'0-0',
 	]);
@@ -271,42 +282,44 @@ function reserved(name: string, id: string, extra: object = {}, deliveries = 1):
 
 test('a failed terminal write at the delivery limit still cannot quarantine a lost lease', async () => {
 	await withQueuePersistence(async (persistence) => {
-		const marker = new Error('Terminal persistence unavailable');
-
 		const server = startScriptedRedis((command) => {
-			if (command[0] === 'TIME') {
-				return response(['1234', '0']);
+			const update = reservationUpdate(command);
+
+			if (update) {
+				return update.action === 'renew' ? ':1\r\n' : ':0\r\n';
 			}
 
-			if (command[0] === 'EVAL' && command[2] === '2') {
-				return reserved('expired', '1-0', { deadlineAtMs: 1 }, 5);
-			}
-
-			if (command[0] === 'EVAL') {
-				return command[10] === 'renew' ? ':1\r\n' : ':0\r\n';
-			}
-
-			return '+OK\r\n';
+			return command[0] === 'EVAL' ? reserved('failing', '1-0', 5) : '+OK\r\n';
 		});
 
+		const registry = new JobRegistry();
+
+		registry.register(
+			'failing',
+			() =>
+				new (class extends Job {
+					override readonly maxAttempts = 1;
+					async handle() {
+						throw new Error('terminal failure');
+					}
+				})(),
+		);
 		const worker = new RedisStreamsWorker(
 			server.url,
 			overrideQueueRecorder(persistence, {
 				async recordFailure() {
-					throw marker;
+					throw new Error('Terminal persistence unavailable');
 				},
 			}),
-			new JobRegistry(),
+			registry,
 			0,
 			['lost-lease'],
 		);
 
 		try {
-			await expect(worker.processNext()).rejects.toBe(marker);
+			expect(await worker.processNext()).toBe(true);
 			expect(
-				server.commands
-					.filter((command) => command[0] === 'EVAL' && command[2] === '3')
-					.map((command) => command[10]),
+				server.commands.flatMap((command) => reservationUpdate(command)?.action ?? []),
 			).toEqual(['renew', 'quarantine']);
 		} finally {
 			worker.close();
@@ -358,7 +371,12 @@ test('Redis loss during a heartbeat aborts the attempt and records one outage', 
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name: 'lease', payload: {} }),
+				serializeQueueJobEnvelope({
+					jobId: crypto.randomUUID(),
+					attempts: 0,
+					name: 'lease',
+					payload: {},
+				}),
 			]);
 			const running = worker.processNext();
 
@@ -423,152 +441,193 @@ test('a reservation reply after stop admits no handler or mutation', async () =>
 	});
 });
 
-for (const boundary of ['poll', 'deadline'] as const) {
-	test(`a sibling failure fences a delayed ${boundary} reply and joins admitted work`, async () => {
-		await withQueuePersistence(async (persistence) => {
-			const stalled = deferred<(reply: string) => void>();
+test('a sibling failure fences a delayed poll reply and joins admitted work', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const acknowledged = deferred<(reply: string) => void>();
 
-			const entered = deferred();
+		const stalled = deferred<(reply: string) => void>();
 
-			const aborted = deferred();
+		const entered = deferred();
 
-			const recording = deferred();
+		const aborted = deferred();
 
-			const failure = deferred();
+		const constructed: string[] = [];
 
-			void failure.promise.catch(() => {});
-			const marker = new Error('Terminal persistence failed');
+		let polls = 0;
 
-			const seconds = Math.floor(Date.now() / 1000);
+		let refusing = false;
 
-			const timeReply = response([String(seconds), '0']);
+		let joined = false;
 
-			let polls = 0;
+		const server = startScriptedRedis((command, respond) => {
+			if (reservationUpdate(command)) {
+				refusing = true;
+				acknowledged.resolve(respond);
 
-			let times = 0;
+				return undefined;
+			}
 
-			let constructed = 0;
-
-			let joined = false;
-
-			const server = startScriptedRedis((command, respond) => {
-				if (command[0] === 'TIME') {
-					if (++times === 2) {
-						stalled.resolve(respond);
-
-						return undefined;
-					}
-
-					return timeReply;
-				}
-
-				if (command[0] === 'EVAL' && command[2] === '3' && command[10] === 'renew') {
-					return ':1\r\n';
-				}
-
-				if (command[0] === 'EVAL' && command[2] === '2') {
-					polls++;
-
-					// Queue the terminal fence before stalling this connection's third poll.
-					if (polls === 1) {
-						return reserved('expired', '1-0', { deadlineAtMs: 1 });
-					}
-
-					if (polls === 2) {
-						return reserved('sentinel', '2-0');
-					}
-
-					if (boundary === 'poll') {
-						stalled.resolve(respond);
-
-						return undefined;
-					}
-
-					return reserved('late', '3-0', { deadlineAtMs: seconds * 1000 + 60000 });
-				}
-
+			if (command[0] !== 'EVAL') {
 				return '+OK\r\n';
-			});
+			}
 
-			const registry = new JobRegistry();
+			polls++;
 
-			registry.register('sentinel', () => {
-				constructed++;
+			if (polls <= 2) {
+				return reserved(polls === 1 ? 'first' : 'sentinel', `${polls}-0`);
+			}
 
-				return new (class extends Job {
-					async handle(_payload: object, context?: JobContext) {
-						if (!context) {
-							throw new Error('Missing admitted context');
+			// Replies keep the order of their commands: the poll after the acknowledgement waits.
+			if (refusing) {
+				stalled.resolve(respond);
+
+				return undefined;
+			}
+
+			return response(['0', '0-0']);
+		});
+
+		const registry = new JobRegistry();
+
+		registry.register('first', () => {
+			constructed.push('first');
+
+			return new (class extends Job {
+				async handle() {
+					await entered.promise;
+				}
+			})();
+		});
+		registry.register('sentinel', () => {
+			constructed.push('sentinel');
+
+			return new (class extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					context?.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+					entered.resolve();
+					await aborted.promise;
+					joined = true;
+				}
+			})();
+		});
+		registry.register('late', () => {
+			constructed.push('late');
+			throw new Error('Fenced reservation constructed a handler');
+		});
+		const worker = new RedisStreamsWorker(
+			server.url,
+			services,
+			registry,
+			0,
+			['race'],
+			{ maxAttempts: 1, backoffMs: 0 },
+			60000,
+			3,
+		);
+
+		const outcome = worker.run().then(
+			() => ({ error: undefined }),
+			(error: unknown) => ({ error }),
+		);
+
+		try {
+			const [refuse, respond] = await bounded(Promise.all([acknowledged.promise, stalled.promise]));
+
+			refuse('-ERR terminal ack failed\r\n');
+			await bounded(aborted.promise);
+			expect(worker.isRunning()).toBe(true);
+			respond(reserved('late', '3-0'));
+			expect(String((await bounded(outcome)).error)).toContain('terminal ack failed');
+			expect(joined).toBe(true);
+			expect(constructed).toEqual(['first', 'sentinel']);
+			expect(worker.isRunning()).toBe(false);
+			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
+				{ id: '1-0', action: 'ack' },
+			]);
+		} finally {
+			worker.close();
+			await outcome;
+			server.stop();
+		}
+	});
+});
+
+test('concurrent settlement failures are all reported and every attempt is joined', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const bothSettling = deferred();
+
+		const bothEntered = deferred();
+
+		const replies: Array<(reply: string) => void> = [];
+
+		let polls = 0;
+
+		let entered = 0;
+
+		const server = startScriptedRedis((command, respond) => {
+			if (reservationUpdate(command)) {
+				if (replies.push(respond) === 2) {
+					bothSettling.resolve();
+				}
+
+				return undefined;
+			}
+
+			return command[0] === 'EVAL' ? reserved('settling', `${++polls}-0`) : '+OK\r\n';
+		});
+
+		const registry = new JobRegistry();
+
+		registry.register(
+			'settling',
+			() =>
+				new (class extends Job {
+					async handle() {
+						if (++entered === 2) {
+							bothEntered.resolve();
 						}
 
-						entered.resolve();
-						await new Promise<void>((resolve) => {
-							context.signal.addEventListener(
-								'abort',
-								() => {
-									aborted.resolve();
-									resolve();
-								},
-								{ once: true },
-							);
-						});
-						joined = true;
+						await bothEntered.promise;
 					}
-				})();
-			});
-			registry.register('late', () => {
-				constructed++;
-				throw new Error('Fenced reservation constructed a handler');
-			});
-			const worker = new RedisStreamsWorker(
-				server.url,
-				overrideQueueRecorder(persistence, {
-					async recordFailure() {
-						recording.resolve();
-						await failure.promise;
-					},
-				}),
-				registry,
-				0,
-				['race'],
-				{ maxAttempts: 1, backoffMs: 0 },
-				60000,
-				3,
-			);
+				})(),
+		);
+		const worker = new RedisStreamsWorker(
+			server.url,
+			services,
+			registry,
+			0,
+			['settling'],
+			{ maxAttempts: 1, backoffMs: 0 },
+			60000,
+			2,
+		);
 
-			const outcome = worker.run().then(
-				() => ({ error: undefined }),
-				(error: unknown) => ({ error }),
-			);
+		const outcome = worker.run().then(
+			() => ({ error: undefined }),
+			(error: unknown) => ({ error }),
+		);
 
-			try {
-				const [respond] = await bounded(
-					Promise.all([stalled.promise, entered.promise, recording.promise]),
-				);
+		try {
+			await bounded(bothSettling.promise);
+			expect(worker.isRunning()).toBe(true);
+			replies[0]?.('-ERR ack 1 failed\r\n');
+			replies[1]?.('-ERR ack 2 failed\r\n');
+			const { error } = await bounded(outcome);
 
-				failure.reject(marker);
-				await bounded(aborted.promise);
-				expect(worker.isRunning()).toBe(true);
-				respond(boundary === 'poll' ? reserved('late', '3-0', { attempts: -1 }) : timeReply);
-				expect((await bounded(outcome)).error).toBe(marker);
-				expect(joined).toBe(true);
-				expect(constructed).toBe(1);
-				expect(polls).toBe(3);
-				expect(worker.isRunning()).toBe(false);
-				expect(
-					server.commands
-						.filter((command) => command[0] === 'EVAL' && command[2] === '3')
-						.map((command) => [command[7], command[10]]),
-				).toEqual([['1-0', 'renew']]);
-			} finally {
-				failure.reject(marker);
-				worker.close();
-				await outcome;
-				server.stop();
-			}
-		});
+			expect(error).toBeInstanceOf(AggregateError);
+			expect((error as AggregateError).errors.map(String).sort()).toEqual([
+				expect.stringContaining('ack 1 failed'),
+				expect.stringContaining('ack 2 failed'),
+			]);
+			expect(polls).toBe(2);
+			expect(worker.isRunning()).toBe(false);
+		} finally {
+			worker.close();
+			await outcome;
+			server.stop();
+		}
 	});
-}
+});
 
 test('graceful join retains a terminal ack failure', async () => {
 	await withQueuePersistence(async ({ services }) => {
@@ -588,7 +647,7 @@ test('graceful join retains a terminal ack failure', async () => {
 			}
 
 			if (command[0] === 'EVAL') {
-				if (command[2] === '3') {
+				if (reservationUpdate(command)) {
 					return '-ERR terminal ack failed\r\n';
 				}
 
@@ -700,7 +759,12 @@ test('stop retains pending work after native connection closure', async () => {
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ jobId: crypto.randomUUID(), name: 'stop', payload: {}, attempts: 0 }),
+				serializeQueueJobEnvelope({
+					jobId: crypto.randomUUID(),
+					name: 'stop',
+					payload: {},
+					attempts: 0,
+				}),
 			]);
 			running = worker.run();
 			await bounded(running);
@@ -734,11 +798,13 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 				return '+OK\r\n';
 			}
 
-			if (command[2] === '2') {
+			const update = reservationUpdate(command);
+
+			if (!update) {
 				return reserved('failing', '1-0');
 			}
 
-			updates.push(command[10] ?? '');
+			updates.push(update.action);
 
 			if (updates.length === 1) {
 				heartbeat.resolve(respond);
@@ -798,7 +864,7 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 			await new Promise(setImmediate);
 			// Inspect send calls here: Bun can buffer a command behind the first reply.
 			expect(
-				send.mock.calls.filter(([name, args]) => name === 'EVAL' && args[9] === 'renew'),
+				send.mock.calls.filter(([name, args]) => name === 'EVAL' && args[8] === 'renew'),
 			).toHaveLength(1);
 			expect(updates).toEqual(['renew']);
 			expect(writes).toBe(0);
@@ -932,7 +998,7 @@ test('a job that keeps the event loop busy past the command timeout costs no con
 					streamQueueKey(key),
 					'*',
 					'payload',
-					JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name, payload: {} }),
+					serializeQueueJobEnvelope({ jobId: crypto.randomUUID(), attempts: 0, name, payload: {} }),
 				]);
 			}
 

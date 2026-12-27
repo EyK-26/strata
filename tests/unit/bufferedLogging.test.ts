@@ -391,7 +391,6 @@ test('worker transport carries its logger across asynchronous polling and drains
 		registry: new JobRegistry(),
 		logger: logging.logger,
 		queueServices: {
-			admit: () => ({ accepted: true }),
 			recordFailure: async () => {
 				throw new Error('Not expected');
 			},

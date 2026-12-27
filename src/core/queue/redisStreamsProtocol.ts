@@ -1,17 +1,15 @@
 import type { RedisCommandClient } from '../runtime/redisCommandChannel';
 
-import type { QueueJobEnvelope } from './jobRunner';
-import { DEFAULT_QUEUE_VISIBILITY_MS, MAX_STREAM_RETRY_DELAY_MS } from './queueConfig';
+import { type QueueJobEnvelope, serializeQueueJobEnvelope } from './jobEnvelope';
+import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
 import type { QueueReservationAction } from './queueQuarantine';
 import { streamQueueKey } from './redisQueueKeys';
-import {
-	CANCEL_STREAM,
-	POLL_STREAM_PRIORITIES,
-	SCHEDULE_RETRY,
-	UPDATE_STREAM,
-} from './redisStreamsScripts.ts';
+import { POLL_STREAM_PRIORITIES, SCHEDULE_RETRY, UPDATE_STREAM } from './redisStreamsScripts.ts';
 
 const STREAM_GROUP = 'strata-workers-v1';
+
+/** Keeps the script's arithmetic on server timestamps exact. */
+const MAX_RETRY_DELAY_MS = Math.floor(Number.MAX_SAFE_INTEGER / 2);
 
 function streamDeadLetterKey(queueKey: string): string {
 	return `${streamQueueKey(queueKey)}:invalid`;
@@ -19,140 +17,6 @@ function streamDeadLetterKey(queueKey: string): string {
 
 function streamRetryKey(queueKey: string): string {
 	return `${streamQueueKey(queueKey)}:retries`;
-}
-
-interface StreamsEnqueueOptions {
-	/** Total lifetime including time waiting and retries, measured from Redis server time. */
-	timeoutMs?: number;
-	cancellable?: boolean;
-}
-
-function streamControlKey(key: string, jobId: string): string {
-	const prefix = `${streamQueueKey(key)}/`;
-
-	if (
-		!jobId.startsWith(prefix) ||
-		!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
-			jobId.slice(prefix.length),
-		)
-	) {
-		throw new Error('Invalid cancellable Streams job ID');
-	}
-
-	return `${streamQueueKey(key)}:control:${jobId.slice(prefix.length)}`;
-}
-
-async function cancelStreamJob(
-	client: RedisCommandClient,
-	key: string,
-	jobId: string,
-): Promise<boolean> {
-	return (
-		Number(
-			await client.send('EVAL', [
-				CANCEL_STREAM,
-				'2',
-				streamControlKey(key, jobId),
-				streamRetryKey(key),
-			]),
-		) === 1
-	);
-}
-
-async function readStreamCancellation(
-	client: RedisCommandClient,
-	controlKey: string,
-): Promise<boolean> {
-	const state = await client.send('HGET', [controlKey, 'state']);
-
-	if (state !== 'active' && state !== 'cancelled') {
-		throw new Error('Missing or invalid Streams control state');
-	}
-
-	return state === 'cancelled';
-}
-
-const MAX_TIMER_MS = 2147483647;
-
-async function readStreamTime(client: RedisCommandClient): Promise<number> {
-	const value = await client.send('TIME', []);
-
-	if (
-		!Array.isArray(value) ||
-		value.length !== 2 ||
-		typeof value[0] !== 'string' ||
-		typeof value[1] !== 'string' ||
-		!/^\d+$/.test(value[0]) ||
-		!/^\d+$/.test(value[1])
-	) {
-		throw new Error('Invalid Redis TIME response');
-	}
-
-	const seconds = Number(value[0]);
-
-	const micros = Number(value[1]);
-
-	const now = seconds * 1000 + Math.floor(micros / 1000);
-
-	if (
-		!Number.isSafeInteger(seconds) ||
-		seconds < 0 ||
-		!Number.isSafeInteger(micros) ||
-		micros < 0 ||
-		micros >= 1000000 ||
-		!Number.isSafeInteger(now)
-	) {
-		throw new Error('Invalid Redis TIME response');
-	}
-
-	return now;
-}
-
-// Long deadlines use bounded timers; each wakeup rechecks the authoritative server clock.
-function watchStreamDeadline(
-	client: RedisCommandClient,
-	deadlineAtMs: number,
-	remainingMs: number,
-	expire: () => void,
-	fail: (error: unknown) => void,
-): () => void {
-	let stopped = false;
-
-	let timer: ReturnType<typeof setTimeout>;
-
-	const schedule = (remaining: number) => {
-		timer = setTimeout(
-			() => {
-				void (async () => {
-					try {
-						const remaining = deadlineAtMs - (await readStreamTime(client));
-
-						if (stopped) {
-							return;
-						}
-
-						if (remaining <= 0) {
-							expire();
-						} else {
-							schedule(remaining);
-						}
-					} catch (error) {
-						if (!stopped) {
-							fail(error);
-						}
-					}
-				})();
-			},
-			Math.max(1, Math.min(MAX_TIMER_MS, remaining)),
-		);
-	};
-
-	schedule(remainingMs);
-
-	return () => {
-		stopped = true;
-		clearTimeout(timer);
-	};
 }
 
 // The entire next envelope is the sorted-set member; no orphan payload hash is needed.
@@ -165,25 +29,21 @@ async function scheduleStreamRetry(
 	delayMs: number,
 	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 ): Promise<void> {
-	// Keep server timestamp arithmetic exact, including its epoch component.
-	if (!Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > MAX_STREAM_RETRY_DELAY_MS) {
+	if (!Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > MAX_RETRY_DELAY_MS) {
 		throw new Error('Invalid Streams retry delay');
 	}
 
 	const scheduled = await client.send('EVAL', [
 		SCHEDULE_RETRY,
-		'3',
+		'2',
 		streamQueueKey(key),
 		streamRetryKey(key),
-		envelope.cancellable ? streamControlKey(key, envelope.jobId) : streamQueueKey(key),
 		STREAM_GROUP,
 		reservation.id,
 		reservation.owner,
 		String(visibilityMs),
 		String(delayMs),
-		JSON.stringify(envelope),
-		envelope.deadlineAtMs === undefined ? '' : String(envelope.deadlineAtMs),
-		envelope.cancellable ? '1' : '0',
+		serializeQueueJobEnvelope(envelope),
 	]);
 
 	if (Number(scheduled) !== 1) {
@@ -310,24 +170,21 @@ async function updateStreamReservation(
 	key: string,
 	reservation: StreamReservation,
 	action: QueueReservationAction,
-	controlKey?: string,
 	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 ): Promise<boolean> {
 	return (
 		Number(
 			await client.send('EVAL', [
 				UPDATE_STREAM,
-				'3',
+				'2',
 				streamQueueKey(key),
 				streamDeadLetterKey(key),
-				controlKey ?? streamQueueKey(key),
 				STREAM_GROUP,
 				reservation.id,
 				reservation.owner,
 				String(visibilityMs),
 				typeof action === 'string' ? action : 'quarantine',
 				reservation.payload,
-				controlKey ? '1' : '0',
 				typeof action === 'string' ? '' : action.quarantine,
 				typeof action === 'string' ? '' : String(action.minDeliveries ?? ''),
 			]),
@@ -336,20 +193,13 @@ async function updateStreamReservation(
 }
 
 export {
-	MAX_TIMER_MS,
 	STREAM_GROUP,
-	cancelStreamJob,
 	ensureStreamGroup,
 	pollStreamPriorities,
-	readStreamCancellation,
 	parseStreamEntry,
-	readStreamTime,
 	scheduleStreamRetry,
-	streamControlKey,
 	streamDeadLetterKey,
-	streamQueueKey,
 	streamRetryKey,
 	updateStreamReservation,
-	watchStreamDeadline,
 };
-export type { CountedStreamReservation, StreamsEnqueueOptions };
+export type { CountedStreamReservation };

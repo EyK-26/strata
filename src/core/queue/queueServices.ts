@@ -18,7 +18,7 @@ import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobAttemptContext } from './job';
-import type { QueueJobIdentityFields } from './jobRunner';
+import type { QueueJobIdentityFields } from './jobEnvelope';
 import { QueueJobTenantError } from './jobTenantError';
 import { type QueueHandoff, QueueHandoffError, type QueueIdentity } from './queueHandoff';
 import type { QueueQuarantineReason } from './queueQuarantine';
@@ -250,10 +250,9 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 							const attempt = {
 								jobId: context.jobId,
 								attempt: context.attempt,
-								// The worker owns lease loss, cancellation and terminal retry decisions.
+								// The worker owns lease loss, time limits and terminal retry decisions.
 								// The service scope can drain before the worker settles the reservation.
 								signal: context.signal,
-								deadlineAtMs: context.deadlineAtMs,
 								cache: jobContext.cache,
 								actor: envelope.actor,
 								tenant,
@@ -350,7 +349,6 @@ function createSystemQueueServices(
 				kind: 'job',
 				externalId: context.jobId,
 				signal: context.signal,
-				...(context.deadlineAtMs === undefined ? {} : { deadlineAtMs: context.deadlineAtMs }),
 				...identity,
 				metadata: { jobName: job.name, attempt: context.attempt ?? 1 },
 			};

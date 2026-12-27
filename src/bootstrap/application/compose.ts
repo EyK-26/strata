@@ -299,14 +299,13 @@ export interface BootstrappedAppFields {
 	config: ReturnType<typeof loadApplicationConfig>;
 	queue: QueueDispatcher;
 	/**
-	 * What the configured queue can do; an absent capability is `undefined`. `dispatcher` is
-	 * `queue`. `controller` (job IDs, deadlines and cancellation) works on the application's own
-	 * queue keys, the ones `queue:work` consumes, and exists only with QUEUE_DRIVER=redis.
-	 * `failedJobs` replays recorded failures through `queue`: a replacement bound to
-	 * QUEUE_TOKEN has it only if it also binds CORE_FAILED_JOB_REPLAYER_TOKEN.
+	 * What the configured queue can do; an absent capability is `undefined`. `driver` is
+	 * QUEUE_DRIVER and `dispatcher` is `queue`. `failedJobs` replays recorded failures through
+	 * `queue`: a replacement bound to QUEUE_TOKEN has it only if it also binds
+	 * CORE_FAILED_JOB_REPLAYER_TOKEN.
 	 */
 	readonly queueCapabilities: QueueCapabilities;
-	queueServices: import('#core/queue/createAppQueue').QueueServices;
+	queueServices: import('#core/queue/queueServices').QueueServices;
 	registry: JobRegistry;
 }
 
@@ -1242,7 +1241,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			outboxToken: outbox.token,
 			queueWorker: {
 				queueServices: {
-					admit: (...args) => queueServices().admit(...args),
 					assertStorageReady: () => queueServices().assertStorageReady(),
 					recordFailure: (...args) => queueServices().recordFailure(...args),
 					runAttempt: (...args) => queueServices().runAttempt(...args),
@@ -1800,10 +1798,9 @@ export type { MigrationCommands };
 export { initialAdminRefusalMessage } from '../accountCommands';
 
 /**
- * The capabilities of the queue bound to QUEUE_TOKEN. Job control stays on the framework
- * queue, whose keys `queue:work` consumes. Failed jobs replay through the bound queue only: a
- * replacement that left the framework's replayer in place gets none rather than a replay that
- * bypasses it.
+ * The capabilities of the queue bound to QUEUE_TOKEN. Failed jobs replay through the bound queue
+ * only: a replacement that left the framework's replayer in place gets none rather than a replay
+ * that bypasses it.
  */
 function effectiveQueueCapabilities(
 	framework: ApplicationQueue,
@@ -1816,7 +1813,7 @@ function effectiveQueueCapabilities(
 
 	return Object.freeze({
 		dispatcher,
-		controller: own.controller,
+		driver: own.driver,
 		failedJobs: replaced && replayer === own.failedJobs ? undefined : replayer,
 	});
 }

@@ -1,10 +1,12 @@
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
+import type { RedisCommandChannel } from '../runtime/redisCommandChannel';
 
 import { assertWellFormed, CACHE_KEY_MAX_BYTES } from './entryTags';
 import type { LockResult, LockWork } from './store';
 
 type LeaseOperation = 'claim' | 'renew' | 'release';
 
+/** Where locks are kept: each call changes one lock at once and says whether it did. */
 type LockTransport = (
 	op: LeaseOperation,
 	key: string,
@@ -12,7 +14,61 @@ type LockTransport = (
 	ttlMs: number,
 ) => Promise<boolean>;
 
-export async function withCacheLock<T>(
+/** Locks of this process. */
+export function createMemoryLocks(): LockTransport {
+	const locks = new Map<string, { token: string; expires: number }>();
+
+	return async (op, key, token, ttlMs) => {
+		const now = performance.now();
+
+		const record = locks.get(key);
+
+		const active = record !== undefined && record.expires > now;
+
+		if (op === 'claim' ? active : record?.token !== token || (op === 'renew' && !active)) {
+			return false;
+		}
+
+		if (op === 'release') {
+			locks.delete(key);
+
+			return active;
+		}
+
+		locks.set(key, { token, expires: now + ttlMs });
+
+		return true;
+	};
+}
+
+const REDIS_LOCK = `
+ if ARGV[1]=='claim' then
+ return redis.call('SET',KEYS[1],ARGV[2],'NX','PX',ARGV[3]) and 1 or 0
+ end
+ if redis.call('GET',KEYS[1])~=ARGV[2] then return 0 end
+ if ARGV[1]=='renew' then return redis.call('PEXPIRE',KEYS[1],ARGV[3]) end
+ return redis.call('DEL',KEYS[1])`;
+
+/** Locks shared by every process of one Redis, each under `prefix` and the hash of its name. */
+export function createRedisLocks(channel: RedisCommandChannel, prefix: string): LockTransport {
+	return (op, key, token, ttlMs) =>
+		channel.run(async (client) => {
+			const id = new Bun.CryptoHasher('sha256').update(key).digest('hex');
+
+			const args = [REDIS_LOCK, '1', `${prefix}${id}`, op, token, String(ttlMs)];
+
+			const changed = await client.send('EVAL', args);
+
+			if (changed !== 0 && changed !== 1) {
+				throw new Error('Invalid Redis lock response.');
+			}
+
+			return changed === 1;
+		});
+}
+
+/** Runs `work` while it holds the lock `key`, unless somebody else holds it. */
+export async function withLock<T>(
 	execute: LockTransport,
 	key: string,
 	leaseMs: number,
@@ -40,7 +96,7 @@ export async function withCacheLock<T>(
 
 	const abort = new AbortController();
 
-	const lost = new Error('Cache lock ownership lost.');
+	const lost = new Error('Lock ownership lost.');
 
 	const heartbeat = runLeaseHeartbeat({
 		leaseMs,
@@ -70,7 +126,7 @@ export async function withCacheLock<T>(
 		try {
 			await release();
 		} catch (cleanup) {
-			throw new AggregateError([error, cleanup], 'Cache lock work and release failed.', {
+			throw new AggregateError([error, cleanup], 'Work under a lock failed, and its release too.', {
 				cause: error,
 			});
 		}

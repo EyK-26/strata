@@ -1,21 +1,22 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 
 import { Job } from '#core/queue/index';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
 import { RedisClient } from 'bun';
 
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import {
 	ensureStreamGroup,
-	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamDeadLetterKey,
-	streamQueueKey,
 	streamRetryKey,
 	updateStreamReservation,
-} from '#core/queue/redisQueue';
+} from '#core/queue/redisStreamsProtocol';
+import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 import { reserveStreamJob } from '../helpers/redisStreams';
@@ -36,16 +37,13 @@ afterAll(() => {
 test('a job keeps its worker signal through reservation settlement after service teardown', async () => {
 	const controller = new AbortController();
 
-	const deadlineAtMs = Date.now() + 60_000;
-
 	let delivered: AbortSignal | undefined;
 
 	await persistence.services.runAttempt(
 		{ name: 'lease.contract', payload: {} },
-		{ jobId: 'reservation', signal: controller.signal, deadlineAtMs },
+		{ jobId: 'reservation', signal: controller.signal },
 		async (attempt, execution) => {
 			expect(execution?.kind).toBe('job');
-			expect(attempt.deadlineAtMs).toBe(deadlineAtMs);
 			expect(attempt.signal).toBe(controller.signal);
 			delivered = attempt.signal;
 		},
@@ -140,7 +138,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 			streamQueueKey(keys[0]),
 			'*',
 			'payload',
-			JSON.stringify({
+			serializeQueueJobEnvelope({
 				jobId: crypto.randomUUID(),
 				name: 'test.redis.echo',
 				payload: { message: 'from-redis' },
@@ -168,7 +166,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 		await expect(worker.processNext()).resolves.toBe(false);
 	}, 10000);
 
-	test('processNext logs failures from runQueueJob', async () => {
+	test('processNext logs a failed job once', async () => {
 		const errorLogs: unknown[][] = [];
 
 		const originalConsoleError = console.error;
@@ -201,7 +199,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
-				JSON.stringify({ jobId, name: 'test.redis.fail', payload: {}, attempts: 0 }),
+				serializeQueueJobEnvelope({ jobId, name: 'test.redis.fail', payload: {}, attempts: 0 }),
 			]);
 
 			const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
@@ -253,7 +251,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
-				JSON.stringify({
+				serializeQueueJobEnvelope({
 					jobId: crypto.randomUUID(),
 					name: 'missing.job',
 					payload: { n: 1 },
@@ -291,7 +289,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
-				JSON.stringify({
+				serializeQueueJobEnvelope({
 					jobId: crypto.randomUUID(),
 					name: 'missing.job',
 					payload: {},

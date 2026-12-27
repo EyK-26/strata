@@ -4,6 +4,7 @@ import {
 	snapshotCacheStoreOptions,
 } from '#core/cache/createCacheStore';
 import { resolveEnv } from '#core/config/envSchema';
+import { appKeyPrefix } from '#core/runtime/appKeyPrefix';
 import { isTenancyEnabled } from '#core/tenant/tenancyConfig';
 
 /**
@@ -29,7 +30,7 @@ function cacheStoreOptionsFromEnvironment(
 		ttlMs: values.CACHE_TTL_MS,
 		maxEntries: values.CACHE_MAX_ENTRIES,
 		redisUrl: env.REDIS_URL || undefined,
-		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v5:`,
+		namespace: `${appKeyPrefix(env)}:cache:v5:`,
 		tenantScoped,
 	});
 }

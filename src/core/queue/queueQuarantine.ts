@@ -1,11 +1,10 @@
 import { RedisClient } from 'bun';
 
 import type { QueuePriority } from './job';
-import { admitQueueMessage, type QueueJobEnvelope } from './jobRunner';
+import { parseQueueJobEnvelope, type QueueJobEnvelope } from './jobEnvelope';
 import type { QueueServices } from './queueServices';
-import { streamDeadLetterKey } from './redisQueue';
-import { defaultQueueKeys, streamQueueKey } from './redisQueueKeys';
-import { parseStreamEntry } from './redisStreamsProtocol';
+import { defaultQueueKeys, streamDeliveryKey } from './redisQueueKeys';
+import { parseStreamEntry, streamDeadLetterKey } from './redisStreamsProtocol';
 
 /**
  * Why a worker set a message aside. Quarantine holds messages for review and deletion.
@@ -13,19 +12,16 @@ import { parseStreamEntry } from './redisStreamsProtocol';
  * so `queue:retry` can run it once that job is deployed.
  */
 type QueueQuarantineReason =
-	/** Not a queue envelope: malformed JSON, unknown fields or wrong field types. */
+	/** Not a queue envelope: malformed JSON, another version, unknown fields or wrong field types. */
 	| 'QUEUE_ENVELOPE_INVALID'
 	/** The signature is missing where one is required, tampered or from another key. */
 	| 'QUEUE_HANDOFF_INVALID'
-	/** A cancellable Streams job whose cancellation state cannot be addressed. */
-	| 'QUEUE_CONTROL_INVALID'
 	/** Terminal recovery storage remained unavailable through the delivery limit. */
 	| 'QUEUE_FAILURE_STORAGE_UNAVAILABLE';
 
 const QUEUE_QUARANTINE_REASONS: readonly QueueQuarantineReason[] = Object.freeze([
 	'QUEUE_ENVELOPE_INVALID',
 	'QUEUE_HANDOFF_INVALID',
-	'QUEUE_CONTROL_INVALID',
 	'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
 ]);
 
@@ -317,22 +313,18 @@ function recoveryIdentity(
 		return { retain: 'source entry id missing or invalid' };
 	}
 
-	const admission = admitQueueMessage(entry.field('payload') ?? '');
+	const envelope = parseQueueJobEnvelope(entry.field('payload') ?? '');
 
-	if ('quarantine' in admission) {
-		return { retain: admission.quarantine };
+	if (!envelope) {
+		return { retain: 'QUEUE_ENVELOPE_INVALID' };
 	}
-
-	const { envelope } = admission;
 
 	const { jobId } = envelope;
 
 	return {
 		envelope,
 		jobId,
-		deliveryKey: new Bun.CryptoHasher('sha256')
-			.update(JSON.stringify([streamQueueKey(queueKey), sourceId, jobId]))
-			.digest('hex'),
+		deliveryKey: streamDeliveryKey(queueKey, sourceId, jobId),
 	};
 }
 
@@ -360,7 +352,6 @@ function recoveryInput(
 		verified = services.admit(envelope, {
 			jobId,
 			signal: new AbortController().signal,
-			deadlineAtMs: envelope.deadlineAtMs,
 			attempt: envelope.attempts + 1,
 		});
 	} catch {

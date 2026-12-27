@@ -10,7 +10,8 @@ const jobRegistry = new JobRegistry();
 
 import { RedisClient } from 'bun';
 
-import { queueKeyForPriority, RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
+import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -77,6 +78,7 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 				const envelope = JSON.parse(entries[0]?.[1][1] ?? 'null');
 
 				expect(envelope).toEqual({
+					version: 2,
 					name,
 					payload: { marker: 'persisted' },
 					attempts: 0,

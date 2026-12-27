@@ -9,14 +9,8 @@ const jobRegistry = new JobRegistry();
 
 import { RedisClient } from 'bun';
 
-import {
-	QUEUE_DEFAULT_KEY,
-	QUEUE_HIGH_KEY,
-	QUEUE_LOW_KEY,
-	queueKeyForPriority,
-	RedisStreamsQueue,
-	streamQueueKey,
-} from '#core/queue/redisQueue';
+import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
 describe('redis queue', () => {
 	const redisUrl = `${process.env.REDIS_URL ?? 'redis://redis:6379'}/15`;
@@ -26,10 +20,10 @@ describe('redis queue', () => {
 	const keys: [string, string, string] = [`${prefix}:high`, `${prefix}:default`, `${prefix}:low`];
 
 	test('queueKeyForPriority maps priorities to redis queue keys', () => {
-		expect(queueKeyForPriority('high')).toBe(QUEUE_HIGH_KEY);
-		expect(queueKeyForPriority('low')).toBe(QUEUE_LOW_KEY);
-		expect(queueKeyForPriority('default')).toBe(QUEUE_DEFAULT_KEY);
-		expect(queueKeyForPriority()).toBe(QUEUE_DEFAULT_KEY);
+		expect(queueKeyForPriority('high')).toBe('strata:queue:high');
+		expect(queueKeyForPriority('low')).toBe('strata:queue:low');
+		expect(queueKeyForPriority('default')).toBe('strata:queue:default');
+		expect(queueKeyForPriority()).toBe('strata:queue:default');
 	});
 
 	test('RedisStreamsQueue dispatches registered jobs to the configured priority stream', async () => {
@@ -111,7 +105,7 @@ test('Redis producers retain their application namespace after process environme
 	const key = queueKeyForPriority('default', config.queueKeys);
 
 	expect(key).toBe(`${prefix}:queue:default`);
-	expect(queueKeyForPriority()).toBe(QUEUE_DEFAULT_KEY);
+	expect(queueKeyForPriority()).toBe('strata:queue:default');
 
 	process.env.APP_KEY_PREFIX = driftPrefix;
 	const driftKey = queueKeyForPriority('default', resolveQueueRuntimeConfig(process.env).queueKeys);

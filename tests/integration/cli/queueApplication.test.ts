@@ -3,17 +3,23 @@ import { expect, spyOn, test } from 'bun:test';
 import { listen, RedisClient, SQL } from 'bun';
 
 import type { AppModule } from '#bootstrap/contracts';
+import { defineJob } from '#bootstrap/jobs';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { FAILED_JOB_SERVICE_TOKEN } from '#core/contracts/serviceTokens';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
 import { DB } from '#core/database/model';
 import { defineTable } from '#core/database/table';
-import { FAILED_JOB_SERVICE_TOKEN } from '#core/queue/createAppQueue';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
+import { withoutOverlapping } from '#core/queue/jobMiddleware';
 import type { QueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 
 import type { BootMode, BootstrappedApp } from '../../../src/bootstrap/application/compose';
-import { buildApplication } from '../../../src/bootstrap/application/definition';
+import {
+	type ApplicationInput,
+	buildApplication,
+} from '../../../src/bootstrap/application/definition';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bounded } from '../../fixtures/applicationOwnershipSupport';
 import { redisTest } from '../../helpers/infrastructure';
@@ -31,6 +37,8 @@ import {
 
 type LiveApplication = BootstrappedApp;
 
+type ApplicationJobs = NonNullable<ApplicationInput<undefined>['register']>['jobs'];
+
 type LiveDatabase = 'isolated' | 'unopened';
 
 /** Boots the queue application, without replacing providers or its database graph. */
@@ -42,6 +50,7 @@ async function liveWorkspace(
 		boot<M extends BootMode = 'command'>(
 			mode?: M,
 			log?: (line: string) => void,
+			jobs?: ApplicationJobs,
 		): Promise<Extract<LiveApplication, { mode: M }>>;
 	}) => Promise<void>,
 	backend: LiveDatabase = 'isolated',
@@ -128,10 +137,14 @@ async function liveWorkspace(
 			},
 			prefix,
 			hooks,
-			boot: async <M extends BootMode = 'command'>(mode?: M, log?: (line: string) => void) => {
+			boot: async <M extends BootMode = 'command'>(
+				mode?: M,
+				log?: (line: string) => void,
+				jobs: ApplicationJobs = [RecordRunJob],
+			) => {
 				const composed = await buildApplication(
 					queueApplication({
-						register: { modules },
+						register: { modules, jobs },
 						...(log ? { logging: { sink: { write: log } } } : {}),
 					}),
 					{ root: directory.root },
@@ -311,6 +324,72 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 	});
 });
 
+redisTest('two workers that cache apart never run a job without overlapping at once', async () => {
+	await liveWorkspace(async ({ boot, database, prefix }) => {
+		process.env.QUEUE_DRIVER = 'redis';
+
+		const refused = Promise.withResolvers<void>();
+
+		const finished = Promise.withResolvers<void>();
+
+		const runs: number[] = [];
+
+		let running = 0;
+
+		const Exclusive = defineJob({
+			name: 'queue-application.exclusive',
+			maxAttempts: 50,
+			backoffMs: 20,
+			middleware: [withoutOverlapping('stock', 5000)],
+			async handle({ id }: { id: number }) {
+				expect(++running).toBe(1);
+				// The first run lasts until the other worker was refused.
+				await refused.promise;
+				running--;
+
+				if (runs.push(id) === 2) {
+					finished.resolve();
+				}
+			},
+		});
+
+		const log = (line: string) => {
+			if (line.includes('"message":"Queue job attempt failed"')) {
+				refused.resolve();
+			}
+		};
+
+		await schema(database);
+		const workers = [
+			await boot('worker', log, [Exclusive]),
+			await boot('worker', log, [Exclusive]),
+		];
+
+		const redis = new RedisClient(process.env.REDIS_URL);
+
+		try {
+			for (const id of [1, 2]) {
+				await workers[0]?.queue.dispatch(new Exclusive(), { id });
+			}
+
+			const serving = workers.map((worker) => worker.worker.start());
+
+			await bounded(finished.promise, 'both jobs ran');
+			expect(runs.toSorted()).toEqual([1, 2]);
+
+			for (const worker of workers) {
+				expect((await worker.application.stop()).successful).toBe(true);
+			}
+
+			await Promise.all(serving);
+			expect(await redis.keys(`${prefix}:job-lock:*`)).toEqual([]);
+		} finally {
+			refused.resolve();
+			redis.close();
+		}
+	});
+});
+
 test('live PostgreSQL queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
 	await liveWorkspace(async ({ boot, hooks, database }) => {
 		const app = await boot();
@@ -467,7 +546,7 @@ redisTest(
 					foreign,
 					'*',
 					'payload',
-					JSON.stringify({
+					serializeQueueJobEnvelope({
 						name: RecordRunJob.jobName,
 						jobId: `${foreign}/${crypto.randomUUID()}`,
 						payload: { id: 99 },
@@ -509,32 +588,7 @@ redisTest(
 
 				const stream = `${prefix}:queue:default:stream`;
 
-				const expiredId = `${stream}/${crypto.randomUUID()}`;
-
-				await client.send('XADD', [
-					stream,
-					'*',
-					'payload',
-					JSON.stringify({
-						name: RecordRunJob.jobName,
-						payload: { id: 3 },
-						jobId: expiredId,
-						attempts: 0,
-						deadlineAtMs: 1,
-					}),
-				]);
-				expect(await bounded(worker.processNext(), 'expired CLI worker job')).toBe(true);
-				expect(recordedRuns).toHaveLength(3);
-				expect(await nativeEffects(database)).toEqual([{ id: 1 }, { id: 2 }]);
-				expect(await app.queueServices.listRecent()).toEqual([
-					expect.objectContaining({
-						job_id: expiredId,
-						exception: 'Streams job deadline exceeded',
-						payload: { id: 3 },
-					}),
-				]);
 				expect(await client.send('XLEN', [stream])).toBe(0);
-
 				expect(await client.send('XLEN', [foreign])).toBe(1);
 				const stopped = await app.application.stop();
 
