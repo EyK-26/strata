@@ -27,8 +27,8 @@ type IsolatedBoundFixture = Omit<BoundDatabaseFixture, 'definition'> & {
 
 /**
  * Runs `work` against a bound database whose default connection (and any `extraConnections`)
- * is a throwaway PostgreSQL database, the counterpart of the `:memory:` SQLite connections
- * these tests used. The application is stopped, closing its pools, before the databases drop.
+ * is a throwaway PostgreSQL database. The application is stopped, closing its pools, before the
+ * databases drop.
  */
 async function withIsolatedBoundDatabase<T>(
 	label: string,

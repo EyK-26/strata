@@ -2055,12 +2055,15 @@ export default defineObserver(Project, {
 		});
 
 		try {
-			await holder.unsafe(`SELECT pg_advisory_lock(hashtext('strata.test:${template()}'))`);
+			const [held] = await holder.unsafe(
+				`SELECT pg_backend_pid() AS pid, pg_advisory_lock(hashtext('strata.test:${template()}'))`,
+			);
+
 			const prepared = prepare();
 
 			for (;;) {
 				const [waiting] = await query(
-					`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+					`SELECT 1 FROM pg_stat_activity WHERE ${held.pid} = ANY(pg_blocking_pids(pid))`,
 				);
 
 				if (waiting) {

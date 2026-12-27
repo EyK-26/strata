@@ -22,9 +22,12 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
   docs samples.
 - `bun run validate:focused`: build, static checks, affected tests and the generated
   Docker runtime. Start the same test services as for `validate:host`.
-- `bun run test:related`: the unit, CLI and integration tests that import a file changed since
-  `origin/main`, directly or not. Run it before opening a PR; integration tests are where a
-  change to one entrypoint breaks another.
+- `bun run test:related`: `bun test --changed=origin/main` over the unit and integration tests,
+  after a fixture reset. Run it before opening a PR; integration tests are where a change to one
+  entrypoint breaks another. It compares with the ref, not the merge base, and fails on an
+  unknown ref. It needs the test services even when only unit tests are selected
+  (`scripts/with-host-env.sh bun run test:related`); like `integration`, it stops when the fixture
+  database is unset or unreachable.
 - `bun run validate:host` (Docker: `docker compose up -d postgres redis --wait`): the
   full suite with its required services and credentials. Do not assume missing
   services cause every test to skip.
@@ -40,12 +43,12 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
   Same rule: the limit equals the count.
 
 The unit suite runs without database services. Keep service-backed tests under
-`tests/integration`. The integration runner resets the fixture once for its process.
-Coverage prepares each worker before starting isolated tests. Both set
-`SKIP_FIXTURE_TEST_BOOTSTRAP=1` to avoid per-file resets. Direct isolated runs must
-prepare their own fixtures. Coverage defaults to two workers. Set
-`STRATA_TEST_WORKERS=1` to use only the configured fixture URLs. Additional
-workers need Docker. See `tests/globalSetup.ts` and `scripts/test-workers.ts`.
+`tests/integration`. `bun run unit`, `integration`, `test:related` and the coverage run use
+`STRATA_TEST_WORKERS` Bun test workers (default 4, `1` runs one file at a time) against one
+PostgreSQL and one Redis: a test owns the databases, keys and ports it uses. The fixture database
+is reset once, before the workers start, and they all set `SKIP_FIXTURE_TEST_BOOTSTRAP=1` to
+avoid per-file resets. Direct runs of more than one worker must do the same. The Compose
+PostgreSQL allows 300 connections and does not flush to disk.
 
 Check that Postgres and Redis are up before a full run: a dead server turns the run into
 hundreds of "Failed to connect" failures that hide real ones. Read a check's exit code;

@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+import { resetFixtureDatabase } from '../tests/helpers/resetFixtureDatabase';
+
 import {
 	bunTestsFailed,
 	collectSpawnOutput,
@@ -18,13 +20,13 @@ import {
 	parseCoverageRows,
 } from './coverage-scope.ts';
 import { evaluatePublishedCoverage, type PublishedCoverageBaseline } from './published-coverage.ts';
+import { parallelTestArguments } from './run-tests';
 import {
 	isTypeScriptSource,
 	PUBLISHED_SOURCE_SCOPES,
 	publishedSourceFiles,
 	type PublishedSourceId,
 } from './source-gate-scope.ts';
-import { testWorkerCount, withTestWorkers } from './test-workers';
 
 const args = process.argv.slice(2);
 
@@ -36,53 +38,46 @@ if (args.length && !report) {
 
 const env = { ...process.env };
 
-const workers = testWorkerCount();
+// The workers share one fixture database: it is prepared here, once, and no preload resets it.
+await resetFixtureDatabase(undefined, env);
 
-const { output, exitCode } = await withTestWorkers(workers, async (workerEnv) => {
-	const proc = Bun.spawn(
-		[
-			'bun',
-			'test',
-			'--no-orphans',
-			...(workers > 1 ? [`--parallel=${workers}`] : []),
-			'--isolate',
-			'--coverage',
-			'--coverage-reporter=text',
-			'--max-concurrency=1',
-			'tests/unit',
-			'tests/integration',
-		],
-		{
-			cwd: process.cwd(),
-			env: {
-				...env,
-				STRATA_TEST_WORKER_ENV_FILE: workerEnv.STRATA_TEST_WORKER_ENV_FILE,
-				SKIP_FIXTURE_TEST_BOOTSTRAP: workerEnv.SKIP_FIXTURE_TEST_BOOTSTRAP,
-				CACHE_DRIVER: process.env.CACHE_DRIVER ?? 'array',
-				QUEUE_DRIVER: process.env.QUEUE_DRIVER ?? 'sync',
-				APP_KEY_PREFIX: 'strata',
-				APP_NAME: 'Strata',
-			},
-			stdout: 'pipe',
-			stderr: 'pipe',
+const proc = Bun.spawn(
+	[
+		'bun',
+		'test',
+		...parallelTestArguments(),
+		'--isolate',
+		'--coverage',
+		'--coverage-reporter=text',
+		'--max-concurrency=1',
+		'tests/unit',
+		'tests/integration',
+	],
+	{
+		cwd: process.cwd(),
+		env: {
+			...env,
+			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
+			CACHE_DRIVER: process.env.CACHE_DRIVER ?? 'array',
+			QUEUE_DRIVER: process.env.QUEUE_DRIVER ?? 'sync',
+			APP_KEY_PREFIX: 'strata',
+			APP_NAME: 'Strata',
 		},
-	);
+		stdout: 'pipe',
+		stderr: 'pipe',
+	},
+);
 
-	const terminate = () => proc.kill('SIGTERM');
+const terminate = () => proc.kill('SIGTERM');
 
-	process.once('SIGINT', terminate);
-	process.once('SIGTERM', terminate);
-	try {
-		const result = await collectSpawnOutput(proc);
+process.once('SIGINT', terminate);
+process.once('SIGTERM', terminate);
 
-		process.stdout.write(digestBunTestOutput(result.output));
+const { output, exitCode } = await collectSpawnOutput(proc);
 
-		return result;
-	} finally {
-		process.off('SIGINT', terminate);
-		process.off('SIGTERM', terminate);
-	}
-});
+process.off('SIGINT', terminate);
+process.off('SIGTERM', terminate);
+process.stdout.write(digestBunTestOutput(output));
 
 if (bunTestsFailed(output, exitCode)) {
 	reportBunTestFailure('Core', output, exitCode);

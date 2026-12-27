@@ -2234,10 +2234,10 @@ export default probeModule;
 		}
 	});
 
-	appTest(
-		'generated SCIM mutations reject unsupported changes without partial writes',
-		async () => {
-			for (const tenancy of ['none', 'rls'] as const) {
+	for (const tenancy of ['none', 'rls'] as const) {
+		appTest(
+			`generated SCIM mutations reject unsupported changes without partial writes (tenancy ${tenancy})`,
+			async () => {
 				const root = await tempDir();
 
 				const app = generateFromArgs(root, [
@@ -2668,9 +2668,9 @@ export default probeModule;
 					await boot.context.dispose();
 				}
 				process.chdir(repoRoot);
-			}
-		},
-	);
+			},
+		);
+	}
 
 	appTest(
 		'generated JSON and HTML email verification keeps links retryable across failures and applies once',

@@ -171,7 +171,11 @@ describe('fixture entrypoints run with a hostile environment', () => {
 				command.includes('reset-test-fixture.ts') || command.includes('STRATA_SCHEMA=fixture'),
 		);
 
-		expect(fixture.map(([name]) => name).sort()).toEqual(['fixture:fresh', 'integration']);
+		expect(fixture.map(([name]) => name).sort()).toEqual([
+			'fixture:fresh',
+			'integration',
+			'test:related',
+		]);
 
 		for (const [name, command] of fixture) {
 			expect({
@@ -181,7 +185,7 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		}
 	});
 
-	test.each(['integration', 'fixture:fresh'])(
+	test.each(['integration', 'test:related', 'fixture:fresh'])(
 		'`bun run %s` keeps a caller APP_ENV=production and refuses',
 		async (script) => {
 			const { exitCode, output } = await run([process.execPath, 'run', script], {
@@ -233,6 +237,29 @@ describe('fixture entrypoints run with a hostile environment', () => {
 			expect(exitCode).not.toBe(0);
 		});
 	});
+
+	test.each([
+		['no DATABASE_URL', { DATABASE_URL: '' }, 'DATABASE_URL is not set', 1],
+		[
+			'an unreachable database',
+			{ DATABASE_URL: `${UNREACHABLE}/strata_fixture_test` },
+			'Fixture database unreachable',
+			1,
+		],
+		['a skipped bootstrap', { SKIP_FIXTURE_TEST_BOOTSTRAP: '1' }, 'reset skipped', 0],
+	])(
+		'the reset script stops a run only when it has no database: %s',
+		async (_label, env, message, expected) => {
+			const { exitCode, output } = await run([process.execPath, 'scripts/reset-test-fixture.ts'], {
+				APP_ENV: 'test',
+				...env,
+			});
+
+			expect(output).toContain(message);
+			expect(exitCode).toBe(expected);
+		},
+		60_000,
+	);
 
 	test('the reset script judges the database name, not a test segment elsewhere in the URL', async () => {
 		const { exitCode, output } = await run([process.execPath, 'scripts/reset-test-fixture.ts'], {

@@ -50,9 +50,10 @@ bun run validate:host
 ```
 
 Without services, `bun run validate:static`, `bun run test:tooling` and `bun run unit` run.
-`bun run test:related` runs the tests that a change reaches, and `bun run verify:packed` (after
-`bun run build:packages`) checks the packed framework. The PostgreSQL volume creates its test
-databases once: `docker compose down -v` recreates it. `CLAUDE.md` has the rules for changes.
+`scripts/with-host-env.sh bun run test:related` runs the tests that a change reaches (it needs the
+services), and `bun run verify:packed` (after `bun run build:packages`) checks the packed framework.
+The PostgreSQL volume creates its test databases once: `docker compose down -v` recreates it.
+`CLAUDE.md` has the rules for changes.
 
 `bun scripts/generate-api-reference.ts` writes the API reference.
 

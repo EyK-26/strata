@@ -147,7 +147,7 @@ jobs:
       - name: Unit and integration coverage
         run: scripts/with-host-env.sh bun run test:coverage
 
-  # The E2E inventory, split into its serial and isolated parallel phases. The parallel job
+  # The E2E inventory, split into its serial and parallel phases. The parallel job
   # also runs the native PostgreSQL timer qualification.
   e2e:
     name: E2E (${{ matrix.phase }})

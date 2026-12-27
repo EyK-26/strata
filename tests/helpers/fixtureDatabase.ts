@@ -1,4 +1,4 @@
-/** Private, deliberately shared per-worker fixture; never registers a framework default. */
+/** Private connection to the one fixture database that all workers share; never registers a framework default. */
 import { afterAll } from 'bun:test';
 
 import { databaseConfig } from '../../src/config/database';

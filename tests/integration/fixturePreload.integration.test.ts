@@ -5,13 +5,12 @@ import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { prepareTestWorkerEnvironment } from '../../scripts/test-workers';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
-import { WORKER_ENVIRONMENT_KEYS } from '../helpers/testWorkerEnvironment';
+import { resetFixtureDatabase } from '../helpers/resetFixtureDatabase';
 
 postgresAdminTest(
-	'real --isolate preloads retain one prepared fixture and fresh file state',
+	'real --isolate preloads keep a prepared fixture and fresh file state',
 	async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-preload-'));
 
@@ -34,29 +33,10 @@ postgresAdminTest(
 				SKIP_FIXTURE_TEST_BOOTSTRAP: '',
 			};
 
-			const prepared = await prepareTestWorkerEnvironment(original);
-
-			expect(prepared.SKIP_FIXTURE_TEST_BOOTSTRAP).toBe('1');
-			expect(original.SKIP_FIXTURE_TEST_BOOTSTRAP).toBe('');
+			expect(await resetFixtureDatabase(undefined, original)).toBe('reset');
 			expect(await sql.unsafe('SELECT count(*)::int AS n FROM users')).toEqual([{ n: 2 }]);
 			await sql.unsafe('CREATE TABLE preload_witness (file text PRIMARY KEY)');
 			await sql.unsafe("UPDATE organization SET name='Retained preload witness' WHERE id=1");
-			const worker = Object.fromEntries(
-				WORKER_ENVIRONMENT_KEYS.map((key) => [
-					key,
-					key === 'REDIS_URL'
-						? 'redis://127.0.0.1:1'
-						: key.endsWith('PASSWORD')
-							? 'unused'
-							: original.DATABASE_URL,
-				]),
-			);
-
-			const environmentFile = join(directory, 'workers.json');
-
-			await writeFile(environmentFile, JSON.stringify({ version: 1, workers: { '1': worker } }), {
-				mode: 0o600,
-			});
 			const files: string[] = [];
 
 			for (const name of ['first', 'second']) {
@@ -80,13 +60,7 @@ test(${JSON.stringify(name)},async()=>{
 
 			const child = Bun.spawn([process.execPath, 'test', '--isolate', ...files], {
 				cwd: root,
-				env: {
-					...prepared,
-					// Only the first preload can replace this deliberately refused target.
-					DATABASE_URL: 'postgres://decoy@127.0.0.1:1/production',
-					STRATA_TEST_WORKER_ENV_FILE: environmentFile,
-					BUN_TEST_WORKER_ID: '1',
-				},
+				env: { ...original, SKIP_FIXTURE_TEST_BOOTSTRAP: '1' },
 				stdout: 'pipe',
 				stderr: 'pipe',
 				timeout: 30_000,
@@ -118,7 +92,7 @@ test(${JSON.stringify(name)},async()=>{
 				{ file: 'second' },
 			]);
 			// A later invocation prepares a fresh fixture; there is no process-global reset cache.
-			await prepareTestWorkerEnvironment(original);
+			await resetFixtureDatabase(undefined, original);
 			expect((await sql.unsafe('SELECT name FROM organization WHERE id=1'))[0]?.name).not.toBe(
 				'Retained preload witness',
 			);

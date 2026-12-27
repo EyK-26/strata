@@ -23,9 +23,8 @@ const { DOMParser } = createRequire(import.meta.url)('@xmldom/xmldom') as {
 	};
 };
 
-// Qualified for isolated backend workers, including explicit child environment forwarding.
-// Bun's isolated process.env does not replace the OS environment inherited by implicit spawns.
-// New files and implicit-environment verifiers stay serial until reviewed here.
+// Files that may run beside each other against one PostgreSQL and one Redis: each owns the
+// databases, ports and keys it uses. New files stay serial until reviewed here.
 const PARALLEL_E2E_FILES = new Set(
 	[
 		'auditExportContracts',

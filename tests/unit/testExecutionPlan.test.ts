@@ -11,8 +11,7 @@ import {
 	e2eTestSummary,
 	selectE2ePhase,
 } from '../../scripts/e2e-test-plan';
-import { prepareTestWorkerEnvironment, testWorkerCount } from '../../scripts/test-workers';
-import { testWorkerEnvironment, WORKER_ENVIRONMENT_KEYS } from '../helpers/testWorkerEnvironment';
+import { testWorkerCount } from '../../scripts/run-tests';
 
 describe('test execution harness contracts', () => {
 	test('partitions every file once and leaves new/unreviewed files serial', () => {
@@ -90,60 +89,86 @@ describe('test execution harness contracts', () => {
 		});
 		expect(() => e2eTestSummary(' 0 fail\n')).toThrow();
 	});
-	test('fixture preparation honours an explicit skip without mutating its caller', async () => {
-		const env = {
-			APP_ENV: 'production',
-			DATABASE_URL: 'postgres://fixture@127.0.0.1:1/production',
-			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
-		};
-
-		const prepared = await prepareTestWorkerEnvironment(env);
-
-		expect(prepared).toEqual(env);
-		expect(prepared).not.toBe(env);
-	});
-	test('fixture preparation never receipts an unset or refused target', async () => {
-		const env = { APP_ENV: 'test', DATABASE_URL: '' };
-
-		expect(await prepareTestWorkerEnvironment(env)).toEqual(env);
-		await expect(
-			prepareTestWorkerEnvironment({
-				APP_ENV: 'production',
-				DATABASE_URL: 'postgres://fixture@127.0.0.1:1/strata_fixture_test',
-			}),
-		).rejects.toThrow('Framework fixture commands are disabled');
-		await expect(
-			prepareTestWorkerEnvironment({
-				APP_ENV: 'test',
-				DATABASE_URL: 'postgres://fixture@127.0.0.1:1/production',
-			}),
-		).rejects.toThrow('Refusing fixture database');
-	});
-	test('worker count is explicit and bounded without silent fallback', () => {
-		for (const count of ['1', '2', '3', '4']) {
+	test('the worker count defaults to four and refuses what is not a positive number', () => {
+		for (const count of ['1', '2', '4', '16']) {
 			expect(testWorkerCount(count)).toBe(Number(count));
 		}
 
-		for (const count of ['0', '5', '2x', '', '-1']) {
-			expect(() => testWorkerCount(count)).toThrow();
+		for (const count of ['0', '2x', '', '-1', '1.5']) {
+			expect(() => testWorkerCount(count)).toThrow('STRATA_TEST_WORKERS');
 		}
 	});
-	test('selects every service URL from the current worker before database imports', () => {
-		const one = Object.fromEntries(WORKER_ENVIRONMENT_KEYS.map((key) => [key, `one-${key}`]));
+	test('a signal to the test runner stops its workers', async () => {
+		const directory = await mkdtemp(join(tmpdir(), 'strata-run-tests-'));
 
-		const two = Object.fromEntries(WORKER_ENVIRONMENT_KEYS.map((key) => [key, `two-${key}`]));
+		const names = ['first', 'second'];
 
-		const data = { version: 1, workers: { '1': one, '2': two } };
+		const workers: number[] = [];
 
-		expect(testWorkerEnvironment(data, '1')).toEqual(one);
-		expect(testWorkerEnvironment(data, '2')).toEqual(two);
-	});
-	test('missing or malformed worker configuration fails closed', () => {
-		expect(() => testWorkerEnvironment({ version: 1, workers: {} }, '2')).toThrow();
-		expect(() => testWorkerEnvironment({ version: 1, workers: { '2': {} } }, '2')).toThrow();
-		expect(() => testWorkerEnvironment({ version: 2, workers: {} }, '1')).toThrow();
-		expect(() => testWorkerEnvironment(null, '1')).toThrow();
-	});
+		const running = (pid: number) => {
+			try {
+				process.kill(pid, 0);
+
+				return true;
+			} catch {
+				return false;
+			}
+		};
+
+		const until = async (done: () => boolean | Promise<boolean>) => {
+			const deadline = Date.now() + 20_000;
+
+			while (!(await done())) {
+				expect(Date.now()).toBeLessThan(deadline);
+				await Bun.sleep(20);
+			}
+		};
+
+		try {
+			for (const name of names) {
+				await writeFile(
+					join(directory, `${name}.test.ts`),
+					`import { test } from 'bun:test';
+					test('waits', async () => {
+						await Bun.write('${name}.pid', String(process.pid));
+						await Bun.sleep(60_000);
+					}, 90_000);`,
+				);
+			}
+
+			const runner = Bun.spawn(
+				[
+					process.execPath,
+					join(import.meta.dir, '../../scripts/run-tests.ts'),
+					...names.map((name) => `./${name}.test.ts`),
+				],
+				{
+					cwd: directory,
+					// Without the outer run's variables, which would end the workers on their own.
+					env: { PATH: process.env.PATH ?? '', STRATA_TEST_WORKERS: '2' },
+					stdout: 'ignore',
+					stderr: 'ignore',
+				},
+			);
+
+			for (const name of names) {
+				const file = Bun.file(join(directory, `${name}.pid`));
+
+				await until(async () => (await file.exists()) && Number(await file.text()) > 0);
+				workers.push(Number(await file.text()));
+			}
+
+			runner.kill('SIGTERM');
+			await runner.exited;
+			await until(() => !workers.some(running));
+		} finally {
+			for (const pid of workers.filter(running)) {
+				process.kill(pid, 'SIGKILL');
+			}
+
+			await rm(directory, { recursive: true, force: true });
+		}
+	}, 60_000);
 });
 
 async function withArchive(

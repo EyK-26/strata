@@ -1,5 +1,6 @@
 /**
- * A throwaway PostgreSQL database per test, the PostgreSQL counterpart of `:memory:`.
+ * A throwaway PostgreSQL database per test, so that tests share no rows and no schema, however
+ * many workers run them.
  *
  * Each database is created from `template0` on the server that `MIGRATION_DATABASE_URL` (or
  * `DATABASE_URL`) names, and its name ends in `_test`. Call `drop()`, use

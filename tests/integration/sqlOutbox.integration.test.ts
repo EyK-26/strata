@@ -502,9 +502,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 						stderr: 'pipe',
 					});
 
-					const output = await new Response(child.stdout).text();
+					const [output, errors, exitCode] = await Promise.all([
+						new Response(child.stdout).text(),
+						new Response(child.stderr).text(),
+						child.exited,
+					]);
 
-					expect(await child.exited).toBe(0);
+					expect(exitCode, errors).toBe(0);
 
 					return JSON.parse(output);
 				}),

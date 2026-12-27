@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { resetFixtureDatabase } from '../tests/helpers/resetFixtureDatabase';
+
 import { bunTestsFailed, collectSpawnOutput } from './bun-test-output';
 import { prepareCandidatePackages } from './candidate-packages';
 import {
@@ -11,7 +13,7 @@ import {
 	e2eTestSummary,
 	selectE2ePhase,
 } from './e2e-test-plan';
-import { testWorkerCount, withTestWorkers } from './test-workers';
+import { testWorkerCount } from './run-tests';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -120,7 +122,14 @@ try {
 
 	if (plan.parallel.length) {
 		try {
-			await withTestWorkers(workers, (env) => run('parallel', plan.parallel, env, true));
+			// The workers share one fixture database: no preload may reset it under another file.
+			await resetFixtureDatabase();
+			await run(
+				'parallel',
+				plan.parallel,
+				{ ...process.env, SKIP_FIXTURE_TEST_BOOTSTRAP: '1' },
+				true,
+			);
 		} catch (error) {
 			errors.push(error);
 		}
@@ -132,7 +141,7 @@ try {
 
 	success = true;
 	console.log(
-		`E2E inventory complete: ${files.length} files, ${plan.serial.length} serial + ${plan.parallel.length} isolated-worker files.`,
+		`E2E inventory complete: ${files.length} files, ${plan.serial.length} serial + ${plan.parallel.length} parallel files.`,
 	);
 	const total = summaries.reduce(
 		(sum, value) => ({

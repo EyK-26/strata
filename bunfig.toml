@@ -1,6 +1,5 @@
 [test]
 preload = [
-	"./tests/preloadWorkerEnvironment.ts",
 	"./tests/preloadEnv.ts",
 	"./tests/preloadExitCodeGuard.ts",
 	"./tests/preloadTimeout.ts",
