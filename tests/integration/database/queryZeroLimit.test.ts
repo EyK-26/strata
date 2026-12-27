@@ -1,15 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel as defineLegacyModel } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
-import {
-	DB,
-	defineModel,
-	field,
-	Model,
-	type ModelAttributes,
-	modelTable,
-} from '#core/database/model';
+import { DB, defineModel, field, type ModelAttributes, modelTable } from '#core/database/model';
 import { hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 
@@ -27,9 +19,6 @@ class Workspace extends defineModel({
 	}
 	noTasks() {
 		return this.tasks().limit(0);
-	}
-	noFirstProject() {
-		return this.hasOne(EmptyProject, 'workspace_id');
 	}
 	tasks() {
 		return this.hasManyThrough(Task, Project, 'workspace_id', 'project_id');
@@ -50,15 +39,6 @@ const workspaces = modelTable(Workspace);
 
 const projects = modelTable(Project);
 
-const EmptyProject = defineLegacyModel({
-	name: 'EmptyProject',
-	table: projects,
-	attributes: {},
-	dependencies: [],
-	scopes: [(query) => query.limit(0)],
-	construct: (state, binding) => new Model(state, binding),
-});
-
 const workspaceProjects = hasMany<
 	ModelAttributes<Workspace>,
 	ModelAttributes<Project>,
@@ -76,7 +56,7 @@ function populated(work: (db: DatabaseSession, selects: string[]) => Promise<voi
 	return withIsolatedBoundDatabase(
 		'zero_limits',
 		{
-			definition: { default: 'main', models: [Workspace, Project, Task, EmptyProject] },
+			definition: { default: 'main', models: [Workspace, Project, Task] },
 			observe: (statement) => {
 				if (statement.text.startsWith('SELECT')) {
 					selects.push(statement.text);
@@ -220,32 +200,6 @@ test('relationship terminals preserve zero without changing reusable relation bu
 		expect([eager.loaded('noProjects'), eager.loaded('noTasks')]).toEqual([[], []]);
 		// Neither relation asks the database for rows it must not return.
 		expect(selects).toHaveLength(1);
-	}));
-
-test('hasOne keeps a zero limit from the related model scope', () =>
-	populated(async (_db, selects) => {
-		const workspace = await Workspace.findOrFail(1);
-
-		const relation = workspace.noFirstProject();
-
-		selects.length = 0;
-		const [found, first, scalar, values, eager] = await Promise.all([
-			relation.get(),
-			relation.first(),
-			relation.value('name'),
-			relation.pluck('name'),
-			Workspace.with('noFirstProject').findOrFail(1),
-		]);
-
-		expect({ found, first, scalar, values, eager: eager.loaded('noFirstProject') }).toEqual({
-			found: null,
-			first: null,
-			scalar: null,
-			values: [],
-			eager: undefined,
-		});
-		expect(selects).toHaveLength(1);
-		expect(selects[0]).toContain('"zero_workspaces"');
 	}));
 
 test('offset pages preserve the query window and use its size for pagination metadata', () =>

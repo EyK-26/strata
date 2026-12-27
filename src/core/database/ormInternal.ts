@@ -17,8 +17,6 @@ import type {
 	BoundModel,
 	ForceDeletedRow,
 	ModelBinding,
-	ModelDefinition,
-	ModelHooks,
 	ModelObserver,
 	ModelState,
 	MutationAction,
@@ -44,16 +42,10 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly transactional: boolean;
 	readonly tenant: ExecutionTenantRef | undefined;
 	readonly onSession: (session: Session) => TableBinding<R, K>;
-	readonly hooks: ModelHooks<R, K> | undefined;
 	readonly assertActive: () => void;
-	/** Erased definitions and classes (morph maps) resolve with caller-supplied types, like names. */
+	/** Erased classes (morph maps) resolve with caller-supplied types. */
 	readonly model: <A extends object, B extends keyof A & string, M extends Model<A, B>>(
-		definition:
-			| ModelDefinition<A, B, M>
-			| AuthoredModelClass<A, B, M>
-			| AnyModelDefinition
-			| AnyModelClass
-			| string,
+		model: AuthoredModelClass<A, B, M> | AnyModelClass,
 	) => BoundModel<A, B, M>;
 	readonly publishBulk: (action: MutationAction, affected: number) => Promise<void> | void;
 	readonly assertMutation: (action: MutationAction, kind?: 'bulk') => void;
@@ -70,17 +62,20 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly mutate: <V>(entity: object, work: () => V | Promise<V>) => Promise<V>;
 	readonly assertEditable: (entity: object) => void;
 	readonly assertBindable: (entity: object) => void;
-	readonly dehydrate:
-		((values: Readonly<Partial<R>>) => Partial<R> | Promise<Partial<R>>) | undefined;
 	readonly observers: readonly ModelObserver<unknown>[];
 	readonly emails: AccountEmails['where'] | undefined;
 	/** The ciphers by table name, for a query that reaches a table through a join. */
 	readonly ciphers: ReadonlyMap<string, TableCipher>;
-	/** The model's registered query scopes, each returning the query it was given, refined. */
-	readonly scopes: readonly (<Query extends object>(query: Query) => Query)[];
-	readonly construct:
-		((state: ModelState<R>, source: Model<R, K> | undefined) => Model<R, K>) | undefined;
+	readonly instantiate: ((state: ModelState<R>) => Model<R, K>) | undefined;
 	readonly modelDefinition: AnyModelDefinition | undefined;
+}
+
+/** A model keeps its definition on every session. */
+interface ModelBindingPorts<R extends object, K extends keyof R & string> extends BindingPorts<
+	R,
+	K
+> {
+	readonly onSession: (session: Session) => ModelBinding<R, K>;
 }
 
 const portsKey: unique symbol = Symbol('database.binding.ports');
@@ -95,6 +90,12 @@ function attachBindingPorts<
 	return Object.freeze(binding);
 }
 
+function getBindingPorts<R extends object, K extends keyof R & string>(
+	binding: ModelBinding<R, K>,
+): ModelBindingPorts<R, K>;
+function getBindingPorts<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+): BindingPorts<R, K>;
 function getBindingPorts<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
 ): BindingPorts<R, K> {
@@ -254,15 +255,10 @@ export function recordBinding<R extends object, K extends keyof R & string>(
 
 	const selected = selectedModelSession();
 
-	let next = own;
-
-	if (selected && selected !== own.session && matchingDatabase(own.session, selected)) {
-		const moved = getBindingPorts(own).onSession(selected);
-
-		if (isModelBinding(moved)) {
-			next = moved;
-		}
-	}
+	const next =
+		selected && selected !== own.session && matchingDatabase(own.session, selected)
+			? getBindingPorts(own).onSession(selected)
+			: own;
 
 	refuseOtherWorkspace(workspace, scopeWorkspace(next));
 
@@ -275,12 +271,6 @@ function refuseOtherWorkspace(held: number | undefined, current: number | undefi
 			`This record was loaded or first used in workspace ${held} and cannot be used in workspace ${current}. Load it again in this workspace.`,
 		);
 	}
-}
-
-function isModelBinding<R extends object, K extends keyof R & string>(
-	binding: TableBinding<R, K>,
-): binding is ModelBinding<R, K> {
-	return 'definition' in binding;
 }
 
 function matchingDatabase(expected: Session, selected: Session): boolean {
@@ -540,13 +530,6 @@ function ormTerminalRun(owner: object, run: OrmRun, assertActive: () => void): O
 }
 
 export { delegateOrmTerminal, ormTerminalRun };
-
-export {
-	builtinModelConstructor,
-	constructHydratedModel,
-	takeHydrationState,
-	withHydrationState,
-} from './modelHydration';
 
 /** The ciphers of the application a session belongs to. */
 export function registeredCiphers(session: Session): ReadonlyMap<string, TableCipher> {

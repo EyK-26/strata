@@ -2,10 +2,13 @@ import { describe, expect, test } from 'bun:test';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { type BoundModel, defineModel, type ModelObserver } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import {
+	type BoundModel,
+	type ModelObserver,
+	modelObserverEffects,
+} from '#core/database/definitions';
+import { defineModel, field, Model } from '#core/database/model';
 import { loadNested } from '#core/database/modelQuery';
-import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -16,12 +19,6 @@ type Ticket = {
 	status: string | null;
 	queue_id: number;
 };
-
-const ticketTable = defineTable<Ticket, 'id'>({
-	name: 'tickets',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'status', 'queue_id'],
-});
 
 class FakeConnection {
 	readonly calls: Array<{ query: string; params: readonly unknown[] }> = [];
@@ -38,7 +35,17 @@ class FakeConnection {
 	}
 }
 
-class TicketEntity extends Model<Ticket, 'id'> {}
+class TicketEntity extends defineModel({
+	table: 'tickets',
+	fields: {
+		id: field.number(),
+		title: field.string(),
+		status: field.nullable(field.string()),
+		queue_id: field.number(),
+	},
+}) {
+	static $fillable = ['title', 'status', 'queue_id'];
+}
 
 async function withTicket(
 	connection: FakeConnection,
@@ -47,27 +54,19 @@ async function withTicket(
 ) {
 	const Observer = createServiceToken<ModelObserver<TicketEntity>>('ticket-observer');
 
-	const definition = defineModel({
-		name: 'Ticket',
-		table: ticketTable,
-		dependencies: [],
-		attributes: { fillable: ['title', 'status', 'queue_id'] },
-		observers: [Observer],
-		construct: (state, binding) => new TicketEntity(state, binding),
-	});
-
 	await withBoundDatabase(
 		{
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [definition],
+				models: [TicketEntity],
+				modelEffects: [modelObserverEffects(TicketEntity, Observer)],
 			},
 			connection,
 			services: [valueService(Observer, observer)],
 		},
-		(db) => work(db.model(definition)),
+		(db) => work(db.model(TicketEntity)),
 	);
 }
 
@@ -176,9 +175,17 @@ describe('ModelQuery reaches the TableQuery surface', () => {
 test('a custom relation count refuses malformed SQL before touching the database', async () => {
 	const connection = new FakeConnection();
 
-	class BrokenRelation extends Model<Ticket, 'id'> {
+	class BrokenRelation extends defineModel({
+		table: 'tickets',
+		fields: {
+			id: field.number(),
+			title: field.string(),
+			status: field.nullable(field.string()),
+			queue_id: field.number(),
+		},
+	}) {
 		malformed() {
-			const relation = this.hasMany('BrokenRelation', 'queue_id');
+			const relation = this.hasMany(BrokenRelation, 'queue_id');
 
 			Object.defineProperty(relation, 'toExistsClause', {
 				value: () => ({ sql: 'DELETE FROM tickets', params: [] }),
@@ -192,32 +199,24 @@ test('a custom relation count refuses malformed SQL before touching the database
 		}
 	}
 
-	const definition = defineModel({
-		name: 'BrokenRelation',
-		table: ticketTable,
-		dependencies: [],
-		attributes: {},
-		construct: (state, binding) => new BrokenRelation(state, binding),
-	});
-
 	await withBoundDatabase(
 		{
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [definition],
+				models: [BrokenRelation],
 			},
 			connection,
 		},
 		async (db) => {
 			expect(() =>
 				db
-					.model(definition)
+					.model(BrokenRelation)
 					.query()
 					.withCount('impostor' as never),
 			).toThrow('did not return a relation query');
-			expect(() => db.model(definition).query().withCount('malformed')).toThrow(
+			expect(() => db.model(BrokenRelation).query().withCount('malformed')).toThrow(
 				'unexpected subquery shape',
 			);
 			expect(connection.calls).toEqual([]);

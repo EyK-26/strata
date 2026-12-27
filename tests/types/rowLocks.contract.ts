@@ -1,4 +1,4 @@
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -8,20 +8,13 @@ const table = defineTable<{ id: number; stock: number }, 'id'>({
 	columns: ['id', 'stock'],
 });
 
-class Stock extends Model<{ id: number; stock: number }, 'id'> {}
-
-const tableDefinition = table;
-
-const modelDefinition = defineModel({
-	name: 'Stock',
-	table: tableDefinition,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new Stock(state, binding),
-});
+class Stock extends defineModel({
+	table: 'stock',
+	fields: { id: field.number(), stock: field.number() },
+}) {}
 
 export async function lockContracts(database: DatabaseSession): Promise<void> {
-	const bound = database.model(modelDefinition);
+	const bound = database.model(Stock);
 
 	const row: Stock | null = await bound.query().where({ id: 1 }).lockForUpdate().first();
 

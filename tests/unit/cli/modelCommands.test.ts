@@ -382,7 +382,7 @@ test('model:sync refuses what it cannot rewrite safely and leaves the file alone
 
 test('model:sync has nothing to do for matching models and cannot rewrite table metadata', async () => {
 	await using app = await application(
-		'export const models = [Shop, { name: "Legacy", table: { name: "legacy", primaryKey: "id", columns: ["id"] } }];',
+		'class Legacy extends defineModel({ table: "legacy", fields: { id: field.number() } }) {}\nexport const models = [Shop, Legacy];',
 	);
 
 	await app.run('model:sync', ['Shop']);
@@ -395,7 +395,7 @@ test('model:sync has nothing to do for matching models and cannot rewrite table 
 
 test('model:show tells the fields, relations, tenancy and bookkeeping of a model', async () => {
 	await using app = await application(
-		'export const models = [Product, Shop, { name: "Legacy", table: { name: "legacy", primaryKey: "id", columns: ["id"] }, attributes: {} }];',
+		'class Legacy extends defineModel({ table: "legacy", fields: { id: field.number() } }) {}\nexport const models = [Product, Shop, Legacy];',
 	);
 
 	await app.run('model:show', ['Product', '--json']);

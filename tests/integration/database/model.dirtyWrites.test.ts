@@ -5,13 +5,12 @@ import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
 	type AfterCommitModelRegistration,
-	type BoundModel,
-	defineModel,
+	modelEffects,
 	type ModelObserver,
+	modelObserverEffects,
 } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -25,13 +24,23 @@ type Row = {
 	blob: Uint8Array;
 };
 
-const table = defineTable<Row, 'id'>({
-	name: 'dirty_items',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'qty', 'meta', 'password', 'note', 'blob'],
-});
-
-class Entity extends Model<Row, 'id'> {}
+class Entity extends defineModel({
+	table: 'dirty_items',
+	fields: {
+		id: field.number(),
+		title: field.string(),
+		qty: field.number(),
+		meta: field.json<{ tags: string[] }>(),
+		password: field.string(),
+		note: field.nullable(field.string()),
+		blob: field.binary(),
+	},
+	name: 'Item',
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+	static $casts = { meta: 'json-text' as const, password: 'hashed' as const };
+}
 
 const Observer = createServiceToken<ModelObserver<Entity>>('dirty-observer');
 
@@ -39,27 +48,20 @@ const Updated = createServiceToken<AfterCommitModelListener<Row>>('dirty-updated
 
 const BulkUpdated = createServiceToken<AfterCommitModelRegistration<Row>>('dirty-bulk-updated');
 
-function itemDefinition(afterCommit: typeof Updated | typeof BulkUpdated) {
-	return defineModel({
-		name: 'Item',
-		table,
-		effects: [{ action: 'updated', afterCommit }],
-		dependencies: [],
-		attributes: {
-			guarded: [],
-			timestamps: false,
-			casts: { meta: 'json-text', password: 'hashed' },
-		},
-		observers: [Observer],
-		construct: (state, binding) => new Entity(state, binding),
-	});
+function itemEffects(afterCommit: typeof Updated | typeof BulkUpdated) {
+	return [
+		modelEffects(Entity, [{ action: 'updated', afterCommit }]),
+		modelObserverEffects(Entity, Observer),
+	];
 }
 
-const definition = itemDefinition(Updated);
+function bound(database: DatabaseSession) {
+	return database.model(Entity);
+}
 
 async function withDirty(
 	work: (context: {
-		Item: BoundModel<Row, 'id', Entity>;
+		Item: ReturnType<typeof bound>;
 		db: DatabaseSession;
 		writes: string[];
 		events: unknown[];
@@ -74,15 +76,14 @@ async function withDirty(
 
 	const events: unknown[] = [];
 
-	const selected = options.bulk ? itemDefinition(BulkUpdated) : definition;
-
 	await withIsolatedBoundDatabase(
 		'b1_dirty',
 		{
 			definition: {
 				default: 'main',
 
-				models: [selected],
+				models: [Entity],
+				modelEffects: itemEffects(options.bulk ? BulkUpdated : Updated),
 			},
 			services: [
 				valueService(Observer, options.observer ?? {}),
@@ -121,7 +122,7 @@ async function withDirty(
 				text: "INSERT INTO dirty_items VALUES(1, 'original', 10, '{\"tags\":[\"a\"]}', '$2b$12$existing', 'note', '\\x0102')",
 				params: [],
 			});
-			await work({ Item: db.model(selected), db, writes, events });
+			await work({ Item: bound(db), db, writes, events });
 		},
 	);
 }
@@ -318,7 +319,7 @@ describe('changed-field model writes', () => {
 
 				await expect(
 					db.transaction(async (tx) => {
-						item = tx.model(definition).bind(item);
+						item = tx.model(Entity).bind(item);
 						await item.update({ title: 'retry' });
 					}),
 				).rejects.toThrow('observer failure');
@@ -346,12 +347,12 @@ describe('changed-field model writes', () => {
 			let item = await Item.findOrFail(1);
 
 			await db.transaction(async (parent) => {
-				item = parent.model(definition).bind(item);
+				item = parent.model(Entity).bind(item);
 				await item.update({ title: 'first' });
 				let childItem!: Entity;
 
 				await parent.transaction(async (child) => {
-					childItem = child.model(definition).bind(item);
+					childItem = child.model(Entity).bind(item);
 					await childItem.update({ qty: 12 });
 				});
 				// Branch entities are deliberate copies. Carry the child's intended row edits
@@ -371,19 +372,19 @@ describe('changed-field model writes', () => {
 			const source = await Item.findOrFail(1);
 
 			await db.transaction(async (parent) => {
-				const item = parent.model(definition).bind(source);
+				const item = parent.model(Entity).bind(source);
 
 				await item.update({ title: 'parent' });
 				let childItem!: Entity;
 
 				await expect(
 					parent.transaction(async (child) => {
-						childItem = child.model(definition).bind(item);
+						childItem = child.model(Entity).bind(item);
 						await childItem.update({ qty: 14 });
 						throw new Error('child rollback');
 					}),
 				).rejects.toThrow('child rollback');
-				expect((await parent.model(definition).findOrFail(1)).get('qty')).toBe(10);
+				expect((await parent.model(Entity).findOrFail(1)).get('qty')).toBe(10);
 				item.mergeAttributes(childItem.toObject());
 				await item.save();
 				expect(writes.at(-1)).not.toContain('"title" =');
@@ -400,7 +401,7 @@ describe('changed-field model writes', () => {
 
 				await expect(
 					db.transaction(async (tx) => {
-						item = tx.model(definition).bind(item);
+						item = tx.model(Entity).bind(item);
 						await item.update({ qty: 15 });
 					}),
 				).rejects.toMatchObject({
@@ -437,7 +438,7 @@ describe('changed-field model writes', () => {
 
 			await expect(
 				db.transaction(async (tx) => {
-					fresh = tx.model(definition).bind(fresh);
+					fresh = tx.model(Entity).bind(fresh);
 					await fresh.save();
 					throw new Error('rollback insert');
 				}),
@@ -515,7 +516,7 @@ test('roll back both dirty and previous write tracking after a failed transactio
 
 		await expect(
 			db.transaction(async (tx) => {
-				item = tx.model(definition).bind(item);
+				item = tx.model(Entity).bind(item);
 				await item.update({ title: 'rollback' });
 				expect(item.wasChanged('title')).toBeTrue();
 				throw new Error('transaction rollback');

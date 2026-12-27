@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
-import type { TableQuery } from '#core/database/tableQuery';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -16,38 +14,16 @@ const table = defineTable<Row, 'id'>({
 	columns: ['id', 'active', 'label'],
 });
 
-class Entity extends Model<Row, 'id'> {}
-
-const visibleScope = (query: TableQuery<Row, 'id'>) => query.where({ active: 1 });
-
-const selectedScope = (query: TableQuery<Row, 'id'>) => query.where({ id: 1 }).orWhere({ id: 3 });
-
-const Visible = defineModel({
-	name: 'Visible',
-	table,
-	dependencies: [],
-	attributes: {},
-	scopes: [visibleScope],
-	construct: (state, binding) => new Entity(state, binding),
-});
-
-const Selected = defineModel({
-	name: 'Selected',
-	table,
-	dependencies: [],
-	attributes: {},
-	scopes: [selectedScope],
-	construct: (state, binding) => new Entity(state, binding),
-});
-
-const Subset = defineModel({
-	name: 'Subset',
-	table,
-	dependencies: [],
-	attributes: {},
-	scopes: [visibleScope, (query) => query.where({ id: 1 }).orWhere({ id: 2 })],
-	construct: (state, binding) => new Entity(state, binding),
-});
+class Visible extends defineModel({
+	table: 'scope_rows',
+	fields: {
+		id: field.number(),
+		active: field.number(),
+		label: field.string(),
+		deleted_at: field.nullable(field.timestamp()),
+	},
+	softDeletes: true,
+}) {}
 
 async function fixture(work: (database: DatabaseSession) => Promise<void>) {
 	await withIsolatedBoundDatabase(
@@ -56,16 +32,16 @@ async function fixture(work: (database: DatabaseSession) => Promise<void>) {
 			definition: {
 				default: 'main',
 
-				models: [Visible, Selected, Subset],
+				models: [Visible],
 			},
 		},
 		async (database) => {
 			await database.execute({
-				text: 'CREATE TABLE scope_rows (id SERIAL PRIMARY KEY, active INTEGER, label TEXT)',
+				text: 'CREATE TABLE scope_rows (id SERIAL PRIMARY KEY, active INTEGER, label TEXT, deleted_at TIMESTAMPTZ)',
 				params: [],
 			});
 			await database.execute({
-				text: "INSERT INTO scope_rows VALUES (1, 1, 'a'), (2, 0, 'hidden'), (3, 1, 'b'), (4, 0, 'hidden')",
+				text: "INSERT INTO scope_rows VALUES (1, 1, 'a', NULL), (2, 0, 'hidden', now()), (3, 1, 'b', NULL), (4, 0, 'hidden', now())",
 				params: [],
 			});
 			await work(database);
@@ -73,13 +49,13 @@ async function fixture(work: (database: DatabaseSession) => Promise<void>) {
 	);
 }
 
-describe('model scope composition', () => {
+describe('soft-delete filter composition', () => {
 	test('repeated column predicates intersect rather than overwrite', () =>
 		fixture(async (db) => {
 			expect(await db.model(Visible).where({ active: 0 }).get()).toEqual([]);
 			expect(await db.table(table).where({ id: 1 }).where({ id: 3 }).get()).toEqual([]);
 		}));
-	test('top-level and callback OR predicates cannot escape global scopes', () =>
+	test('top-level and callback OR predicates cannot escape the soft-delete filter', () =>
 		fixture(async (db) => {
 			const model = db.model(Visible);
 
@@ -96,11 +72,7 @@ describe('model scope composition', () => {
 			).toEqual([1]);
 			expect((await model.query().orWhere({ id: 2 }).get()).map((row) => row.id)).toEqual([]);
 		}));
-	test('scope OR groups remain separate from caller filters', () =>
-		fixture(async (db) => {
-			expect((await db.model(Selected).where({ id: 3 }).get()).map((row) => row.id)).toEqual([3]);
-		}));
-	test('cursor pages and chunks retain scopes across boundaries', () =>
+	test('cursor pages and chunks retain the filter across boundaries', () =>
 		fixture(async (db) => {
 			const model = db.model(Visible);
 
@@ -145,7 +117,7 @@ describe('model scope composition', () => {
 				(await rawQuery.clone().where({ id: 1 }).cursorPaginate({ perPage: 10, cursor: 1 })).data,
 			).toEqual([]);
 		}));
-	test('counts, projections and offset pages retain the same scope', () =>
+	test('counts, projections and offset pages retain the same filter', () =>
 		fixture(async (db) => {
 			const model = db.model(Visible);
 
@@ -154,13 +126,6 @@ describe('model scope composition', () => {
 			expect(
 				(await model.query().paginate({ page: 2, perPage: 1 })).data.map((row) => row.id),
 			).toEqual([3]);
-		}));
-	test('multiple immutable scope groups intersect for a separately defined template', () =>
-		fixture(async (db) => {
-			expect(
-				(await db.model(Subset).query().orWhere({ id: 3 }).get()).map((row) => row.id),
-			).toEqual([]);
-			expect((await db.model(Subset).all()).map((row) => row.id)).toEqual([1]);
 		}));
 	test('predicate objects are snapshotted and callback conditions are grouped', () =>
 		fixture(async (db) => {
@@ -196,9 +161,5 @@ describe('model scope composition', () => {
 						.get()
 				).length,
 			).toBe(4);
-		}));
-	test('explicit table access remains unscoped', () =>
-		fixture(async (db) => {
-			expect((await db.table(table).get()).map((row) => row.id)).toEqual([1, 2, 3, 4]);
 		}));
 });

@@ -293,7 +293,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return this;
 	}
 
-	/** Preserve completed scope predicates separately from subsequent caller OR conditions. */
+	/** Preserve the predicates set so far separately from subsequent caller OR conditions. */
 	protectWhere(): this {
 		const nodes: WhereNode<TEntity>[] = [];
 
@@ -744,18 +744,11 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		values: MutationValues<TEntity>,
 		conflictColumns: readonly (keyof TEntity & string)[],
 		updateColumns?: readonly (keyof TEntity & string)[],
-		options?: { readonly insertOnlyColumns?: readonly (keyof TEntity & string)[] },
 	): Promise<TEntity | null> {
 		return this.runWrite(
-			[values, conflictColumns, updateColumns, options],
-			(values, conflictColumns, updateColumns, options) =>
-				upsertRow(
-					this.#binding,
-					values,
-					conflictColumns,
-					updateColumns,
-					options?.insertOnlyColumns,
-				),
+			[values, conflictColumns, updateColumns],
+			(values, conflictColumns, updateColumns) =>
+				upsertRow(this.#binding, values, conflictColumns, updateColumns),
 		);
 	}
 

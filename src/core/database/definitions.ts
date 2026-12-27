@@ -1,6 +1,5 @@
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionPersistence } from '../contracts/persistence';
-import type { DependencyValues, NonPromisePayload } from '../contracts/services';
 import { type AnyServiceToken, assertServiceToken, type ServiceToken } from '../contracts/token';
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index';
 
@@ -8,7 +7,12 @@ import { array, fields, snapshotTable, text } from './definitionSnapshot';
 import type { DatabaseCapabilities } from './driverPorts';
 import type { Model } from './model';
 import type { ModelCasts } from './modelAttributes';
-import type { AnyModelClass, ClassModelKey, ClassModelRow } from './modelAuthoring';
+import type {
+	AnyModelClass,
+	AuthoredModelClass,
+	ClassModelKey,
+	ClassModelRow,
+} from './modelAuthoring';
 import type {
 	ModelQuery,
 	ModelRelationFor,
@@ -18,11 +22,8 @@ import type {
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table';
-import type { TableQuery } from './tableQuery';
 import type { AfterCommitBatch, TransactionSession } from './transactionSession';
 import type { ModelMatch, ModelWhere, ModelWriteValues } from './types';
-
-const definitionBrand: unique symbol = Symbol('database.definition');
 
 declare const modelType: unique symbol;
 declare const modelIdentityType: unique symbol;
@@ -42,9 +43,7 @@ interface ModelBinding<R extends object, K extends keyof R & string> extends Tab
 
 interface ModelIdentity<R extends object, K extends keyof R & string> {
 	readonly [modelIdentityType]: (value: [R, K]) => [R, K];
-	readonly kind: 'model';
 	readonly name: string;
-	readonly [definitionBrand]: object;
 }
 
 interface ModelState<R extends object> {
@@ -65,10 +64,6 @@ interface ModelAttributeOptions<R extends object> {
 	readonly hidden?: readonly string[];
 	readonly visible?: readonly string[];
 	readonly appends?: readonly string[];
-	readonly dehydrate?: (
-		values: Readonly<Partial<R>>,
-		...dependencies: never[]
-	) => Partial<R> | Promise<Partial<R>>;
 }
 
 /** The moments of a record's life an observer can watch. */
@@ -91,19 +86,6 @@ export const MODEL_EVENTS = [
 type ModelObserver<M> = Partial<Record<(typeof MODEL_EVENTS)[number], (model: M) => unknown>>;
 
 type MutationAction = 'created' | 'updated' | 'deleted' | 'restored' | 'force-deleted';
-
-type WriteOperation =
-	'create' | 'upsert' | 'insertMany' | 'updateById' | 'updateWhere' | 'updateWhereReturning';
-
-interface ModelHooks<R extends object, K extends keyof R & string> {
-	readonly transformWrite?: (
-		action: MutationAction,
-		values: Readonly<Partial<R>>,
-		binding: TableBinding<R, K>,
-		operation: WriteOperation,
-	) => Partial<R> | Promise<Partial<R>>;
-	readonly hydrateRow?: (row: Readonly<R>, binding: TableBinding<R, K>) => R;
-}
 
 /** Every mutation whose listeners receive the full written row. */
 type RowMutationAction = Exclude<MutationAction, 'force-deleted'>;
@@ -175,7 +157,7 @@ interface ModelEffect {
 const effectsBrand: unique symbol = Symbol('database.model.effects');
 
 interface ModelEffectsDeclaration {
-	readonly definition: AnyModelDefinition | AnyModelClass;
+	readonly model: AnyModelClass;
 	readonly effects: readonly ModelEffect[];
 	/** Services holding a `ModelObserver` of this model. */
 	readonly observers?: readonly AnyServiceToken[];
@@ -210,11 +192,7 @@ interface AnyModelDefinition extends Omit<
 	ModelIdentity<Record<string, unknown>, string>,
 	typeof modelIdentityType
 > {
-	readonly aliases: readonly string[];
 	readonly table: PhysicalTable;
-	readonly hooks?: unknown;
-	readonly effects: readonly ModelEffect[];
-	readonly dependencies: readonly AnyServiceToken[];
 	readonly attributes: Readonly<{
 		fillable?: readonly string[];
 		guarded?: readonly string[] | true;
@@ -223,23 +201,20 @@ interface AnyModelDefinition extends Omit<
 		hidden?: readonly string[];
 		visible?: readonly string[];
 		appends?: readonly string[];
-		dehydrate?: (...arguments_: never[]) => unknown;
 	}>;
-	readonly observers: readonly AnyServiceToken[];
-	readonly scopes: readonly ((...args: never[]) => unknown)[];
-	/**
-	 * Erased call signature: the registry calls it with `(state, binding, source)` followed by
-	 * the resolved values of `dependencies`, the argument list `defineModel` typed it with.
-	 */
-	readonly construct: (...args: never[]) => unknown;
+	/** The class the records are built from. */
+	readonly model: AuthoredModelClass<
+		Record<string, unknown>,
+		string,
+		Model<Record<string, unknown>, string>
+	>;
 }
 
 type ModelDefinition<R extends object, K extends keyof R & string, M extends Model<R, K>> = Omit<
 	AnyModelDefinition,
-	'table' | 'attributes' | 'hooks'
+	'table' | 'attributes'
 > & {
 	readonly table: TableDefinition<R, K>;
-	readonly hooks?: ModelHooks<R, K>;
 	readonly attributes: ModelAttributeOptions<R>;
 	readonly [modelType]: (value: [R, K, M]) => [R, K, M];
 	readonly [modelIdentityType]: (value: [R, K]) => [R, K];
@@ -295,102 +270,15 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 	cursorPaginate(options: { perPage: number; cursor?: unknown }): Promise<CursorPaginatedResult<M>>;
 }
 
-/** Members that exist only at the type level, or are attached by {@link brand} itself. */
-type PhantomDefinitionKeys = typeof definitionBrand | typeof modelType | typeof modelIdentityType;
-
-/**
- * Freezes and self-brands a validated definition literal. The phantom members
- * (`[modelType]`, `[modelIdentityType]`) carry no runtime value and
- * `[definitionBrand]` is attached here, so this is the single place a literal that has every
- * other member of `D` becomes `D`.
- */
-function brand<D extends object>(value: Omit<D, PhantomDefinitionKeys>): D {
-	Object.defineProperty(value, definitionBrand, { value });
-
-	return Object.freeze(value) as D;
-}
-
-function tokens(values: readonly AnyServiceToken[]): readonly AnyServiceToken[] {
-	if (!Array.isArray(values)) {
-		throw new TypeError('Dependencies must be a tuple.');
-	}
-
-	const copied = array(values);
-
-	for (const token of copied) {
-		assertServiceToken(token);
-	}
-
-	return Object.freeze(copied);
-}
-
-function defineModel<
-	R extends object,
-	K extends keyof R & string,
-	M extends Model<R, K>,
-	const D extends readonly AnyServiceToken[],
->(s: {
+function modelDefinition<R extends object, K extends keyof R & string, M extends Model<R, K>>(s: {
 	name: string;
-	aliases?: readonly string[];
 	table: TableDefinition<R, K>;
-	hooks?: ModelHooks<R, K>;
-	effects?: readonly TypedModelEffect<R, K>[];
-	dependencies: D;
-	attributes: Omit<ModelAttributeOptions<R>, 'dehydrate'> & {
-		readonly dehydrate?: (
-			values: Readonly<Partial<R>>,
-			...dependencies: DependencyValues<D>
-		) => Partial<R> | Promise<Partial<R>>;
-	};
-	observers?: readonly ServiceToken<ModelObserver<M>>[];
-	scopes?: readonly ((
-		query: TableQuery<R, K>,
-		...dependencies: DependencyValues<D>
-	) => TableQuery<R, K>)[];
-	construct: (
-		state: ModelState<R>,
-		binding: ModelBinding<R, K>,
-		source: M | undefined,
-		...dependencies: DependencyValues<D>
-	) => M & NonPromisePayload<M>;
+	attributes: ModelAttributeOptions<R>;
+	model: AnyModelDefinition['model'];
 }): ModelDefinition<R, K, M> {
-	fields(s);
 	text(s.name);
-	const hooks = s.hooks === undefined ? undefined : fields(s.hooks);
-
-	if (
-		hooks &&
-		Object.entries(hooks).some(
-			([key, value]) =>
-				!['transformWrite', 'hydrateRow'].includes(key) || typeof value !== 'function',
-		)
-	) {
-		throw new TypeError('Invalid model hook.');
-	}
-
-	if (typeof s.construct !== 'function') {
-		throw new TypeError('Model requires a constructor.');
-	}
 
 	const attrs = fields(s.attributes);
-
-	if (
-		Object.keys(attrs).some(
-			(key) =>
-				![
-					'fillable',
-					'guarded',
-					'casts',
-					'timestamps',
-					'hidden',
-					'visible',
-					'appends',
-					'dehydrate',
-				].includes(key),
-		)
-	) {
-		throw new TypeError('Unknown model metadata.');
-	}
 
 	for (const key of ['fillable', 'guarded', 'hidden', 'visible', 'appends']) {
 		if (
@@ -400,10 +288,6 @@ function defineModel<
 		) {
 			throw new TypeError('Invalid model metadata array.');
 		}
-	}
-
-	if (attrs.dehydrate !== undefined && typeof attrs.dehydrate !== 'function') {
-		throw new TypeError('Invalid model dehydration hook.');
 	}
 
 	if (attrs.timestamps !== undefined && typeof attrs.timestamps !== 'boolean') {
@@ -448,47 +332,15 @@ function defineModel<
 		attrs.casts = Object.freeze(casts);
 	}
 
-	const aliases = array(s.aliases ?? []);
-
-	for (const alias of aliases) {
-		text(alias);
-	}
-
-	return brand<ModelDefinition<R, K, M>>({
-		kind: 'model',
+	const definition: Omit<ModelDefinition<R, K, M>, typeof modelType | typeof modelIdentityType> = {
 		name: s.name,
-		aliases: Object.freeze(aliases),
 		table: snapshotTable(s.table),
-		effects: snapshotEffects(s.effects ?? []),
-		...(hooks ? { hooks: Object.freeze(hooks) } : {}),
-		dependencies: tokens(s.dependencies),
 		attributes: Object.freeze(attrs),
-		observers: Object.freeze([...new Set(tokens(s.observers ?? []))]),
-		scopes: Object.freeze(
-			array(s.scopes ?? []).map((scope) => {
-				if (typeof scope !== 'function') {
-					throw new TypeError('Scope must be a function.');
-				}
+		model: s.model,
+	};
 
-				return scope;
-			}),
-		),
-		// The registry builds the binding from table metadata and resolves exactly the values of
-		// `dependencies`; the stored signature erases both to what the definition can track.
-		construct: s.construct,
-	});
-}
-
-function assertDefinition(value: unknown, kind: 'model'): asserts value is AnyModelDefinition {
-	if (
-		!value ||
-		typeof value !== 'object' ||
-		!Object.isFrozen(value) ||
-		Object.getOwnPropertyDescriptor(value, definitionBrand)?.value !== value ||
-		Object.getOwnPropertyDescriptor(value, 'kind')?.value !== kind
-	) {
-		throw new TypeError('Expected original database definition.');
-	}
+	// The two omitted members are type-only: the literal has every runtime member.
+	return Object.freeze(definition) as ModelDefinition<R, K, M>;
 }
 
 export type {
@@ -506,16 +358,14 @@ export type {
 	ModelObserver,
 	ModelState,
 	MutationAction,
-	WriteOperation,
 	TableBinding,
 	ModelEffect,
-	ModelHooks,
 	ModelPublication,
 	MutationRow,
 	RowMutationAction,
 	TransactionalModelListener,
 };
-export { assertDefinition, defineModel };
+export { modelDefinition };
 
 function snapshotEffects(effects: readonly ModelEffect[]): readonly ModelEffect[] {
 	return Object.freeze(
@@ -573,7 +423,7 @@ function modelObserverEffects(
 	observer: AnyServiceToken,
 ): ModelEffectsDeclaration {
 	return brandEffects({
-		definition: model,
+		model,
 		effects: Object.freeze([]),
 		observers: Object.freeze([observer]),
 	});
@@ -585,18 +435,6 @@ export { assertModelEffectsDeclaration, modelEffects, modelObserverEffects };
 function modelEffects<C extends AnyModelClass>(
 	model: C,
 	effects: readonly TypedModelEffect<ClassModelRow<C>, ClassModelKey<C>>[],
-): ModelEffectsDeclaration;
-function modelEffects<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-	model: ModelDefinition<R, K, M>,
-	effects: readonly TypedModelEffect<NoInfer<R>, NoInfer<K>>[],
-): ModelEffectsDeclaration;
-function modelEffects(
-	model: AnyModelDefinition | AnyModelClass,
-	effects: readonly ModelEffect[],
 ): ModelEffectsDeclaration {
-	if (typeof model !== 'function') {
-		assertDefinition(model, 'model');
-	}
-
-	return brandEffects({ definition: model, effects: snapshotEffects(effects) });
+	return brandEffects({ model, effects: snapshotEffects(effects) });
 }

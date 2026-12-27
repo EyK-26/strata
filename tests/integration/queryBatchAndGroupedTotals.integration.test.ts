@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, Model, op } from '#core/database/model';
+import { defineModel, field, op } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
-import { modelStatics } from '../../src/core/database/modelFacade';
-import { TableQuery } from '../../src/core/database/tableQuery';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
@@ -24,80 +22,27 @@ const table = defineTable<Row, 'id'>({
 	softDeletes: true,
 });
 
-function transformedTable(database: DatabaseSession): TableQuery<Row, 'id'> {
-	return new TableQuery(modelStatics(database.model(transformedRows)).binding);
-}
-
-const transformedRows = defineModel({
-	name: 'batch.transformed.rows',
-	table,
-	attributes: { timestamps: false },
-	hooks: {
-		async transformWrite(action, values, _binding, operation) {
-			if (
-				values.label === 'reject' ||
-				(operation === 'updateWhere' && values.label === 'row-dependent')
-			) {
-				throw new Error('Requires individual update');
-			}
-
-			if (values.label === 'unknown') {
-				const invalid = { ...values, misspelled: 'column' };
-
-				return invalid;
-			}
-
-			if (operation === 'upsert') {
-				if (values.label === 'remove') {
-					return { id: values.id };
-				}
-
-				if (values.label?.startsWith('independent:')) {
-					return { ...values, bucket: values.bucket?.toLowerCase() };
-				}
-
-				if (values.label?.startsWith('derived:')) {
-					const bucket = values.bucket?.toLowerCase();
-
-					// metadata is a companion derived only from the insert-only bucket.
-					return { ...values, bucket, metadata: { tags: [`digest:${bucket}`] } };
-				}
-
-				if (values.label?.startsWith('raw:')) {
-					return { ...values, bucket: `index:${values.label}` };
-				}
-			}
-
-			return {
-				...values,
-				label: `${action}:${values.label}`,
-				...(operation === 'upsert' ? { bucket: `index:${values.label}` } : {}),
-			};
-		},
+class Entry extends defineModel({
+	table: 'batch_contract_rows',
+	fields: {
+		id: field.number(),
+		bucket: field.string(),
+		label: field.string(),
+		deleted_at: field.nullable(field.timestamp()),
+		metadata: field.nullable(field.json<{ tags: string[] }>()),
 	},
-});
+	softDeletes: true,
+}) {
+	static $timestamps = false;
 
-class Entry extends Model<Row, 'id'> {
 	label() {
 		return this.get('label');
 	}
 }
 
-const entries = defineModel({
-	name: 'BatchContractEntry',
-	table,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new Entry(state, binding),
-});
-
-const openEntries = defineModel({
-	name: 'BatchContractOpenEntry',
-	table,
-	dependencies: [],
-	attributes: { timestamps: false, guarded: [] },
-	construct: (state, binding) => new Entry(state, binding),
-});
+class OpenEntries extends Entry {
+	static $guarded = [];
+}
 
 async function fixture(
 	work: (database: DatabaseSession, statements: Array<{ text: string }>) => Promise<void>,
@@ -109,7 +54,7 @@ async function fixture(
 			{
 				default: 'main',
 				connections: { main: isolatedConnection(database) },
-				models: [entries, openEntries, transformedRows],
+				models: [Entry, OpenEntries],
 			},
 			(statement) => statements.push(statement),
 		);
@@ -185,7 +130,7 @@ test('chunkById visits model rows once while callbacks delete prior batches', ()
 		const ids: number[] = [];
 
 		await database
-			.model(entries)
+			.model(Entry)
 			.query()
 			.where({ bucket: 'a' })
 			.chunkById(1, async (batch) => {
@@ -229,7 +174,7 @@ test('lazy is deferred, captures its query and stops fetching when the consumer 
 		expect(statements.filter((statement) => statement.text.startsWith('SELECT'))).toHaveLength(1);
 		const models: Entry[] = [];
 
-		for await (const model of database.model(entries).query().limit(3).lazy(2)) {
+		for await (const model of database.model(Entry).query().limit(3).lazy(2)) {
 			expect(model).toBeInstanceOf(Entry);
 			models.push(model);
 		}
@@ -307,7 +252,7 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 		).toBe(4);
 		expect(
 			await database
-				.model(entries)
+				.model(Entry)
 				.query()
 				.groupBy('bucket')
 				.having({ bucket: op({ in: ['a', 'b'] }) })
@@ -385,207 +330,14 @@ test('empty operators never reach SQL alongside a valid predicate', () =>
 			TypeError,
 		);
 		await expect(rows.clone().where(where).delete()).rejects.toThrow(TypeError);
-		await expect(database.model(entries).query().where(where).get()).rejects.toThrow(TypeError);
+		await expect(database.model(Entry).query().where(where).get()).rejects.toThrow(TypeError);
 		await expect(rows.clone().where(where).first()).rejects.toThrow(TypeError);
 		expect(statements).toEqual([]);
 	}));
 
-test('model write transforms cover supplied payloads and reject unsupported expressions before SQL', () =>
+test('upsert rejects undeclared input, conflict, and update columns before SQL', () =>
 	fixture(async (database, statements) => {
-		const rows = transformedTable(database);
-
-		expect(
-			await rows.insertMany([
-				{ id: 11, label: 'one' },
-				{ id: 12, label: 'two' },
-			]),
-		).toBe(2);
-		expect(statements.filter(({ text }) => text.includes('INSERT INTO'))).toHaveLength(1);
-		expect(
-			await rows
-				.clone()
-				.where({ id: op({ gte: 11 }) })
-				.orderBy({ id: 'asc' })
-				.pluck('label'),
-		).toEqual(['created:one', 'created:two']);
-		expect(
-			await rows
-				.clone()
-				.where({ id: op({ gte: 11 }) })
-				.update({ label: 'both' }),
-		).toBe(2);
-		expect(
-			await rows
-				.clone()
-				.where({ id: op({ gte: 11 }) })
-				.pluck('label'),
-		).toEqual(['updated:both', 'updated:both']);
-		expect(
-			await rows.clone().where({ id: 12 }).updateReturning({ label: 'last' }, 'label'),
-		).toEqual([{ label: 'updated:last' }]);
-		expect((await rows.upsert({ id: 11, label: 'again' }, ['id']))?.label).toBe('created:again');
-		statements.length = 0;
-		await expect(
-			rows.insertMany([
-				{ id: 13, label: 'first' },
-				{ id: 14, label: 'reject' },
-			]),
-		).rejects.toThrow('Requires individual update');
-		await expect(rows.clone().where({ id: 11 }).update({ label: 'row-dependent' })).rejects.toThrow(
-			'Requires individual update',
-		);
-		await expect(rows.incrementById(11, 'label')).rejects.toThrow('transformWrite');
-		await expect(rows.decrementById(11, 'label')).rejects.toThrow('transformWrite');
-		expect(statements).toEqual([]);
-	}));
-
-test('upsert cannot silently omit a transformed companion column on conflict', () =>
-	fixture(async (database, statements) => {
-		const rows = transformedTable(database);
-
-		const values = { id: 11, label: 'next' };
-
-		expect(await rows.upsert({ id: 11, label: 'first' }, ['id'])).toMatchObject({
-			label: 'created:first',
-			bucket: 'index:first',
-		});
-		statements.length = 0;
-		await expect(rows.upsert(values, ['id'], ['label'])).rejects.toThrow('bucket');
-		expect(statements).toEqual([]);
-		expect(await rows.upsert(values, ['id'], [])).toBeNull();
-		expect(await rows.findById(11)).toMatchObject({
-			label: 'created:first',
-			bucket: 'index:first',
-		});
-		expect(await rows.upsert(values, ['id'], ['label', 'bucket'])).toMatchObject({
-			label: 'created:next',
-			bucket: 'index:next',
-		});
-		expect(await rows.upsert({ id: 11, label: 'default' }, ['id'])).toMatchObject({
-			label: 'created:default',
-			bucket: 'index:default',
-		});
-	}));
-
-test('upsert rejects removed update columns and omitted transformed values before SQL', () =>
-	fixture(async (database, statements) => {
-		const rows = transformedTable(database);
-
-		const values = { id: 8, label: 'next' };
-
-		statements.length = 0;
-		await expect(rows.upsert({ ...values, bucket: undefined }, ['id'], ['label'])).rejects.toThrow(
-			'bucket',
-		);
-		await expect(rows.upsert({ ...values, bucket: 'stale' }, ['id'], ['label'])).rejects.toThrow(
-			'bucket',
-		);
-		await expect(rows.upsert({ ...values, label: 'remove' }, ['id'], ['label'])).rejects.toThrow(
-			'label',
-		);
-		await expect(rows.upsert(values, ['id'], ['label', 'bucket', 'deleted_at'])).rejects.toThrow(
-			'deleted_at',
-		);
-		expect(statements).toEqual([]);
-		expect(await rows.findById(8)).toMatchObject({ label: 'eight', bucket: 'a' });
-	}));
-
-test('upsert permits an explicitly insert-only normalization while keeping companion columns protected', () =>
-	fixture(async (database, statements) => {
-		const rows = transformedTable(database);
-
-		const options = { insertOnlyColumns: ['bucket'] } as const;
-
-		const input = { id: 11, label: 'independent:first', bucket: 'UPPER' };
-
-		expect(await rows.upsert(input, ['id'], ['label'], options)).toMatchObject({
-			label: 'independent:first',
-			bucket: 'upper',
-		});
-		expect(
-			await rows.upsert(
-				{ ...input, label: 'independent:second', bucket: 'NEW' },
-				['id'],
-				['label'],
-				options,
-			),
-		).toMatchObject({
-			label: 'independent:second',
-			bucket: 'upper',
-		});
-		statements.length = 0;
-		await expect(rows.upsert({ ...input, label: 'raw:third' }, ['id'], ['label'])).rejects.toThrow(
-			'transformWrite added or changed bucket',
-		);
-		await expect(
-			rows.upsert({ id: 11, label: 'raw:third' }, ['id'], ['label'], options),
-		).rejects.toThrow('requires a supplied value');
-		await expect(rows.upsert(input, ['id'], undefined, options)).rejects.toThrow(
-			'explicit updateColumns',
-		);
-		await expect(rows.upsert(input, ['id'], ['bucket'], options)).rejects.toThrow('excluded');
-		await expect(
-			rows.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['misspelled' as never] }),
-		).rejects.toThrow('insertOnlyColumns includes undeclared column misspelled');
-		expect(statements).toEqual([]);
-	}));
-
-test('an insert-only companion that the hook derives must be supplied by the caller', () =>
-	fixture(async (database, statements) => {
-		const rows = transformedTable(database);
-
-		const input = { id: 12, label: 'derived:first', bucket: 'UPPER' };
-
-		statements.length = 0;
-		// Strata sees the hook's output, not its inputs: the companion is not inferred.
-		await expect(
-			rows.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['bucket'] }),
-		).rejects.toThrow('transformWrite added or changed metadata');
-		// A hook-added column cannot be declared insert-only. The counterexample: the hook
-		// derives bucket from label for raw: rows, so an insert-only bucket would stay
-		// stale while label changes on conflict. Strata cannot tell the two hooks apart.
-		await expect(
-			rows.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['bucket', 'metadata'] }),
-		).rejects.toThrow('requires a supplied value excluded from explicit updateColumns: metadata.');
-		await expect(
-			rows.upsert({ id: 12, label: 'raw:first' }, ['id'], ['label'], {
-				insertOnlyColumns: ['bucket'],
-			}),
-		).rejects.toThrow('requires a supplied value excluded from explicit updateColumns: bucket.');
-		expect(statements).toEqual([]);
-
-		// The caller declares the companion by supplying it, computed from insert-only input.
-		const options = { insertOnlyColumns: ['bucket', 'metadata'] } as const;
-
-		expect(
-			await rows.upsert(
-				{ ...input, metadata: { tags: ['digest:upper'] } },
-				['id'],
-				['label'],
-				options,
-			),
-		).toMatchObject({
-			label: 'derived:first',
-			bucket: 'upper',
-			metadata: { tags: ['digest:upper'] },
-		});
-		expect(
-			await rows.upsert(
-				{ ...input, label: 'derived:second', bucket: 'NEW', metadata: { tags: ['digest:new'] } },
-				['id'],
-				['label'],
-				options,
-			),
-		).toMatchObject({
-			label: 'derived:second',
-			bucket: 'upper',
-			metadata: { tags: ['digest:upper'] },
-		});
-	}));
-
-test('upsert rejects undeclared input, conflict, update and transformed columns before SQL', () =>
-	fixture(async (database, statements) => {
-		const rows = transformedTable(database);
+		const rows = database.table(table);
 
 		const values = { id: 11, label: 'next' };
 
@@ -600,9 +352,6 @@ test('upsert rejects undeclared input, conflict, update and transformed columns 
 		await expect(rows.upsert(values, ['id'], ['misspelled' as never])).rejects.toThrow(
 			'updateColumns includes undeclared column misspelled',
 		);
-		await expect(rows.upsert({ ...values, label: 'unknown' }, ['id'], [])).rejects.toThrow(
-			'transformWrite returned undeclared upsert column misspelled',
-		);
 		expect(statements).toEqual([]);
 	}));
 
@@ -615,71 +364,50 @@ test('every table and model write rejects undeclared keys before SQL', () =>
 
 		statements.length = 0;
 
-		for (const transformed of [false, true]) {
-			const rows = transformed ? transformedTable(database) : database.table(table);
+		const rows = database.table(table);
 
-			// Each write method with one row of caller input; undeclared keys are merged in.
-			const writes: Record<string, (extra: object) => Promise<unknown>> = {
-				create: (extra) => rows.create({ id: 30, label: 'new', ...extra }),
-				insertMany: (extra) =>
-					rows.insertMany([
-						{ id: 31, label: 'first' },
-						{ id: 32, label: 'second', ...extra },
-					]),
-				upsert: (extra) => rows.upsert({ id: 2, label: 'next', ...extra }, ['id']),
-				updateById: (extra) => rows.updateById(2, { label: 'next', ...extra }),
-				updateByIdOrThrow: (extra) => rows.updateByIdOrThrow(2, { label: 'next', ...extra }),
-				updateWhere: (extra) =>
-					rows
-						.clone()
-						.where({ id: 2 })
-						.update({ label: 'next', ...extra }),
-				updateWhereReturning: (extra) =>
-					rows
-						.clone()
-						.where({ id: 2 })
-						.updateReturning({ label: 'next', ...extra }, 'id'),
-				...(!transformed
-					? {
-							incrementById: (extra: object) => rows.incrementById(2, 'id', 0, extra),
-							decrementById: (extra: object) => rows.decrementById(2, 'id', 0, extra),
-						}
-					: {}),
-			};
+		// Each write method with one row of caller input; undeclared keys are merged in.
+		const writes: Record<string, (extra: object) => Promise<unknown>> = {
+			create: (extra) => rows.create({ id: 30, label: 'new', ...extra }),
+			insertMany: (extra) =>
+				rows.insertMany([
+					{ id: 31, label: 'first' },
+					{ id: 32, label: 'second', ...extra },
+				]),
+			upsert: (extra) => rows.upsert({ id: 2, label: 'next', ...extra }, ['id']),
+			updateById: (extra) => rows.updateById(2, { label: 'next', ...extra }),
+			updateByIdOrThrow: (extra) => rows.updateByIdOrThrow(2, { label: 'next', ...extra }),
+			updateWhere: (extra) =>
+				rows
+					.clone()
+					.where({ id: 2 })
+					.update({ label: 'next', ...extra }),
+			updateWhereReturning: (extra) =>
+				rows
+					.clone()
+					.where({ id: 2 })
+					.updateReturning({ label: 'next', ...extra }, 'id'),
+			incrementById: (extra: object) => rows.incrementById(2, 'id', 0, extra),
+			decrementById: (extra: object) => rows.decrementById(2, 'id', 0, extra),
+		};
 
-			for (const [method, write] of Object.entries(writes)) {
-				for (const [key, extra] of [
-					['misspelled', { misspelled: 'column' }],
-					['Symbol(hidden)', { [Symbol('hidden')]: 'column' }],
-				] as const) {
-					await expect(
-						write(extra).then(
-							() => 'resolved',
-							(error: unknown) => String(error),
-						),
-					).resolves.toMatch(
-						new RegExp(
-							`^TypeError: [A-Za-z]+ values include undeclared column ${key.replace(/[()]/g, '\\$&')} on batch_contract_rows\\.$`,
-						),
-					);
-					expect({ method, key, statements }).toEqual({ method, key, statements: [] });
-				}
+		for (const [method, write] of Object.entries(writes)) {
+			for (const [key, extra] of [
+				['misspelled', { misspelled: 'column' }],
+				['Symbol(hidden)', { [Symbol('hidden')]: 'column' }],
+			] as const) {
+				await expect(
+					write(extra).then(
+						() => 'resolved',
+						(error: unknown) => String(error),
+					),
+				).resolves.toMatch(
+					new RegExp(
+						`^TypeError: [A-Za-z]+ values include undeclared column ${key.replace(/[()]/g, '\\$&')} on batch_contract_rows\\.$`,
+					),
+				);
+				expect({ method, key, statements }).toEqual({ method, key, statements: [] });
 			}
-		}
-
-		// A hook that adds an undeclared column is rejected on every transformed write.
-		const rows = transformedTable(database);
-
-		for (const write of [
-			() => rows.create({ id: 30, label: 'unknown' }),
-			() => rows.insertMany([{ id: 30, label: 'unknown' }]),
-			() => rows.updateById(2, { label: 'unknown' }),
-			() => rows.clone().where({ id: 2 }).update({ label: 'unknown' }),
-			() => rows.clone().where({ id: 2 }).updateReturning({ label: 'unknown' }, 'id'),
-		]) {
-			await expect(write()).rejects.toThrow(
-				'Write values include undeclared column misspelled on batch_contract_rows.',
-			);
 		}
 
 		// Set-based updates still refuse to rewrite the primary key.
@@ -690,7 +418,7 @@ test('every table and model write rejects undeclared keys before SQL', () =>
 				.update({ id: 40 } as never),
 		).rejects.toThrow('Conditional updates require declared non-primary-key columns.');
 
-		const models = database.model(openEntries);
+		const models = database.model(OpenEntries);
 
 		for (const write of [
 			() => models.create({ id: 30, label: 'new', misspelled: 'column' } as never),
@@ -705,41 +433,6 @@ test('every table and model write rejects undeclared keys before SQL', () =>
 		expect(
 			await database.execute({ text: 'SELECT * FROM batch_contract_rows ORDER BY id', params: [] }),
 		).toEqual(before);
-	}));
-
-test('an explicit update list can exclude unchanged detached values', () =>
-	fixture(async (database) => {
-		const rows = transformedTable(database);
-
-		const record = await rows.upsert(
-			{ id: 8, label: 'updated', deleted_at: new Date('2024-01-01'), metadata: { tags: ['tag'] } },
-			['id'],
-			['label', 'bucket'],
-		);
-
-		expect(record).toMatchObject({
-			label: 'created:updated',
-			bucket: 'index:updated',
-			deleted_at: null,
-			metadata: null,
-		});
-	}));
-
-test('a hook may supply a conflict key without adding it to the update list', () =>
-	fixture(async (database) => {
-		await database.execute({
-			text: 'CREATE UNIQUE INDEX unique_batch_key ON batch_contract_rows(id, bucket)',
-			params: [],
-		});
-		const rows = transformedTable(database);
-
-		const values = { id: 11, label: 'first' };
-
-		await rows.upsert(values, ['id']);
-		expect(await rows.upsert(values, ['id', 'bucket'], ['label'])).toMatchObject({
-			label: 'created:first',
-			bucket: 'index:first',
-		});
 	}));
 
 test('chunk, chunkById and lazy visit every row once while the loop updates what it filtered', () =>

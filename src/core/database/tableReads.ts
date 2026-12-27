@@ -19,9 +19,9 @@ import type { TableDefinition } from './table.ts';
 import { countRowsWhere } from './tableAggregates.ts';
 import {
 	type ErrorFactory,
-	hydrateRow,
 	keyWhere,
 	openRow,
+	openStored,
 	RELATION_WINDOW,
 	type RelationWindowOptions,
 } from './tablePorts.ts';
@@ -250,7 +250,7 @@ export async function findAllRows<
 					}
 				}
 
-				const hydrated = hydrateRow(binding, row, relationWindow?.ownerAlias);
+				const hydrated = openStored(binding, row);
 
 				if (addedKey !== undefined) {
 					Reflect.deleteProperty(hydrated, addedKey);

@@ -9,15 +9,7 @@ import {
 	modelEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
-import {
-	DB,
-	defineModel,
-	field,
-	Model,
-	type ModelAttributes,
-	modelTable,
-} from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { DB, defineModel, field, type ModelAttributes, modelTable } from '#core/database/model';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -32,15 +24,15 @@ import {
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
-class RecordModel extends Model<Item, 'id'> {}
+class RecordModel extends defineModel({
+	table: 'orders',
+	fields: { id: field.number(), name: field.string() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+}
 
 type Item = { id: number; name: string };
-
-const items = defineTable<Item, 'id'>({
-	name: 'orders',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
 
 class FakeConnection implements DatabaseConnection {
 	private readonly responses: unknown[][] = [];
@@ -61,15 +53,6 @@ test('keeps model create events until an explicit transaction commits', async ()
 
 	const listener = createServiceToken<AfterCommitModelListener<Item>>('orders.created');
 
-	const definition = defineModel({
-		name: 'Items',
-		table: items,
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new RecordModel(state, binding),
-		effects: [{ action: 'created', afterCommit: listener }],
-	});
-
 	connection.queue([{ id: 1, name: 'pending' }]);
 	connection.queue([{ id: 2, name: 'committed' }]);
 	await withBoundDatabase(
@@ -78,7 +61,8 @@ test('keeps model create events until an explicit transaction commits', async ()
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				models: [definition],
+				models: [RecordModel],
+				modelEffects: [modelEffects(RecordModel, [{ action: 'created', afterCommit: listener }])],
 			},
 			services: [
 				valueService(listener, () => {
@@ -88,12 +72,12 @@ test('keeps model create events until an explicit transaction commits', async ()
 		},
 		async (database) => {
 			await database.transaction(async (tx) => {
-				await tx.model(definition).create({ id: 1, name: 'pending' });
+				await tx.model(RecordModel).create({ id: 1, name: 'pending' });
 				expect(seen).toEqual([]);
 			});
 			await expect(
 				database.transaction(async (tx) => {
-					await tx.model(definition).create({ id: 2, name: 'committed' });
+					await tx.model(RecordModel).create({ id: 2, name: 'committed' });
 					throw new Error('rolled back');
 				}),
 			).rejects.toThrow('rolled back');
@@ -107,14 +91,7 @@ test('model effects promote successful children in order and discard failed chil
 
 	const listener = createServiceToken<AfterCommitModelListener<Item>>('owned.orders.created');
 
-	const definition = defineModel({
-		name: 'OwnedOrders',
-		table: items,
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new RecordModel(state, binding),
-		effects: [{ action: 'created', afterCommit: listener }],
-	});
+	class Definition extends RecordModel {}
 
 	const isolated = await createIsolatedPostgres('b4_deferred');
 
@@ -127,7 +104,8 @@ test('model effects promote successful children in order and discard failed chil
 			...createDatabaseBindings({
 				default: 'main',
 				connections: { main: isolatedConnection(isolated) },
-				models: [definition],
+				models: [Definition],
+				modelEffects: [modelEffects(Definition, [{ action: 'created', afterCommit: listener }])],
 			}),
 		],
 	});
@@ -146,12 +124,12 @@ test('model effects promote successful children in order and discard failed chil
 			await database.transaction(() => 'empty');
 			expect(seen).toEqual([]);
 			await database.transaction(async (parent) => {
-				await parent.model(definition).create({ id: 1, name: 'parent' });
+				await parent.model(Definition).create({ id: 1, name: 'parent' });
 				await parent.transaction(async (child) => {
-					await child.model(definition).create({ id: 2, name: 'promoted' });
+					await child.model(Definition).create({ id: 2, name: 'promoted' });
 				});
 				const result = await parent.transaction(async (child) => {
-					await child.model(definition).create({ id: 3, name: 'discarded' });
+					await child.model(Definition).create({ id: 3, name: 'discarded' });
 					child.requestRollback();
 
 					return false;
@@ -159,7 +137,7 @@ test('model effects promote successful children in order and discard failed chil
 
 				expect(result).toBe(false);
 				expect(seen).toEqual([]);
-				await parent.model(definition).create({ id: 4, name: 'parent-last' });
+				await parent.model(Definition).create({ id: 4, name: 'parent-last' });
 			});
 			expect(seen).toEqual([1, 2, 4]);
 			expect(
@@ -167,9 +145,9 @@ test('model effects promote successful children in order and discard failed chil
 			).toEqual([{ id: 1 }, { id: 2 }, { id: 4 }]);
 			await expect(
 				database.transaction(async (parent) => {
-					await parent.model(definition).create({ id: 5, name: 'outer-failure' });
+					await parent.model(Definition).create({ id: 5, name: 'outer-failure' });
 					await parent.transaction(async (child) => {
-						await child.model(definition).create({ id: 6, name: 'promoted-then-failed' });
+						await child.model(Definition).create({ id: 6, name: 'promoted-then-failed' });
 					});
 					expect(seen).toEqual([1, 2, 4]);
 					throw new Error('outer rollback');

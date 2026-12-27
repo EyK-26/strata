@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
-
 import type { TableBinding } from './definitions.ts';
 import { RecordNotFoundError, withDatabaseErrorHandling } from './errors';
 import { getBindingPorts } from './ormInternal';
@@ -17,7 +15,7 @@ import {
 import { assertDeclaredColumns } from './queryClauses.ts';
 import { assertWriteData } from './queryExpression.ts';
 import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
-import { type ErrorFactory, hydrateRow, transformWrite } from './tablePorts.ts';
+import { type ErrorFactory, openStored, sealWrite } from './tablePorts.ts';
 import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 
 /**
@@ -32,32 +30,10 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 	values: MutationValues<TEntity>,
 	conflictColumns: readonly (keyof TEntity & string)[],
 	updateColumns: readonly (keyof TEntity & string)[] | undefined,
-	insertOnlyColumns: readonly (keyof TEntity & string)[] = [],
 ): Promise<TEntity | null> {
-	const declared = new Set<string>(binding.table.columns);
-
 	assertDeclaredColumns(binding.table, values, 'Upsert values');
 
-	for (const column of insertOnlyColumns) {
-		if (!declared.has(column)) {
-			throw new TypeError(
-				`Upsert insertOnlyColumns includes undeclared column ${column} on ${binding.table.name}.`,
-			);
-		}
-
-		if (
-			!updateColumns ||
-			updateColumns.includes(column) ||
-			!Object.hasOwn(values, column) ||
-			values[column] === undefined
-		) {
-			throw new TypeError(
-				`Upsert insertOnlyColumns requires a supplied value excluded from explicit updateColumns: ${column}.`,
-			);
-		}
-	}
-
-	const transformed = await transformWrite(binding, 'upsert', values);
+	const transformed = sealWrite(binding, values);
 
 	const cipher = binding.table.cipher;
 
@@ -80,14 +56,6 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 		updateColumns &&= updateColumns.flatMap((column) => [column, ...lookupOf(column)]);
 	}
 
-	for (const column of Reflect.ownKeys(transformed)) {
-		if (typeof column !== 'string' || !declared.has(column)) {
-			throw new TypeError(
-				`transformWrite returned undeclared upsert column ${String(column)} on ${binding.table.name}.`,
-			);
-		}
-	}
-
 	const statement = buildUpsertQuery(
 		binding.dialect,
 		binding.table,
@@ -96,30 +64,10 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 		updateColumns,
 	);
 
-	// Preserve the caller's column allowlist while keeping derived fields in sync.
-	// An empty list means ON CONFLICT DO NOTHING for the entire row.
-	if (updateColumns?.length) {
-		for (const column of binding.table.columns) {
-			if (
-				!conflictColumns.includes(column) &&
-				!updateColumns.includes(column) &&
-				!insertOnlyColumns.includes(column) &&
-				Object.hasOwn(transformed, column) &&
-				transformed[column] !== undefined &&
-				(!Object.hasOwn(values, column) ||
-					(!cipher?.columns.has(column) && !isDeepStrictEqual(values[column], transformed[column])))
-			) {
-				throw new TypeError(
-					`transformWrite added or changed ${column} in the upsert. Include it in updateColumns or omit the list.`,
-				);
-			}
-		}
-	}
-
 	return await withDatabaseErrorHandling(async () => {
 		const [record] = await binding.session.execute<TEntity>(statement);
 
-		return record === undefined ? null : hydrateRow(binding, record);
+		return record === undefined ? null : openStored(binding, record);
 	});
 }
 
@@ -134,12 +82,6 @@ export async function incrementRowById<
 	extra: UpdateValues<TEntity, PrimaryKey>,
 	scope?: QueryOptions<TEntity>,
 ): Promise<TEntity | null> {
-	if (getBindingPorts(binding).hooks?.transformWrite) {
-		throw new TypeError(
-			'SQL increments and decrements cannot apply transformWrite. Lock the row and use updateById instead.',
-		);
-	}
-
 	const dialect = binding.dialect;
 
 	assertDeclaredColumns(binding.table, extra, 'Increment values');
@@ -152,7 +94,7 @@ export async function incrementRowById<
 
 		const [record] = await binding.session.execute<TEntity>(statement);
 
-		return record === undefined ? null : hydrateRow(binding, record);
+		return record === undefined ? null : openStored(binding, record);
 	});
 }
 
@@ -164,7 +106,7 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 
 	getBindingPorts(binding).assertMutation('created');
 	assertDeclaredColumns(binding.table, values, 'Create values');
-	values = await transformWrite(binding, 'create', values);
+	values = sealWrite(binding, values);
 
 	return await getBindingPorts(binding).mutation('created', (mutating) =>
 		withDatabaseErrorHandling(async () => {
@@ -176,7 +118,7 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 				throw new Error(`Insert into ${binding.table.name} did not return a record.`);
 			}
 
-			const entity = hydrateRow(mutating, record);
+			const entity = openStored(mutating, record);
 
 			await getBindingPorts(mutating).publish('created', entity);
 
@@ -196,27 +138,11 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 
 	const { dialect, table, session } = binding;
 
-	const hasTransform = Boolean(
-		getBindingPorts(binding).hooks?.transformWrite || binding.table.cipher,
-	);
-
 	for (const row of rows) {
 		assertDeclaredColumns(table, row, 'insertMany values');
-
-		if (!hasTransform) {
-			assertWriteData(row);
-		}
 	}
 
-	if (hasTransform) {
-		const transformed: MutationValues<R>[] = [];
-
-		for (const row of rows) {
-			transformed.push(await transformWrite(binding, 'insertMany', row));
-		}
-
-		rows = transformed;
-	}
+	rows = rows.map((row) => sealWrite(binding, row));
 
 	return withDatabaseErrorHandling(() =>
 		session.transaction(async (tx) => {
@@ -249,7 +175,7 @@ export async function updateRowsWhereReturning<
 		dialect,
 		binding.table,
 		'update',
-		await transformChanges(binding, 'updateWhereReturning', changes),
+		sealChanges(binding, 'updateWhereReturning', changes),
 		options,
 		columns,
 	);
@@ -263,7 +189,7 @@ export async function updateRowsWhereReturning<
 	});
 }
 
-function transformChanges<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+function sealChanges<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	binding: TableBinding<TEntity, PrimaryKey>,
 	operation: 'updateWhere' | 'updateWhereReturning' | 'updateById',
 	changes: UpdateValues<TEntity, PrimaryKey>,
@@ -272,7 +198,7 @@ function transformChanges<TEntity extends object, PrimaryKey extends keyof TEnti
 
 	// Every key of UpdateValues belongs to TEntity, but TypeScript cannot relate
 	// generic Partial<Omit<TEntity, PrimaryKey>> to Partial<TEntity>.
-	return transformWrite(binding, operation, changes as Partial<TEntity>);
+	return sealWrite(binding, changes as Partial<TEntity>);
 }
 
 export async function executeConditionalWrite<
@@ -290,7 +216,7 @@ export async function executeConditionalWrite<
 		dialect,
 		binding.table,
 		operation,
-		operation === 'update' ? await transformChanges(binding, 'updateWhere', changes) : changes,
+		operation === 'update' ? sealChanges(binding, 'updateWhere', changes) : changes,
 		options,
 	);
 
@@ -309,7 +235,7 @@ export async function updateRowById<
 	const dialect = binding.dialect;
 
 	getBindingPorts(binding).assertMutation('updated');
-	changes = await transformChanges(binding, 'updateById', changes);
+	changes = sealChanges(binding, 'updateById', changes);
 
 	return await getBindingPorts(binding).mutation('updated', (mutating) =>
 		withDatabaseErrorHandling(async () => {
@@ -317,7 +243,7 @@ export async function updateRowById<
 
 			const [record] = await mutating.session.execute<TEntity>(statement);
 
-			const entity = record === undefined ? null : hydrateRow(mutating, record);
+			const entity = record === undefined ? null : openStored(mutating, record);
 
 			if (entity) {
 				await getBindingPorts(mutating).publish('updated', entity);
@@ -382,7 +308,7 @@ export async function softDeleteReturning<
 				return null;
 			}
 
-			const deleted = hydrateRow(mutating, record);
+			const deleted = openStored(mutating, record);
 
 			await getBindingPorts(mutating).publish('deleted', deleted);
 
@@ -434,7 +360,7 @@ export async function restoreRowById<
 				return null;
 			}
 
-			const entity = hydrateRow(mutating, record);
+			const entity = openStored(mutating, record);
 
 			await getBindingPorts(mutating).publish('restored', entity);
 

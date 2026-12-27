@@ -18,6 +18,7 @@ import type {
 } from '#core/contracts/persistence';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { Model } from '#core/database/model';
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
 import { AuthEvents } from '#core/security/securityEvents';
 import { generateTotp } from '#core/security/totp';
@@ -213,7 +214,10 @@ for (const tenancy of ['rls'] as const) {
 
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User } = await import(join(app, 'src/models/User.ts'));
+				const {
+					User,
+				}: { User: AuthoredModelClass<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>> } =
+					await import(join(app, 'src/models/User.ts'));
 
 				const emails = await accountEmails(app);
 
@@ -346,8 +350,7 @@ for (const tenancy of ['rls'] as const) {
 
 				let invokeFixture = boot.invoke;
 
-				const selectedUsers = (database: SelectedSession) =>
-					database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
+				const selectedUsers = (database: SelectedSession) => database.model(User);
 
 				const run = <T>(
 					work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,
@@ -948,7 +951,10 @@ for (const tenancy of ['rls'] as const) {
 			withApp(tenancy, async (app, admin) => {
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User } = await import(join(app, 'src/models/User.ts'));
+				const {
+					User,
+				}: { User: AuthoredModelClass<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>> } =
+					await import(join(app, 'src/models/User.ts'));
 
 				const { accounts } = await loadGeneratedApp(app);
 

@@ -20,7 +20,7 @@ import type {
 	MutationAction,
 	TableBinding,
 } from './definitions';
-import { assertDefinition, assertModelEffectsDeclaration } from './definitions';
+import { assertModelEffectsDeclaration } from './definitions';
 import type { AccountEmails, RawPool } from './driverPorts';
 import {
 	type EncryptedColumn,
@@ -40,15 +40,13 @@ import {
 	attachBindingPorts,
 	attachSessionIdentity,
 	type BindingPorts,
-	constructHydratedModel,
 	createMutationPorts,
 } from './ormInternal';
 import {
 	createBoundModel,
-	createClassModelDefinition,
+	createModelDefinition,
 	getModelBinding,
 	getTableBinding,
-	isModelClass,
 	Model,
 	modelStatics,
 	TableQuery,
@@ -116,7 +114,6 @@ interface PreparedModel {
 	readonly transactional: ActionListeners<TransactionalPublication>;
 	readonly afterCommit: ActionListeners<AfterCommitPublication>;
 	readonly definition: AnyModelDefinition;
-	readonly dependencies: readonly unknown[];
 	readonly observers: readonly ModelObserver<unknown>[];
 	/** Set on the account model. */
 	readonly emails: AccountEmails['where'] | undefined;
@@ -125,17 +122,13 @@ interface PreparedModel {
 interface PreparedRegistry {
 	readonly app: object;
 
-	readonly models: ReadonlyMap<AnyModelDefinition, PreparedModel>;
-	readonly names: ReadonlyMap<string, AnyModelDefinition>;
-	readonly classes: ReadonlyMap<AnyModelClass, AnyModelDefinition>;
+	readonly models: ReadonlyMap<AnyModelClass, PreparedModel>;
 	/** The ciphers of the tables with encrypted columns, by table name. */
 	readonly encrypted: ReadonlyMap<string, TableCipher>;
 }
 
 interface RegistrySnapshot {
-	readonly classes: ReadonlyMap<AnyModelClass, AnyModelDefinition>;
-
-	readonly models: readonly AnyModelDefinition[];
+	readonly models: ReadonlyMap<AnyModelClass, AnyModelDefinition>;
 	readonly dependencies: readonly AnyServiceToken[];
 	readonly modelEffects: readonly ModelEffectsDeclaration[];
 }
@@ -167,49 +160,22 @@ function definitionArray<T>(values: readonly T[]): readonly T[] {
 	return Object.freeze(copied);
 }
 
-/**
- * Calls a function stored on a definition with its leading arguments and resolved dependencies.
- * Definitions erase these functions' parameters to `never[]` (and their results to `unknown`)
- * because one registry holds every definition. The registry resolves exactly the definition's
- * own `dependencies` tokens, in order, which is the argument list the authored function declared;
- * callers that receive a model still check the result at runtime, while dehydrate
- * hooks and query scopes are trusted to return the shape `defineModel` typed them with. This is
- * the one place the registry re-attaches a stored function's call signature.
- */
-function invokeWithDependencies<V>(
-	stored: (...args: never[]) => unknown,
-	leading: readonly unknown[],
-	dependencies: readonly unknown[],
-): V {
-	return (stored as (...args: unknown[]) => V)(...leading, ...dependencies);
-}
-
 function snapshotRegistry(
-	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
+	models: readonly AnyModelClass[] = [],
 	modelEffects: readonly ModelEffectsDeclaration[] = [],
 ): RegistrySnapshot {
-	const classDefinitions = new Map<AnyModelClass, AnyModelDefinition>();
+	const definitions = new Map<AnyModelClass, AnyModelDefinition>();
 
-	const resolvedModels = definitionArray(models).map((model) => {
-		if (!isModelClass(model)) {
-			return model;
-		}
-
-		if (classDefinitions.has(model)) {
+	for (const model of definitionArray(models)) {
+		if (definitions.has(model)) {
 			throw new TypeError('Duplicate model class.');
 		}
 
-		const definition = createClassModelDefinition(model);
-
-		classDefinitions.set(model, definition);
-
-		return definition;
-	});
+		definitions.set(model, createModelDefinition(model));
+	}
 
 	modelEffects = definitionArray(modelEffects);
 	const names = new Set<string>();
-
-	const definitions = new Set<AnyModelDefinition>();
 
 	const dependencies: AnyServiceToken[] = [];
 
@@ -231,21 +197,12 @@ function snapshotRegistry(
 		}
 	};
 
-	for (const definition of resolvedModels) {
-		assertDefinition(definition, 'model');
-
-		if (definitions.has(definition)) {
-			throw new TypeError('Duplicate model definition.');
+	for (const definition of definitions.values()) {
+		if (names.has(definition.name)) {
+			throw new TypeError(`Duplicate model name "${definition.name}".`);
 		}
 
-		definitions.add(definition);
-		for (const name of [definition.name, ...definition.aliases]) {
-			if (names.has(name)) {
-				throw new TypeError(`Duplicate model alias "${name}".`);
-			}
-
-			names.add(name);
-		}
+		names.add(definition.name);
 
 		const columns = definition.table.columns;
 
@@ -262,19 +219,12 @@ function snapshotRegistry(
 				throw new TypeError('Unknown cast column.');
 			}
 		}
-
-		definition.dependencies.forEach(add);
-		definition.observers.forEach(add);
-		collectEffects(definition.effects);
 	}
 
 	for (const declaration of modelEffects) {
 		assertModelEffectsDeclaration(declaration);
-		const model = isModelClass(declaration.definition)
-			? classDefinitions.get(declaration.definition)
-			: declaration.definition;
 
-		if (!model || !definitions.has(model)) {
+		if (!definitions.has(declaration.model)) {
 			throw new TypeError('Effect model is not registered.');
 		}
 
@@ -283,8 +233,7 @@ function snapshotRegistry(
 	}
 
 	return Object.freeze({
-		models: Object.freeze(resolvedModels),
-		classes: classDefinitions,
+		models: definitions,
 		dependencies: Object.freeze(dependencies),
 		modelEffects,
 	});
@@ -372,33 +321,24 @@ function prepareRegistry(
 	accountEmails?: AccountEmails,
 	fieldKeys?: () => FieldEncryptionKeyring | undefined,
 ): PreparedRegistry {
-	const account = accountEmails && snapshot.classes.get(accountEmails.model);
-
 	const supplied = new Map(
 		snapshot.dependencies.map((token, index) => [serviceTokenKey(token), values[index]]),
 	);
 
 	const resolve = (token: AnyServiceToken) => supplied.get(serviceTokenKey(token));
 
-	const models = new Map<AnyModelDefinition, PreparedModel>();
+	const models = new Map<AnyModelClass, PreparedModel>();
 
-	const names = new Map<string, AnyModelDefinition>();
-
-	for (const definition of snapshot.models) {
+	for (const [model, definition] of snapshot.models) {
 		const transactional = new ActionListeners<TransactionalPublication>();
 
 		const afterCommit = new ActionListeners<AfterCommitPublication>();
 
 		const bulk = new ActionListeners<BulkPublication>();
 
-		const declared = snapshot.modelEffects.filter(
-			(item) =>
-				(isModelClass(item.definition)
-					? snapshot.classes.get(item.definition)
-					: item.definition) === definition,
-		);
+		const declared = snapshot.modelEffects.filter((item) => item.model === model);
 
-		for (const effect of [...definition.effects, ...declared.flatMap((item) => item.effects)]) {
+		for (const effect of declared.flatMap((item) => item.effects)) {
 			if (effect.transactional) {
 				const listener = resolve(effect.transactional);
 
@@ -444,29 +384,23 @@ function prepareRegistry(
 		}
 
 		models.set(
-			definition,
+			model,
 			Object.freeze({
 				definition,
-				dependencies: Object.freeze(definition.dependencies.map(resolve)),
 				transactional,
 				afterCommit,
 				bulk,
-				emails: definition === account ? accountEmails?.where : undefined,
+				emails: model === accountEmails?.model ? accountEmails.where : undefined,
 				observers: Object.freeze(
-					[...definition.observers, ...declared.flatMap((item) => item.observers ?? [])].map(
-						resolve,
-					),
+					declared.flatMap((item) => item.observers ?? []).map(resolve),
 				) as readonly ModelObserver<unknown>[],
 			}),
 		);
-		for (const name of [definition.name, ...definition.aliases]) {
-			names.set(name, definition);
-		}
 	}
 
 	const encrypted = bindCiphers(
-		snapshot.models,
-		accountEmails?.encrypted ? account : undefined,
+		[...snapshot.models.values()],
+		accountEmails?.encrypted ? snapshot.models.get(accountEmails.model) : undefined,
 		fieldKeys,
 	);
 
@@ -474,7 +408,7 @@ function prepareRegistry(
 		registerEncryptedTables();
 	}
 
-	return Object.freeze({ app, models, names, classes: snapshot.classes, encrypted });
+	return Object.freeze({ app, models, encrypted });
 }
 
 /** The session being attached; only transaction sessions carry transactional authority. */
@@ -498,25 +432,22 @@ interface BoundRegistry {
 	model<C extends AnyModelClass>(
 		model: C,
 	): BoundModel<ClassModelRow<C>, ClassModelKey<C>, ClassModelInstance<C>>;
-	model<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-		definition: ModelDefinition<R, K, M>,
-	): BoundModel<R, K, M>;
 }
 
 /**
- * Bound model facades keyed by definition identity. A definition fixes its row,
+ * Facades and table bindings keyed by model class or table snapshot. Either fixes its row,
  * key and model types, so the value cached under it always has the types of any
- * caller holding that definition; `get` re-attaches them, and is the cache's one erasure point.
+ * caller holding it; `get` re-attaches them, and is the cache's one erasure point.
  */
-function createDefinitionCache<D extends object>() {
-	const entries = new WeakMap<D, unknown>();
+function createBindingCache() {
+	const entries = new WeakMap<object, unknown>();
 
 	return {
-		get<V>(definition: D): V | undefined {
-			return entries.get(definition) as V | undefined;
+		get<V>(key: object): V | undefined {
+			return entries.get(key) as V | undefined;
 		},
-		set(definition: D, value: unknown): void {
-			entries.set(definition, value);
+		set(key: object, value: unknown): void {
+			entries.set(key, value);
 		},
 	};
 }
@@ -538,9 +469,9 @@ function createBoundRegistryFactory(
 			const transaction = attached.transactional ? attached.session : undefined;
 
 			// Query-only sessions never construct a model facade.
-			let tables: ReturnType<typeof createDefinitionCache<object>> | undefined;
+			let tables: ReturnType<typeof createBindingCache> | undefined;
 
-			let models: ReturnType<typeof createDefinitionCache<AnyModelDefinition>> | undefined;
+			let models: ReturnType<typeof createBindingCache> | undefined;
 
 			let mutationPorts: ReturnType<typeof createMutationPorts> | undefined;
 
@@ -568,7 +499,7 @@ function createBoundRegistryFactory(
 						const metadata = snapshotTable(table);
 
 						binding = makeBinding<R, K>({ table: metadata });
-						tables ??= createDefinitionCache<object>();
+						tables ??= createBindingCache();
 						tables.set(metadata, binding);
 					}
 
@@ -578,43 +509,31 @@ function createBoundRegistryFactory(
 			};
 
 			/**
-			 * Typed callers reach this through the {@link BoundRegistry} overloads, which tie
-			 * `R`/`K`/`M` to their definition or class. The binding ports also resolve erased
-			 * definitions and classes (morph maps, related names) with caller-supplied types, as
-			 * `BindingPorts.model` declares, so the parameter admits those erased forms too.
+			 * Typed callers reach this through {@link BoundRegistry}, which ties `R`/`K`/`M` to
+			 * their class. The binding ports also resolve erased classes (morph maps) with
+			 * caller-supplied types, as `BindingPorts.model` declares.
 			 */
+			function bindModel<C extends AnyModelClass>(
+				model: C,
+			): BoundModel<ClassModelRow<C>, ClassModelKey<C>, ClassModelInstance<C>>;
 			function bindModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-				definition:
-					| ModelDefinition<R, K, M>
-					| AuthoredModelClass<R, K, M>
-					| AnyModelDefinition
-					| AnyModelClass,
+				model: AuthoredModelClass<R, K, M> | AnyModelClass,
+			): BoundModel<R, K, M>;
+			function bindModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+				model: AuthoredModelClass<R, K, M> | AnyModelClass,
 			): BoundModel<R, K, M> {
 				authority.assertActive();
-				const resolved =
-					typeof definition === 'function' ? prepared.classes.get(definition) : definition;
-
-				if (!resolved) {
-					throw new TypeError(
-						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
-							'Add this model to the application database definitions.',
-					);
-				}
-
-				assertDefinition(resolved, 'model');
-				const erased = resolved;
-
-				const template = prepared.models.get(erased);
+				const template = prepared.models.get(model);
 
 				if (!template) {
 					throw new TypeError(
-						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
+						`Model is not registered in this application. Model: ${declarationName(model)}. ` +
 							'Add this model to the application database definitions.',
 					);
 				}
 
-				models ??= createDefinitionCache<AnyModelDefinition>();
-				const cached = models.get<BoundModel<R, K, M>>(erased);
+				models ??= createBindingCache();
+				const cached = models.get<BoundModel<R, K, M>>(model);
 
 				if (cached) {
 					return cached;
@@ -626,7 +545,7 @@ function createBoundRegistryFactory(
 				// has conditional generic overloads whose covariance TS cannot prove.
 				const facade = createBoundModel<R, K, M>(binding) as BoundModel<R, K, M>;
 
-				models.set(erased, facade);
+				models.set(model, facade);
 
 				return facade;
 			}
@@ -665,8 +584,6 @@ function createBoundRegistryFactory(
 					...(definition ? { definition } : {}),
 				};
 
-				const dehydrate = model?.definition.attributes.dehydrate;
-
 				const ports: BindingPorts<Row, string> = {
 					app: prepared.app,
 					pool: authority.pool,
@@ -674,32 +591,15 @@ function createBoundRegistryFactory(
 					transactional,
 					tenant,
 					onSession(selected) {
-						return definition
-							? modelStatics(selected.model(definition)).binding
+						return model
+							? modelStatics(selected.model(model.definition.model)).binding
 							: getTableBinding(selected.table(table));
 					},
-					hooks: definition?.hooks,
 					assertActive: authority.assertActive,
 
 					model: <R extends object, K extends keyof R & string, M extends Model<R, K>>(
-						value:
-							| ModelDefinition<R, K, M>
-							| AuthoredModelClass<R, K, M>
-							| AnyModelDefinition
-							| AnyModelClass
-							| string,
-					) => {
-						const def = typeof value === 'string' ? prepared.names.get(value) : value;
-
-						if (!def) {
-							throw new TypeError(
-								`Unknown related model ${JSON.stringify(value)} on ` +
-									`${declarationName(definition ?? table)}.`,
-							);
-						}
-
-						return bindModel<R, K, M>(def);
-					},
+						value: AuthoredModelClass<R, K, M> | AnyModelClass,
+					) => bindModel<R, K, M>(value),
 					assertMutation: (action, kind) => {
 						authority.assertActive();
 
@@ -790,35 +690,17 @@ function createBoundRegistryFactory(
 						mutation.mutate(entity, authority.run, work),
 					assertEditable: mutation.assertEditable,
 					assertBindable: mutation.assertBindable,
-					dehydrate:
-						model && dehydrate
-							? (values) =>
-									invokeWithDependencies<Partial<Row> | Promise<Partial<Row>>>(
-										dehydrate,
-										[values],
-										model.dependencies,
-									)
-							: undefined,
 					observers: model?.observers ?? [],
 					emails: model?.emails,
 					ciphers: prepared.encrypted,
-					scopes: model
-						? model.definition.scopes.map(
-								(scope) =>
-									<Query extends object>(query: Query) =>
-										invokeWithDependencies<Query>(scope, [query], model.dependencies),
-							)
-						: [],
 					modelDefinition: model?.definition,
-					construct: model
-						? (state: ModelState<Row>, source: Entity | undefined) => {
+					instantiate: model
+						? (state: ModelState<Row>) => {
 								authority.assertActive();
-								const result = constructHydratedModel(model.definition.construct, state, () =>
-									invokeWithDependencies<Entity>(
-										model.definition.construct,
-										[state, binding, source],
-										model.dependencies,
-									),
+								// `definition` is on the binding of every model, the only kind that instantiates.
+								const result = new model.definition.model(
+									state,
+									binding as ModelBinding<Row, string>,
 								);
 
 								assertServicePayload(result);

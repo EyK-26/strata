@@ -42,8 +42,7 @@ test('model lookup and relation errors identify the declaration before SQL', asy
 			expect(() => database.model(MissingRecord)).toThrow('MissingRecord');
 			const record = database.model(RegisteredRecord).newRecord({});
 
-			expect(() => record.hasMany('MissingRelation')).toThrow('MissingRelation');
-			expect(() => record.hasMany('MissingRelation')).toThrow('RegisteredRecord');
+			expect(() => record.hasMany(MissingRecord)).toThrow('MissingRecord');
 		});
 	} finally {
 		expect((await application.stop()).successful).toBe(true);

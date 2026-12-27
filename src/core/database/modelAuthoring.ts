@@ -3,10 +3,9 @@ import type {
 	AnyModelDefinition,
 	ModelAttributeOptions,
 	ModelBinding,
-	ModelHooks,
 	ModelState,
 } from './definitions';
-import { defineModel as defineDefinition } from './definitions';
+import { modelDefinition } from './definitions';
 import type { EncryptedColumn, EncryptedColumns } from './encryptedColumns';
 import type { CastType } from './modelAttributes';
 import { currentModelSession, getBindingPorts } from './ormInternal';
@@ -187,13 +186,10 @@ function ownRecord(input: unknown): Record<string, unknown> {
 	return result;
 }
 
-function defineAuthoredModel<
-	F extends ModelFields,
-	K extends keyof F & string = 'id' & keyof F & string,
->(
+function declareModel<F extends ModelFields, K extends keyof F & string>(
 	options: ModelClassOptions<F, K>,
 	/** Columns that no subclass can make visible in serialized output by leaving them out. */
-	secret: readonly string[] = [],
+	secret: readonly string[],
 ): AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>> {
 	const values = ownRecord(options);
 
@@ -286,6 +282,12 @@ function defineAuthoredModel<
 	return AuthoredModel as AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>>;
 }
 
+function defineModel<F extends ModelFields, K extends keyof F & string = 'id' & keyof F & string>(
+	options: ModelClassOptions<F, K>,
+): AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>> {
+	return declareModel(options, []);
+}
+
 function declarationFor(value: unknown): ClassDeclaration | undefined {
 	if (typeof value !== 'function') {
 		return undefined;
@@ -316,7 +318,7 @@ type ErasedModelClass = AuthoredModelClass<
 	Model<Record<string, unknown>, string>
 >;
 
-/** A declaration is only recorded for classes {@link defineAuthoredModel} built, and their subclasses. */
+/** A declaration is only recorded for classes {@link defineModel} built, and their subclasses. */
 function isAuthoredModelClass(value: unknown): value is ErasedModelClass {
 	return declarationFor(value) !== undefined;
 }
@@ -343,7 +345,7 @@ function staticValue(model: object, key: string): unknown {
 
 /**
  * The class's own `name`, read without running accessors. A non-string name is rejected with the
- * error {@link defineDefinition} raises for any unusable definition name.
+ * error {@link modelDefinition} raises for any unusable definition name.
  */
 function staticName(model: object): string {
 	const name = staticValue(model, 'name');
@@ -356,17 +358,11 @@ function staticName(model: object): string {
 }
 
 /** Called once per registry snapshot, never during session lookup or relation resolution. */
-function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
+function createModelDefinition(model: AnyModelClass): AnyModelDefinition {
 	const declaration = declarationFor(model);
 
 	if (!declaration || !isAuthoredModelClass(model)) {
 		throw new TypeError('Expected an authored model class.');
-	}
-
-	if ('$scopes' in model) {
-		throw new TypeError(
-			'Static $scopes is unsupported. Use a reusable query function or register scopes on a model definition.',
-		);
 	}
 
 	const name = declaration.name ?? staticName(model);
@@ -401,14 +397,11 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		attributes.hidden = Object.freeze([...new Set([...secret, ...hidden])]);
 	}
 
-	return defineDefinition({
+	return modelDefinition({
 		name,
 		table: declaration.table,
-		hooks: staticValue(model, '$hooks') as ModelHooks<Record<string, unknown>, string> | undefined,
-		dependencies: [],
 		attributes: attributes as ModelAttributeOptions<Record<string, unknown>>,
-		aliases: staticValue(model, '$aliases') as readonly string[] | undefined,
-		construct: (state, binding) => new model(state, binding),
+		model,
 	});
 }
 
@@ -523,7 +516,7 @@ function defineAccountModel({ fields }: { readonly fields?: ModelFields } = {}):
 		throw new TypeError(`defineAccountModel already declares ${own.join(', ')}.`);
 	}
 
-	const model = defineAuthoredModel(
+	const model = declareModel<typeof ACCOUNT_FIELDS & ModelFields, 'id'>(
 		{
 			table: 'users',
 			fields: { ...ACCOUNT_FIELDS, ...fields },
@@ -560,9 +553,9 @@ export type {
 	ModelFieldType,
 };
 export {
-	createClassModelDefinition,
+	createModelDefinition,
 	defineAccountModel,
-	defineAuthoredModel,
+	defineModel,
 	encrypted,
 	field,
 	isModelClass,

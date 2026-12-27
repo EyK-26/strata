@@ -5,9 +5,8 @@ import { SQL } from 'bun';
 
 import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
-import { defineModel, field, Model } from '#core/database/model';
+import { defineModel, field, type Model } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 import { ConflictError, ForbiddenError, PreconditionFailedError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
 import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
@@ -458,29 +457,24 @@ for (const tenancy of ['none', 'rls'] as const) {
 test('standalone bindings rebind full soft-deleted models in the lock-owning transaction', async () => {
 	type Archive = { id: number; deleted_at: Date | null };
 
-	class ArchivedEntry extends Model<Archive, 'id'> {}
-
-	class DifferentEntry extends ArchivedEntry {}
-
-	const archives = defineTable<Archive, 'id'>({
-		name: 'archived_entries',
-		primaryKey: 'id',
-		columns: ['id', 'deleted_at'],
-		softDeletes: true,
-	});
-
 	let changeClass = false;
 
-	const definition = defineModel({
-		name: 'ArchivedEntry',
-		table: archives,
-		attributes: {},
-		dependencies: [],
-		construct: (state, binding, source: ArchivedEntry | undefined) =>
-			source && changeClass
-				? new DifferentEntry(state, binding)
-				: new ArchivedEntry(state, binding),
-	});
+	class ArchivedEntry extends defineModel({
+		table: 'archived_entries',
+		fields: { id: field.number(), deleted_at: field.nullable(field.timestamp()) },
+		softDeletes: true,
+	}) {
+		constructor(...args: ConstructorParameters<typeof Model<Archive, 'id'>>) {
+			super(...args);
+
+			if (changeClass && new.target === ArchivedEntry) {
+				// biome-ignore lint/correctness/noConstructorReturn: a constructor that hands back another object is the case under test.
+				return new DifferentEntry(...args);
+			}
+		}
+	}
+
+	class DifferentEntry extends ArchivedEntry {}
 
 	const stored = { id: 1, deleted_at: new Date('2026-01-01T00:00:00Z') };
 
@@ -491,7 +485,7 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 		{
 			definition: {
 				default: 'main',
-				models: [definition],
+				models: [ArchivedEntry],
 			},
 			observe: ({ text }) => statements.push(text),
 		},
@@ -506,7 +500,7 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 			});
 			statements.length = 0;
 
-			const Model = database.model(definition);
+			const Model = database.model(ArchivedEntry);
 
 			const partial = Model.newFromTrustedRecord({ id: 1 });
 
@@ -516,7 +510,7 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 
 			const handler = mock(
 				async (_request: Request, model: ArchivedEntry, transaction?: TransactionSession) => {
-					expect(transaction?.model(definition)).toBeDefined();
+					expect(transaction?.model(ArchivedEntry)).toBeDefined();
 					expect(await model.forceDelete()).toBe(true);
 
 					return new Response(null, { status: 204 });

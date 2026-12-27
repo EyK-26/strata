@@ -8,8 +8,12 @@ import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnersh
 import { valueService } from '#core/contracts/services';
 import { createServiceToken, eraseServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import type { ModelObserver, ModelState } from '#core/database/definitions';
-import { defineModel, getModelBinding, Model } from '#core/database/model';
+import {
+	type ModelObserver,
+	modelObserverEffects,
+	type ModelState,
+} from '#core/database/definitions';
+import { defineModel, field, getModelBinding, Model, modelTable } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -29,57 +33,46 @@ type Row = {
 };
 
 function declarations(retained: ModelState<Row>[]) {
-	const table = {
-		name: 'boundary_costs',
-		primaryKey: 'id' as const,
-		columns: ['id', 'name', 'stamp', 'meta', 'labels'] as const,
-	};
-
-	const attributes = {
-		guarded: [],
-		timestamps: false,
-		casts: { stamp: 'datetime', meta: 'json' } as const,
-	};
-
 	const RootObserver = createServiceToken<ModelObserver<Model<Row, 'id'>>>('root.retrieved');
 
 	const SlowObserver = createServiceToken<ModelObserver<Model<Row, 'id'>>>('slow.retrieved');
 
-	const builtin = defineModel<Row, 'id'>({ name: 'Builtin', table, attributes });
+	const item = (name: string) =>
+		class extends defineModel({
+			table: 'boundary_costs',
+			fields: {
+				id: field.number(),
+				name: field.string(),
+				stamp: field.timestamp(),
+				meta: field.json<{ tags: string[] }>(),
+				labels: field.json<string[]>(),
+			},
+			name,
+		}) {
+			static $guarded = [];
+			static $timestamps = false;
+		};
 
-	const observed = defineModel<Row, 'id'>({
-		name: 'Observed',
-		table,
-		attributes,
-		observers: [RootObserver],
-	});
+	const plain = item('Plain');
 
-	const slow = defineModel<Row, 'id'>({
-		name: 'Slow',
-		table,
-		attributes,
-		observers: [SlowObserver],
-	});
+	const observed = item('Observed');
 
-	const custom = defineModel({
-		name: 'Custom',
-		table: builtin.table,
-		dependencies: [],
-		attributes,
-		construct: (state, binding) => {
+	const slow = item('Slow');
+
+	class custom extends item('Custom') {
+		constructor(...[state, binding]: ConstructorParameters<typeof plain>) {
 			retained.push(state);
 			state.attributes.name = 'constructed';
-
-			return new Model(state, binding);
-		},
-	});
+			super(state, binding);
+		}
+	}
 
 	let calls = 0;
 
 	// An application-owned query can perform asynchronous work without an extra ORM admission.
 	async function allRows(session: DatabaseSession) {
 		calls++;
-		const rows = await session.table(builtin.table).get();
+		const rows = await session.table(modelTable(plain)).get();
 
 		await Promise.resolve();
 
@@ -87,7 +80,7 @@ function declarations(retained: ModelState<Row>[]) {
 	}
 
 	return {
-		builtin,
+		plain,
 		observed,
 		slow,
 		custom,
@@ -142,12 +135,13 @@ async function fixture(
 			],
 		});
 
-		const snapshot = snapshotRegistry([
-			definitions.builtin,
-			definitions.custom,
-			definitions.observed,
-			definitions.slow,
-		]);
+		const snapshot = snapshotRegistry(
+			[definitions.plain, definitions.custom, definitions.observed, definitions.slow],
+			[
+				modelObserverEffects(definitions.observed, definitions.RootObserver),
+				modelObserverEffects(definitions.slow, definitions.SlowObserver),
+			],
+		);
 
 		const identity = Object.freeze({});
 
@@ -206,9 +200,9 @@ async function fixture(
 test('native read terminals admit one ORM operation plus the real SQL operation', async () => {
 	await fixture(async ({ run, reset, count, definitions }) => {
 		await run(async (db) => {
-			const Item = db.model(definitions.builtin);
+			const Item = db.model(definitions.plain);
 
-			const records = db.table(definitions.builtin.table);
+			const records = db.table(modelTable(definitions.plain));
 
 			for (const read of [
 				() => Item.findOrFail(1),
@@ -252,13 +246,13 @@ test('hydration clones only mutable slot boundaries and keeps custom state plain
 
 			const clone = spyOn(globalThis, 'structuredClone');
 
-			let builtin: Model<Row, 'id'>;
+			let plain: Model<Row, 'id'>;
 
 			let custom: Model<Row, 'id'>;
 
 			try {
-				builtin = db.model(definitions.builtin).newFromRecord(raw);
-				expect(clone).toHaveBeenCalledTimes(4);
+				plain = db.model(definitions.plain).newFromRecord(raw);
+				expect(clone).toHaveBeenCalledTimes(8);
 				clone.mockClear();
 				custom = db.model(definitions.custom).newFromRecord(raw);
 				expect(clone).toHaveBeenCalledTimes(8);
@@ -279,13 +273,13 @@ test('hydration clones only mutable slot boundaries and keeps custom state plain
 			raw.meta.tags.push('caller');
 			raw.labels.push('caller');
 			raw.stamp.setUTCFullYear(2030);
-			expect(builtin.get('meta').tags).toEqual(['initial']);
+			expect(plain.get('meta').tags).toEqual(['initial']);
 			expect(custom.get('meta').tags).toEqual(['initial']);
-			expect(builtin.get('stamp').getUTCFullYear()).toBe(2026);
+			expect(plain.get('stamp').getUTCFullYear()).toBe(2026);
 			expect(custom.get('stamp').getUTCFullYear()).toBe(2026);
-			builtin.get('meta').tags.push('model');
-			builtin.get('labels').push('model');
-			builtin.get('stamp').setUTCFullYear(2027);
+			plain.get('meta').tags.push('model');
+			plain.get('labels').push('model');
+			plain.get('stamp').setUTCFullYear(2027);
 			expect(custom.get('meta').tags).toEqual(['initial']);
 			expect(state.attributes.meta?.tags).toEqual(['initial', 'retained']);
 			const direct = new Model(state, getModelBinding(custom));
@@ -332,11 +326,11 @@ test('observer-started work keeps its own ownership through asynchronous hydrati
 	});
 });
 
-test('savepoint failure preserves outer writes and built-in mutable snapshot restoration', async () => {
+test('savepoint failure preserves outer writes and mutable snapshot restoration', async () => {
 	await fixture(async ({ run, definitions }) => {
 		await run(async (db) => {
 			await db.transaction(async (outer) => {
-				const Item = outer.model(definitions.builtin);
+				const Item = outer.model(definitions.plain);
 
 				const entity = await Item.findOrFail(1);
 
@@ -344,7 +338,7 @@ test('savepoint failure preserves outer writes and built-in mutable snapshot res
 
 				await expect(
 					outer.transaction(async (child) => {
-						const selected = child.model(definitions.builtin).bind(entity);
+						const selected = child.model(definitions.plain).bind(entity);
 
 						selected.get('meta').tags.push('nested');
 						await selected.save();
@@ -356,7 +350,7 @@ test('savepoint failure preserves outer writes and built-in mutable snapshot res
 				entity.get('stamp').setUTCFullYear(2028);
 				await entity.save();
 			});
-			const saved = await db.model(definitions.builtin).findOrFail(1);
+			const saved = await db.model(definitions.plain).findOrFail(1);
 
 			expect(saved.get('meta').tags).toEqual(['one', 'outer']);
 			expect(saved.get('stamp').getUTCFullYear()).toBe(2028);

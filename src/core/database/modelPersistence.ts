@@ -36,7 +36,7 @@ import type { MutationValues, UpdateValues } from './types.ts';
 
 /**
  * Re-attaches the row type to a dehydrated attribute record at the table write boundary.
- * Dehydration (casts plus the definition's dehydrate hook) is typed as the erased
+ * Dehydration (the casts) is typed as the erased
  * `LoadedAttributes` because casts change value types, while table writes take the row's
  * `MutationValues`. Every insert and update the model layer issues passes through here.
  */
@@ -94,7 +94,7 @@ async function withLockedModel<R extends object, K extends keyof R & string, V>(
 		const lockedFacade = modelFacade(model);
 
 		const query = lockedFacade
-			.scopeQuery()
+			.tableQuery()
 			.withOptions({ where: keyWhere<R>({ [table.primaryKey]: primaryKey }) })
 			.lockForUpdate({ of: [table.name] });
 
@@ -123,7 +123,7 @@ async function withLockedModel<R extends object, K extends keyof R & string, V>(
 		return lock(session, entity);
 	}
 
-	return session.transaction((tx) => lock(tx, tx.model(facade.definition).bind(entity)));
+	return session.transaction((tx) => lock(tx, facade.on(tx).bind(entity)));
 }
 
 function isLockedModel<T extends object, K extends keyof T & string>(
@@ -209,7 +209,7 @@ async function saveModel<
 			targetId,
 			changes,
 			undefined,
-			touch ? ModelClass.scopeQuery().getOptions() : undefined,
+			touch ? ModelClass.tableQuery().getOptions() : undefined,
 		);
 
 		port.accept(record, Object.keys(changes));
@@ -521,7 +521,7 @@ async function refreshModel<R extends object, K extends keyof R & string, Self e
 	const facade = modelFacade(entity);
 
 	const record = await facade
-		.scopeQuery()
+		.tableQuery()
 		.withOptions({ where: keyWhere<R>({ [port.binding.table.primaryKey]: id }) })
 		.first();
 
@@ -578,7 +578,7 @@ async function incrementModel<
 		facade.$casts,
 	);
 
-	const scope = facade.scopeQuery().getOptions();
+	const scope = facade.tableQuery().getOptions();
 
 	const record = await ports.mutation('updated', async (binding) => {
 		const record = await incrementRowById(binding, id, column, amount, extras, scope);

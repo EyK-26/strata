@@ -5,12 +5,12 @@ import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
 	type BoundModel,
-	defineModel,
+	modelEffects,
 	type ModelObserver,
+	modelObserverEffects,
 } from '#core/database/definitions';
-import { applyCasts, dehydrateValue, Model } from '#core/database/model';
+import { applyCasts, defineModel, dehydrateValue, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -20,57 +20,38 @@ interface AccountRecord {
 	password: string | null;
 }
 
-const table = defineTable<AccountRecord, 'id'>({
-	name: 'async_password_accounts',
-	primaryKey: 'id',
-	columns: ['id', 'name', 'password'],
-});
-
-class AccountEntity extends Model<AccountRecord, 'id'> {}
+class AccountEntity extends defineModel({
+	table: 'async_password_accounts',
+	fields: { id: field.number(), name: field.string(), password: field.nullable(field.string()) },
+}) {
+	static $fillable = ['name', 'password'];
+	static $timestamps = false;
+	static $casts = { password: 'hashed' as const };
+}
 
 interface MultiHashRecord extends AccountRecord {
 	pin: string;
 }
 
-class MultiEntity extends Model<MultiHashRecord, 'id'> {}
+class MultiEntity extends defineModel({
+	table: 'async_password_accounts',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		password: field.nullable(field.string()),
+		pin: field.string(),
+	},
+}) {
+	static $fillable = ['name', 'password', 'pin'];
+	static $timestamps = false;
+	static $casts = { password: 'hashed' as const, pin: 'hashed' as const };
+}
 
 const Observer = createServiceToken<ModelObserver<AccountEntity>>('account-observer');
 
 const MultiObserver = createServiceToken<ModelObserver<MultiEntity>>('multi-observer');
 
 const Created = createServiceToken<AfterCommitModelListener<AccountRecord>>('created-account');
-
-const accounts = table;
-
-const multiTable = defineTable<MultiHashRecord, 'id'>({
-	...table,
-	columns: [...table.columns, 'pin'],
-});
-
-const multiAccounts = multiTable;
-
-const AccountDefinition = defineModel({
-	name: 'Account',
-	table: accounts,
-	effects: [{ action: 'created', afterCommit: Created }],
-	dependencies: [],
-	attributes: { timestamps: false, fillable: ['name', 'password'], casts: { password: 'hashed' } },
-	observers: [Observer],
-	construct: (state, binding) => new AccountEntity(state, binding),
-});
-
-const MultiDefinition = defineModel({
-	name: 'MultiHashAccount',
-	table: multiAccounts,
-	dependencies: [],
-	attributes: {
-		timestamps: false,
-		fillable: ['name', 'password', 'pin'],
-		casts: { password: 'hashed', pin: 'hashed' },
-	},
-	observers: [MultiObserver],
-	construct: (state, binding) => new MultiEntity(state, binding),
-});
 
 async function fixture(
 	work: (context: {
@@ -96,7 +77,12 @@ async function fixture(
 			definition: {
 				default: 'main',
 
-				models: [AccountDefinition, MultiDefinition],
+				models: [AccountEntity, MultiEntity],
+				modelEffects: [
+					modelEffects(AccountEntity, [{ action: 'created', afterCommit: Created }]),
+					modelObserverEffects(AccountEntity, Observer),
+					modelObserverEffects(MultiEntity, MultiObserver),
+				],
 			},
 			services: [
 				valueService(Observer, options.observer ?? {}),
@@ -112,8 +98,8 @@ async function fixture(
 				params: [],
 			});
 			await work({
-				Account: db.model(AccountDefinition),
-				Accounts: db.model(MultiDefinition),
+				Account: db.model(AccountEntity),
+				Accounts: db.model(MultiEntity),
 				db,
 				query: (text, params = []) => db.execute({ text, params }),
 				delivered,
@@ -380,7 +366,7 @@ describe('awaited password write casts', () => {
 			try {
 				await expect(
 					db.transaction(async (tx) => {
-						const Account = tx.model(AccountDefinition);
+						const Account = tx.model(AccountEntity);
 
 						await Account.create({ name: 'before', password: 'first' });
 						written = await tx.execute({
@@ -405,7 +391,7 @@ describe('awaited password write casts', () => {
 				await (async () => {
 					await expect(
 						db.transaction(async (tx) => {
-							const Account = tx.model(AccountDefinition);
+							const Account = tx.model(AccountEntity);
 
 							await Account.create({ name: 'one', password: 'plain' });
 						}),
@@ -433,7 +419,7 @@ describe('awaited password write casts', () => {
 				await (async () => {
 					await expect(
 						db.transaction(async (tx) => {
-							const Account = tx.model(AccountDefinition);
+							const Account = tx.model(AccountEntity);
 
 							const account = await Account.findOrFail(1);
 

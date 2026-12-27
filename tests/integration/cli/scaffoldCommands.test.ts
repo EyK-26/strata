@@ -545,7 +545,6 @@ test('make:model emits an executable class usable through session registration a
 		const source = await Bun.file(path).text();
 
 		expect(source).toContain('class Contact extends defineModel({');
-		expect(source).not.toContain('construct:');
 		// Point this temporary consumer at the real source, independent of installed workspace links.
 		await writeFile(
 			path,

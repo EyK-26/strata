@@ -9,15 +9,9 @@ import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const modelWriteHooks = process.argv.includes('--model-write-hooks');
-
 const nativeRouteContracts = process.argv.includes('--native-route-contracts');
 
 const modelAttributeContracts = process.argv.includes('--model-attribute-contracts');
-
-const modelRegistryContracts = process.argv.includes('--model-registry-contracts');
-
-const modelQueryContracts = process.argv.includes('--model-query-contracts');
 
 const relationQueryContracts = process.argv.includes('--relation-query-contracts');
 
@@ -68,7 +62,6 @@ const env = {
 	SESSION_SECRET: 'rebinding-session-secret-0f3e5d9b14c2a7bd',
 	TOKEN_HASH_PEPPER: 'rebinding-token-pepper-7a29c0f3e5d9',
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-	STRATA_QUALIFY_MODEL_WRITE_HOOKS: String(modelWriteHooks),
 };
 
 let child: ReturnType<typeof Bun.spawn> | undefined;
@@ -144,10 +137,8 @@ async function grantPlatformRebindingAccess() {
 			runtime.unsafe('SELECT id FROM rebinding_items'),
 			/permission denied for table rebinding_items/,
 		);
-		const privileges = modelWriteHooks ? 'SELECT, INSERT, UPDATE' : 'SELECT, INSERT';
-
 		await owner.unsafe(`
-			GRANT ${privileges} ON rebinding_items TO "${role}";
+			GRANT SELECT, INSERT ON rebinding_items TO "${role}";
 			GRANT USAGE ON SEQUENCE rebinding_items_id_seq TO "${role}";
 		`);
 	} finally {
@@ -217,15 +208,7 @@ export default migration;
 
 	await mkdir(join(fixture.app, 'src/qualification'));
 	await copyFile(join(import.meta.dir, '../tests/fixtures/modelSessionConsumer.ts'), consumer);
-	await copyFile(
-		join(import.meta.dir, '../tests/fixtures/modelWriteHookConsumer.ts'),
-		join(fixture.app, 'src/qualification/modelWriteHookConsumer.ts'),
-	);
 	const attributeConsumer = join(fixture.app, 'src/qualification/modelAttributes.ts');
-
-	const registryConsumer = join(fixture.app, 'src/qualification/modelRegistry.ts');
-
-	const queryConsumer = join(fixture.app, 'src/qualification/modelQuery.ts');
 
 	const relationConsumer = join(fixture.app, 'src/qualification/relationQueries.ts');
 
@@ -263,17 +246,6 @@ export default migration;
 		);
 	}
 
-	if (modelQueryContracts) {
-		await copyFile(join(import.meta.dir, '../tests/fixtures/modelQueryConsumer.ts'), queryConsumer);
-	}
-
-	if (modelRegistryContracts) {
-		await copyFile(
-			join(import.meta.dir, '../tests/fixtures/modelRegistryConsumer.ts'),
-			registryConsumer,
-		);
-	}
-
 	if (modelAttributeContracts) {
 		await copyFile(
 			join(import.meta.dir, '../tests/fixtures/modelAttributeConsumer.ts'),
@@ -299,14 +271,6 @@ export default migration;
 
 	if (modelAttributeContracts) {
 		console.log((await run([attributeConsumer])).trim());
-	}
-
-	if (modelRegistryContracts) {
-		console.log((await run([registryConsumer])).trim());
-	}
-
-	if (modelQueryContracts) {
-		console.log((await run([queryConsumer])).trim());
 	}
 
 	if (relationQueryContracts) {

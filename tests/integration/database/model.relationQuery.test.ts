@@ -4,12 +4,10 @@ import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	type BoundModel,
-	defineModel,
-	type ModelDefinition,
 	type ModelObserver,
+	modelObserverEffects,
 } from '#core/database/definitions';
-import { Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field } from '#core/database/model';
 
 import { tablePlan } from '../../../src/core/database/modelQuery';
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
@@ -38,30 +36,6 @@ interface Tag {
 	name: string;
 }
 
-const userTable = defineTable<User, 'id'>({
-	name: 'users',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
-
-const positionTable = defineTable<Position, 'id'>({
-	name: 'positions',
-	primaryKey: 'id',
-	columns: ['id', 'user_id', 'name'],
-});
-
-const applicationTable = defineTable<Application, 'id'>({
-	name: 'applications',
-	primaryKey: 'id',
-	columns: ['id', 'user_id', 'position_id', 'status_id'],
-});
-
-const tagTable = defineTable<Tag, 'id'>({
-	name: 'tags',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
-
 class FakeConnection {
 	readonly calls: Array<{ query: string; params: readonly unknown[] }> = [];
 	private readonly responses: unknown[][] = [];
@@ -79,32 +53,66 @@ class FakeConnection {
 
 type ImageRow = { id: number; imageable_type: string; imageable_id: number; url: string };
 
-class UserEntity extends Model<User, 'id'> {
+class UserEntity extends defineModel({
+	table: 'users',
+	fields: { id: field.number(), name: field.string() },
+}) {
+	static $fillable = ['name'];
+	static $timestamps = false;
+
 	applications() {
-		return this.hasMany(ApplicationDefinition);
+		return this.hasMany(ApplicationEntity);
 	}
 	position() {
-		return this.hasOne(PositionDefinition);
+		return this.hasOne(PositionEntity);
 	}
 	tags() {
-		return this.belongsToMany(TagDefinition, 'user_tag');
+		return this.belongsToMany(TagEntity, 'user_tag');
 	}
 }
 
-class ApplicationEntity extends Model<Application, 'id'> {
+class ApplicationEntity extends defineModel({
+	table: 'applications',
+	fields: {
+		id: field.number(),
+		user_id: field.number(),
+		position_id: field.number(),
+		status_id: field.number(),
+	},
+	name: 'ApplicationModel',
+}) {
+	static $fillable = ['user_id', 'position_id', 'status_id'];
+	static $timestamps = false;
+
 	user() {
-		return this.belongsTo(UserDefinition);
+		return this.belongsTo(UserEntity);
 	}
 	position() {
-		return this.belongsTo(PositionDefinition, 'position_id');
+		return this.belongsTo(PositionEntity, 'position_id');
 	}
 }
 
-class PositionEntity extends Model<Position, 'id'> {}
+class PositionEntity extends defineModel({
+	table: 'positions',
+	fields: { id: field.number(), user_id: field.nullable(field.number()), name: field.string() },
+	name: 'PositionModel',
+}) {
+	static $fillable = ['user_id', 'name'];
+	static $timestamps = false;
+}
 
-class TagEntity extends Model<Tag, 'id'> {}
+class TagEntity extends defineModel({
+	table: 'tags',
+	fields: { id: field.number(), name: field.string() },
+	name: 'TagModel',
+}) {
+	static $fillable = ['name'];
+	static $timestamps = false;
+}
 
 class VisibleUserEntity extends UserEntity {
+	static $hidden = ['name'];
+
 	getInitialAttribute() {
 		return 'A';
 	}
@@ -113,104 +121,35 @@ class VisibleUserEntity extends UserEntity {
 	}
 }
 
-class ImageEntity extends Model<ImageRow, 'id'> {}
+class ImageEntity extends defineModel({
+	table: 'images',
+	fields: {
+		id: field.number(),
+		imageable_type: field.string(),
+		imageable_id: field.number(),
+		url: field.string(),
+	},
+}) {
+	static $fillable = ['imageable_type', 'imageable_id', 'url'];
+	static $timestamps = false;
+}
 
 class PicturedUserEntity extends UserEntity {
 	images() {
-		return this.morphMany(ImageDefinition, 'imageable');
+		return this.morphMany(ImageEntity, 'imageable', undefined, undefined, 'users');
 	}
 	avatar() {
-		return this.morphOne(ImageDefinition, 'imageable');
+		return this.morphOne(ImageEntity, 'imageable', undefined, undefined, 'users');
 	}
 }
 
 class ImageableEntity extends ImageEntity {
 	imageable() {
-		return this.morphTo({ users: PicturedDefinition }, 'imageable');
+		return this.morphTo({ users: PicturedUserEntity }, 'imageable');
 	}
 }
 
-const users = userTable;
-
-const positions = positionTable;
-
-const applications = applicationTable;
-
-const tags = tagTable;
-
-const imageTable = defineTable<ImageRow, 'id'>({
-	name: 'images',
-	primaryKey: 'id',
-	columns: ['id', 'imageable_type', 'imageable_id', 'url'],
-});
-
 const UserObserver = createServiceToken<ModelObserver<UserEntity>>('user-observer');
-
-const UserDefinition: ModelDefinition<User, 'id', UserEntity> = defineModel({
-	name: 'UserModel',
-	table: users,
-	dependencies: [],
-	attributes: { fillable: ['name'], timestamps: false },
-	observers: [UserObserver],
-	construct: (state, binding) => new UserEntity(state, binding),
-});
-
-const ApplicationDefinition: ModelDefinition<Application, 'id', ApplicationEntity> = defineModel({
-	name: 'ApplicationModel',
-	table: applications,
-	dependencies: [],
-	attributes: { fillable: ['user_id', 'position_id', 'status_id'], timestamps: false },
-	construct: (state, binding) => new ApplicationEntity(state, binding),
-});
-
-const PositionDefinition = defineModel({
-	name: 'PositionModel',
-	table: positions,
-	dependencies: [],
-	attributes: { fillable: ['user_id', 'name'], timestamps: false },
-	construct: (state, binding) => new PositionEntity(state, binding),
-});
-
-const TagDefinition = defineModel({
-	name: 'TagModel',
-	table: tags,
-	dependencies: [],
-	attributes: { fillable: ['name'], timestamps: false },
-	construct: (state, binding) => new TagEntity(state, binding),
-});
-
-const VisibleDefinition = defineModel({
-	name: 'VisibleUser',
-	table: users,
-	dependencies: [],
-	attributes: { fillable: ['name'], timestamps: false, hidden: ['name'] },
-	construct: (state, binding) => new VisibleUserEntity(state, binding),
-});
-
-const ImageDefinition: ModelDefinition<ImageRow, 'id', ImageEntity> = defineModel({
-	name: 'ImageModel',
-	table: imageTable,
-	dependencies: [],
-	attributes: { fillable: ['imageable_type', 'imageable_id', 'url'], timestamps: false },
-	construct: (state, binding) => new ImageEntity(state, binding),
-});
-
-const PicturedDefinition: ModelDefinition<User, 'id', PicturedUserEntity> = defineModel({
-	name: 'users',
-	aliases: ['PicturedUser'],
-	table: users,
-	dependencies: [],
-	attributes: { fillable: ['name'], timestamps: false },
-	construct: (state, binding) => new PicturedUserEntity(state, binding),
-});
-
-const ImageableDefinition: ModelDefinition<ImageRow, 'id', ImageableEntity> = defineModel({
-	name: 'ImageableModel',
-	table: imageTable,
-	dependencies: [],
-	attributes: { fillable: ['imageable_type', 'imageable_id', 'url'], timestamps: false },
-	construct: (state, binding) => new ImageableEntity(state, binding),
-});
 
 type Graph = {
 	UserModel: BoundModel<User, 'id', UserEntity>;
@@ -235,29 +174,30 @@ async function withModels(
 				connections: { main: UNOPENED_POSTGRES },
 
 				models: [
-					UserDefinition,
-					ApplicationDefinition,
-					PositionDefinition,
-					TagDefinition,
-					VisibleDefinition,
-					ImageDefinition,
-					PicturedDefinition,
-					ImageableDefinition,
+					UserEntity,
+					ApplicationEntity,
+					PositionEntity,
+					TagEntity,
+					VisibleUserEntity,
+					ImageEntity,
+					PicturedUserEntity,
+					ImageableEntity,
 				],
+				modelEffects: [modelObserverEffects(UserEntity, UserObserver)],
 			},
 			connection,
 			services: [valueService(UserObserver, observer)],
 		},
 		async (db) =>
 			work({
-				UserModel: db.model(UserDefinition),
-				ApplicationModel: db.model(ApplicationDefinition),
-				PositionModel: db.model(PositionDefinition),
-				TagModel: db.model(TagDefinition),
-				VisibleUser: db.model(VisibleDefinition),
-				ImageModel: db.model(ImageDefinition),
-				PicturedUser: db.model(PicturedDefinition),
-				ImageableModel: db.model(ImageableDefinition),
+				UserModel: db.model(UserEntity),
+				ApplicationModel: db.model(ApplicationEntity),
+				PositionModel: db.model(PositionEntity),
+				TagModel: db.model(TagEntity),
+				VisibleUser: db.model(VisibleUserEntity),
+				ImageModel: db.model(ImageEntity),
+				PicturedUser: db.model(PicturedUserEntity),
+				ImageableModel: db.model(ImageableEntity),
 			}),
 	);
 }
@@ -442,6 +382,8 @@ describe('Eloquent-style model relations', () => {
 				const owner = await application.user().get();
 
 				expect(owner?.get('name')).toBe('Ada');
+				connection.queue([{ id: 7, name: 'Ada' }]);
+				expect((await application.user())?.get('name')).toBe('Ada');
 				connection.queue([{ id: 7, name: 'Ada' }]);
 				expect(await application.user().first()).not.toBeNull();
 
@@ -847,80 +789,55 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		tenant_id: number;
 	}
 
-	const categoryTable = defineTable<ShopCategory, 'id'>({
-		name: 'categories',
-		primaryKey: 'id',
-		columns: ['id', 'name', 'tenant_id'],
-	});
-
-	const productTable = defineTable<ShopProduct, 'id'>({
-		name: 'products',
-		primaryKey: 'id',
-		columns: ['id', 'name', 'category_id', 'tenant_id'],
-	});
-
-	const cartItemTable = defineTable<ShopCartItem, 'id'>({
-		name: 'cart_items',
-		primaryKey: 'id',
-		columns: ['id', 'product_id', 'tenant_id'],
-	});
-
-	class CategoryEntity extends Model<ShopCategory, 'id'> {
-		products() {
-			return this.hasMany('Product');
-		}
-	}
-
-	class ProductEntity extends Model<ShopProduct, 'id'> {
-		category() {
-			return this.belongsTo('Category');
-		}
-	}
-
-	class CartItemEntity extends Model<ShopCartItem, 'id'> {
-		product() {
-			return this.belongsTo('Product');
-		}
-	}
-
-	const categories = categoryTable;
-
-	const products = productTable;
-
-	const cartItems = cartItemTable;
-
-	const Category = defineModel({
+	class CategoryEntity extends defineModel({
+		table: 'categories',
+		fields: { id: field.number(), name: field.string(), tenant_id: field.number() },
 		name: 'ShopCategoryModel',
-		aliases: ['Category'],
-		table: categories,
-		dependencies: [],
-		attributes: { fillable: ['name', 'tenant_id'], timestamps: false },
-		construct: (state, binding) => new CategoryEntity(state, binding),
-	});
+	}) {
+		static $fillable = ['name', 'tenant_id'];
+		static $timestamps = false;
 
-	const Product = defineModel({
+		products() {
+			return this.hasMany(ProductEntity);
+		}
+	}
+
+	class ProductEntity extends defineModel({
+		table: 'products',
+		fields: {
+			id: field.number(),
+			name: field.string(),
+			category_id: field.number(),
+			tenant_id: field.number(),
+		},
 		name: 'ShopProductModel',
-		aliases: ['Product'],
-		table: products,
-		dependencies: [],
-		attributes: { fillable: ['name', 'category_id', 'tenant_id'], timestamps: false },
-		construct: (state, binding) => new ProductEntity(state, binding),
-	});
+	}) {
+		static $fillable = ['name', 'category_id', 'tenant_id'];
+		static $timestamps = false;
 
-	const CartItem = defineModel({
+		category() {
+			return this.belongsTo(CategoryEntity);
+		}
+	}
+
+	class CartItemEntity extends defineModel({
+		table: 'cart_items',
+		fields: { id: field.number(), product_id: field.number(), tenant_id: field.number() },
 		name: 'ShopCartItemModel',
-		aliases: ['CartItem'],
-		table: cartItems,
-		dependencies: [],
-		attributes: { fillable: ['product_id', 'tenant_id'], timestamps: false },
-		construct: (state, binding) => new CartItemEntity(state, binding),
-	});
+	}) {
+		static $fillable = ['product_id', 'tenant_id'];
+		static $timestamps = false;
+
+		product() {
+			return this.belongsTo(ProductEntity);
+		}
+	}
 
 	const shopConfig = {
 		default: 'main',
 		connections: { main: UNOPENED_POSTGRES },
 
-		models: [Category, Product, CartItem],
+		models: [CategoryEntity, ProductEntity, CartItemEntity],
 	};
 
 	async function withShop(
@@ -935,9 +852,9 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		const run = () =>
 			withBoundDatabase({ definition: shopConfig, connection }, async (db) =>
 				work({
-					ShopCategoryModel: db.model(Category),
-					ShopProductModel: db.model(Product),
-					ShopCartItemModel: db.model(CartItem),
+					ShopCategoryModel: db.model(CategoryEntity),
+					ShopProductModel: db.model(ProductEntity),
+					ShopCartItemModel: db.model(CartItemEntity),
 				}),
 			);
 
@@ -945,7 +862,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 			await withBoundDatabase(
 				{ definition: shopConfig, connection: foreignConnection },
 				async (foreign) => {
-					foreign.model(Category);
+					foreign.model(CategoryEntity);
 					await run();
 				},
 			);
@@ -966,7 +883,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		});
 	});
 
-	test('with(category) and with(product) hydrate string-registered belongsTo/hasMany', async () => {
+	test('with(category) and with(product) hydrate belongsTo and hasMany', async () => {
 		const connection = new FakeConnection();
 
 		await withShop(

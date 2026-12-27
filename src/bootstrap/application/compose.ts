@@ -29,7 +29,7 @@ import {
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { DatabaseDefinition } from '#core/database/bindings';
-import { isModelClass, modelTable } from '#core/database/model';
+import { modelTable } from '#core/database/model';
 import { modelEncryptedColumns } from '#core/database/modelAuthoring';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '#core/database/session';
@@ -266,11 +266,7 @@ function applicationInspection(
 	return {
 		config,
 		models: models.map((model) => {
-			const {
-				name: table,
-				primaryKey,
-				columns,
-			} = isModelClass(model) ? modelTable(model) : model.table;
+			const { name: table, primaryKey, columns } = modelTable(model);
 
 			return {
 				name: String(Object.getOwnPropertyDescriptor(model, 'name')?.value),
@@ -1657,7 +1653,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		const encrypted = composeModuleModels(
 			await loadModels(options),
 			await loadModules(options),
-		).find((model) => (isModelClass(model) ? modelEncryptedColumns(model) : model.table.encrypted));
+		).find((model) => modelEncryptedColumns(model));
 
 		if (encrypted) {
 			throw bootRefusal(

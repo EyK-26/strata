@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { type BoundModel, defineModel, type ModelDefinition } from '#core/database/definitions';
+import type { BoundModel } from '#core/database/definitions';
 import { defineFactory, Factory } from '#core/database/factory';
-import { Model, op } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field, op } from '#core/database/model';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -50,108 +49,78 @@ class FakeConnection {
 	}
 }
 
-const userTable = defineTable<User, 'id'>({
-	name: 'users',
-	primaryKey: 'id',
-	columns: ['id', 'name', 'role_id'],
-});
+class UserEntity extends defineModel({
+	table: 'users',
+	fields: { id: field.number(), name: field.string(), role_id: field.json<string | number>() },
+	name: 'App\\Models\\User',
+}) {
+	static $fillable = ['name', 'role_id'];
+	static $timestamps = false;
+	static $casts = { role_id: 'integer' as const };
 
-const positionTable = defineTable<Position, 'id'>({
-	name: 'positions',
-	primaryKey: 'id',
-	columns: ['id', 'name', 'hiring', 'user_id'],
-});
-
-const applicationTable = defineTable<Application, 'id'>({
-	name: 'applications',
-	primaryKey: 'id',
-	columns: ['id', 'user_id', 'position_id'],
-});
-
-const notificationTable = defineTable<Notification, 'id'>({
-	name: 'notifications',
-	primaryKey: 'id',
-	columns: ['id', 'type', 'notifiable_type', 'notifiable_id', 'data'],
-});
-
-class UserEntity extends Model<User, 'id'> {
 	applications() {
-		return this.hasMany(ApplicationDefinition);
+		return this.hasMany(ApplicationEntity);
 	}
 	position() {
-		return this.hasOne(PositionDefinition);
+		return this.hasOne(PositionEntity);
 	}
 	notifications() {
-		return this.morphMany(NotificationDefinition, 'notifiable');
+		return this.morphMany(NotificationEntity, 'notifiable');
 	}
 }
 
-class ApplicationEntity extends Model<Application, 'id'> {
+class ApplicationEntity extends defineModel({
+	table: 'applications',
+	fields: { id: field.number(), user_id: field.number(), position_id: field.number() },
+	name: 'ApplicationModel',
+}) {
+	static $fillable = ['user_id', 'position_id'];
+	static $timestamps = false;
+
 	user() {
-		return this.belongsTo(() => UserDefinition);
+		return this.belongsTo(() => UserEntity);
 	}
 	position() {
-		return this.belongsTo('PositionModel', 'position_id');
+		return this.belongsTo(() => PositionEntity, 'position_id');
 	}
 }
 
-class PositionEntity extends Model<Position, 'id'> {
-	applications() {
-		return this.hasMany(ApplicationDefinition);
-	}
-}
-
-class NotificationEntity extends Model<Notification, 'id'> {
-	notifiable() {
-		return this.morphTo({ 'App\\Models\\User': UserDefinition }, 'notifiable');
-	}
-}
-
-const users = userTable;
-
-const positions = positionTable;
-
-const applications = applicationTable;
-
-const notifications = notificationTable;
-
-const UserDefinition: ModelDefinition<User, 'id', UserEntity> = defineModel({
-	name: 'App\\Models\\User',
-	aliases: ['UserModel'],
-	table: users,
-	dependencies: [],
-	attributes: { timestamps: false, casts: { role_id: 'integer' }, fillable: ['name', 'role_id'] },
-	construct: (state, binding) => new UserEntity(state, binding),
-});
-
-const PositionDefinition: ModelDefinition<Position, 'id', PositionEntity> = defineModel({
-	name: 'PositionModel',
-	table: positions,
-	dependencies: [],
-	attributes: { timestamps: false, fillable: ['name', 'hiring', 'user_id'] },
-	construct: (state, binding) => new PositionEntity(state, binding),
-});
-
-const ApplicationDefinition: ModelDefinition<Application, 'id', ApplicationEntity> = defineModel({
-	name: 'ApplicationModel',
-	table: applications,
-	dependencies: [],
-	attributes: { timestamps: false, fillable: ['user_id', 'position_id'] },
-	construct: (state, binding) => new ApplicationEntity(state, binding),
-});
-
-const NotificationDefinition: ModelDefinition<Notification, 'id', NotificationEntity> = defineModel(
-	{
-		name: 'NotificationModel',
-		table: notifications,
-		dependencies: [],
-		attributes: {
-			timestamps: false,
-			fillable: ['type', 'notifiable_type', 'notifiable_id', 'data'],
-		},
-		construct: (state, binding) => new NotificationEntity(state, binding),
+class PositionEntity extends defineModel({
+	table: 'positions',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		hiring: field.boolean(),
+		user_id: field.nullable(field.number()),
 	},
-);
+	name: 'PositionModel',
+}) {
+	static $fillable = ['name', 'hiring', 'user_id'];
+	static $timestamps = false;
+
+	applications() {
+		return this.hasMany(ApplicationEntity);
+	}
+}
+
+class NotificationEntity extends defineModel({
+	table: 'notifications',
+	fields: {
+		id: field.number(),
+		type: field.string(),
+		notifiable_type: field.string(),
+		notifiable_id: field.number(),
+		data: field.string(),
+	},
+	name: 'NotificationModel',
+}) {
+	static $fillable = ['type', 'notifiable_type', 'notifiable_id', 'data'];
+	static $timestamps = false;
+
+	notifiable() {
+		return this.morphTo({ 'App\\Models\\User': UserEntity }, 'notifiable');
+	}
+}
 
 async function withGraph(
 	connection: FakeConnection,
@@ -169,12 +138,12 @@ async function withGraph(
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [UserDefinition, PositionDefinition, ApplicationDefinition, NotificationDefinition],
+				models: [UserEntity, PositionEntity, ApplicationEntity, NotificationEntity],
 			},
 			connection,
 		},
 		async (db) => {
-			const model = db.model(ApplicationDefinition);
+			const model = db.model(ApplicationEntity);
 
 			const definition = defineFactory<Application>({
 				construct: () => ({
@@ -186,10 +155,10 @@ async function withGraph(
 			const ApplicationFactory = () => Factory.from(definition);
 
 			await work({
-				UserModel: db.model(UserDefinition),
-				PositionModel: db.model(PositionDefinition),
-				ApplicationModel: db.model(ApplicationDefinition),
-				NotificationModel: db.model(NotificationDefinition),
+				UserModel: db.model(UserEntity),
+				PositionModel: db.model(PositionEntity),
+				ApplicationModel: db.model(ApplicationEntity),
+				NotificationModel: db.model(NotificationEntity),
 				ApplicationFactory,
 			});
 		},
@@ -342,19 +311,6 @@ describe('Application-shaped Eloquent parity', () => {
 
 			expect(created.user_id).toBe(7);
 			expect(created.position_id).toBe(4);
-		});
-	});
-
-	test('immutable definitions prepare relationship aliases without mutable registration', async () => {
-		const connection = new FakeConnection();
-
-		await withGraph(connection, async ({ ApplicationModel }) => {
-			connection.queue([{ id: 4, name: 'Office', hiring: true, user_id: 7 }]);
-			const application = ApplicationModel.hydrate({ id: 1, user_id: 7, position_id: 4 });
-
-			const position = await application.position();
-
-			expect(position?.get('name')).toBe('Office');
 		});
 	});
 

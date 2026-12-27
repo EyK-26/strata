@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import type { ModelHooks } from '#core/database/definitions';
 import { DB, defineModel, field, op } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 
@@ -39,15 +38,6 @@ class StaticItem extends defineModel({
 }) {
 	static $timestamps = false;
 	static $fillable = ['sku', 'title', 'category_id', 'metadata'] as const;
-	static $hooks = {
-		transformWrite(_action, values) {
-			return {
-				...values,
-				...(values.title === undefined ? {} : { title: values.title.trim() }),
-			};
-		},
-	} satisfies ModelHooks<ItemRow, 'sku'>;
-
 	category() {
 		return this.belongsTo(StaticCategory, 'category_id');
 	}
@@ -79,7 +69,7 @@ test('static model operations hydrate subclasses and use the selected table and 
 				expect(await StaticItem.exists()).toBe(false);
 				const draft = await StaticItem.firstOrNew(
 					{ sku: 'album', category_id: null },
-					{ title: ' Draft ', metadata: { gt: 1 } },
+					{ title: 'Draft', metadata: { gt: 1 } },
 				);
 
 				expect(draft).toBeInstanceOf(StaticItem);
@@ -90,7 +80,7 @@ test('static model operations hydrate subclasses and use the selected table and 
 
 				const created = await StaticItem.firstOrCreate(
 					{ sku: 'album', category_id: 1 },
-					{ title: ' Vinyl ', metadata: { gt: 2 } },
+					{ title: 'Vinyl', metadata: { gt: 2 } },
 				);
 
 				expect(created.label()).toBe('VINYL');
@@ -105,11 +95,11 @@ test('static model operations hydrate subclasses and use the selected table and 
 					(await StaticItem.firstOrCreate({ sku: 'album' }, { title: 'Ignored' })).label(),
 				).toBe('VINYL');
 
-				const updated = await StaticItem.updateOrCreate({ sku: 'album' }, { title: ' Remaster ' });
+				const updated = await StaticItem.updateOrCreate({ sku: 'album' }, { title: 'Remaster' });
 
 				expect(updated.label()).toBe('REMASTER');
 				expect(
-					await StaticItem.insertMany([{ sku: 'poster', title: ' Poster ', category_id: null }]),
+					await StaticItem.insertMany([{ sku: 'poster', title: 'Poster', category_id: null }]),
 				).toBe(1);
 				expect(await StaticItem.exists()).toBe(true);
 				expect(await StaticItem.where({ sku: 'absent' }).exists()).toBe(false);

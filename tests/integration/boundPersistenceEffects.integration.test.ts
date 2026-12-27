@@ -11,13 +11,11 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	type AfterCommitModelContext,
 	type AfterCommitModelListener,
-	defineModel,
 	modelEffects,
 } from '#core/database/definitions';
 import { PersistenceError } from '#core/database/errors';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
@@ -26,7 +24,16 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 type Row = { id: number; tenant_id: number; title: string };
 
-class EffectNote extends Model<Row, 'id'> {}
+function effectNote(table: string) {
+	return class EffectNote extends defineModel({
+		table,
+		fields: { id: field.number(), tenant_id: field.number(), title: field.string() },
+		name: 'NativeEffectNotes',
+	}) {
+		static $guarded = [];
+		static $timestamps = false;
+	};
+}
 
 function gate() {
 	let resolve = () => {};
@@ -85,7 +92,7 @@ const statement = (text: string, params: readonly unknown[] = []) => ({ text, pa
 async function fixture(
 	work: (f: {
 		table: string;
-		definition: ReturnType<typeof defineModel<Row, 'id', EffectNote, readonly []>>;
+		definition: ReturnType<typeof effectNote>;
 		application: (label: string, listener: AfterCommitModelListener<Row>) => Application;
 		publish: (
 			app: Application,
@@ -146,17 +153,7 @@ async function fixture(
 
 		runtime.username = role;
 		runtime.password = password;
-		const definition = defineModel({
-			name: 'NativeEffectNotes',
-			table: defineTable<Row, 'id'>({
-				name: table,
-				primaryKey: 'id',
-				columns: ['id', 'tenant_id', 'title'],
-			}),
-			dependencies: [],
-			attributes: { guarded: [], timestamps: false },
-			construct: (state, binding) => new EffectNote(state, binding),
-		});
+		const definition = effectNote(table);
 
 		const First = createServiceToken<AfterCommitModelListener<Row>>('native.context.first');
 

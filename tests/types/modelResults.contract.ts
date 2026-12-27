@@ -1,6 +1,6 @@
 import type { BoundModel } from '#core/database/definitions';
 /** Compiled against source and packed public declarations; not executed. */
-import { Model } from '#core/database/model';
+import { defineModel, field, Model } from '#core/database/model';
 
 interface ProductRecord {
 	id: number;
@@ -8,20 +8,27 @@ interface ProductRecord {
 	price: number;
 }
 
+class Category extends defineModel({ table: 'categories', fields: { id: field.number() } }) {}
+
+class Review extends defineModel({
+	table: 'reviews',
+	fields: { id: field.number(), product_id: field.number() },
+}) {}
+
 class Product extends Model<ProductRecord, 'id'> {
 	label(): string {
 		return this.get('title');
 	}
 	category() {
-		return this.belongsTo('categories', 'id');
+		return this.belongsTo(Category, 'id');
 	}
 
 	reviews() {
-		return this.hasMany('reviews');
+		return this.hasMany(Review);
 	}
 
 	orders() {
-		return this.hasMany('orders');
+		return this.hasMany(Review);
 	}
 }
 

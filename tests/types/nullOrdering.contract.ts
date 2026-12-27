@@ -1,4 +1,4 @@
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -8,22 +8,17 @@ const table = defineTable<{ id: number; attempted: string | null }, 'id'>({
 	columns: ['id', 'attempted'],
 });
 
-class Receipt extends Model<{ id: number; attempted: string | null }, 'id'> {}
+class Receipt extends defineModel({
+	table: 'receipts',
+	fields: { id: field.number(), attempted: field.nullable(field.string()) },
+}) {}
 
 const tableDefinition = table;
-
-const modelDefinition = defineModel({
-	name: 'Receipt',
-	table: tableDefinition,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new Receipt(state, binding),
-});
 
 export function nullOrderingContracts(database: DatabaseSession) {
 	const records = database.table(tableDefinition);
 
-	const bound = database.model(modelDefinition);
+	const bound = database.model(Receipt);
 
 	records
 		.clone()

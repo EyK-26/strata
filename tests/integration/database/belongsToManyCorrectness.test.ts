@@ -1,47 +1,25 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, Model, op } from '#core/database/model';
+import { defineModel, field, op } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
-class Tag extends Model<{ id: number; name: string; deleted_at: string | null }, 'id'> {}
-
-class Owner extends Model<{ id: number }, 'id'> {
-	tags() {
-		return this.belongsToMany(tagDefinition, 'Select', 'From', 'To');
-	}
+class Tag extends defineModel({
+	table: 'Group',
+	fields: { id: field.number(), name: field.string(), deleted_at: field.nullable(field.string()) },
+	softDeletes: true,
+}) {
+	static $timestamps = false;
 }
 
-const tags = defineTable<{ id: number; name: string; deleted_at: string | null }, 'id'>({
-	name: 'Group',
-	primaryKey: 'id',
-	columns: ['id', 'name', 'deleted_at'],
-	softDeletes: true,
-});
+class Owner extends defineModel({ table: 'Order', fields: { id: field.number() } }) {
+	static $timestamps = false;
 
-const owners = defineTable<{ id: number }, 'id'>({
-	name: 'Order',
-	primaryKey: 'id',
-	columns: ['id'],
-});
-
-const tagDefinition = defineModel({
-	name: 'SyncTag',
-	table: tags,
-	dependencies: [] as const,
-	attributes: { timestamps: false },
-	construct: (state, binding) => new Tag(state, binding),
-});
-
-const ownerDefinition = defineModel({
-	name: 'SyncOwner',
-	table: owners,
-	dependencies: [] as const,
-	attributes: { timestamps: false },
-	construct: (state, binding) => new Owner(state, binding),
-});
+	tags() {
+		return this.belongsToMany(Tag, 'Select', 'From', 'To');
+	}
+}
 
 type Statement = { text: string; params: readonly unknown[] };
 
@@ -54,7 +32,7 @@ function fixture(work: (database: DatabaseSession, trace: Statement[]) => Promis
 			definition: {
 				default: 'main',
 
-				models: [tagDefinition, ownerDefinition],
+				models: [Tag, Owner],
 			},
 			observe: (statement) => trace.push(statement),
 		},
@@ -75,7 +53,7 @@ function fixture(work: (database: DatabaseSession, trace: Statement[]) => Promis
 
 test('sync changes only the delta and preserves unchanged pivot rows and values', () =>
 	fixture(async (database, trace) => {
-		const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+		const owner = database.model(Owner).hydrate({ id: 1 });
 
 		await database.execute({
 			text: 'INSERT INTO "Select" ("From", "To", note) VALUES (1, 1, \'kept\'), (1, 2, \'removed\'), (2, 4, \'other\')',
@@ -124,19 +102,19 @@ test('sync changes only the delta and preserves unchanged pivot rows and values'
 
 test('failed sync rolls back its delta, including savepoints and outer transactions', () =>
 	fixture(async (database) => {
-		const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+		const owner = database.model(Owner).hydrate({ id: 1 });
 
 		await owner.tags().withPivotValues({ note: 'original' }).attach([1, 2]);
 		await expect(owner.tags().sync([2, -1])).rejects.toThrow();
 		await database.transaction(async (transaction) => {
-			const nested = transaction.model(ownerDefinition).hydrate({ id: 1 });
+			const nested = transaction.model(Owner).hydrate({ id: 1 });
 
 			await expect(nested.tags().sync([2, -1])).rejects.toThrow();
 			await nested.tags().attach(3);
 		});
 		await expect(
 			database.transaction(async (transaction) => {
-				await transaction.model(ownerDefinition).hydrate({ id: 1 }).tags().sync([2, 4]);
+				await transaction.model(Owner).hydrate({ id: 1 }).tags().sync([2, 4]);
 
 				throw new Error('outer rollback');
 			}),
@@ -155,7 +133,7 @@ test('failed sync rolls back its delta, including savepoints and outer transacti
 
 test('sync uses database equality for noncanonical numeric identifiers', () =>
 	fixture(async (database) => {
-		const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+		const owner = database.model(Owner).hydrate({ id: 1 });
 
 		await owner.tags().withPivotValues({ note: 'original' }).attach([1, 2]);
 		const before = await database.execute({
@@ -189,7 +167,7 @@ test('sync retains pivot values under database text collation', () =>
 			text: 'CREATE TABLE "Select" ("From" INTEGER, "To" TEXT COLLATE pivot_nocase, note TEXT, stamp BIGSERIAL)',
 			params: [],
 		});
-		const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+		const owner = database.model(Owner).hydrate({ id: 1 });
 
 		await owner.tags().withPivotValues({ note: 'original' }).attach(['alpha', 'obsolete']);
 		const before = await database.execute({
@@ -221,7 +199,7 @@ test('sync removes unwanted null pivot links while retaining selected null rows'
 			text: 'ALTER TABLE "Select" ALTER COLUMN "To" DROP NOT NULL',
 			params: [],
 		});
-		const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+		const owner = database.model(Owner).hydrate({ id: 1 });
 
 		await owner.tags().withPivotValues({ note: 'original' }).attach([null, 1]);
 		await owner.tags().withPivotValues({ note: 'new' }).sync([null]);
@@ -249,7 +227,7 @@ test(
 				text: 'INSERT INTO "Select" ("From", "To") SELECT 1, value FROM generate_series(1, 65536) AS value UNION ALL SELECT 1, 1',
 				params: [],
 			});
-			const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+			const owner = database.model(Owner).hydrate({ id: 1 });
 
 			trace.length = 0;
 			const rows = await owner.tags().orderBy({ id: 'DESC' }).get();
@@ -276,7 +254,7 @@ test(
 
 test('an unsaved parent returns empty reads without executing SQL', () =>
 	fixture(async (database, trace) => {
-		const owner = database.model(ownerDefinition).newFromRecord({}, false);
+		const owner = database.model(Owner).newFromRecord({}, false);
 
 		trace.length = 0;
 		expect(await owner.tags().get()).toEqual([]);
@@ -303,12 +281,7 @@ test('eager pivot queries quote reserved identifiers and preserve owner isolatio
 			await database.execute({ text, params: [] });
 		}
 
-		const owners = await database
-			.model(ownerDefinition)
-			.query()
-			.with('tags')
-			.orderBy({ id: 'asc' })
-			.get();
+		const owners = await database.model(Owner).query().with('tags').orderBy({ id: 'asc' }).get();
 
 		expect(owners.map((owner) => owner.loaded('tags'))).toEqual([
 			[expect.objectContaining({ id: 1 })],

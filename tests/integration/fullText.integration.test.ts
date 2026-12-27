@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel } from '#core/database/definitions';
-import { Model, op } from '#core/database/model';
+import { defineModel, field, op } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
 import { Schema } from '#core/database/schema/index';
 import { postgresDialect } from '#core/database/sqlDialects';
@@ -25,15 +24,17 @@ const table = defineTable<Row, 'id'>({
 
 const documents = table;
 
-class Document extends Model<Row, 'id'> {}
-
-const documentModel = defineModel({
-	name: 'FullTextDocument',
-	table: documents,
-	dependencies: [],
-	attributes: { guarded: [] },
-	construct: (state, binding) => new Document(state, binding),
-});
+class Document extends defineModel({
+	table: 'documents',
+	fields: {
+		id: field.number(),
+		title: field.nullable(field.string()),
+		body: field.nullable(field.string()),
+	},
+	defaultOrderBy: { column: 'id', direction: 'ASC' },
+}) {
+	static $guarded = [];
+}
 
 test('native fullText indexes match nullable text queries, language and cursor semantics', () =>
 	withIsolatedPostgres(async (database) => {
@@ -41,7 +42,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
 
-			models: [documentModel],
+			models: [Document],
 		});
 
 		try {
@@ -128,7 +129,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					),
 				).toEqual([2, 3]);
 				const models = await selected
-					.model(documentModel)
+					.model(Document)
 					.query()
 					.whereFullText('title', 'cat')
 					.orWhereFullText('body', 'catalog')

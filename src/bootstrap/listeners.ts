@@ -6,11 +6,9 @@ import type {
 	AfterCommitModelListener,
 	AfterCommitModelRegistration,
 	ForceDeletedRow,
-	ModelDefinition,
 	ModelEffectsDeclaration,
 	ModelObserver,
 	MutationAction,
-	MutationRow,
 	RowMutationAction,
 	TypedModelEffect,
 } from '#core/database/definitions';
@@ -19,7 +17,6 @@ import type {
 	AnyModelClass,
 	ClassModelKey,
 	ClassModelRow,
-	Model,
 	ModelAttributes,
 } from '#core/database/model';
 import { modelTable } from '#core/database/model';
@@ -43,10 +40,6 @@ export interface ListenerDeclarations {
 
 /** One entry of `listeners`: in-process declarations or a durable (outbox) listener. */
 export type Listener = ListenerDeclarations | DurableListener;
-
-function isListenerModel(value: unknown): value is AnyModelClass {
-	return typeof value === 'function';
-}
 
 /** The row a listener for `action` on model class `C` receives. */
 type ModelListenerRow<C extends AnyModelClass, A extends MutationAction> = A extends 'force-deleted'
@@ -95,27 +88,12 @@ export function defineModelListener<C extends AnyModelClass, A extends MutationA
 	handler: ModelListener<ModelListenerRow<C, A>>,
 ): ListenerDeclarations;
 
-export function defineModelListener<
-	R extends object,
-	K extends keyof R & string,
-	T extends Model<R, K>,
-	A extends MutationAction,
->(
-	model: ModelDefinition<R, K, T>,
-	action: A,
-	handler: ModelListener<MutationRow<R, K, A>>,
-): ListenerDeclarations;
-
-export function defineModelListener<
-	R extends object,
-	K extends keyof R & string,
-	T extends Model<R, K>,
->(
-	model: AnyModelClass | ModelDefinition<R, K, T>,
+export function defineModelListener<R extends object, K extends keyof R & string>(
+	model: AnyModelClass,
 	...[action, listener]:
 		[RowMutationAction, ModelListener<R>] | ['force-deleted', ModelListener<ForceDeletedRow<R, K>>]
 ): ListenerDeclarations {
-	const name = `${isListenerModel(model) ? 'model' : model.name}.${action}.listener`;
+	const name = `model.${action}.listener`;
 
 	let declaration: ServiceDeclaration;
 
@@ -149,11 +127,9 @@ export function defineModelListener<
 	return Object.freeze({
 		services: Object.freeze([declaration]),
 		modelEffects: Object.freeze([
-			isListenerModel(model)
-				? // The model overload ties the handler's row type to this model; the implementation
-					// signature cannot express that link, so it is erased here.
-					modelEffects(model, [effect as TypedModelEffect<object, never>])
-				: modelEffects(model, [effect]),
+			// The model overload ties the handler's row type to this model; the implementation
+			// signature cannot express that link, so it is erased here.
+			modelEffects(model, [effect as TypedModelEffect<object, never>]),
 		]),
 	});
 }

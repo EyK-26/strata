@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
+import { modelObserverEffects } from '#core/database/definitions';
 import type { BoundModel, ModelObserver } from '#core/database/definitions';
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { belongsToMany, hasOne } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
@@ -16,8 +17,6 @@ type Post = { id: number; title: string; subject_type: string | null; subject_id
 type Profile = { id: number; post_id: number; bio: string };
 
 type Tag = { id: number; name: string };
-
-type Shelf = { id: number; label: string; deleted_at: string | null };
 
 const postTable = defineTable<Post, 'id'>({
 	name: 'posts',
@@ -37,18 +36,23 @@ const tagTable = defineTable<Tag, 'id'>({
 	columns: ['id', 'name'],
 });
 
-const shelfTable = defineTable<Shelf, 'id'>({
-	name: 'shelves',
-	primaryKey: 'id',
-	columns: ['id', 'label', 'deleted_at'],
-	softDeletes: true,
-});
-
 const subjectCalls: string[] = [];
 
-class PostEntity extends Model<Post, 'id'> {
+class PostEntity extends defineModel({
+	table: 'posts',
+	fields: {
+		id: field.number(),
+		title: field.string(),
+		subject_type: field.nullable(field.string()),
+		subject_id: field.nullable(field.number()),
+	},
+	name: 'Post',
+}) {
+	static $fillable = ['title'];
+	static $timestamps = false;
+
 	subject() {
-		const relation = this.morphTo({ post: () => PostDefinition }, 'subject');
+		const relation = this.morphTo({ post: () => PostEntity }, 'subject');
 
 		subjectCalls.push('subject');
 
@@ -56,7 +60,15 @@ class PostEntity extends Model<Post, 'id'> {
 	}
 }
 
-class ShelfEntity extends Model<Shelf, 'id'> {}
+class ShelfEntity extends defineModel({
+	table: 'shelves',
+	fields: { id: field.number(), label: field.string(), deleted_at: field.nullable(field.string()) },
+	softDeletes: true,
+	name: 'Shelf',
+}) {
+	static $fillable = ['label'];
+	static $timestamps = false;
+}
 
 const posts = postTable;
 
@@ -64,26 +76,7 @@ const profiles = profileTable;
 
 const tags = tagTable;
 
-const shelves = shelfTable;
-
 const PostObserver = createServiceToken<ModelObserver<PostEntity>>('instance-terminal-post');
-
-const PostDefinition = defineModel({
-	name: 'Post',
-	table: posts,
-	dependencies: [],
-	attributes: { fillable: ['title'], timestamps: false },
-	observers: [PostObserver],
-	construct: (state, binding) => new PostEntity(state, binding),
-});
-
-const ShelfDefinition = defineModel({
-	name: 'Shelf',
-	table: shelves,
-	dependencies: [],
-	attributes: { fillable: ['label'], timestamps: false },
-	construct: (state, binding) => new ShelfEntity(state, binding),
-});
 
 type Posts = BoundModel<Post, 'id', PostEntity>;
 
@@ -107,7 +100,8 @@ async function fixture(
 			definition: {
 				default: 'main',
 
-				models: [PostDefinition, ShelfDefinition],
+				models: [PostEntity, ShelfEntity],
+				modelEffects: [modelObserverEffects(PostEntity, PostObserver)],
 			},
 			services: [valueService(PostObserver, observer)],
 		},
@@ -132,7 +126,7 @@ async function fixture(
 				await db.execute({ text, params: [] });
 			}
 
-			await work(db, db.model(PostDefinition) as Posts);
+			await work(db, db.model(PostEntity) as Posts);
 		},
 	);
 }
@@ -205,7 +199,7 @@ describe('morphTo', () => {
 			const morphTo = Reflect.get(post, 'morphTo') as (...args: unknown[]) => unknown;
 
 			for (const name of [undefined, '', '  ']) {
-				expect(() => morphTo.call(post, { post: () => PostDefinition }, name)).toThrow(
+				expect(() => morphTo.call(post, { post: () => PostEntity }, name)).toThrow(
 					'PostEntity.morphTo() requires a morph name.',
 				);
 			}
@@ -289,7 +283,7 @@ describe('instance writes', () => {
 
 	test('restore returns null when no trashed row matches', async () => {
 		await fixture(async (db) => {
-			const Shelves = db.model(ShelfDefinition);
+			const Shelves = db.model(ShelfEntity);
 
 			const missing = Shelves.hydrate({ id: 99, label: 'ghost', deleted_at: '2026-01-01' });
 
@@ -301,7 +295,7 @@ describe('instance writes', () => {
 describe('static query facades', () => {
 	test('withTrashed and onlyTrashed widen and invert the soft-delete scope', async () => {
 		await fixture(async (db) => {
-			const Shelves = db.model(ShelfDefinition);
+			const Shelves = db.model(ShelfEntity);
 
 			expect((await Shelves.query().get()).map((shelf) => shelf.id)).toEqual([1]);
 			expect(
@@ -384,7 +378,7 @@ describe('static query facades', () => {
 });
 
 describe('prepared constructor guard', () => {
-	test('a facade over a plain table binding refuses to construct or bind entities', async () => {
+	test('a facade over a plain table binding refuses to hydrate or bind entities', async () => {
 		await fixture(async (db) => {
 			const binding = getTableBinding(db.table(posts));
 
@@ -417,19 +411,19 @@ describe('prepared constructor guard', () => {
 });
 
 describe('defineModel metadata validation', () => {
-	test('rejects non-plain metadata and unknown or accessor fields', () => {
-		const options = { name: 'Thing', table: postTable, attributes: {} };
+	test('rejects non-plain metadata and unknown or accessor options', () => {
+		const options = { table: 'things', fields: { id: field.number() } };
 
 		expect(() => defineModel(Object.assign(Object.create({}), options))).toThrow(
-			'Metadata must be a plain record.',
+			'Model metadata must be a plain record.',
 		);
 		expect(() => defineModel({ ...options, extra: true } as never)).toThrow(
-			'Invalid model declaration field.',
+			'Unknown class model option.',
 		);
 		expect(() =>
 			defineModel(
-				Object.defineProperty({ ...options }, 'aliases', { get: () => [], enumerable: true }),
+				Object.defineProperty({ ...options }, 'name', { get: () => 'x', enumerable: true }),
 			),
-		).toThrow('Invalid model declaration field.');
+		).toThrow('Model metadata accessors are unsupported.');
 	});
 });

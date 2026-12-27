@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { type BoundModel, defineModel } from '#core/database/definitions';
-import { Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import type { BoundModel } from '#core/database/definitions';
+import { defineModel, field } from '#core/database/model';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -14,13 +13,6 @@ interface SoftArticle {
 	created_at: Date;
 	updated_at: Date;
 }
-
-const softTable = defineTable<SoftArticle, 'id'>({
-	name: 'soft_articles',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'deleted_at', 'created_at', 'updated_at'],
-	softDeletes: true,
-});
 
 class FakeConnection {
 	readonly calls: Array<{ query: string; params: readonly unknown[] }> = [];
@@ -37,15 +29,19 @@ class FakeConnection {
 	}
 }
 
-class SoftArticleModelForTest extends Model<SoftArticle, 'id'> {}
-
-const definition = defineModel({
-	name: 'SoftArticle',
-	table: softTable,
-	dependencies: [],
-	attributes: { fillable: ['title'] },
-	construct: (state, binding) => new SoftArticleModelForTest(state, binding),
-});
+class SoftArticleModelForTest extends defineModel({
+	table: 'soft_articles',
+	fields: {
+		id: field.number(),
+		title: field.string(),
+		deleted_at: field.nullable(field.timestamp()),
+		created_at: field.timestamp(),
+		updated_at: field.timestamp(),
+	},
+	softDeletes: true,
+}) {
+	static $fillable = ['title'];
+}
 
 async function fixture(
 	connection: FakeConnection,
@@ -57,11 +53,11 @@ async function fixture(
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [definition],
+				models: [SoftArticleModelForTest],
 			},
 			connection,
 		},
-		(db) => work(db.model(definition)),
+		(db) => work(db.model(SoftArticleModelForTest)),
 	);
 }
 

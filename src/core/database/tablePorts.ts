@@ -1,7 +1,6 @@
-import type { TableBinding, WriteOperation } from './definitions.ts';
+import type { TableBinding } from './definitions.ts';
 import { getBindingPorts } from './ormInternal';
 import { assertWriteData } from './queryExpression.ts';
-import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { RelationWindow } from './querySelect.ts';
 import type { QueryOptions, QueryWhere } from './types.ts';
 
@@ -36,62 +35,20 @@ export type RelationWindowOptions<TEntity extends object> = QueryOptions<TEntity
 	[RELATION_WINDOW]?: RelationWindow;
 };
 
-export async function transformWrite<R extends object, K extends keyof R & string>(
+export function sealWrite<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
-	operation: WriteOperation,
 	values: Partial<R>,
-): Promise<Partial<R>> {
+): Partial<R> {
 	assertWriteData(values);
-	const hook = getBindingPorts(binding).hooks?.transformWrite;
 
-	const cipher = binding.table.cipher;
-
-	if (!hook) {
-		return cipher ? cipher.seal(values) : values;
-	}
-
-	const action =
-		operation === 'insertMany' || operation === 'create' || operation === 'upsert'
-			? 'created'
-			: 'updated';
-
-	const transformed = snapshotQueryPlan(
-		await hook(action, snapshotQueryPlan(values), binding, operation),
-	);
-
-	assertWriteData(transformed);
-
-	return cipher ? cipher.seal(transformed) : transformed;
+	return binding.table.cipher?.seal(values) ?? values;
 }
 
-export function hydrateRow<R extends object, K extends keyof R & string>(
+export function openStored<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
 	row: R,
-	ownerAlias?: string,
 ): R {
-	const hook = getBindingPorts(binding).hooks?.hydrateRow;
-
-	const cipher = binding.table.cipher;
-
-	if (cipher) {
-		row = cipher.open(row);
-	}
-
-	if (!hook) {
-		return row;
-	}
-
-	if (ownerAlias === undefined) {
-		return snapshotQueryPlan(hook(snapshotQueryPlan(row), binding));
-	}
-
-	const visible = openRow(row);
-
-	const owner = visible[ownerAlias];
-
-	delete visible[ownerAlias];
-
-	return { ...snapshotQueryPlan(hook(snapshotQueryPlan(visible), binding)), [ownerAlias]: owner };
+	return binding.table.cipher?.open(row) ?? row;
 }
 
 export function assertRelatedTable<

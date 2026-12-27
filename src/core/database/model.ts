@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type { AnyModelDefinition, BoundModel, ModelBinding, ModelState } from './definitions';
+import type { BoundModel, ModelBinding, ModelState } from './definitions';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
 import {
 	applyCasts,
@@ -67,7 +67,6 @@ import {
 	recordBinding,
 	runSelectedModelSession,
 	scopeWorkspace,
-	takeHydrationState,
 } from './ormInternal';
 import {
 	detectNPlusOne,
@@ -101,7 +100,7 @@ import type { ModelWriteValues, QueryJsonValue, QueryOptions } from './types.ts'
 /*
  * Model owns instance state (private fields) and its mutation/snapshot discipline. Facade,
  * declaration, persistence, serialisation, eager-loading and relation-builder logic live in
- * sibling modules (modelFacade, modelDeclaration, modelPersistence, modelSerialization,
+ * sibling modules (modelFacade, modelPersistence, modelSerialization,
  * modelEagerLoaders, modelRelationBuilders) and reach private state only through ModelPort.
  */
 
@@ -328,10 +327,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 		this.#binding = binding;
 		this.#workspace = scopeWorkspace(binding);
-		const owned = takeHydrationState(state);
-
-		this.#attributes = (owned ? state.attributes : snapshotAttributes(state.attributes)) as TEntity;
-		this.#originalAttributes = owned ? state.original : snapshotAttributes(state.original);
+		this.#attributes = snapshotAttributes(state.attributes) as TEntity;
+		this.#originalAttributes = snapshotAttributes(state.original);
 		this.#exists = state.exists;
 		this.#hiddenOverrides = new Set(state.hidden);
 		this.#visibleOverrides = state.visible === undefined ? undefined : [...state.visible];
@@ -657,7 +654,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return columns.length ? columns.some((key) => written.includes(key)) : written.length > 0;
 	}
 
-	/** Fetch a separate instance under the current binding and scopes. */
+	/** Fetch a separate instance under the current binding. */
 	fresh(): Promise<this | null>;
 	async fresh(): Promise<Model<TEntity, PrimaryKey> | null> {
 		getBindingPorts(this.#follow()).assertActive();
@@ -1108,10 +1105,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	morphTo(
-		relatedByType: Record<
-			string,
-			AnyModelDefinition | AnyModelClass | string | (() => AnyModelDefinition | AnyModelClass)
-		>,
+		relatedByType: Record<string, AnyModelClass | (() => AnyModelClass)>,
 		morphName: string,
 		typeKey?: keyof TEntity & string,
 		idKey?: keyof TEntity & string,
@@ -1192,6 +1186,7 @@ export type {
 } from './modelAuthoring';
 export {
 	defineAccountModel,
+	defineModel,
 	encrypted,
 	field,
 	isModelClass,
@@ -1199,7 +1194,6 @@ export {
 	modelFieldKind,
 	modelTable,
 } from './modelAuthoring';
-export { defineModel } from './modelDeclaration.ts';
 export { BoundModelFacade, createBoundModel, modelFacade, modelStatics } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';
 export type { RelatedRef } from './modelRelationTypes';

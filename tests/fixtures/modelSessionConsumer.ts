@@ -14,8 +14,6 @@ import type {
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
-import { createModelWriteHookFixture } from './modelWriteHookConsumer.ts';
-
 type Item = { id: number; scope: string; label: string };
 const url = process.env.DATABASE_URL;
 assert.ok(url, 'The generated fixture must provide its restricted runtime URL.');
@@ -43,7 +41,6 @@ function findScoped(session: DatabaseSession | TransactionSession) {
 		.get();
 }
 
-const hooks = createModelWriteHookFixture();
 const app = createApplication({
 	providers: [],
 	services: [
@@ -53,7 +50,7 @@ const app = createApplication({
 		...createDatabaseBindings({
 			default: 'primary',
 			connections: { primary: connection, secondary: connection },
-			models: [ScopedItem, ...hooks.models],
+			models: [ScopedItem],
 			modelEffects: [modelEffects(ScopedItem, [{ action: 'created', afterCommit: listener }])],
 		}),
 	],
@@ -125,12 +122,6 @@ try {
 			committed,
 		);
 
-		if (process.env.STRATA_QUALIFY_MODEL_WRITE_HOOKS === 'true') {
-			await hooks.verify(primary);
-			console.log(
-				'PASS installed model write hooks: sync/async dispatch, stale fields, failure and retry',
-			);
-		}
 		console.log(
 			'PASS installed model sessions: private state, named connections, rollback and commit events',
 		);

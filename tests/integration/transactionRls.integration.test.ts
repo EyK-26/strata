@@ -9,7 +9,7 @@ import {
 import { AuthManager, CompositeGuard } from '#core/auth/guard';
 import type { ScopedPolicy } from '#core/contracts/persistence';
 import type { DatabaseDefinition } from '#core/database/driverPorts';
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import {
@@ -530,24 +530,13 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 		});
 	});
 	test('registered models preserve concurrent restricted-role RLS and savepoint rollback', async () => {
-		const table = defineTable<{ id: number; tenant_id: number; value: number }, 'id'>({
-			name: 'composition_models',
-			primaryKey: 'id',
-			columns: ['id', 'tenant_id', 'value'],
-		});
-
-		class CompositionModelEntity extends Model<
-			{ id: number; tenant_id: number; value: number },
-			'id'
-		> {}
-
-		const CompositionModelDefinition = defineModel({
-			name: 'CompositionModel',
-			table: table,
-			dependencies: [],
-			attributes: { guarded: [], timestamps: false },
-			construct: (state, binding) => new CompositionModelEntity(state, binding),
-		});
+		class CompositionModelEntity extends defineModel({
+			table: 'composition_models',
+			fields: { id: field.number(), tenant_id: field.number(), value: field.number() },
+		}) {
+			static $guarded = [];
+			static $timestamps = false;
+		}
 
 		await withRls(
 			async (invoke) => {
@@ -556,7 +545,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 						tenantRun(invoke, { ...defaultTestTenant, id }, async (selected, _policy) => {
 							const db = sessionSql(selected);
 
-							const CompositionModel = selected.model(CompositionModelDefinition);
+							const CompositionModel = selected.model(CompositionModelEntity);
 
 							await db.unsafe(
 								'CREATE TEMP TABLE composition_models (id INTEGER PRIMARY KEY, tenant_id INTEGER, value INTEGER) ON COMMIT DROP',
@@ -569,7 +558,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 							await CompositionModel.create({ id: 1, tenant_id: id, value: id });
 							await expect(
 								selected.transaction(async (child) => {
-									const CompositionModel = child.model(CompositionModelDefinition);
+									const CompositionModel = child.model(CompositionModelEntity);
 
 									await CompositionModel.create({ id: 2, tenant_id: id, value: 2 });
 									await CompositionModel.create({ id: 3, tenant_id: id + 1, value: 3 });
@@ -586,28 +575,30 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					),
 				);
 			},
-			{ models: [CompositionModelDefinition] },
+			{ models: [CompositionModelEntity] },
 		);
 	});
 	test('scoped cursor and chunk reads preserve concurrent restricted-role tenancy', async () => {
-		type Row = { id: number; tenant_id: number; active: number };
+		type Row = { id: number; tenant_id: number };
 
 		const table = defineTable<Row, 'id'>({
 			name: 'composition_scopes',
 			primaryKey: 'id',
-			columns: ['id', 'tenant_id', 'active'],
+			columns: ['id', 'tenant_id'],
 		});
 
-		class ScopedEntity extends Model<Row, 'id'> {}
-
-		const ScopedDefinition = defineModel({
-			name: 'Scoped',
-			table: table,
-			dependencies: [],
-			attributes: { guarded: [], timestamps: false },
-			scopes: [(query) => query.where({ active: 1 })],
-			construct: (state, binding) => new ScopedEntity(state, binding),
-		});
+		class ScopedEntity extends defineModel({
+			table: 'composition_scopes',
+			fields: {
+				id: field.number(),
+				tenant_id: field.number(),
+				deleted_at: field.nullable(field.timestamp()),
+			},
+			softDeletes: true,
+		}) {
+			static $guarded = [];
+			static $timestamps = false;
+		}
 
 		await withRls(
 			async (invoke) => {
@@ -616,19 +607,19 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 						tenantRun(invoke, { ...defaultTestTenant, id }, async (selected, _policy) => {
 							const db = sessionSql(selected);
 
-							const Scoped = selected.model(ScopedDefinition);
+							const Scoped = selected.model(ScopedEntity);
 
 							await db.unsafe(
-								'CREATE TEMP TABLE composition_scopes (id INTEGER PRIMARY KEY, tenant_id INTEGER, active INTEGER) ON COMMIT DROP',
+								'CREATE TEMP TABLE composition_scopes (id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TIMESTAMPTZ) ON COMMIT DROP',
 							);
 							await db.unsafe('ALTER TABLE composition_scopes ENABLE ROW LEVEL SECURITY');
 							await db.unsafe('ALTER TABLE composition_scopes FORCE ROW LEVEL SECURITY');
 							await db.unsafe(
 								"CREATE POLICY scoped_tenant ON composition_scopes USING (tenant_id = current_setting('app.tenant_id')::integer)",
 							);
-							await Scoped.create({ id: 1, tenant_id: id, active: 1 });
-							await Scoped.create({ id: 2, tenant_id: id, active: 0 });
-							expect(await Scoped.query().where({ active: 0 }).get()).toEqual([]);
+							await Scoped.create({ id: 1, tenant_id: id });
+							await Scoped.create({ id: 2, tenant_id: id, deleted_at: new Date() });
+							expect(await Scoped.query().where({ id: 2 }).get()).toEqual([]);
 							expect(
 								(await Scoped.query().where({ id: 1 }).orWhere({ id: 2 }).get()).map(
 									(row) => row.id,
@@ -649,53 +640,37 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					),
 				);
 			},
-			{ models: [ScopedDefinition] },
+			{ models: [ScopedEntity] },
 		);
 	});
 	test('related model scopes preserve concurrent restricted-role connections', async () => {
-		type ChildRow = { id: number; tenant_id: number; active: number };
-
-		type ParentRow = { id: number; tenant_id: number; child_id: number };
-
-		const childTable = defineTable<ChildRow, 'id'>({
-			name: 'relation_scope_children',
-			primaryKey: 'id',
-			columns: ['id', 'tenant_id', 'active'],
-		});
-
-		const parentTable = defineTable<ParentRow, 'id'>({
-			name: 'relation_scope_parents',
-			primaryKey: 'id',
-			columns: ['id', 'tenant_id', 'child_id'],
-		});
-
-		class ChildEntity extends Model<ChildRow, 'id'> {}
-
-		const ChildDefinition = defineModel({
-			name: 'Child',
-			table: childTable,
-			dependencies: [],
-			attributes: { guarded: [], timestamps: false },
-			scopes: [(query) => query.where({ active: 1 })],
-			construct: (state, binding) => new ChildEntity(state, binding),
-		});
-
-		class ParentEntity extends Model<ParentRow, 'id'> {
-			children() {
-				return this.hasMany(ChildDefinition, 'tenant_id');
-			}
-			child() {
-				return this.belongsTo(ChildDefinition, 'child_id');
-			}
+		class ChildEntity extends defineModel({
+			table: 'relation_scope_children',
+			fields: {
+				id: field.number(),
+				tenant_id: field.number(),
+				deleted_at: field.nullable(field.timestamp()),
+			},
+			softDeletes: true,
+		}) {
+			static $guarded = [];
+			static $timestamps = false;
 		}
 
-		const ParentDefinition = defineModel({
-			name: 'Parent',
-			table: parentTable,
-			dependencies: [],
-			attributes: { guarded: [], timestamps: false },
-			construct: (state, binding) => new ParentEntity(state, binding),
-		});
+		class ParentEntity extends defineModel({
+			table: 'relation_scope_parents',
+			fields: { id: field.number(), tenant_id: field.number(), child_id: field.number() },
+		}) {
+			static $guarded = [];
+			static $timestamps = false;
+
+			children() {
+				return this.hasMany(ChildEntity, 'tenant_id');
+			}
+			child() {
+				return this.belongsTo(ChildEntity, 'child_id');
+			}
+		}
 
 		await withRls(
 			async (invoke) => {
@@ -704,14 +679,14 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 						tenantRun(invoke, { ...defaultTestTenant, id }, async (selected, _policy) => {
 							const db = sessionSql(selected);
 
-							const Child = selected.model(ChildDefinition);
+							const Child = selected.model(ChildEntity);
 
-							const Parent = selected.model(ParentDefinition);
+							const Parent = selected.model(ParentEntity);
 
 							for (const name of ['relation_scope_children', 'relation_scope_parents']) {
 								await db.unsafe(
 									name === 'relation_scope_children'
-										? 'CREATE TEMP TABLE relation_scope_children (id INTEGER PRIMARY KEY, tenant_id INTEGER, active INTEGER) ON COMMIT DROP'
+										? 'CREATE TEMP TABLE relation_scope_children (id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TIMESTAMPTZ) ON COMMIT DROP'
 										: 'CREATE TEMP TABLE relation_scope_parents (id INTEGER PRIMARY KEY, tenant_id INTEGER, child_id INTEGER) ON COMMIT DROP',
 								);
 								await db.unsafe(`ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY`);
@@ -721,8 +696,8 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 								);
 							}
 
-							await Child.create({ id: 1, tenant_id: id, active: 1 });
-							await Child.create({ id: 2, tenant_id: id, active: 0 });
+							await Child.create({ id: 1, tenant_id: id });
+							await Child.create({ id: 2, tenant_id: id, deleted_at: new Date() });
 							await Parent.create({ id, tenant_id: id, child_id: 2 });
 							const parent = await Parent.findOrFail(id);
 
@@ -756,54 +731,26 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 				);
 			},
 			{
-				models: [ChildDefinition, ParentDefinition],
+				models: [ChildEntity, ParentEntity],
 			},
 		);
 	});
 	test('changed-field writes preserve stale edits, mutable dates and timestamp no-ops under RLS', async () => {
-		type Row = {
-			id: number;
-			tenant_id: number;
-			title: string;
-			qty: number;
-			metadata: { tags: string[] };
-			published_at: Date;
-			created_at: Date;
-			updated_at: Date;
-		};
-
-		const table = defineTable<Row, 'id'>({
-			name: 'dirty_rls_items',
-			primaryKey: 'id',
-			columns: [
-				'id',
-				'tenant_id',
-				'title',
-				'qty',
-				'metadata',
-				'published_at',
-				'created_at',
-				'updated_at',
-			],
-		});
-
-		class ItemEntity extends Model<Row, 'id'> {}
-
-		const ItemDefinition = defineModel({
-			name: 'Item',
-			table: table,
-			dependencies: [],
-			attributes: {
-				guarded: [],
-				casts: {
-					metadata: 'json',
-					published_at: 'datetime',
-					created_at: 'datetime',
-					updated_at: 'datetime',
-				},
+		class ItemEntity extends defineModel({
+			table: 'dirty_rls_items',
+			fields: {
+				id: field.number(),
+				tenant_id: field.number(),
+				title: field.string(),
+				qty: field.number(),
+				metadata: field.json<{ tags: string[] }>(),
+				published_at: field.timestamp(),
+				created_at: field.timestamp(),
+				updated_at: field.timestamp(),
 			},
-			construct: (state, binding) => new ItemEntity(state, binding),
-		});
+		}) {
+			static $guarded = [];
+		}
 
 		await withRls(
 			async (invoke) => {
@@ -812,7 +759,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 						tenantRun(invoke, { ...defaultTestTenant, id: tenantId }, async (selected, _policy) => {
 							const db = sessionSql(selected);
 
-							const Item = selected.model(ItemDefinition);
+							const Item = selected.model(ItemEntity);
 
 							await db.unsafe(
 								'CREATE TEMP TABLE dirty_rls_items(id INTEGER PRIMARY KEY, tenant_id INTEGER, title TEXT, qty INTEGER, metadata JSONB, published_at TIMESTAMPTZ, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ) ON COMMIT DROP',
@@ -859,7 +806,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					),
 				);
 			},
-			{ models: [ItemDefinition] },
+			{ models: [ItemEntity] },
 		);
 	});
 });

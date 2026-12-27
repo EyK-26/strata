@@ -1,16 +1,14 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
 import { verifyPassword } from '#core/auth/password';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	type BoundModel,
-	defineModel,
-	type ModelDefinition,
 	type ModelObserver,
+	modelObserverEffects,
 } from '#core/database/definitions';
-import { Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field, type Model } from '#core/database/model';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -18,36 +16,28 @@ type OrderRow = { id: number; reference: string; status: string };
 
 type LineRow = { id: number; order_id: number; name: string };
 
-class LineEntity extends Model<LineRow, 'id'> {}
+class LineEntity extends defineModel({
+	table: 'lines',
+	fields: { id: field.number(), order_id: field.number(), name: field.string() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+}
 
-class OrderEntity extends Model<OrderRow, 'id'> {
+class OrderEntity extends defineModel({
+	table: 'orders',
+	fields: { id: field.number(), reference: field.string(), status: field.string() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+
 	lines() {
-		return this.hasMany(LineDefinition, 'order_id');
+		return this.hasMany(LineEntity, 'order_id');
 	}
 	recentLines() {
 		return this.lines().orderBy({ id: 'DESC' }).limit(2);
 	}
 }
-
-const orders = defineTable<OrderRow, 'id'>({
-	name: 'orders',
-	primaryKey: 'id',
-	columns: ['id', 'reference', 'status'],
-});
-
-const lines = defineTable<LineRow, 'id'>({
-	name: 'lines',
-	primaryKey: 'id',
-	columns: ['id', 'order_id', 'name'],
-});
-
-const LineDefinition: ModelDefinition<LineRow, 'id', LineEntity> = defineModel({
-	name: 'Line',
-	table: lines,
-	dependencies: [],
-	attributes: { guarded: [], timestamps: false },
-	construct: (state, binding) => new LineEntity(state, binding),
-});
 
 type Fixture = {
 	Order: BoundModel<OrderRow, 'id', OrderEntity>;
@@ -62,7 +52,6 @@ async function fixture(
 		observer?: ModelObserver<OrderEntity>;
 		hashedObserver?: ModelObserver<OrderEntity>;
 		cancelEvent?: 'saving' | 'creating';
-		countCast?: () => void;
 	} = {},
 ) {
 	const Observer = createServiceToken<ModelObserver<OrderEntity>>('order-observer');
@@ -71,40 +60,13 @@ async function fixture(
 
 	const CancelObserver = createServiceToken<ModelObserver<OrderEntity>>('cancelled-order-observer');
 
-	const OrderDefinition = defineModel({
-		name: 'Order',
-		table: orders,
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		observers: [Observer],
-		construct: (state, binding) => new OrderEntity(state, binding),
-	});
+	class Hash extends OrderEntity {
+		static $casts = { status: 'hashed' as const };
+	}
 
-	const HashDefinition = defineModel({
-		name: 'HashedOrder',
-		table: orders,
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false, casts: { status: 'hashed' } },
-		observers: [HashObserver],
-		construct: (state, binding) => new OrderEntity(state, binding),
-	});
-
-	const CancelDefinition = defineModel({
-		name: 'Cancelled',
-		table: orders,
-		dependencies: [],
-		attributes: {
-			guarded: [],
-			timestamps: false,
-			dehydrate: (values) => {
-				options.countCast?.();
-
-				return { ...values };
-			},
-		},
-		observers: [CancelObserver],
-		construct: (state, binding) => new OrderEntity(state, binding),
-	});
+	class Cancel extends OrderEntity {
+		static $casts = { status: 'hashed' as const };
+	}
 
 	await withIsolatedBoundDatabase(
 		'b1_starter',
@@ -112,7 +74,12 @@ async function fixture(
 			definition: {
 				default: 'main',
 
-				models: [OrderDefinition, LineDefinition, HashDefinition, CancelDefinition],
+				models: [OrderEntity, LineEntity, Hash, Cancel],
+				modelEffects: [
+					modelObserverEffects(OrderEntity, Observer),
+					modelObserverEffects(Hash, HashObserver),
+					modelObserverEffects(Cancel, CancelObserver),
+				],
 			},
 			services: [
 				valueService(Observer, options.observer ?? {}),
@@ -133,10 +100,10 @@ async function fixture(
 				params: [],
 			});
 			await check({
-				Order: db.model(OrderDefinition),
-				Line: db.model(LineDefinition),
-				HashedOrder: db.model(HashDefinition),
-				Cancelled: db.model(CancelDefinition),
+				Order: db.model(OrderEntity),
+				Line: db.model(LineEntity),
+				HashedOrder: db.model(Hash),
+				Cancelled: db.model(Cancel),
 			});
 		},
 	);
@@ -272,22 +239,19 @@ test('bound create observers retain resolved initial hashes and their replacemen
 
 for (const event of ['saving', 'creating'] as const) {
 	test(`cancelled ${event} prevents changed-field casts and inserts`, async () => {
-		let casts = 0;
+		const hash = spyOn(Bun.password, 'hash');
 
 		await fixture(
 			async ({ Order, Cancelled }) => {
 				await expect(Cancelled.create({ reference: 'cancelled', status: 'draft' })).rejects.toThrow(
 					'cancelled by an observer',
 				);
-				expect(casts).toBe(1);
+				expect(hash).toHaveBeenCalledTimes(1);
 				expect(await Order.count()).toBe(0);
 			},
 			{
 				cancelEvent: event,
-				countCast: () => {
-					casts++;
-				},
 			},
-		);
+		).finally(() => hash.mockRestore());
 	});
 }

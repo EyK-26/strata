@@ -1,6 +1,6 @@
 /** Registered models compared with their tables. */
 import type { CommandBootstrappedApp } from '#bootstrap/application';
-import { isModelClass, modelColumns, type ModelFieldType, modelTable } from '#core/database/model';
+import { modelColumns, type ModelFieldType, modelTable } from '#core/database/model';
 
 import {
 	type ColumnDescription,
@@ -94,12 +94,6 @@ function modelName(model: RegisteredModel): string {
 
 function modelShape(model: RegisteredModel): ModelShape {
 	const name = modelName(model);
-
-	if (!isModelClass(model)) {
-		const { name: table, primaryKey, columns } = model.table;
-
-		return { name, table, primaryKey, fields: columns.map((column) => ({ name: column })) };
-	}
 
 	const { name: table, primaryKey } = modelTable(model);
 

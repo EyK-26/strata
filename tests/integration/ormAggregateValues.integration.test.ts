@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 
-import { defineModel } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 
 import { projectAverage } from '../../src/core/database/tableAggregates';
@@ -34,39 +33,46 @@ const entryTable = defineTable<EntryRow, 'id'>({
 	columns: ['id', 'parent_id', 'quantity', 'total', 'big_value', 'label', 'recorded_at'],
 });
 
-class Entry extends Model<EntryRow, 'id'> {}
+class Entry extends defineModel({
+	table: 'aggregate_entries',
+	fields: {
+		id: field.number(),
+		parent_id: field.number(),
+		quantity: field.number(),
+		total: field.nullable(field.string()),
+		big_value: field.string(),
+		label: field.string(),
+		recorded_at: field.timestamp(),
+	},
+}) {
+	static $timestamps = false;
+}
 
-class Parent extends Model<ParentRow, 'id'> {
+class Parent extends defineModel({
+	table: 'aggregate_parents',
+	fields: { id: field.number(), label: field.string() },
+}) {
+	static $timestamps = false;
+
 	children() {
-		return this.hasMany(entryDefinition, 'parent_id');
+		return this.hasMany(Entry, 'parent_id');
 	}
 }
 
-const entryDefinition = defineModel({
-	name: 'AggregateEntry',
-	table: entryTable,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new Entry(state, binding),
-});
-
-const parentDefinition = defineModel({
-	name: 'AggregateParent',
-	table: parentTable,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new Parent(state, binding),
-});
-
-const incompatibleCounts = (['bool', 'boolean', 'date', 'datetime'] as const).map((cast) =>
-	defineModel({
+const incompatibleCounts = (['bool', 'boolean', 'date', 'datetime'] as const).map((cast) => {
+	return class extends defineModel({
+		table: 'aggregate_parents',
+		fields: { id: field.number(), label: field.string() },
 		name: `AggregateCountCast.${cast}`,
-		table: parentTable,
-		dependencies: [],
-		attributes: { timestamps: false, casts: { label: cast } },
-		construct: (state, binding) => new Parent(state, binding),
-	}),
-);
+	}) {
+		static $timestamps = false;
+		static $casts = { label: cast };
+
+		children() {
+			return this.hasMany(Entry, 'parent_id');
+		}
+	};
+});
 
 test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric and scalar domains', async () => {
 	await withIsolatedBoundDatabase(
@@ -75,7 +81,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				models: [parentDefinition, entryDefinition, ...incompatibleCounts],
+				models: [Parent, Entry, ...incompatibleCounts],
 			},
 		},
 		async (database) => {
@@ -169,7 +175,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 				);
 			}
 
-			const ParentModel = database.model(parentDefinition);
+			const ParentModel = database.model(Parent);
 
 			const precise = await ParentModel.query()
 				.withSum('children', 'total')

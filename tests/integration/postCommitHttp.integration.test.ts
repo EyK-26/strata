@@ -10,10 +10,9 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { type AfterCommitModelListener, defineModel } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { type AfterCommitModelListener, modelEffects } from '#core/database/definitions';
+import { defineModel, field } from '#core/database/model';
 import { Schema } from '#core/database/schema/index';
-import { defineTable } from '#core/database/table';
 import { appLogger } from '#core/logging/logger';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 
@@ -128,31 +127,28 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 				let deliveries = 0;
 
-				class RecordModel extends Model<Row, 'value'> {}
+				class RecordModel extends defineModel({
+					table: table,
+					fields: { tenant_id: field.number(), value: field.number() },
+					primaryKey: 'value',
+				}) {
+					static $guarded = [];
+					static $timestamps = false;
+				}
 
 				type Row = { tenant_id: number; value: number };
 
 				const listener = createServiceToken<AfterCommitModelListener<Row>>('post-commit-listener');
-
-				const definition = defineModel({
-					name: 'PostCommitRows',
-					table: defineTable<Row, 'value'>({
-						name: table,
-						primaryKey: 'value',
-						columns: ['tenant_id', 'value'],
-					}),
-					dependencies: [],
-					attributes: { guarded: [], timestamps: false },
-					construct: (state, binding) => new RecordModel(state, binding),
-					effects: [{ action: 'created', afterCommit: listener }],
-				});
 
 				await withBoundDatabase(
 					{
 						definition: {
 							default: 'main',
 							connections: { main: { url: runtimeDatabaseUrl, max: 5 } },
-							models: [definition],
+							models: [RecordModel],
+							modelEffects: [
+								modelEffects(RecordModel, [{ action: 'created', afterCommit: listener }]),
+							],
 						},
 						services: [
 							valueService(listener, async () => {
@@ -208,10 +204,10 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 						prometheusRegistry.resetForTests();
 						const effect = async ({ database }: Context) => {
-							await database.model(definition).create({ tenant_id: 1, value: 1 });
+							await database.model(RecordModel).create({ tenant_id: 1, value: 1 });
 
 							if (failure === 'commit') {
-								await database.model(definition).create({ tenant_id: 1, value: 1 });
+								await database.model(RecordModel).create({ tenant_id: 1, value: 1 });
 							}
 
 							return format === 'api'

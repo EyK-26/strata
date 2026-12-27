@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 
 import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
+import { modelObserverEffects } from '#core/database/definitions';
 import type { ModelObserver } from '#core/database/definitions';
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { Schema } from '#core/database/schema/index';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
@@ -46,10 +47,14 @@ const comments = defineTable<Comment, 'id'>({
 	columns: ['id', 'subject_type', 'subject_id'],
 });
 
-function declarations(restrictVisibility: boolean, enableObservers: boolean) {
-	class ArticleOwner extends Model<Owner, 'id'> {
+function declarations(enableObservers: boolean) {
+	class ArticleOwner extends defineModel({
+		table: 'nested_article_owners',
+		fields: { id: field.number(), name: field.string(), hidden_at: field.nullable(field.string()) },
+		softDeletes: { column: 'hidden_at' },
+	}) {
 		children() {
-			return this.hasMany(articleDefinition, 'owner_id');
+			return this.hasMany(Article, 'owner_id');
 		}
 		#kind = 'article';
 		kind() {
@@ -57,39 +62,60 @@ function declarations(restrictVisibility: boolean, enableObservers: boolean) {
 		}
 	}
 
-	class VideoOwner extends Model<Owner, 'id'> {
+	class VideoOwner extends defineModel({
+		table: 'nested_video_owners',
+		fields: { id: field.number(), name: field.string(), hidden_at: field.nullable(field.string()) },
+		softDeletes: { column: 'hidden_at' },
+	}) {
 		#kind = 'video';
 		kind() {
 			return this.#kind;
 		}
 	}
 
-	class Article extends Model<Subject, 'id'> {
+	class Article extends defineModel({
+		table: 'nested_articles',
+		fields: {
+			id: field.number(),
+			owner_id: field.number(),
+			hidden_at: field.nullable(field.string()),
+		},
+		softDeletes: { column: 'hidden_at' },
+	}) {
 		owner() {
-			return this.belongsTo(articleownerDefinition, 'owner_id');
+			return this.belongsTo(ArticleOwner, 'owner_id');
 		}
 	}
 
-	class Video extends Model<Subject, 'id'> {
+	class Video extends defineModel({
+		table: 'nested_videos',
+		fields: { id: field.number(), owner_id: field.number() },
+	}) {
 		owner() {
-			return this.belongsTo(videoownerDefinition, 'owner_id');
+			return this.belongsTo(VideoOwner, 'owner_id');
 		}
 	}
 
-	class VideoWithoutOwner extends Model<Subject, 'id'> {}
+	class VideoWithoutOwner extends defineModel({
+		table: 'nested_videos',
+		fields: { id: field.number(), owner_id: field.number() },
+	}) {}
 
-	class CommentModel extends Model<Comment, 'id'> {
+	class CommentModel extends defineModel({
+		table: 'nested_comments',
+		fields: { id: field.number(), subject_type: field.string(), subject_id: field.number() },
+	}) {
 		subject() {
-			return this.morphTo({ article: articleDefinition, video: videoDefinition }, 'subject');
+			return this.morphTo({ article: Article, video: Video }, 'subject');
 		}
 	}
 
-	class CommentWithMissingRelation extends Model<Comment, 'id'> {
+	class CommentWithMissingRelation extends defineModel({
+		table: 'nested_comments',
+		fields: { id: field.number(), subject_type: field.string(), subject_id: field.number() },
+	}) {
 		subject() {
-			return this.morphTo(
-				{ article: articleDefinition, video: videowithoutownerDefinition },
-				'subject',
-			);
+			return this.morphTo({ article: Article, video: VideoWithoutOwner }, 'subject');
 		}
 	}
 
@@ -102,69 +128,14 @@ function declarations(restrictVisibility: boolean, enableObservers: boolean) {
 
 	const commentObserver = createServiceToken<ModelObserver<CommentModel>>('Comment.observer');
 
-	const articleownerDefinition = defineModel({
-		name: 'ArticleOwner',
-		table: articleOwners,
-		dependencies: [] as const,
-		attributes: {},
-		scopes: restrictVisibility ? [(query) => query.where({ id: 1 })] : [],
-		construct: (state, binding) => new ArticleOwner(state, binding),
-	});
-
-	const videoownerDefinition = defineModel({
-		name: 'VideoOwner',
-		table: videoOwners,
-		dependencies: [] as const,
-		attributes: {},
-		scopes: restrictVisibility ? [(query) => query.where({ id: 2 })] : [],
-		construct: (state, binding) => new VideoOwner(state, binding),
-	});
-
-	const articleDefinition = defineModel({
-		name: 'Article',
-		table: articles,
-		dependencies: [] as const,
-		attributes: {},
-		observers: enableObservers ? [articleObserver] : [],
-		scopes: restrictVisibility ? [(query) => query.where({ id: 1 })] : [],
-		construct: (state, binding) => new Article(state, binding),
-	});
-
-	const videoDefinition = defineModel({
-		name: 'Video',
-		table: videos,
-		dependencies: [] as const,
-		attributes: {},
-		construct: (state, binding) => new Video(state, binding),
-	});
-
-	const videowithoutownerDefinition = defineModel({
-		name: 'VideoWithoutOwner',
-		table: videos,
-		dependencies: [] as const,
-		attributes: {},
-		construct: (state, binding) => new VideoWithoutOwner(state, binding),
-	});
-
-	const commentmodelDefinition = defineModel({
-		name: 'CommentModel',
-		table: comments,
-		dependencies: [] as const,
-		attributes: {},
-		observers: enableObservers ? [commentObserver] : [],
-		construct: (state, binding) => new CommentModel(state, binding),
-	});
-
-	const commentwithmissingrelationDefinition = defineModel({
-		name: 'CommentWithMissingRelation',
-		table: comments,
-		dependencies: [] as const,
-		attributes: {},
-		construct: (state, binding) => new CommentWithMissingRelation(state, binding),
-	});
-
 	return {
 		observers,
+		modelEffects: enableObservers
+			? [
+					modelObserverEffects(Article, articleObserver),
+					modelObserverEffects(CommentModel, commentObserver),
+				]
+			: [],
 		services: [
 			service(articleObserver, {
 				lifetime: 'application',
@@ -187,28 +158,28 @@ function declarations(restrictVisibility: boolean, enableObservers: boolean) {
 		],
 
 		models: [
-			articleownerDefinition,
-			videoownerDefinition,
-			articleDefinition,
-			videoDefinition,
-			videowithoutownerDefinition,
-			commentmodelDefinition,
-			commentwithmissingrelationDefinition,
+			ArticleOwner,
+			VideoOwner,
+			Article,
+			Video,
+			VideoWithoutOwner,
+			CommentModel,
+			CommentWithMissingRelation,
 		],
 		ArticleOwner,
-		articleownerDefinition,
+		articleownerDefinition: ArticleOwner,
 		VideoOwner,
-		videoownerDefinition,
+		videoownerDefinition: VideoOwner,
 		Article,
-		articleDefinition,
+		articleDefinition: Article,
 		Video,
-		videoDefinition,
+		videoDefinition: Video,
 		VideoWithoutOwner,
-		videowithoutownerDefinition,
+		videowithoutownerDefinition: VideoWithoutOwner,
 		CommentModel,
-		commentmodelDefinition,
+		commentmodelDefinition: CommentModel,
 		CommentWithMissingRelation,
-		commentwithmissingrelationDefinition,
+		commentwithmissingrelationDefinition: CommentWithMissingRelation,
 	};
 }
 
@@ -239,7 +210,7 @@ async function fixture<T>(
 	restrictVisibility = false,
 	enableObservers = false,
 ) {
-	const graph = declarations(restrictVisibility, enableObservers);
+	const graph = declarations(enableObservers);
 
 	const queries: string[] = [];
 
@@ -250,6 +221,7 @@ async function fixture<T>(
 				default: 'test',
 
 				models: graph.models,
+				modelEffects: graph.modelEffects,
 			},
 			services: graph.services,
 			observe: (statement) => queries.push(statement.text),
@@ -265,6 +237,7 @@ async function fixture<T>(
 						schema.create(name, (table) => {
 							table.id();
 							table.string('name');
+							table.string('hidden_at').nullable();
 						});
 					}
 
@@ -272,6 +245,7 @@ async function fixture<T>(
 						schema.create(name, (table) => {
 							table.id();
 							table.integer('owner_id');
+							table.string('hidden_at').nullable();
 						});
 					}
 
@@ -298,6 +272,21 @@ async function fixture<T>(
 					id: id * 2,
 					subject_type: 'video',
 					subject_id: id,
+				});
+			}
+
+			if (restrictVisibility) {
+				await database.execute({
+					text: `UPDATE ${articleOwners.name} SET hidden_at = 'x' WHERE id = 2`,
+					params: [],
+				});
+				await database.execute({
+					text: `UPDATE ${videoOwners.name} SET hidden_at = 'x' WHERE id = 1`,
+					params: [],
+				});
+				await database.execute({
+					text: `UPDATE ${articles.name} SET hidden_at = 'x' WHERE id = 2`,
+					params: [],
 				});
 			}
 
@@ -401,7 +390,9 @@ test('nested morph targets and their distinct owner scopes cannot expose hidden 
 			'article',
 		);
 		expect(subjects[1]).toBeInstanceOf(f.VideoClass);
-		expect(subjects[1]?.loaded('owner')).toBeUndefined();
+		expect(
+			rows[1]?.loaded<InstanceType<typeof f.VideoClass>>('subject')?.loaded('owner'),
+		).toBeUndefined();
 		expect(subjects[3]?.loaded<InstanceType<typeof f.VideoOwnerClass>>('owner')?.kind()).toBe(
 			'video',
 		);
@@ -419,7 +410,8 @@ test('a flat eager morph-to load returns the concrete model', async () => {
 			expect(value).toBeInstanceOf(
 				row.get('subject_type') === 'article' ? f.ArticleClass : f.VideoClass,
 			);
-			expect(value?.toObject()).toEqual({
+			expect<unknown>(value?.toObject()).toEqual({
+				...(row.get('subject_type') === 'article' && { hidden_at: null }),
 				id: row.get('subject_id'),
 				owner_id: row.get('subject_id'),
 			});
@@ -479,7 +471,7 @@ test('an already eager morph target can load a nested owner without being read a
 		const subject = row.loaded<InstanceType<typeof f.ArticleClass>>('subject');
 
 		expect(subject).toBeInstanceOf(f.ArticleClass);
-		expect(subject?.toObject()).toEqual({ id: 1, owner_id: 1 });
+		expect(subject?.toObject()).toEqual({ id: 1, owner_id: 1, hidden_at: null });
 		const owner = subject?.loaded<InstanceType<typeof f.ArticleOwnerClass>>('owner');
 
 		expect(owner?.kind()).toBe('article');
@@ -548,7 +540,7 @@ test('retrieved observers can invalidate a present morph target before nested tr
 test('retrieved observers can materialize an initially absent morph target', async () => {
 	await fixture(
 		async (f) => {
-			await f.database.table(f.Article.definition.table).deleteById(2);
+			await f.database.table(f.Article.definition.table).forceDeleteById(2);
 			f.observers.CommentModel = {
 				async retrieved(model) {
 					if (Number(model.id) === 3) {

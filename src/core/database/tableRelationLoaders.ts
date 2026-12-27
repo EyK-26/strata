@@ -27,9 +27,9 @@ import {
 } from './relationships.ts';
 import {
 	assertRelatedTable,
-	hydrateRow,
 	keyWhere,
 	openRow,
+	openStored,
 	RELATION_WINDOW,
 	type RelationWindowOptions,
 } from './tablePorts.ts';
@@ -174,7 +174,7 @@ export async function loadHasManyThrough<
 		(
 			await attachNested(
 				options,
-				children.map((row) => hydrateRow(binding, row, ownerAlias)),
+				children.map((row) => openStored(binding, row)),
 			)
 		).map(openRow),
 		relation,

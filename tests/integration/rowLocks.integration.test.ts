@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 
 import { SQL } from 'bun';
 
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { defined } from '../helpers/defined';
@@ -17,26 +16,16 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
 const name = `lock_probe_${crypto.randomUUID().replaceAll('-', '')}`;
 
-const table = defineTable<{ id: number; tenant_id: number; stock: number }, 'id'>({
-	name,
-	primaryKey: 'id',
-	columns: ['id', 'tenant_id', 'stock'],
-});
-
-class StockModel extends Model<{ id: number; tenant_id: number; stock: number }, 'id'> {}
-
-const tableDefinition = table;
-
-const stockDefinition = defineModel({
-	name: 'Stock',
-	table: tableDefinition,
-	dependencies: [] as const,
-	attributes: { timestamps: false, fillable: ['stock'] },
-	construct: (state, binding) => new StockModel(state, binding),
-});
+class StockModel extends defineModel({
+	table: name,
+	fields: { id: field.number(), tenant_id: field.number(), stock: field.number() },
+}) {
+	static $fillable = ['stock'];
+	static $timestamps = false;
+}
 
 function boundStock(transaction: TransactionSession) {
-	return transaction.model(stockDefinition);
+	return transaction.model(StockModel);
 }
 
 function gate() {
@@ -60,7 +49,7 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 			default: 'test',
 			connections: { test: { url: defined(url), max: 5 } },
 
-			models: [stockDefinition],
+			models: [StockModel],
 		});
 		const [role] = await native.run((database) =>
 			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({

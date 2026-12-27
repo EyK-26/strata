@@ -125,7 +125,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 
 			const extra = relatedConditions(dialect, related, this.extraWhere, {}, params, [parentTable]);
 
-			return `(${qualifyColumn(dialect, parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, table.primaryKey)} = ${qualifyColumn(dialect, parentTable, this.relation.morphIdKey)}${extra.sql}))`;
+			return `(${qualifyColumn(dialect, parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(dialect, extra.target.name, table.primaryKey)} = ${qualifyColumn(dialect, parentTable, this.relation.morphIdKey)}${extra.sql}))`;
 		});
 
 		return {

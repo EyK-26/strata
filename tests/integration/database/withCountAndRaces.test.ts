@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { BoundModel } from '#core/database/definitions';
 import { PersistenceError } from '#core/database/errors';
-import { defineModel, Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field } from '#core/database/model';
 import { ConflictError } from '#core/errors/http';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
@@ -14,18 +13,6 @@ import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 type Squad = { id: number; label: string };
 
 type Member = { id: number; name: string; squad_id: number };
-
-const squadTable = defineTable<Squad, 'id'>({
-	name: 'squads',
-	primaryKey: 'id',
-	columns: ['id', 'label'],
-});
-
-const memberTable = defineTable<Member, 'id'>({
-	name: 'members',
-	primaryKey: 'id',
-	columns: ['id', 'name', 'squad_id'],
-});
 
 class FakeConnection implements DatabaseConnection {
 	readonly calls: Array<{ query: string; params: readonly unknown[] }> = [];
@@ -50,33 +37,25 @@ class FakeConnection implements DatabaseConnection {
 	}
 }
 
-class MemberModelClass extends Model<Member, 'id'> {}
-
-class SquadModelClass extends Model<Squad, 'id'> {
-	members() {
-		return this.hasMany(memberDefinition);
-	}
+class MemberModelClass extends defineModel({
+	table: 'members',
+	fields: { id: field.number(), name: field.string(), squad_id: field.number() },
+}) {
+	static $fillable = ['name', 'squad_id'];
+	static $timestamps = false;
 }
 
-const members = memberTable;
+class SquadModelClass extends defineModel({
+	table: 'squads',
+	fields: { id: field.number(), label: field.string() },
+}) {
+	static $fillable = ['label'];
+	static $timestamps = false;
 
-const squads = squadTable;
-
-const memberDefinition = defineModel({
-	name: 'MemberModel',
-	table: members,
-	dependencies: [] as const,
-	attributes: { timestamps: false, fillable: ['name', 'squad_id'] },
-	construct: (state, binding) => new MemberModelClass(state, binding),
-});
-
-const squadDefinition = defineModel({
-	name: 'SquadModel',
-	table: squads,
-	dependencies: [] as const,
-	attributes: { timestamps: false, fillable: ['label'] },
-	construct: (state, binding) => new SquadModelClass(state, binding),
-});
+	members() {
+		return this.hasMany(MemberModelClass);
+	}
+}
 
 async function withGraph<T>(
 	connection: FakeConnection,
@@ -92,14 +71,14 @@ async function withGraph<T>(
 				default: 'test',
 				connections: { test: UNOPENED_POSTGRES },
 
-				models: [memberDefinition, squadDefinition],
+				models: [MemberModelClass, SquadModelClass],
 			},
 			connection,
 		},
 		(database) =>
 			work({
-				SquadModel: database.model(squadDefinition),
-				MemberModel: database.model(memberDefinition),
+				SquadModel: database.model(SquadModelClass),
+				MemberModel: database.model(MemberModelClass),
 				SquadClass: SquadModelClass,
 			}),
 	);

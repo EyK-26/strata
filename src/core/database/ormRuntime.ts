@@ -18,11 +18,5 @@ export {
 	modelStatics,
 	runObservers,
 } from './model';
-export {
-	createClassModelDefinition,
-	defineAuthoredModel,
-	field,
-	isModelClass,
-	modelTable,
-} from './modelAuthoring';
+export { createModelDefinition, field, isModelClass, modelTable } from './modelAuthoring';
 export { TableQuery, snapshotTableQuery, getTableBinding } from './tableQuery';

@@ -1,4 +1,4 @@
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import type { KeysetCursor } from '#core/pagination/index';
@@ -12,23 +12,21 @@ const table = defineTable<
 	columns: ['id', 'created_at', 'title', 'nullable', 'metadata'],
 });
 
-class Post extends Model<
-	{ id: number; created_at: Date; title: string; nullable: string | null; metadata: object },
-	'id'
-> {}
+class Post extends defineModel({
+	table: 'posts',
+	fields: {
+		id: field.number(),
+		created_at: field.timestamp(),
+		title: field.string(),
+		nullable: field.nullable(field.string()),
+		metadata: field.json<object>(),
+	},
+}) {}
 
 const tableDefinition = table;
 
-const modelDefinition = defineModel({
-	name: 'Post',
-	table: tableDefinition,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new Post(state, binding),
-});
-
 async function contracts(database: DatabaseSession) {
-	const bound = database.model(modelDefinition);
+	const bound = database.model(Post);
 
 	const orderBy = [
 		{ column: 'created_at', direction: 'desc' },

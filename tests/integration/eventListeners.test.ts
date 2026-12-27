@@ -216,12 +216,10 @@ test('an event listener receives the services registered for listeners', async (
 	}
 });
 
-test('model listeners attach to class and explicit definition writes after commit', async () => {
+test('model listeners attach to model writes after commit', async () => {
 	const { defineModelListener } = await import('../../src/bootstrap/listeners');
 
-	const { defineModel, field, Model } = await import('#core/database/model');
-
-	const { defineTable } = await import('#core/database/table');
+	const { defineModel, field } = await import('#core/database/model');
 
 	const { withBoundDatabase } = await import('../helpers/boundTableHarness');
 
@@ -241,19 +239,13 @@ test('model listeners attach to class and explicit definition writes after commi
 		static $timestamps = false;
 	}
 
-	class ExplicitContact extends Model<{ id: number; name: string }, 'id'> {}
-
-	const explicit = defineModel({
-		name: 'DefinedContact',
-		table: defineTable<{ id: number; name: string }, 'id'>({
-			name: 'contacts',
-			primaryKey: 'id',
-			columns: ['id', 'name'],
-		}),
-		dependencies: [] as const,
-		attributes: { fillable: ['name'], timestamps: false },
-		construct: (state, binding) => new ExplicitContact(state, binding),
-	});
+	class ExplicitContact extends defineModel({
+		table: 'contacts',
+		fields: { id: field.number(), name: field.string() },
+	}) {
+		static $fillable = ['name'];
+		static $timestamps = false;
+	}
 
 	const classRows: string[] = [];
 
@@ -267,7 +259,7 @@ test('model listeners attach to class and explicit definition writes after commi
 		defineModelListener(Contact, 'created', (row) => {
 			classRows.push(row.name);
 		}),
-		defineModelListener(explicit, 'created', (row, context, services) => {
+		defineModelListener(ExplicitContact, 'created', (row, context, services) => {
 			expect(services.resolve(executionId)).toBe(context.execution.executionId);
 			observerSignals.push(context.execution.signal);
 			definitionRows.push(row.name);
@@ -278,7 +270,7 @@ test('model listeners attach to class and explicit definition writes after commi
 			void row.name;
 			deletedKeys.push({ ...row });
 		}),
-		defineModelListener(explicit, 'force-deleted', (row) => {
+		defineModelListener(ExplicitContact, 'force-deleted', (row) => {
 			// @ts-expect-error the deleted record is gone; only its key is published
 			void row.name;
 			deletedKeys.push({ ...row });
@@ -291,7 +283,7 @@ test('model listeners attach to class and explicit definition writes after commi
 				definition: {
 					default: 'main',
 					connections: { main: isolatedConnection(isolated) },
-					models: [Contact, explicit],
+					models: [Contact, ExplicitContact],
 
 					modelEffects: listeners.flatMap((listener) => listener.modelEffects),
 				},
@@ -310,7 +302,7 @@ test('model listeners attach to class and explicit definition writes after commi
 					params: [],
 				});
 				await database.model(Contact).create({ name: 'class' });
-				await database.model(explicit).create({ name: 'definition' });
+				await database.model(ExplicitContact).create({ name: 'definition' });
 				expect(classRows).toEqual(['class']);
 				expect(definitionRows).toEqual(['definition']);
 				const request = new AbortController();
@@ -318,7 +310,7 @@ test('model listeners attach to class and explicit definition writes after commi
 				await invoke(
 					(selected) =>
 						selected.transaction(async (tx) => {
-							await tx.model(explicit).create({ name: 'committed' });
+							await tx.model(ExplicitContact).create({ name: 'committed' });
 							expect(definitionRows).toEqual(['definition']);
 						}),
 					{ kind: 'command', signal: request.signal },
@@ -330,7 +322,7 @@ test('model listeners attach to class and explicit definition writes after commi
 				const created = await database.model(Contact).findOrFail(1);
 
 				await created.forceDelete();
-				await (await database.model(explicit).findOrFail(2)).forceDelete();
+				await (await database.model(ExplicitContact).findOrFail(2)).forceDelete();
 				expect(deletedKeys).toEqual([{ id: 1 }, { id: 2 }]);
 			},
 		);

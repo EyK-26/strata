@@ -16,7 +16,7 @@ Start with [getting started](getting-started.md).
 
 ## Data
 
-- [Models](models.md): fields, casts, scopes and factories.
+- [Models](models.md): fields, casts and factories.
 - [Relations](relations.md): relationships and eager loading.
 - [Queries](queries.md): filters, pagination and transactions.
 - [Migrations](migrations.md): schema changes and seeders.

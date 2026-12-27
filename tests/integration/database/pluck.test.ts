@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, Model } from '#core/database/model';
+import { modelObserverEffects } from '#core/database/definitions';
+import { defineModel, field } from '#core/database/model';
 import { quoteIdentifier } from '#core/database/query';
 import { hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
@@ -22,29 +23,6 @@ type Member = { id: number; name: string; squad_id: number | null };
 
 type SoftSquad = { id: number; label: string; deleted_at: Date | null };
 
-type Article = {
-	id: number;
-	title: string;
-	meta: Record<string, unknown> | null;
-	published: boolean;
-	views: number | null;
-	created_at: Date;
-	secret: string;
-};
-
-type Tag = { id: number; name: string };
-
-type Application = { id: number; title: string; position_id: number };
-
-type Department = { id: number; name: string };
-
-type Image = {
-	id: number;
-	imageable_type: string;
-	imageable_id: number | null;
-	url: string;
-};
-
 const squadTable = defineTable<Squad, 'id'>({
 	name: 'squad',
 	primaryKey: 'id',
@@ -62,36 +40,6 @@ const softSquadTable = defineTable<SoftSquad, 'id'>({
 	primaryKey: 'id',
 	columns: ['id', 'label', 'deleted_at'],
 	softDeletes: true,
-});
-
-const articleTable = defineTable<Article, 'id'>({
-	name: 'articles',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'meta', 'published', 'views', 'created_at', 'secret'],
-});
-
-const tagTable = defineTable<Tag, 'id'>({
-	name: 'tags',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
-
-const applicationTable = defineTable<Application, 'id'>({
-	name: 'applications',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'position_id'],
-});
-
-const departmentTable = defineTable<Department, 'id'>({
-	name: 'departments',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
-
-const imageTable = defineTable<Image, 'id'>({
-	name: 'images',
-	primaryKey: 'id',
-	columns: ['id', 'imageable_type', 'imageable_id', 'url'],
 });
 
 class FakeConnection implements DatabaseConnection {
@@ -338,37 +286,40 @@ describe('TableQuery pluck and value', () => {
 });
 
 describe('ModelQuery pluck, value, and count', () => {
-	test('casts values, skips retrieved observers, and honors global scopes', async () => {
+	test('casts values, skips retrieved observers, and keeps the soft-delete filter', async () => {
 		const connection = new FakeConnection();
 
 		const retrieved: number[] = [];
 
-		class ArticleClass extends Model<Article, 'id'> {}
+		class ArticleClass extends defineModel({
+			table: 'articles',
+			fields: {
+				id: field.number(),
+				title: field.string(),
+				meta: field.nullable(field.json<Record<string, unknown>>()),
+				published: field.boolean(),
+				views: field.nullable(field.number()),
+				created_at: field.timestamp(),
+				secret: field.string(),
+				deleted_at: field.nullable(field.string()),
+			},
+			softDeletes: true,
+			name: 'ArticleModel',
+		}) {
+			static $fillable = ['title', 'meta', 'published', 'views', 'secret'];
+			static $timestamps = false;
+			static $casts = {
+				meta: 'json-text' as const,
+				published: 'bool' as const,
+				views: 'integer' as const,
+				secret: 'hashed' as const,
+			};
+		}
 
 		const observerToken =
 			createServiceToken<import('#core/database/definitions').ModelObserver<ArticleClass>>(
 				'article.observer',
 			);
-
-		const articleDefinition = defineModel({
-			name: 'ArticleModel',
-			table: articleTable,
-			dependencies: [] as const,
-			attributes: {
-				timestamps: false,
-				fillable: ['title', 'meta', 'published', 'views', 'secret'],
-				casts: {
-					meta: 'json-text',
-					published: 'bool',
-					views: 'integer',
-					created_at: 'datetime',
-					secret: 'hashed',
-				},
-			},
-			scopes: [(query) => query.where({ published: true })],
-			observers: [observerToken],
-			construct: (state, binding) => new ArticleClass(state, binding),
-		});
 
 		await withBoundDatabase(
 			{
@@ -376,7 +327,8 @@ describe('ModelQuery pluck, value, and count', () => {
 					default: 'test',
 					connections: { test: UNOPENED_POSTGRES },
 
-					models: [articleDefinition],
+					models: [ArticleClass],
+					modelEffects: [modelObserverEffects(ArticleClass, observerToken)],
 				},
 				connection,
 				services: [
@@ -392,7 +344,7 @@ describe('ModelQuery pluck, value, and count', () => {
 				],
 			},
 			async (database) => {
-				const ArticleModel = database.model(articleDefinition);
+				const ArticleModel = database.model(ArticleClass);
 
 				connection.queue([
 					{
@@ -407,7 +359,7 @@ describe('ModelQuery pluck, value, and count', () => {
 				]);
 				expect(await ArticleModel.query().pluck('title')).toEqual(['Live']);
 				expect(retrieved).toEqual([]);
-				expect(connection.calls[0]?.query).toContain('"published"');
+				expect(connection.calls[0]?.query).toContain('"deleted_at" IS NULL');
 
 				connection.queue([
 					{
@@ -441,7 +393,7 @@ describe('ModelQuery pluck, value, and count', () => {
 				connection.queue([{ count: 3 }]);
 				expect(await ArticleModel.count()).toBe(3);
 				expect(connection.calls.at(-1)?.query).toContain('COUNT(*)');
-				expect(connection.calls.at(-1)?.query).toContain('"published"');
+				expect(connection.calls.at(-1)?.query).toContain('"deleted_at" IS NULL');
 
 				connection.queue([
 					{
@@ -462,114 +414,104 @@ describe('ModelQuery pluck, value, and count', () => {
 });
 
 describe('relation query pluck and value', () => {
-	class TagClass extends Model<Tag, 'id'> {}
+	class TagClass extends defineModel({
+		table: 'tags',
+		fields: { id: field.number(), name: field.string() },
+		name: 'TagModel',
+	}) {
+		static $fillable = ['name'];
+		static $timestamps = false;
+	}
 
-	class MemberClass extends Model<Member, 'id'> {
+	class MemberClass extends defineModel({
+		table: 'member',
+		fields: { id: field.number(), name: field.string(), squad_id: field.nullable(field.number()) },
+		name: 'MemberModel',
+	}) {
+		static $fillable = ['name', 'squad_id'];
+		static $timestamps = false;
+
 		squad() {
-			return this.belongsTo(squadDefinition);
+			return this.belongsTo(SquadClass);
 		}
 		tags() {
-			return this.belongsToMany(tagDefinition, 'user_tag', 'user_id', 'tag_id');
+			return this.belongsToMany(TagClass, 'user_tag', 'user_id', 'tag_id');
 		}
 	}
 
-	class SquadClass extends Model<Squad, 'id'> {
+	class SquadClass extends defineModel({
+		table: 'squad',
+		fields: { id: field.number(), label: field.nullable(field.string()), active: field.boolean() },
+	}) {
+		static $fillable = ['label', 'active'];
+		static $timestamps = false;
+
 		members() {
-			return this.hasMany(memberDefinition);
+			return this.hasMany(MemberClass);
 		}
 		captain() {
-			return this.hasOne(memberDefinition);
+			return this.hasOne(MemberClass);
 		}
 	}
 
-	class ApplicationClass extends Model<Application, 'id'> {}
+	class ApplicationClass extends defineModel({
+		table: 'applications',
+		fields: { id: field.number(), title: field.string(), position_id: field.number() },
+		name: 'ApplicationModel',
+	}) {
+		static $fillable = ['title', 'position_id'];
+		static $timestamps = false;
+	}
 
-	class DepartmentClass extends Model<Department, 'id'> {
+	class DepartmentClass extends defineModel({
+		table: 'departments',
+		fields: { id: field.number(), name: field.string() },
+		name: 'DepartmentModel',
+	}) {
+		static $fillable = ['name'];
+		static $timestamps = false;
+
 		applications() {
-			return this.hasManyThrough(applicationDefinition, squadDefinition);
+			return this.hasManyThrough(ApplicationClass, SquadClass);
 		}
 	}
 
-	class ImageClass extends Model<Image, 'id'> {
+	class ImageClass extends defineModel({
+		table: 'images',
+		fields: {
+			id: field.number(),
+			imageable_type: field.string(),
+			imageable_id: field.nullable(field.number()),
+			url: field.string(),
+		},
+		name: 'ImageModel',
+	}) {
+		static $fillable = ['imageable_type', 'imageable_id', 'url'];
+		static $timestamps = false;
+
 		imageable() {
-			return this.morphTo({ squads: squadDefinition }, 'imageable');
+			return this.morphTo({ squads: SquadClass }, 'imageable');
 		}
 	}
 
 	class PicturedClass extends SquadClass {
 		images() {
-			return this.morphMany(imageDefinition, 'imageable');
+			return this.morphMany(ImageClass, 'imageable', undefined, undefined, 'squads');
 		}
 		avatar() {
-			return this.morphOne(imageDefinition, 'imageable');
+			return this.morphOne(ImageClass, 'imageable', undefined, undefined, 'squads');
 		}
 	}
 
-	const tagDefinition = defineModel({
-		name: 'TagModel',
-		table: tagTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['name'] },
-		construct: (state, binding) => new TagClass(state, binding),
-	});
-
-	const memberDefinition = defineModel({
-		name: 'MemberModel',
-		table: memberTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['name', 'squad_id'] },
-		construct: (state, binding) => new MemberClass(state, binding),
-	});
-
-	const squadDefinition = defineModel({
-		name: 'SquadModel',
-		table: squadTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['label', 'active'] },
-		construct: (state, binding) => new SquadClass(state, binding),
-	});
-
-	const applicationDefinition = defineModel({
-		name: 'ApplicationModel',
-		table: applicationTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['title', 'position_id'] },
-		construct: (state, binding) => new ApplicationClass(state, binding),
-	});
-
-	const departmentDefinition = defineModel({
-		name: 'DepartmentModel',
-		table: departmentTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['name'] },
-		construct: (state, binding) => new DepartmentClass(state, binding),
-	});
-
-	const imageDefinition = defineModel({
-		name: 'ImageModel',
-		table: imageTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['imageable_type', 'imageable_id', 'url'] },
-		construct: (state, binding) => new ImageClass(state, binding),
-	});
-
-	const picturedDefinition = defineModel({
-		name: 'squads',
-		table: squadTable,
-		dependencies: [] as const,
-		attributes: { timestamps: false, fillable: ['label', 'active'] },
-		construct: (state, binding) => new PicturedClass(state, binding),
-	});
-
 	function bindGraph(database: DatabaseSession) {
 		return {
-			TagModel: database.model(tagDefinition),
-			MemberModel: database.model(memberDefinition),
-			SquadModel: database.model(squadDefinition),
-			ApplicationModel: database.model(applicationDefinition),
-			DepartmentModel: database.model(departmentDefinition),
-			ImageModel: database.model(imageDefinition),
-			PicturedSquad: database.model(picturedDefinition),
+			TagModel: database.model(TagClass),
+			MemberModel: database.model(MemberClass),
+			SquadModel: database.model(SquadClass),
+			ApplicationModel: database.model(ApplicationClass),
+			DepartmentModel: database.model(DepartmentClass),
+			ImageModel: database.model(ImageClass),
+			PicturedSquad: database.model(PicturedClass),
 		};
 	}
 
@@ -584,13 +526,13 @@ describe('relation query pluck and value', () => {
 					connections: { test: UNOPENED_POSTGRES },
 
 					models: [
-						tagDefinition,
-						memberDefinition,
-						squadDefinition,
-						applicationDefinition,
-						departmentDefinition,
-						imageDefinition,
-						picturedDefinition,
+						TagClass,
+						MemberClass,
+						SquadClass,
+						ApplicationClass,
+						DepartmentClass,
+						ImageClass,
+						PicturedClass,
 					],
 				},
 				connection,

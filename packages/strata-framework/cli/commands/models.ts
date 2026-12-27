@@ -3,7 +3,7 @@ import { realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 
 import type { CommandBootstrappedApp } from '#bootstrap/application';
-import { isModelClass, Model, modelTable } from '#core/database/model';
+import { Model, modelTable } from '#core/database/model';
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '#core/runtime/appEnv';
 
 import { withCommandCleanup } from '../commandCleanup.ts';
@@ -352,16 +352,11 @@ async function showModel(app: CommandBootstrappedApp, name: string, json: boolea
 async function inspectModel(app: CommandBootstrappedApp, model: RegisteredModel) {
 	const shape = modelShape(model);
 
-	const table = isModelClass(model) ? modelTable(model) : model.table;
+	const table = modelTable(model);
 
-	const declared = (key: string): unknown =>
-		isModelClass(model) ? Reflect.get(model, `$${key}`) : Reflect.get(model.attributes, key);
+	const declared = (key: string): unknown => Reflect.get(model, `$${key}`);
 
 	const relations = await app.invoke({ kind: 'command' }, ({ database }) => {
-		if (!isModelClass(model)) {
-			return [];
-		}
-
 		const record = database.model(model).newRecord({});
 
 		return relationMethods(model).map((method) =>

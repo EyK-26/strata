@@ -2,6 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import type { QueryOptions } from '#core/database/types';
@@ -9,7 +10,7 @@ import { createApplication } from '#core/runtime/application';
 
 import { snapshotQueryPlan } from '../../src/core/database/queryPlanSnapshot';
 import type { TableQuery } from '../../src/core/database/tableQuery';
-import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import { bounded } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -138,26 +139,20 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-import { defineModel } from '#core/database/definitions';
-import { Model } from '#core/database/model';
-
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('malformed table and model query snapshots are owned rejections without executing accessors', async () => {
-	class Note extends Model<Row, 'id'> {}
+	class Note extends defineModel({
+		table: 'invalid_snapshot_notes',
+		fields: { id: field.number(), title: field.string() },
+	}) {
+		static $timestamps = false;
+	}
 
 	const notes = defineTable<Row, 'id'>({
 		name: 'invalid_snapshot_notes',
 		primaryKey: 'id',
 		columns: ['id', 'title'],
-	});
-
-	const note = defineModel({
-		name: 'InvalidSnapshotNote',
-		table: notes,
-		dependencies: [],
-		attributes: { timestamps: false },
-		construct: (state, binding) => new Note(state, binding),
 	});
 
 	let sql = 0;
@@ -170,7 +165,7 @@ test('malformed table and model query snapshots are owned rejections without exe
 		createNativePersistenceApplication(
 			{
 				default: 'main',
-				models: [note],
+				models: [Note],
 				connections: { main: isolatedConnection(database) },
 			},
 			() => {
@@ -202,7 +197,7 @@ test('malformed table and model query snapshots are owned rejections without exe
 							kind === 'table query'
 								? db.table(notes).withOptions({ where: malformed }).get()
 								: db
-										.model(note)
+										.model(Note)
 										.query()
 										.find(malformed as never);
 					});
@@ -235,41 +230,26 @@ test('malformed table and model query snapshots are owned rejections without exe
 	}
 });
 
-test('unbranded definition-looking write data is detached ordinary data before asynchronous hooks', async () => {
-	type Values = Row & { kind?: string; metadata?: { label: string } };
-
-	let gate = { entered: deferred(), release: deferred() };
-
-	let captured: Partial<Values> | undefined;
-
-	const notes = defineModel({
-		name: 'OrdinarySnapshotNotes',
-		table: defineTable<Values, 'id'>({
-			name: 'ordinary_snapshot_notes',
-			primaryKey: 'id',
-			// Write input must use declared columns; the hook writes only the title.
-			columns: ['id', 'title', 'kind', 'metadata'],
-		}),
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new Model(state, binding),
-		hooks: {
-			async transformWrite(_action, values) {
-				captured = values;
-				gate.entered.resolve();
-				await gate.release.promise;
-
-				return { title: values.metadata?.label };
-			},
+test('unbranded definition-looking write data is copied when the write is called', async () => {
+	class Notes extends defineModel({
+		table: 'ordinary_snapshot_notes',
+		fields: {
+			id: field.number(),
+			title: field.string(),
+			kind: field.string(),
+			metadata: field.json<{ label: string }>(),
 		},
-	});
+	}) {
+		static $guarded = [];
+		static $timestamps = false;
+	}
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
 	const app = await withIsolatedPostgresSetup([database], () =>
 		createNativePersistenceApplication({
 			default: 'main',
-			models: [notes],
+			models: [Notes],
 			connections: { main: isolatedConnection(database) },
 		}),
 	);
@@ -281,36 +261,31 @@ test('unbranded definition-looking write data is detached ordinary data before a
 				params: [],
 			});
 			for (const kind of ['model', 'table']) {
-				gate = { entered: deferred(), release: deferred() };
 				const input = { kind, metadata: { label: 'original' }, title: 'source' };
 
-				const saved = db.model(notes).create(input);
+				const saved = db.model(Notes).create(input);
 
-				await bounded(gate.entered.promise);
-				try {
-					input.kind = 'mutated';
-					input.metadata.label = 'mutated';
-					assert.notEqual(captured, input);
-					assert.notEqual(present(captured).metadata, input.metadata);
-					assert.deepEqual(captured, { kind, metadata: { label: 'original' }, title: 'source' });
-				} finally {
-					gate.release.resolve();
-				}
-				assert.equal((await saved).data.title, 'original');
+				input.kind = 'mutated';
+				input.title = 'mutated';
+				input.metadata.label = 'mutated';
+				assert.deepEqual((await saved).data.metadata, { label: 'original' });
 			}
 
 			assert.deepEqual(
 				await rowsOf(
 					db.execute({
-						text: 'SELECT title FROM ordinary_snapshot_notes ORDER BY id',
+						text: 'SELECT title, kind, metadata FROM ordinary_snapshot_notes ORDER BY id',
 						params: [],
 					}),
 				),
-				[{ title: 'original' }, { title: 'original' }],
+				['model', 'table'].map((kind) => ({
+					title: 'source',
+					kind,
+					metadata: { label: 'original' },
+				})),
 			);
 		});
 	} finally {
-		gate.release.resolve();
 		await app.close();
 		await database.drop();
 	}

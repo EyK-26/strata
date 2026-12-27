@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
-import { type BoundModel, defineModel } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
-import { filterMassAssignable, hydrateValue, Model } from '#core/database/model';
+import {
+	defineModel,
+	field,
+	filterMassAssignable,
+	hydrateValue,
+	type Model,
+} from '#core/database/model';
 import { belongsTo, hasMany } from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 
@@ -53,55 +59,58 @@ class FakeConnection {
 	}
 }
 
-class ArticleModelBase extends Model<Article, 'id'> {}
-
-class CommentModelEntity extends Model<Comment, 'id'> {}
-
-const attributes = {
-	fillable: ['title', 'body', 'meta', 'published'] as const,
-	casts: {
-		meta: 'json-text',
-		published: 'bool',
-		created_at: 'datetime',
-		updated_at: 'datetime',
-	} as const,
+const articleFields = {
+	id: field.number(),
+	title: field.string(),
+	body: field.string(),
+	meta: field.nullable(field.json<Record<string, unknown>>()),
+	published: field.boolean(),
+	created_at: field.timestamp(),
+	updated_at: field.timestamp(),
 };
+
+class ArticleEntity extends defineModel({
+	table: 'articles',
+	fields: articleFields,
+	name: 'Article',
+}) {
+	static $fillable = ['title', 'body', 'meta', 'published'];
+	static $casts = { meta: 'json-text' as const, published: 'bool' as const };
+}
+
+class ArchivableArticle extends defineModel({
+	table: 'articles',
+	fields: { ...articleFields, deleted_at: field.nullable(field.timestamp()) },
+	softDeletes: true,
+	name: 'ArchivableArticle',
+}) {
+	static $fillable = ['title'];
+	static $casts = { meta: 'json-text' as const, published: 'bool' as const };
+}
+
+class CommentModelEntity extends defineModel({
+	table: 'comments',
+	fields: { id: field.number(), article_id: field.number(), body: field.string() },
+}) {}
 
 const articles = articleTable;
 
 const comments = commentTable;
 
-const ArticleDefinition = defineModel({
-	name: 'Article',
-	table: articles,
-	dependencies: [],
-	attributes,
-	construct: (state, binding) => new ArticleModelBase(state, binding),
-});
-
-const ScopedDefinition = defineModel({
-	name: 'ScopedArticle',
-	table: articles,
-	dependencies: [],
-	attributes,
-	scopes: [(query) => query.where({ published: true })],
-	construct: (state, binding) => new ArticleModelBase(state, binding),
-});
-
-const CommentDefinition = defineModel({
-	name: 'Comment',
-	table: comments,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new CommentModelEntity(state, binding),
-});
+function bound(db: DatabaseSession) {
+	return {
+		ModelClass: db.model(ArticleEntity),
+		ArchivableModelClass: db.model(ArchivableArticle),
+		CommentModel: db.model(CommentModelEntity),
+	};
+}
 
 async function withArticles(
 	connection: FakeConnection,
 	work: (context: {
-		ModelClass: BoundModel<Article, 'id', ArticleModelBase>;
-		ScopedModelClass: BoundModel<Article, 'id', ArticleModelBase>;
-		CommentModel: BoundModel<Comment, 'id', CommentModelEntity>;
+		ModelClass: ReturnType<typeof bound>['ModelClass'];
+		ArchivableModelClass: ReturnType<typeof bound>['ArchivableModelClass'];
+		CommentModel: ReturnType<typeof bound>['CommentModel'];
 		articleQuery: TableQuery<Article, 'id'>;
 		commentQuery: TableQuery<Comment, 'id'>;
 	}) => Promise<void>,
@@ -112,15 +121,13 @@ async function withArticles(
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [ArticleDefinition, ScopedDefinition, CommentDefinition],
+				models: [ArticleEntity, ArchivableArticle, CommentModelEntity],
 			},
 			connection,
 		},
 		async (db) =>
 			work({
-				ModelClass: db.model(ArticleDefinition),
-				ScopedModelClass: db.model(ScopedDefinition),
-				CommentModel: db.model(CommentDefinition),
+				...bound(db),
 				articleQuery: db.table(articles),
 				commentQuery: db.table(comments),
 			}),
@@ -129,7 +136,7 @@ async function withArticles(
 
 describe('Model mass assignment', () => {
 	test('fillable restricts assignable keys', () => {
-		const filtered = filterMassAssignable(attributes.fillable, undefined, {
+		const filtered = filterMassAssignable(['title', 'body', 'meta', 'published'], undefined, {
 			id: 99,
 			title: 'Hello',
 			body: 'World',
@@ -292,29 +299,6 @@ describe('Model queries', () => {
 			}),
 		).rejects.toThrow(RecordNotFoundError);
 	});
-
-	test('global scopes apply to query()', async () => {
-		const connection = new FakeConnection();
-
-		await withArticles(connection, async ({ ScopedModelClass }) => {
-			connection.queue([
-				{
-					id: 1,
-					title: 'Live',
-					body: '',
-					meta: null,
-					published: true,
-					created_at: new Date(),
-					updated_at: new Date(),
-				},
-			]);
-
-			const rows = await ScopedModelClass.query().get();
-
-			expect(rows).toHaveLength(1);
-			expect(connection.calls[0]?.query).toContain('"published"');
-		});
-	});
 });
 
 describe('Model relationships', () => {
@@ -390,10 +374,10 @@ describe('Model relationships', () => {
 	});
 });
 
-test('touch and fresh preserve scopes, reject pending edits and only timestamp a persisted row', async () => {
+test('touch and fresh keep the soft-delete filter, reject pending edits and only timestamp a persisted row', async () => {
 	const connection = new FakeConnection();
 
-	await withArticles(connection, async ({ ScopedModelClass }) => {
+	await withArticles(connection, async ({ ArchivableModelClass }) => {
 		const row = {
 			id: 1,
 			title: 'persisted',
@@ -402,12 +386,13 @@ test('touch and fresh preserve scopes, reject pending edits and only timestamp a
 			published: true,
 			created_at: new Date(0),
 			updated_at: new Date(0),
+			deleted_at: null,
 		};
 
-		const pending = ScopedModelClass.newRecord({ title: 'new' });
+		const pending = ArchivableModelClass.newRecord({ title: 'new' });
 
 		await expect(pending.touch()).rejects.toThrow('persisted');
-		const article = ScopedModelClass.hydrate(row);
+		const article = ArchivableModelClass.hydrate(row);
 
 		article.set('title', 'unsaved');
 		await expect(article.touch()).rejects.toThrow('pending');
@@ -418,12 +403,12 @@ test('touch and fresh preserve scopes, reject pending edits and only timestamp a
 		expect(article.wasChanged('updated_at')).toBeTrue();
 		expect(article.get('updated_at').getTime()).toBe(1);
 		expect(connection.calls[0]?.query).toContain(
-			'SET "updated_at" = $1 WHERE "id" = $2 AND ("articles"."published" = $3)',
+			'SET "updated_at" = $1 WHERE "id" = $2 AND ("articles"."deleted_at" IS NULL)',
 		);
-		expect(connection.calls[0]?.params).toEqual([expect.any(Date), 1, true]);
+		expect(connection.calls[0]?.params).toEqual([expect.any(Date), 1]);
 		connection.queue([]);
 		expect(await article.fresh()).toBeNull();
-		expect(connection.calls[1]?.query).toContain('"published" =');
+		expect(connection.calls[1]?.query).toContain('"deleted_at" IS NULL');
 	});
 });
 

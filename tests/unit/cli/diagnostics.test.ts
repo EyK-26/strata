@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { type Diagnostic, runDiagnostic } from '#cli/commands/diagnostics';
 import { runTool } from '#cli/commands/tools';
+import { defineModel, field } from '#core/database/model';
 
 import { startFakeRedisServer } from '../../helpers/fakeRedisServer';
 
@@ -428,12 +429,12 @@ test('doctor warns, and stays ready, when a model and its table disagree', async
 
 	const { run, logs } = app;
 
-	const model = (columns: string[]) => ({
-		name: 'Product',
-		table: { name: 'products', primaryKey: 'id', columns },
-	});
+	class Product extends defineModel({
+		table: 'products',
+		fields: { id: field.number(), ghost: field.string() },
+	}) {}
 
-	await run('doctor', ['--json'], { models: [model(['id', 'ghost'])] });
+	await run('doctor', ['--json'], { models: [Product] });
 	expect(report(logs).ready).toBe(true);
 	expect(problems(logs)).toContainEqual(
 		expect.objectContaining({

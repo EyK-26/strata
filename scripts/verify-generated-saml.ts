@@ -6,6 +6,7 @@ import { inflateRawSync } from 'node:zlib';
 import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
 import type { ExecutionPersistence, SelectedSession } from '#core/contracts/persistence';
 import type { Model } from '#core/database/model';
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
@@ -245,7 +246,10 @@ try {
 		);
 	}
 
-	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
+	type UserFields = { id: number; email: string; mfa_enabled: boolean | number };
+
+	const { User }: { User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> } =
+		await import(join(fixture.app, 'src/models/User.ts'));
 
 	const { accounts } = await loadGeneratedApp(fixture.app);
 
@@ -390,11 +394,7 @@ try {
 
 	await run(({ database }) => {
 		const work = async (selected: SelectedSession) => {
-			const users = selected.model<
-				{ id: number; email: string; mfa_enabled: boolean | number },
-				'id',
-				Model<{ id: number; email: string; mfa_enabled: boolean | number }, 'id'>
-			>(User);
+			const users = selected.model(User);
 
 			assert.equal(await users.where(accountEmails.emailWhere('new.saml@example.test')).count(), 1);
 			const jit = await users.where(accountEmails.emailWhere('new.saml@example.test')).first();

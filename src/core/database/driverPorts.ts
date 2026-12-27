@@ -32,9 +32,7 @@ type DatabaseDefinition = Readonly<{
 	connections: Readonly<Record<string, DatabaseConnectionOptions>>;
 	/** Private execution capability; this pool is excluded from ordinary named selection. */
 	isolated?: Readonly<{ connection: string; token: ServiceToken<DatabaseSession> }>;
-	models?: readonly (
-		import('./definitions').AnyModelDefinition | import('./modelAuthoring').AnyModelClass
-	)[];
+	models?: readonly import('./modelAuthoring').AnyModelClass[];
 	modelEffects?: readonly import('./definitions').ModelEffectsDeclaration[];
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];
 	/** How the account model stores and finds email addresses. */

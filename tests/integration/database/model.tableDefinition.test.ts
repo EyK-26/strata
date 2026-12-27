@@ -1,26 +1,20 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, Model } from '../../../src/core/database/model';
-import { defineTable } from '../../../src/core/database/table';
+import { defineModel, field, Model } from '../../../src/core/database/model';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
-type Row = { sku: string; title: string; secret: string };
-
-const table = defineTable<Row, 'sku'>({
-	name: 'simple_products',
-	primaryKey: 'sku',
-	columns: ['sku', 'title', 'secret'],
-});
-
-const Product = defineModel({
+class Product extends defineModel({
 	name: 'SimpleProduct',
-	table,
-	attributes: { fillable: ['sku', 'title'], hidden: ['secret'] },
-});
+	table: 'simple_products',
+	primaryKey: 'sku',
+	fields: { sku: field.string(), title: field.string(), secret: field.string() },
+}) {
+	static $fillable = ['sku', 'title'];
+	static $hidden = ['secret'];
+	static $timestamps = false;
+}
 
 test('ordinary declarations use canonical entities with explicit session and transaction ownership', async () => {
-	expect(Product.attributes.timestamps).toBe(false);
-	expect(Object.isFrozen(Product)).toBe(true);
 	await withIsolatedBoundDatabase(
 		'b1_createmodel',
 		{
@@ -66,34 +60,6 @@ test('ordinary declarations use canonical entities with explicit session and tra
 	);
 });
 
-test('declaration metadata remains snapshotted and rejects accessors without evaluating them', () => {
-	const fillable: (keyof Row)[] = ['title'];
-
-	const declaration = defineModel({ name: 'Snapshot', table, attributes: { fillable } });
-
-	fillable.push('secret');
-	expect(declaration.attributes.fillable).toEqual(['title']);
-	let evaluated = false;
-
-	expect(() =>
-		defineModel({
-			name: 'Invalid',
-			table,
-			attributes: {
-				get fillable() {
-					evaluated = true;
-
-					return ['secret'] as const;
-				},
-			},
-		}),
-	).toThrow();
-	expect(evaluated).toBe(false);
-	expect(() =>
-		defineModel({ name: 'Invalid', table, attributes: { unsafe: true } } as never),
-	).toThrow();
-});
-
 test('model names cannot invoke coercion hooks before validation', () => {
 	let calls = 0;
 
@@ -105,6 +71,8 @@ test('model names cannot invoke coercion hooks before validation', () => {
 		},
 	} as unknown as string;
 
-	expect(() => defineModel({ name, table, attributes: {} })).toThrow('Model names');
+	expect(() => defineModel({ name, table: 'unsafe', fields: { id: field.number() } })).toThrow(
+		'Model name must be a nonempty string.',
+	);
 	expect(calls).toBe(0);
 });

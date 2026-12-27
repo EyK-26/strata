@@ -3,10 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import { service, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, type ModelObserver } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
+import { defineModel, field, modelTable } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -19,15 +18,13 @@ import {
 	UNOPENED_POSTGRES,
 } from '../../helpers/isolatedPostgres';
 
-type Row = { id: number; label: string };
-
-const table = defineTable<Row, 'id'>({
-	name: 'registration_rows',
-	primaryKey: 'id',
-	columns: ['id', 'label'],
-});
-
-class Entity extends Model<Row, 'id'> {}
+class Entity extends defineModel({
+	table: 'registration_rows',
+	fields: { id: field.number(), label: field.string() },
+}) {
+	static $fillable = ['id', 'label'];
+	static $timestamps = false;
+}
 
 const config = {
 	default: 'main',
@@ -53,36 +50,21 @@ async function schema(db: DatabaseSession) {
 }
 
 describe('model registration and observer contracts', () => {
-	test('duplicate aliases reject the whole declaration before any entity constructor executes', () => {
-		const constructors: string[] = [];
+	test('a class or a model name registered twice rejects the whole declaration', () => {
+		class Shared extends defineModel({
+			table: 'registration_rows',
+			fields: { id: field.number() },
+			name: 'Entity',
+		}) {}
 
-		const make = (name: string) =>
-			defineModel({
-				name,
-				aliases: ['registration-shared'],
-				table,
-				dependencies: [],
-				attributes: {},
-				construct: (state, binding) => {
-					constructors.push(name);
-
-					return new Entity(state, binding);
-				},
-			});
-
-		const first = make('First'),
-			second = make('Second');
-
-		expect(() => createDatabaseBindings({ ...config, models: [first, second] })).toThrow(
-			'Duplicate model alias',
+		expect(() => createDatabaseBindings({ ...config, models: [Entity, Entity] })).toThrow(
+			'Duplicate model class.',
 		);
-		expect(constructors).toEqual([]);
-		expect(() => createDatabaseBindings({ ...config, models: [first, first] })).toThrow(
-			'Duplicate model',
+		expect(() => createDatabaseBindings({ ...config, models: [Entity, Shared] })).toThrow(
+			'Duplicate model name "Entity".',
 		);
-		expect(constructors).toEqual([]);
 	});
-	test('failed preparation leaves no partially registered observers or scopes in a fresh application', async () => {
+	test('failed preparation leaves no partially registered observers in a fresh application', async () => {
 		let attempts = 0;
 
 		const hooks: string[] = [];
@@ -90,16 +72,6 @@ describe('model registration and observer contracts', () => {
 		const Before = createServiceToken<ModelObserver<Entity>>('before-prepared');
 
 		const Prepared = createServiceToken<ModelObserver<Entity>>('prepared-observer');
-
-		const definition = defineModel({
-			name: 'Retried',
-			table,
-			dependencies: [],
-			attributes: { fillable: ['id', 'label'], timestamps: false },
-			observers: [Before, Prepared, Before],
-			scopes: [(query) => query.where({ id: 1 })],
-			construct: (state, binding) => new Entity(state, binding),
-		});
 
 		const declarations = (
 			settings: typeof config | Awaited<ReturnType<typeof isolated>>['settings'],
@@ -118,7 +90,14 @@ describe('model registration and observer contracts', () => {
 					return { creating: () => hooks.push(`prepared-${attempt}`) };
 				},
 			}),
-			...createDatabaseBindings({ ...settings, models: [definition] }),
+			...createDatabaseBindings({
+				...settings,
+				models: [Entity],
+				modelEffects: [
+					modelObserverEffects(Entity, Before),
+					modelObserverEffects(Entity, Prepared),
+				],
+			}),
 		];
 
 		// Preparation fails before any query, so this application never needs a database.
@@ -140,12 +119,12 @@ describe('model registration and observer contracts', () => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				await schema(db);
-				const model = db.model(definition);
+				const model = db.model(Entity);
 
 				await model.create({ id: 1, label: 'visible' });
 				await model.create({ id: 2, label: 'hidden' });
 				expect(hooks).toEqual(['before-prepared', 'prepared-2', 'before-prepared', 'prepared-2']);
-				expect((await model.query().get()).map((row) => row.id)).toEqual([1]);
+				expect((await model.query().get()).map((row) => row.id)).toEqual([1, 2]);
 				expect(attempts).toBe(2);
 			});
 		} finally {
@@ -161,14 +140,7 @@ describe('model registration and observer contracts', () => {
 
 		const Later = createServiceToken<ModelObserver<Entity>>('later');
 
-		const definition = defineModel({
-			name: 'Cancelled',
-			table,
-			dependencies: [],
-			attributes: { fillable: ['id', 'label'], timestamps: false },
-			observers: [First, Cancel, Later],
-			construct: (state, binding) => new Entity(state, binding),
-		});
+		class Cancelled extends Entity {}
 
 		const owned = await isolated();
 
@@ -194,7 +166,15 @@ describe('model registration and observer contracts', () => {
 					created: () => hooks.push('created'),
 					saved: () => hooks.push('saved'),
 				}),
-				...createDatabaseBindings({ ...owned.settings, models: [definition] }),
+				...createDatabaseBindings({
+					...owned.settings,
+					models: [Cancelled],
+					modelEffects: [
+						modelObserverEffects(Cancelled, First),
+						modelObserverEffects(Cancelled, Cancel),
+						modelObserverEffects(Cancelled, Later),
+					],
+				}),
 			],
 		});
 
@@ -205,7 +185,7 @@ describe('model registration and observer contracts', () => {
 				app.run((scope) =>
 					scope
 						.resolve(DATABASE_SESSION_TOKEN)
-						.model(definition)
+						.model(Cancelled)
 						.create({ id: 1, label: 'cancelled' }),
 				),
 			).rejects.toThrow('Cancelled.create() was cancelled by an observer.');
@@ -221,7 +201,7 @@ describe('model registration and observer contracts', () => {
 			await app.stop();
 		}
 	});
-	test('observer ownership follows exact definitions for concrete parent and child entities', async () => {
+	test('observers belong to the class they are declared for, not to its siblings', async () => {
 		const hooks: string[] = [];
 
 		class Child extends Entity {}
@@ -230,28 +210,19 @@ describe('model registration and observer contracts', () => {
 
 		const ChildObserver = createServiceToken<ModelObserver<Child>>('child');
 
-		const parent = defineModel({
-			name: 'Parent',
-			table,
-			dependencies: [],
-			attributes: { fillable: ['id', 'label'], timestamps: false },
-			observers: [ParentObserver],
-			construct: (state, binding) => new Entity(state, binding),
-		});
-
-		const child = defineModel({
-			name: 'Child',
-			table,
-			dependencies: [],
-			attributes: { fillable: ['id', 'label'], timestamps: false },
-			observers: [ChildObserver],
-			construct: (state, binding) => new Child(state, binding),
-		});
+		class Parent extends Entity {}
 
 		await withIsolatedBoundDatabase(
 			'b1_registration',
 			{
-				definition: { ...config, models: [parent, child] },
+				definition: {
+					...config,
+					models: [Parent, Child],
+					modelEffects: [
+						modelObserverEffects(Parent, ParentObserver),
+						modelObserverEffects(Child, ChildObserver),
+					],
+				},
 				services: [
 					valueService(ParentObserver, { creating: () => hooks.push('parent') }),
 					valueService(ChildObserver, { creating: () => hooks.push('child') }),
@@ -259,13 +230,13 @@ describe('model registration and observer contracts', () => {
 			},
 			async (db) => {
 				await schema(db);
-				await db.model(child).create({ id: 1, label: 'child' });
-				await db.model(parent).create({ id: 2, label: 'parent' });
+				await db.model(Child).create({ id: 1, label: 'child' });
+				await db.model(Parent).create({ id: 2, label: 'parent' });
 				expect(hooks).toEqual(['child', 'parent']);
-				expect(db.model(child)).not.toBe(db.model(parent));
-				expect(db.model(child).definition.table).toBe(child.table);
-				expect(db.model(parent).definition.table).toBe(parent.table);
-				expect(child.table).toEqual(parent.table);
+				expect(db.model(Child)).not.toBe(db.model(Parent));
+				expect(db.model(Child).definition.table).toBe(modelTable(Child));
+				expect(db.model(Parent).definition.table).toBe(modelTable(Parent));
+				expect(modelTable(Child)).toEqual(modelTable(Parent));
 			},
 		);
 	});

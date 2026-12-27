@@ -137,7 +137,7 @@ class HasManyThroughRelationQuery<
 			? ` AND ${qualifyColumn(dialect, this.relation.throughTable, this.relation.throughDeletedAt)} IS NULL`
 			: '';
 
-		const sql = `SELECT 1 FROM ${extra.source} INNER JOIN ${quoteIdentifier(dialect, this.relation.throughTable)} ON ${qualifyColumn(dialect, this.relation.throughTable, this.relation.secondLocalKey)} = ${qualifyColumn(dialect, extra.target.name, this.relation.secondKey)}${liveThrough}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.throughTable, this.relation.firstKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} INNER JOIN ${quoteIdentifier(dialect, this.relation.throughTable)} ON ${qualifyColumn(dialect, this.relation.throughTable, this.relation.secondLocalKey)} = ${qualifyColumn(dialect, extra.target.name, this.relation.secondKey)}${liveThrough} WHERE ${qualifyColumn(dialect, this.relation.throughTable, this.relation.firstKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
 		return { sql, params: extra.params, target: extra.target };
 	}
@@ -203,12 +203,6 @@ class HasManyThroughRelationQuery<
 			this.extraWhere,
 			this.extraOptions,
 		);
-
-		if (query.getOptions().joins?.some((join) => join.table === throughTable)) {
-			throw new Error(
-				'A relation query joins the through table twice; use an explicitly aliased correlated predicate instead.',
-			);
-		}
 
 		return query.join(
 			`${this.related.binding.table.name}.${secondKey}`,

@@ -7,33 +7,25 @@ import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
-	defineModel,
 	modelEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
-import { Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field } from '#core/database/model';
 
 import { durableCacheListener } from '../helpers/durableCacheListener';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
 
-class RecordModel extends Model<Organization, 'id'> {}
+class RecordModel extends defineModel({
+	table: 'organization',
+	fields: { id: field.number(), name: field.string() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+}
 
 type Organization = { id: number; name: string };
-
-const organization = defineModel({
-	name: 'cache.organizations',
-	table: defineTable<Organization, 'id'>({
-		name: 'organization',
-		primaryKey: 'id',
-		columns: ['id', 'name'],
-	}),
-	dependencies: [] as const,
-	attributes: { guarded: [], timestamps: false },
-	construct: (state, binding) => new RecordModel(state, binding),
-});
 
 const intent =
 	createServiceToken<TransactionalModelListener<Organization, 'id'>>('test.cache.intent');
@@ -74,9 +66,9 @@ async function withCacheOutbox<T>(
 				}
 
 				return {
-					models: [organization],
+					models: [RecordModel],
 					modelEffects: [
-						modelEffects(organization, [
+						modelEffects(RecordModel, [
 							{ action: 'created', transactional: intent, afterCommit: observed },
 						]),
 					],
@@ -149,7 +141,7 @@ test('real HTTP commit persists recovery before worker cache outage, rollback is
 				port: 0,
 				fetch: withJsonErrorHandling(async (request) =>
 					fixture.transaction(async (selected) => {
-						await selected.model(organization).create({ name: 'committed' });
+						await selected.model(RecordModel).create({ name: 'committed' });
 
 						if (new URL(request.url).searchParams.has('fail')) {
 							throw Error('Injected business failure');
@@ -203,7 +195,7 @@ test('real HTTP commit persists recovery before worker cache outage, rollback is
 test('missing listener and standalone or unrelated-connection writes fail before mutation', async () => {
 	await withCacheOutbox({ cache: cache(), listeners: false }, async (fixture) => {
 		await expect(
-			fixture.transaction((selected) => selected.model(organization).create({ name: 'missing' })),
+			fixture.transaction((selected) => selected.model(RecordModel).create({ name: 'missing' })),
 		).rejects.toThrow('No durable listeners');
 		expect(await fixture.db.unsafe('SELECT * FROM organization')).toEqual([]);
 	});
@@ -249,7 +241,7 @@ test('catching a failed cache publication cannot commit a row without its intent
 		async (fixture) => {
 			await fixture.transaction(async (selected) => {
 				await expect(
-					selected.model(organization).create({ name: 'must roll back' }),
+					selected.model(RecordModel).create({ name: 'must roll back' }),
 				).rejects.toThrow('Publication failure fixture');
 				expect(
 					(
@@ -258,7 +250,7 @@ test('catching a failed cache publication cannot commit a row without its intent
 						)
 					)[0]?.count,
 				).toBe(0);
-				await selected.model(organization).create({ name: 'valid' });
+				await selected.model(RecordModel).create({ name: 'valid' });
 			});
 			expect(
 				(

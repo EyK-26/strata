@@ -1,23 +1,22 @@
-/** Compile-only exact bound persistence contracts; never executed. */
-
 import { createDatabaseBindings } from '#core/database/bindings';
-import {
-	defineModel,
-	type ModelBinding,
-	type ModelState,
-	type TableBinding,
-} from '#core/database/definitions';
-import { Model } from '#core/database/model';
+/** Compile-only exact bound persistence contracts; never executed. */
+import type { ModelBinding, ModelState, TableBinding } from '#core/database/definitions';
+import { defineModel, field, Model } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
 type NoteRow = { id: number; title: string };
 
-class Note extends Model<NoteRow, 'id'> {
+class Note extends defineModel({
+	table: 'notes',
+	fields: { id: field.number(), title: field.string() },
+}) {
+	static $fillable = ['title'];
+
 	#memo: string;
-	constructor(state: ModelState<NoteRow>, binding: ModelBinding<NoteRow, 'id'>, source?: Note) {
+	constructor(state: ModelState<NoteRow>, binding: ModelBinding<NoteRow, 'id'>) {
 		super(state, binding);
-		this.#memo = source ? source.#memo : 'new';
+		this.#memo = 'new';
 	}
 	memo(): string {
 		return this.#memo;
@@ -37,14 +36,6 @@ const table = defineTable<NoteRow, 'id'>({
 	columns: ['id', 'title'],
 });
 
-const note = defineModel<NoteRow, 'id', Note, readonly []>({
-	name: 'Note',
-	table,
-	dependencies: [],
-	attributes: { fillable: ['title'] },
-	construct: (state, binding, source) => new Note(state, binding, source),
-});
-
 export function boundPersistenceContracts(
 	db: DatabaseSession,
 	tx: TransactionSession,
@@ -54,7 +45,7 @@ export function boundPersistenceContracts(
 ) {
 	const declarations = createDatabaseBindings({
 		default: 'main',
-		models: [note],
+		models: [Note],
 		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
 	});
 
@@ -62,14 +53,14 @@ export function boundPersistenceContracts(
 
 	const selectedRow: Promise<NoteRow | null> = tx.table(table).findById(1);
 
-	const entity: Note = tx.model(note).bind(source);
+	const entity: Note = tx.model(Note).bind(source);
 
-	const found: Promise<Note | null> = db.model(note).find(1);
+	const found: Promise<Note | null> = db.model(Note).find(1);
 
 	const run: Promise<string> = binding.run(() => source.memo());
 
 	const projection: Promise<Pick<NoteRow, 'title'> | null> = db
-		.model(note)
+		.model(Note)
 		.query()
 		.select('title')
 		.first();
@@ -85,27 +76,19 @@ export function boundPersistenceContracts(
 		row.id;
 	});
 	// @ts-expect-error A key must match the declared row primary key type.
-	db.model(note).find('1');
+	db.model(Note).find('1');
 	// @ts-expect-error Nominally distinct entity subclasses cannot be rebound as Note.
-	tx.model(note).bind(foreign);
+	tx.model(Note).bind(foreign);
 	// @ts-expect-error Table queries reject keys whose type differs from the declared primary key.
 	tx.table(table).findById('1');
 	// @ts-expect-error Model classes are distinct from table metadata.
-	db.table(note);
+	db.table(Note);
 	// @ts-expect-error A bare entity subclass lacks the table declaration required by static queries.
-	Note.find(1);
+	OtherNote.find(1);
 	// @ts-expect-error A transaction cannot select a different pool.
 	tx.connection('other');
 	// @ts-expect-error The supplied table session authority is readonly.
 	binding.session = tx;
-	defineModel<NoteRow, 'id', Note, readonly []>({
-		name: 'AsyncNote',
-		table,
-		dependencies: [],
-		attributes: {},
-		// @ts-expect-error Entity constructors construct synchronously.
-		construct: async (state, selected) => new Note(state, selected),
-	});
 	void [declarations, readRows, selectedRow, entity, found, run, projection];
 }
 

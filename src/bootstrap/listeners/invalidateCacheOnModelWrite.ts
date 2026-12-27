@@ -5,19 +5,11 @@ import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import type {
 	AfterCommitModelRegistration,
 	AfterCommitModelScheduler,
-	AnyModelDefinition,
 	ForceDeletedRow,
-	ModelDefinition,
 	ModelEffectsDeclaration,
 	TypedModelEffect,
 } from '#core/database/definitions';
-import {
-	type AnyModelClass,
-	isModelClass,
-	type Model,
-	modelEffects,
-	modelTable,
-} from '#core/database/model';
+import { type AnyModelClass, modelEffects, modelTable } from '#core/database/model';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import { appLogger } from '#core/logging/logger';
 import { transportErrorCodes } from '#core/mail/mailer';
@@ -36,7 +28,7 @@ export function createModelCacheInvalidationEffects<
 >(
 	modules: readonly AppModule[],
 	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Q> },
-	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
+	models: readonly AnyModelClass[] = [],
 	delivery: 'inline' | 'queued' = 'queued',
 ): ListenerDeclarations {
 	const services: ServiceDeclaration[] = [];
@@ -49,11 +41,8 @@ export function createModelCacheInvalidationEffects<
 
 	const pending = new WeakMap<object, Map<string | null, Set<string>>>();
 
-	// This listener consumes table names only. It never interprets the record shape.
-	type Erased = ModelDefinition<object, never, Model<object, never>>;
-
 	for (const model of models) {
-		const table = isModelClass(model) ? modelTable(model) : model.table;
+		const table = modelTable(model);
 
 		for (const action of ACTIONS) {
 			const tags = Object.freeze(cacheTagsForModelWrite(table.name, action, modules));
@@ -167,11 +156,7 @@ export function createModelCacheInvalidationEffects<
 				effect = { action, afterCommit: listener };
 			}
 
-			effects.push(
-				isModelClass(model)
-					? modelEffects(model, [effect])
-					: modelEffects(model as Erased, [effect]),
-			);
+			effects.push(modelEffects(model, [effect]));
 		}
 	}
 

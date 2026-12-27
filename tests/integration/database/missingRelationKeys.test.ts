@@ -1,15 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, type ModelDefinition } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
-import { Model, op } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field, op } from '#core/database/model';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
-
-type Parent = { id: number; name: string };
 
 type Child = {
 	id: number;
@@ -20,76 +16,62 @@ type Child = {
 	imageable_id: number | null;
 };
 
-type Bridge = { id: number; parent_id: number };
+class ParentEntity extends defineModel({
+	table: 'parents',
+	fields: { id: field.number(), name: field.string() },
+	name: 'MissingKeyParent',
+}) {
+	static $fillable = ['name'];
+	static $timestamps = false;
 
-class ParentEntity extends Model<Parent, 'id'> {
 	children() {
-		return this.hasMany(childDefinition, 'parent_id');
+		return this.hasMany(ChildEntity, 'parent_id');
 	}
 	child() {
-		return this.hasOne(childDefinition, 'parent_id');
+		return this.hasOne(ChildEntity, 'parent_id');
 	}
 	images() {
-		return this.morphMany(childDefinition, 'imageable');
+		return this.morphMany(ChildEntity, 'imageable');
 	}
 	image() {
-		return this.morphOne(childDefinition, 'imageable');
+		return this.morphOne(ChildEntity, 'imageable');
 	}
 	through() {
-		return this.hasManyThrough(childDefinition, bridgeDefinition, 'parent_id', 'bridge_id');
+		return this.hasManyThrough(ChildEntity, BridgeRecord, 'parent_id', 'bridge_id');
 	}
 }
 
-class ChildEntity extends Model<Child, 'id'> {
+class ChildEntity extends defineModel({
+	table: 'children',
+	fields: {
+		id: field.number(),
+		parent_id: field.nullable(field.number()),
+		bridge_id: field.number(),
+		name: field.string(),
+		imageable_type: field.nullable(field.string()),
+		imageable_id: field.nullable(field.number()),
+	},
+	name: 'MissingKeyChild',
+}) {
+	static $fillable = ['name', 'parent_id'];
+	static $timestamps = false;
+
 	parent() {
-		return this.belongsTo(parentDefinition, 'parent_id');
+		return this.belongsTo(ParentEntity, 'parent_id');
 	}
 	imageable() {
-		return this.morphTo({ parents: parentDefinition }, 'imageable');
+		return this.morphTo({ parents: ParentEntity }, 'imageable');
 	}
 }
 
-const parentTable = defineTable<Parent, 'id'>({
-	name: 'parents',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
-
-const childTable = defineTable<Child, 'id'>({
-	name: 'children',
-	primaryKey: 'id',
-	columns: ['id', 'parent_id', 'bridge_id', 'name', 'imageable_type', 'imageable_id'],
-});
-
-const bridgeTable = defineTable<Bridge, 'id'>({
-	name: 'bridges',
-	primaryKey: 'id',
-	columns: ['id', 'parent_id'],
-});
-
-const parentDefinition: ModelDefinition<Parent, 'id', ParentEntity> = defineModel({
-	name: 'MissingKeyParent',
-	table: parentTable,
-	dependencies: [],
-	attributes: { fillable: ['name'], timestamps: false },
-	construct: (state, binding) => new ParentEntity(state, binding),
-});
-
-const childDefinition: ModelDefinition<Child, 'id', ChildEntity> = defineModel({
-	name: 'MissingKeyChild',
-	table: childTable,
-	dependencies: [],
-	attributes: { fillable: ['name', 'parent_id'], timestamps: false },
-	construct: (state, binding) => new ChildEntity(state, binding),
-});
-
-const bridgeDefinition: ModelDefinition<Bridge, 'id', Model<Bridge, 'id'>> = defineModel({
+class BridgeRecord extends defineModel({
+	table: 'bridges',
+	fields: { id: field.number(), parent_id: field.number() },
 	name: 'MissingKeyBridge',
-	table: bridgeTable,
-	dependencies: [],
-	attributes: { fillable: ['parent_id'], timestamps: false },
-	construct: (state, binding) => new Model(state, binding),
-});
+}) {
+	static $fillable = ['parent_id'];
+	static $timestamps = false;
+}
 
 for (const missing of [undefined, null]) {
 	test(`relations with a ${missing} parent key return empty reads and refuse writes`, async () => {
@@ -101,7 +83,7 @@ for (const missing of [undefined, null]) {
 					default: 'main',
 					connections: { main: UNOPENED_POSTGRES },
 
-					models: [parentDefinition, childDefinition, bridgeDefinition],
+					models: [ParentEntity, ChildEntity, BridgeRecord],
 				},
 				connection: {
 					async unsafe<T>(text: string): Promise<T[]> {
@@ -112,9 +94,9 @@ for (const missing of [undefined, null]) {
 				},
 			},
 			async (database) => {
-				const Parents = database.model(parentDefinition);
+				const Parents = database.model(ParentEntity);
 
-				const Children = database.model(childDefinition);
+				const Children = database.model(ChildEntity);
 
 				const parent =
 					missing === undefined
@@ -217,7 +199,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [parentDefinition, childDefinition, bridgeDefinition],
+				models: [ParentEntity, ChildEntity, BridgeRecord],
 			},
 			connection: {
 				async unsafe<T>(text: string): Promise<T[]> {
@@ -228,7 +210,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 			},
 		},
 		async (database) => {
-			const child = database.model(childDefinition).hydrate(original);
+			const child = database.model(ChildEntity).hydrate(original);
 
 			child.set('name', 'Unsaved edit');
 			child.setLoaded('parent', { id: 1 });
@@ -267,7 +249,7 @@ test('through existence and absence work when the bridge has no soft-delete colu
 			definition: {
 				default: 'main',
 
-				models: [parentDefinition, childDefinition, bridgeDefinition],
+				models: [ParentEntity, ChildEntity, BridgeRecord],
 			},
 		},
 		async (database) => {
@@ -282,7 +264,7 @@ test('through existence and absence work when the bridge has no soft-delete colu
 				await database.execute({ text, params: [] });
 			}
 
-			const Parents = database.model(parentDefinition);
+			const Parents = database.model(ParentEntity);
 
 			expect((await Parents.query().whereHas('through').get()).map((row) => row.id)).toEqual([1]);
 			expect((await Parents.query().doesntHave('through').get()).map((row) => row.id)).toEqual([2]);

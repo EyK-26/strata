@@ -16,7 +16,7 @@ import {
 } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 
-import { createClassModelDefinition } from '../../../src/core/database/modelAuthoring';
+import { createModelDefinition } from '../../../src/core/database/modelAuthoring';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
@@ -77,7 +77,7 @@ const settings = {
 test('registry assembly rejects a class without an authored model declaration', () => {
 	class UnauthoredModel {}
 
-	expect(() => createClassModelDefinition(UnauthoredModel as never)).toThrow(
+	expect(() => createModelDefinition(UnauthoredModel as never)).toThrow(
 		'Expected an authored model class.',
 	);
 });
@@ -90,7 +90,7 @@ test('registry assembly rejects a class whose static name is not a string', () =
 
 	Object.defineProperty(Unnamed, 'name', { value: 42 });
 
-	expect(() => createClassModelDefinition(Unnamed)).toThrow('Definition name must be nonempty.');
+	expect(() => createModelDefinition(Unnamed)).toThrow('Definition name must be nonempty.');
 });
 
 async function schema(database: DatabaseSession) {
@@ -599,18 +599,4 @@ describe('class model authoring', () => {
 			},
 		);
 	});
-});
-
-test('class registration rejects inherited static scopes without invoking them', () => {
-	class ScopedCategory extends Category {
-		static get $scopes() {
-			throw new Error('must never be invoked');
-		}
-	}
-
-	class DerivedCategory extends ScopedCategory {}
-
-	expect(() => createClassModelDefinition(DerivedCategory)).toThrow(
-		'Static $scopes is unsupported',
-	);
 });

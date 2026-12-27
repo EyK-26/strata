@@ -663,7 +663,7 @@ class ModelQuery<
 		return this;
 	}
 
-	/** Set-based writes apply assignment, casts and scopes without per-model observers or effects. */
+	/** Set-based writes apply assignment and casts without per-model observers or effects. */
 	update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
 		return this.terminal(async (plan, values) => {
 			plan.assertNoWriteEagerLoads();
@@ -678,7 +678,7 @@ class ModelQuery<
 		}, changes);
 	}
 
-	/** Set-based delete applies the query scopes and the table's soft-delete policy. */
+	/** Set-based delete applies the query's filters and the table's soft-delete policy. */
 	delete(): Promise<number> {
 		return this.terminal(async (plan) => {
 			plan.assertNoWriteEagerLoads();

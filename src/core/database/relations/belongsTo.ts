@@ -139,7 +139,7 @@ class BelongsToRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
 
 		return { sql, params: extra.params, target: extra.target };
 	}

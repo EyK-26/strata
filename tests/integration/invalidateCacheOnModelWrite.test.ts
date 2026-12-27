@@ -9,8 +9,7 @@ import type { CacheLike } from '#core/contracts/cache';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, field, Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field, modelTable } from '#core/database/model';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '#core/queue/index';
@@ -32,19 +31,7 @@ const modules = await fixtureModules(FIXTURE_MODULES);
 
 describe('createModelCacheInvalidationEffects', () => {
 	test('registers organization write listeners', () => {
-		class Entity extends Model<{ id: number }, 'id'> {}
-
-		const definition = defineModel({
-			name: 'Organization',
-			table: defineTable<{ id: number }, 'id'>({
-				name: 'organization',
-				primaryKey: 'id',
-				columns: ['id'],
-			}),
-			dependencies: [],
-			attributes: {},
-			construct: (state, binding) => new Entity(state, binding),
-		});
+		class Entity extends defineModel({ table: 'organization', fields: { id: field.number() } }) {}
 
 		const declarations = createModelCacheInvalidationEffects(
 			modules,
@@ -52,11 +39,11 @@ describe('createModelCacheInvalidationEffects', () => {
 				cache: createServiceToken<CacheLike>('cache'),
 				queue: createServiceToken<QueueDispatcher>('queue'),
 			},
-			[definition],
+			[Entity],
 		);
 
 		const events = declarations.modelEffects.flatMap((value) =>
-			value.effects.map((effect) => `${definition.table.name}.${effect.action}`),
+			value.effects.map((effect) => `${modelTable(Entity).name}.${effect.action}`),
 		);
 
 		expect(events).toContain('organization.created');
@@ -80,9 +67,7 @@ describe('createModelCacheInvalidationEffects', () => {
 		);
 
 		expect(declarations.modelEffects.length).toBeGreaterThan(0);
-		expect(declarations.modelEffects.every((effect) => effect.definition === Organization)).toBe(
-			true,
-		);
+		expect(declarations.modelEffects.every((effect) => effect.model === Organization)).toBe(true);
 		expect(
 			declarations.modelEffects.flatMap((effect) => effect.effects.map((item) => item.action)),
 		).toEqual(['created', 'updated', 'deleted', 'restored', 'force-deleted']);

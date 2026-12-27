@@ -4,9 +4,8 @@ import { SQL } from 'bun';
 
 import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { Schema } from '#core/database/schema/index';
-import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
@@ -98,27 +97,14 @@ for (const driver of ['pgsql'] as const) {
 				};
 
 				expect(await migrateDatabase(pool, [initial])).toBe(1);
-				interface Row {
-					id: string;
-					external_id: string;
-					title: string;
+
+				class DocumentModel extends defineModel({
+					table: 'uuid_documents',
+					fields: { id: field.string(), external_id: field.string(), title: field.string() },
+				}) {
+					static $fillable = ['id', 'external_id', 'title'];
+					static $timestamps = false;
 				}
-
-				class DocumentModel extends Model<Row, 'id'> {}
-
-				const documents = defineTable<Row, 'id'>({
-					name: 'uuid_documents',
-					primaryKey: 'id',
-					columns: ['id', 'external_id', 'title'],
-				});
-
-				const documentDefinition = defineModel({
-					name: 'Document',
-					table: documents,
-					dependencies: [] as const,
-					attributes: { fillable: ['id', 'external_id', 'title'], timestamps: false },
-					construct: (state, binding) => new DocumentModel(state, binding),
-				});
 
 				await withBoundDatabase(
 					{
@@ -127,11 +113,11 @@ for (const driver of ['pgsql'] as const) {
 							connections: {
 								test: { url: defined(persistenceUrl) },
 							},
-							models: [documentDefinition],
+							models: [DocumentModel],
 						},
 					},
 					async (database) => {
-						const Document = database.model(documentDefinition);
+						const Document = database.model(DocumentModel);
 
 						const id = '12345678-1234-4234-8234-123456789abc';
 

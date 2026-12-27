@@ -7,7 +7,7 @@ import type {
 	TransactionalModelListener,
 } from '#core/database/definitions';
 import { QueryInputError } from '#core/database/errors';
-import { defineModel, op } from '#core/database/model';
+import { defineModel, field, modelEffects, op } from '#core/database/model';
 import { buildConditionalWriteQuery } from '#core/database/query';
 import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
@@ -156,19 +156,29 @@ test('bulk writes reject required row effects before SQL without synthesizing ev
 
 	const transactional = createServiceToken<TransactionalModelListener<Row, 'id'>>('transactional');
 
-	const definition = defineModel({
+	class StockEvent extends defineModel({
 		name: 'StockEvents',
-		table,
-		attributes: { guarded: [] },
-		effects: [{ action: 'updated', afterCommit: immediate, transactional }],
-	});
+		table: 'stock',
+		fields: {
+			id: field.number(),
+			owner: field.string(),
+			stock: field.number(),
+			deleted_at: field.nullable(field.timestamp()),
+		},
+	}) {
+		static $guarded = [];
+		static $timestamps = false;
+	}
 
 	await withBoundDatabase(
 		{
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				models: [definition],
+				models: [StockEvent],
+				modelEffects: [
+					modelEffects(StockEvent, [{ action: 'updated', afterCommit: immediate, transactional }]),
+				],
 			},
 			connection: {
 				async unsafe<T>() {
@@ -187,7 +197,7 @@ test('bulk writes reject required row effects before SQL without synthesizing ev
 			],
 		},
 		async (database) => {
-			const stock = database.model(definition);
+			const stock = database.model(StockEvent);
 
 			await expect(stock.query().where({ id: 1 }).update({ stock: 1 })).rejects.toThrow(
 				'Bulk writes cannot deliver updated row effects',

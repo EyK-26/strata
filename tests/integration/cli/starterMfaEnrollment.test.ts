@@ -15,6 +15,7 @@ import type {
 } from '#core/contracts/persistence';
 import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
 import type { Model } from '#core/database/model';
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 import type { MailMessage } from '#core/mail/mailer';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 import { generateTotp } from '#core/security/totp';
@@ -326,7 +327,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 		withApp('none', async (app, admin) => {
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { User } = await import(join(app, 'src/models/User.ts'));
+			const {
+				User,
+			}: { User: AuthoredModelClass<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>> } =
+				await import(join(app, 'src/models/User.ts'));
 
 			const emailColumns = await accountEmails(app);
 
@@ -338,8 +342,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				}),
 			);
 
-			const selectedUsers = (database: SelectedSession) =>
-				database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
+			const selectedUsers = (database: SelectedSession) => database.model(User);
 
 			const run = <T>(
 				work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,
@@ -599,7 +602,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 		withApp('rls', async (app, admin) => {
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { User } = await import(join(app, 'src/models/User.ts'));
+			const {
+				User,
+			}: { User: AuthoredModelClass<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>> } =
+				await import(join(app, 'src/models/User.ts'));
 
 			const emailColumns = await accountEmails(app);
 
@@ -615,8 +621,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 			let invokeFixture = boot.invoke;
 
-			const selectedUsers = (database: SelectedSession) =>
-				database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
+			const selectedUsers = (database: SelectedSession) => database.model(User);
 
 			const run = <T>(
 				work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,

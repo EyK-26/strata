@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { BoundModel } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { belongsTo, hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
@@ -61,47 +61,26 @@ const widgetConnection = {
 	},
 };
 
-class WidgetModelBase extends Model<Widget, 'id'> {
+class WidgetModelBase extends defineModel({
+	table: 'widgets',
+	fields: { id: field.number(), name: field.string() },
+}) {
 	label(): string {
 		return this.get('name').toUpperCase();
 	}
 }
 
-class WidgetTagModel extends Model<WidgetTag, 'id'> {}
+class WidgetTagModel extends defineModel({
+	table: 'widget_tags',
+	fields: { id: field.number(), widget_id: field.number(), label: field.string() },
+}) {}
 
-class TinyModel extends Model<Widget, 'id'> {}
+class TinyModel extends defineModel({
+	table: 'widgets',
+	fields: { id: field.number(), name: field.string() },
+}) {}
 
-const WidgetDefinition = defineModel({
-	name: 'Widget',
-	table: widgetTable,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new WidgetModelBase(state, binding),
-});
-
-const TagDefinition = defineModel({
-	name: 'Tag',
-	table: tagTable,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new WidgetTagModel(state, binding),
-});
-
-const TinyDefinition = defineModel({
-	name: 'Tiny',
-	table: widgetTable,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new TinyModel(state, binding),
-});
-
-const MissingDefinition = defineModel({
-	name: 'Missing',
-	table: widgetTable,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new WidgetModelBase(state, binding),
-});
+class Missing extends WidgetModelBase {}
 
 async function withModels(
 	work: (context: {
@@ -118,15 +97,15 @@ async function withModels(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				models: [WidgetDefinition, TagDefinition, TinyDefinition],
+				models: [WidgetModelBase, WidgetTagModel, TinyModel],
 			},
 			connection: widgetConnection,
 		},
 		async (db) =>
 			work({
-				WidgetModel: db.model(WidgetDefinition),
-				TagModel: db.model(TagDefinition),
-				Tiny: db.model(TinyDefinition),
+				WidgetModel: db.model(WidgetModelBase),
+				TagModel: db.model(WidgetTagModel),
+				Tiny: db.model(TinyModel),
 				widgets: db.table(widgetTable),
 				tags: db.table(tagTable),
 				db,
@@ -224,7 +203,7 @@ describe('Model', () => {
 
 	test('throws when model definition is not registered', async () => {
 		await withModels(async ({ db }) => {
-			expect(() => db.model(MissingDefinition)).toThrow();
+			expect(() => db.model(Missing)).toThrow();
 		});
 	});
 

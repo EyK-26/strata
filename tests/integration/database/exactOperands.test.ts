@@ -1,33 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel } from '#core/database/definitions';
-import { Model, op } from '#core/database/model';
+import { defineModel, field, op } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { IN_ARRAY_THRESHOLD } from '../../../src/core/database/queryMembership';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
-type Row = { id: number; big: string | null; amount: string | null; title: string | null };
-
-const table = defineTable<Row, 'id'>({
-	name: 'exact_rows',
-	primaryKey: 'id',
-	columns: ['id', 'big', 'amount', 'title'],
-});
-
-class ExactRow extends Model<Row, 'id'> {}
-
-const rows = table;
-
-const ExactRowDefinition = defineModel({
-	name: 'ExactRow',
-	table: rows,
-	dependencies: [],
-	attributes: { timestamps: false, fillable: ['big', 'amount', 'title'] },
-	construct: (state, binding) => new ExactRow(state, binding),
-});
+class ExactRow extends defineModel({
+	table: 'exact_rows',
+	fields: {
+		id: field.number(),
+		big: field.nullable(field.string()),
+		amount: field.nullable(field.string()),
+		title: field.nullable(field.string()),
+	},
+}) {
+	static $fillable = ['big', 'amount', 'title'];
+	static $timestamps = false;
+}
 
 // 2^53 + 1 is not a double: as a JavaScript number it is 2^53, and bound as float8 it
 // equals the BIGINT rows 2^53 and 2^53 + 1 alike.
@@ -41,7 +32,7 @@ async function fixture(work: (db: DatabaseSession) => Promise<void>): Promise<vo
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [ExactRowDefinition],
+				models: [ExactRow],
 			},
 		},
 		async (db) => {
@@ -79,7 +70,7 @@ const UNSAFE = [2 ** 53 + 1, 2 ** 60, -(2 ** 60), Number.NaN, Number.POSITIVE_IN
 describe('ORM numbers bind exactly or not at all', () => {
 	test('unsafe integers, NaN and Infinity are refused on every filter path before SQL', async () => {
 		await fixture(async (db) => {
-			const Rows = db.model(ExactRowDefinition);
+			const Rows = db.model(ExactRow);
 
 			const before = await bigs(db);
 
@@ -119,7 +110,7 @@ describe('ORM numbers bind exactly or not at all', () => {
 
 	test('writes refuse inexact numbers; bigints and strings stay exact', async () => {
 		await fixture(async (db) => {
-			const Rows = db.model(ExactRowDefinition);
+			const Rows = db.model(ExactRow);
 
 			for (const value of UNSAFE) {
 				await refused(() => Rows.create({ big: value as never }), INEXACT);
@@ -161,7 +152,7 @@ describe('ORM numbers bind exactly or not at all', () => {
 
 	test('a NUL character is refused in text values and filters before PostgreSQL rejects it', async () => {
 		await fixture(async (db) => {
-			const Rows = db.model(ExactRowDefinition);
+			const Rows = db.model(ExactRow);
 
 			await refused(
 				() => Rows.create({ title: 'a\0b' }),
@@ -184,7 +175,7 @@ describe('ORM numbers bind exactly or not at all', () => {
 
 	test('whereExists keeps a quoted $1 literal and binds its own parameter after earlier filters', async () => {
 		await fixture(async (db) => {
-			const Rows = db.model(ExactRowDefinition);
+			const Rows = db.model(ExactRow);
 
 			const exists = "SELECT 1 WHERE $1::text = '$1'";
 

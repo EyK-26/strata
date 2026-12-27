@@ -8,8 +8,8 @@ import { RedisClient, SQL } from 'bun';
 import { bootApplication, type BootstrappedApp, defineApplication } from '#bootstrap/application';
 import { defineAuth } from '#bootstrap/auth/accounts';
 import { createHttpKernel } from '#bootstrap/httpKernel';
-import { defineModel, type ModelBinding, type ModelState } from '#core/database/definitions';
-import { defineModel as defineAccountModel, field, Model } from '#core/database/model';
+import type { ModelBinding, ModelState } from '#core/database/definitions';
+import { defineModel, field, Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
@@ -28,7 +28,7 @@ import { createIdentityQueue } from '../helpers/identityQueue';
 
 type Row = { id: number; title: string };
 /** The account model the auth definition needs; no request here signs in. */
-class User extends defineAccountModel({
+class User extends defineModel({
 	table: 'users',
 	fields: {
 		id: field.number(),
@@ -38,11 +38,17 @@ class User extends defineAccountModel({
 	},
 	defaultOrderBy: { column: 'id', direction: 'ASC' },
 }) {}
-class Note extends Model<Row, 'id'> {
+class Note extends defineModel({
+	table: 'installed_bound_notes',
+	fields: { id: field.number(), title: field.string() },
+}) {
+	static $fillable = ['title'];
+	static $timestamps = false;
+
 	#memo: string;
-	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, source?: Note) {
+	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>) {
 		super(state, binding);
-		this.#memo = source ? source.#memo : 'private-constructor-state';
+		this.#memo = 'private-constructor-state';
 	}
 	memo(): string {
 		return this.#memo;
@@ -52,13 +58,6 @@ const notes = defineTable<Row, 'id'>({
 	name: 'installed_bound_notes',
 	primaryKey: 'id',
 	columns: ['id', 'title'],
-});
-const note = defineModel<Row, 'id', Note, readonly []>({
-	name: 'InstalledBoundNote',
-	table: notes,
-	dependencies: [],
-	attributes: { fillable: ['title'], timestamps: false },
-	construct: (state, binding, source) => new Note(state, binding, source),
 });
 
 // Each application owns one database: the same table names exist once per application. The
@@ -138,7 +137,7 @@ try {
 			name: `installed-${label}`,
 			tenancy: 'rls',
 			register: {
-				models: [note],
+				models: [Note],
 				policies: [],
 				jobs: [],
 				listeners: [],
@@ -203,7 +202,7 @@ try {
 						[],
 						'Installed queue service must use the selected application database',
 					);
-					const entity = await database.model(note).create({ title: `${labels[index]}:command` });
+					const entity = await database.model(Note).create({ title: `${labels[index]}:command` });
 					assert.ok(entity instanceof Model);
 
 					entity.setLoaded('old', { forbidden: 'loaded source authority' });
@@ -216,7 +215,7 @@ try {
 			assert.ok(source);
 			await context.invoke({ kind: 'command' }, ({ database }) =>
 				database.transaction(async (child) => {
-					const rebound = child.model(note).bind(source);
+					const rebound = child.model(Note).bind(source);
 					assert.equal(rebound.memo(), 'private-constructor-state');
 					assert.equal(rebound.loaded('old'), undefined);
 
@@ -226,14 +225,14 @@ try {
 			const foreignSource = sources[1 - index];
 			assert.ok(foreignSource);
 			await context.invoke({ kind: 'command' }, ({ database }) => {
-				assert.throws(() => database.model(note).bind(foreignSource));
+				assert.throws(() => database.model(Note).bind(foreignSource));
 			});
 			const kernel = kernels[index];
 			assert.ok(kernel);
 			const response = await kernel.route(async (_request, ports) => {
 				assert.ok(currentRequestMeta().resolveCsrfToken?.());
 				const label = labels[index];
-				const entity = await ports.database.model(note).create({ title: `${label}:http` });
+				const entity = await ports.database.model(Note).create({ title: `${label}:http` });
 				return Response.json({ label, memo: entity.memo() });
 			}, {})(
 				new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }),

@@ -1,13 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { Model } from '#core/database/model';
-import type { TableQuery } from '#core/database/tableQuery';
-
-class ScopeRecord extends Model<Row, 'id'> {}
-
-import { defineModel } from '#core/database/definitions';
 import { defineTable } from '#core/database/table';
-import type { ModelWhere, QueryOptions } from '#core/database/types';
+import type { TableQuery } from '#core/database/tableQuery';
+import type { ModelWhere } from '#core/database/types';
 
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 
@@ -23,35 +18,6 @@ const table = defineTable<Row, 'id'>({
 	primaryKey: 'id',
 	columns: ['id', 'tenant_id', 'qty', 'deleted_at'],
 	softDeletes: true,
-});
-
-test('unknown model hooks reject definitions before construction or query execution', () => {
-	let constructed = false;
-
-	let transformed = false;
-
-	expect(() =>
-		defineModel({
-			name: 'RejectedScope',
-			table,
-			dependencies: [],
-			hooks: {
-				transformQuery(plan: QueryOptions<Row>) {
-					transformed = true;
-
-					return { ...plan, where: { tenant_id: 7 } };
-				},
-			} as never,
-			attributes: {},
-			construct: (state, binding) => {
-				constructed = true;
-
-				return new ScopeRecord(state, binding);
-			},
-		}),
-	).toThrow('Invalid model hook.');
-	expect(constructed).toBe(false);
-	expect(transformed).toBe(false);
 });
 
 function selected(records: TableQuery<Row, 'id'>, where: ModelWhere<Row> = {}) {

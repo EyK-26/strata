@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
+import { modelObserverEffects } from '#core/database/definitions';
 import type { ModelObserver } from '#core/database/definitions';
-import { defineModel } from '#core/database/definitions';
-import { BoundModelFacade, Model, ModelQuery } from '#core/database/model';
+import { BoundModelFacade, defineModel, field, ModelQuery } from '#core/database/model';
 import {
 	belongsTo,
 	belongsToMany,
@@ -23,64 +23,56 @@ import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type GraphRow = Record<string, unknown>;
 
-type Row = { id: number; scope: string; label: string };
-
-const table = defineTable<Row, 'id'>({
-	name: 'query_contract_rows',
-	primaryKey: 'id',
-	columns: ['id', 'scope', 'label'],
-});
-
-class EntryEntity extends Model<Row, 'id'> {
+class EntryEntity extends defineModel({
+	table: 'query_contract_rows',
+	fields: { id: field.number(), scope: field.string(), label: field.string() },
+	name: 'Entry',
+}) {
 	label() {
 		return this.get('label');
 	}
 }
 
-class NodeEntity extends Model<GraphRow, 'id'> {}
+class NodeEntity extends defineModel({
+	table: 'query_graph_nodes',
+	fields: {
+		id: field.number(),
+		parent_id: field.number(),
+		owner_type: field.string(),
+		owner_id: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
+	softDeletes: true,
+	name: 'Node',
+}) {}
 
-const graph = defineTable<GraphRow, 'id'>({
+const nodes = defineTable<GraphRow, 'id'>({
 	name: 'query_graph_nodes',
 	primaryKey: 'id',
 	columns: ['id', 'parent_id', 'owner_type', 'owner_id', 'deleted_at'],
 	softDeletes: true,
 });
 
-const entries = table;
+const Observer = createServiceToken<ModelObserver<Visible>>('retrieved-entry');
 
-const nodes = graph;
-
-const Observer = createServiceToken<ModelObserver<EntryEntity>>('retrieved-entry');
-
-const EntryDefinition = defineModel({
-	name: 'Entry',
-	table: entries,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new EntryEntity(state, binding),
-});
-
-const VisibleDefinition = defineModel({
-	name: 'VisibleEntry',
-	table: entries,
-	dependencies: [],
-	attributes: {},
-	observers: [Observer],
-	scopes: [(query) => query.where({ scope: 'visible' })],
-	construct: (state, binding) => new EntryEntity(state, binding),
-});
-
-const NodeDefinition = defineModel({
-	name: 'Node',
-	table: nodes,
-	dependencies: [],
-	attributes: {},
-	construct: (state, binding) => new NodeEntity(state, binding),
-});
+class Visible extends defineModel({
+	table: 'query_contract_rows',
+	fields: {
+		id: field.number(),
+		scope: field.string(),
+		label: field.string(),
+		hidden_at: field.nullable(field.string()),
+	},
+	softDeletes: { column: 'hidden_at' },
+}) {
+	label() {
+		return this.get('label');
+	}
+}
 
 async function fixture(
 	work: (db: DatabaseSession) => Promise<void>,
-	observer: ModelObserver<EntryEntity> = {},
+	observer: ModelObserver<Visible> = {},
 ) {
 	await withIsolatedBoundDatabase(
 		'b1_querycontr',
@@ -89,17 +81,18 @@ async function fixture(
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [EntryDefinition, VisibleDefinition, NodeDefinition],
+				models: [EntryEntity, Visible, NodeEntity],
+				modelEffects: [modelObserverEffects(Visible, Observer)],
 			},
 			services: [valueService(Observer, observer)],
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE query_contract_rows (id SERIAL PRIMARY KEY, scope TEXT, label TEXT)',
+				text: 'CREATE TABLE query_contract_rows (id SERIAL PRIMARY KEY, scope TEXT, label TEXT, hidden_at TEXT)',
 				params: [],
 			});
 			await db.execute({
-				text: "INSERT INTO query_contract_rows VALUES (1,'visible','first'),(2,'hidden','second'),(3,'visible','third')",
+				text: "INSERT INTO query_contract_rows VALUES (1,'visible','first',NULL),(2,'hidden','second','x'),(3,'visible','third',NULL)",
 				params: [],
 			});
 			await work(db);
@@ -113,7 +106,7 @@ describe('public Model query and projection contracts', () => {
 
 		await fixture(
 			async (db) => {
-				const Entry = db.model(VisibleDefinition);
+				const Entry = db.model(Visible);
 
 				const orderBy = [{ column: 'id', direction: 'asc' }] as const;
 
@@ -136,7 +129,7 @@ describe('public Model query and projection contracts', () => {
 				expect(second.data).toEqual([{ label: 'third' }]);
 				const models = await Entry.query().keysetPaginate({ perPage: 1, orderBy });
 
-				expect(models.data[0]).toBeInstanceOf(EntryEntity);
+				expect(models.data[0]).toBeInstanceOf(Visible);
 				expect(models.data[0]?.label()).toBe('first');
 				expect(retrieved).toEqual([1]);
 				expect(await Entry.where({ id: 99 }).select('label').first()).toBeNull();
@@ -147,7 +140,7 @@ describe('public Model query and projection contracts', () => {
 
 	test('the exported query constructor uses the supplied query and preserves thenable fulfillment and rejection', async () => {
 		await fixture(async (db) => {
-			const Entry = db.model(EntryDefinition);
+			const Entry = db.model(EntryEntity);
 
 			const query = new ModelQuery<EntryEntity>(Entry, tablePlan(Entry.query()));
 
@@ -165,7 +158,7 @@ describe('public Model query and projection contracts', () => {
 		});
 		await expect(
 			fixture(async (db) => {
-				const pending = db.model(EntryDefinition).query();
+				const pending = db.model(EntryEntity).query();
 
 				await db.execute({ text: 'DROP TABLE query_contract_rows', params: [] });
 				await Promise.resolve(pending);
@@ -175,7 +168,7 @@ describe('public Model query and projection contracts', () => {
 
 	test('a query over something other than a bound model facade fails with a TypeError', async () => {
 		await fixture(async (db) => {
-			const query = new ModelQuery<EntryEntity>({}, tablePlan(db.model(EntryDefinition).query()));
+			const query = new ModelQuery<EntryEntity>({}, tablePlan(db.model(EntryEntity).query()));
 
 			expect(() => query.count()).toThrow(new TypeError('Expected a bound model facade.'));
 		});
@@ -189,14 +182,14 @@ describe('public Model query and projection contracts', () => {
 
 	test('missing records preserve null, default errors and caller-owned error identity', async () => {
 		await fixture(async (db) => {
-			const Entry = db.model(EntryDefinition);
+			const Entry = db.model(EntryEntity);
 
 			expect(await Entry.query().find(99)).toBeNull();
 			expect((await Entry.query().findOrFail(1)).get('label')).toBe('first');
 		});
 		await expect(
 			fixture(async (db) => {
-				await db.model(EntryDefinition).query().findOrFail(99);
+				await db.model(EntryEntity).query().findOrFail(99);
 			}),
 		).rejects.toThrow('Entry 99 not found.');
 		const error = new Error('owned missing record');
@@ -204,7 +197,7 @@ describe('public Model query and projection contracts', () => {
 		await expect(
 			fixture(async (db) => {
 				await db
-					.model(EntryDefinition)
+					.model(EntryEntity)
 					.query()
 					.findOrFail(99, () => error);
 			}),
@@ -213,7 +206,7 @@ describe('public Model query and projection contracts', () => {
 
 	test('unknown relation names fail at composition instead of silently dropping constraints', async () => {
 		await fixture(async (db) => {
-			const Entry = db.model(EntryDefinition);
+			const Entry = db.model(EntryEntity);
 
 			for (const compose of [
 				() => Entry.query().with('missing' as never),
@@ -228,7 +221,7 @@ describe('public Model query and projection contracts', () => {
 
 	test('native query filters, offsets and limits compose without changing model hydration', async () => {
 		await fixture(async (db) => {
-			const Entry = db.model(EntryDefinition);
+			const Entry = db.model(EntryEntity);
 
 			expect(await Entry.query().whereNull('scope').get()).toEqual([]);
 			const rows = await Entry.query()
@@ -267,7 +260,7 @@ describe('public Model query and projection contracts', () => {
 			await db.execute({ text: 'INSERT INTO query_graph_pivot VALUES (1,3)', params: [] });
 			// This API accepts dynamic record/alias maps. Keep that public
 			// boundary explicit rather than casting concrete table queries to erased ones.
-			const Node = db.model(NodeDefinition);
+			const Node = db.model(NodeEntity);
 
 			const nodeQuery = db.table(nodes);
 
@@ -393,7 +386,7 @@ test('chunk hydrates scoped models, awaits callbacks and honors early terminatio
 
 	await fixture(
 		async (db) => {
-			const Entry = db.model(VisibleDefinition);
+			const Entry = db.model(Visible);
 
 			const batches: number[][] = [];
 
@@ -401,7 +394,7 @@ test('chunk hydrates scoped models, awaits callbacks and honors early terminatio
 				.orderBy({ id: 'asc' })
 				.chunk(1, async (rows) => {
 					expect(rows).toHaveLength(1);
-					expect(rows[0]).toBeInstanceOf(EntryEntity);
+					expect(rows[0]).toBeInstanceOf(Visible);
 					expect(rows[0]?.label()).toBe(rows[0]?.get('label'));
 					await Promise.resolve();
 					batches.push(rows.map((row) => row.id));

@@ -1,46 +1,17 @@
 import { describe, expect, test as bunTest } from 'bun:test';
 
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
-class PivotTag extends Model<{ id: number }, 'id'> {}
+class PivotTag extends defineModel({ table: 'pivot_tags', fields: { id: field.number() } }) {}
 
-class PivotUser extends Model<{ id: number }, 'id'> {
+class PivotUser extends defineModel({ table: 'pivot_users', fields: { id: field.number() } }) {
 	tags() {
-		return this.belongsToMany(tagDefinition, 'pivot_links', 'user_id', 'tag_id');
+		return this.belongsToMany(PivotTag, 'pivot_links', 'user_id', 'tag_id');
 	}
 }
-
-const tags = defineTable<{ id: number }, 'id'>({
-	name: 'pivot_tags',
-	primaryKey: 'id',
-	columns: ['id'],
-});
-
-const users = defineTable<{ id: number }, 'id'>({
-	name: 'pivot_users',
-	primaryKey: 'id',
-	columns: ['id'],
-});
-
-const tagDefinition = defineModel({
-	name: 'PivotTag',
-	table: tags,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new PivotTag(state, binding),
-});
-
-const userDefinition = defineModel({
-	name: 'PivotUser',
-	table: users,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new PivotUser(state, binding),
-});
 
 async function withFixture(
 	work: (ports: {
@@ -56,7 +27,7 @@ async function withFixture(
 			definition: {
 				default: 'main',
 
-				models: [tagDefinition, userDefinition],
+				models: [PivotTag, PivotUser],
 			},
 			extraConnections: ['custom'],
 		},
@@ -77,7 +48,7 @@ async function withFixture(
 				selected: DatabaseSession | TransactionSession = explicit
 					? database.connection('main')
 					: database,
-			) => selected.model(userDefinition).hydrate({ id: 1 });
+			) => selected.model(PivotUser).hydrate({ id: 1 });
 
 			await work({ database, invoke, db, user });
 		},

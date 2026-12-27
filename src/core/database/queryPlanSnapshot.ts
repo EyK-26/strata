@@ -1,5 +1,3 @@
-import { assertDefinition } from './definitions';
-
 /**
  * Detach an admitted terminal plan before hooks or SQL can yield. Only containers
  * and supported database values are copied; explicit services/callbacks retain
@@ -15,18 +13,6 @@ function snapshotQueryPlan<T>(value: T): T {
 function copyPlanValue(value: unknown, seen: Map<object, unknown>): unknown {
 	if (value === null || typeof value !== 'object') {
 		return value;
-	}
-
-	const kind = Object.getOwnPropertyDescriptor(value, 'kind')?.value;
-
-	if (kind === 'model') {
-		try {
-			assertDefinition(value, kind);
-
-			return value;
-		} catch {
-			/* Ordinary row data. */
-		}
 	}
 
 	const previous = seen.get(value);

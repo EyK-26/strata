@@ -4,25 +4,12 @@ import type { AppModule } from '#bootstrap/contracts';
 import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import type { CacheLike } from '#core/contracts/cache';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field } from '#core/database/model';
 import type { QueueDispatcher } from '#core/queue/index';
 
 describe('model cache invalidation tag guards', () => {
 	test('writes with no cache tags declare no listener; delete-only extras still invalidate', () => {
-		class Entity extends Model<{ id: number }, 'id'> {}
-
-		const definition = defineModel({
-			name: 'AuditEntry',
-			table: defineTable<{ id: number }, 'id'>({
-				name: 'audit_entry',
-				primaryKey: 'id',
-				columns: ['id'],
-			}),
-			dependencies: [],
-			attributes: {},
-			construct: (state, binding) => new Entity(state, binding),
-		});
+		class Entity extends defineModel({ table: 'audit_entry', fields: { id: field.number() } }) {}
 
 		const modules: AppModule[] = [
 			{
@@ -39,7 +26,7 @@ describe('model cache invalidation tag guards', () => {
 				cache: createServiceToken<CacheLike>('guard-cache'),
 				queue: createServiceToken<QueueDispatcher>('guard-queue'),
 			},
-			[definition],
+			[Entity],
 		);
 
 		expect(

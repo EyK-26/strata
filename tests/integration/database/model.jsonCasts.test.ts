@@ -2,9 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, type ModelObserver } from '#core/database/definitions';
-import { applyCasts, dehydrateValue, hydrateValue, Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
+import { applyCasts, defineModel, dehydrateValue, field, hydrateValue } from '#core/database/model';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -45,28 +44,21 @@ type Row = {
 	text_value: unknown;
 };
 
-class JsonEntry extends Model<Row, 'id'> {}
+class JsonEntry extends defineModel({
+	table: 'json_cast_entries',
+	fields: {
+		id: field.number(),
+		json_value: field.json(),
+		jsonb_value: field.json(),
+		text_value: field.json(),
+	},
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+	static $casts = { text_value: 'json-text' as const };
+}
 
 const Observer = createServiceToken<ModelObserver<JsonEntry>>('json-cast.observer');
-
-const entryTable = defineTable<Row, 'id'>({
-	name: 'json_cast_entries',
-	primaryKey: 'id',
-	columns: ['id', 'json_value', 'jsonb_value', 'text_value'],
-});
-
-const definition = defineModel({
-	name: 'JsonCastEntry',
-	table: entryTable,
-	dependencies: [],
-	attributes: {
-		guarded: [],
-		timestamps: false,
-		casts: { json_value: 'json', jsonb_value: 'json', text_value: 'json-text' },
-	},
-	observers: [Observer],
-	construct: (state, binding) => new JsonEntry(state, binding),
-});
 
 test('PostgreSQL JSON and JSONB preserve scalar strings and native values through every model read', async () => {
 	const observed: Array<{ json: unknown; jsonb: unknown; text: unknown }> = [];
@@ -87,7 +79,8 @@ test('PostgreSQL JSON and JSONB preserve scalar strings and native values throug
 			definition: {
 				default: 'main',
 
-				models: [definition],
+				models: [JsonEntry],
+				modelEffects: [modelObserverEffects(JsonEntry, Observer)],
 			},
 			services: [valueService(Observer, { saving: observe, creating: observe })],
 		},
@@ -96,7 +89,7 @@ test('PostgreSQL JSON and JSONB preserve scalar strings and native values throug
 				text: 'CREATE TABLE json_cast_entries(id SERIAL PRIMARY KEY, json_value JSON, jsonb_value JSONB, text_value TEXT)',
 				params: [],
 			});
-			const Entry = db.model(definition);
+			const Entry = db.model(JsonEntry);
 
 			for (const value of values) {
 				const entry = await Entry.create({

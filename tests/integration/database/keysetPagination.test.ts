@@ -1,6 +1,7 @@
 import { expect, test as bunTest } from 'bun:test';
 
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 import type { KeysetCursor } from '#core/pagination/index';
@@ -24,40 +25,49 @@ const table = defineTable<Row, 'id'>({
 	softDeletes: true,
 });
 
-class VisibleModel extends Model<Row, 'id'> {}
+class VisibleModel extends defineModel({
+	table: 'keyset_rows',
+	fields: {
+		id: field.number(),
+		stamp: field.string(),
+		active: field.number(),
+		label: field.string(),
+		score: field.number(),
+		deleted_at: field.nullable(field.string()),
+		hidden_at: field.nullable(field.string()),
+	},
+	softDeletes: { column: 'hidden_at' },
+}) {}
 
-class ChildModel extends Model<Row, 'id'> {}
+class ChildModel extends defineModel({
+	table: 'keyset_rows',
+	fields: {
+		id: field.number(),
+		stamp: field.string(),
+		active: field.number(),
+		label: field.string(),
+		score: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
+	softDeletes: true,
+}) {}
 
-class ParentModel extends Model<Row, 'id'> {
+class ParentModel extends defineModel({
+	table: 'keyset_rows',
+	fields: {
+		id: field.number(),
+		stamp: field.string(),
+		active: field.number(),
+		label: field.string(),
+		score: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
+	softDeletes: true,
+}) {
 	children() {
-		return this.hasMany(childDefinition, 'active');
+		return this.hasMany(ChildModel, 'active');
 	}
 }
-
-const visibleDefinition = defineModel({
-	name: 'Visible',
-	table: table,
-	dependencies: [] as const,
-	attributes: {},
-	scopes: [(query) => query.where({ active: 1 })],
-	construct: (state, binding) => new VisibleModel(state, binding),
-});
-
-const childDefinition = defineModel({
-	name: 'Child',
-	table: table,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new ChildModel(state, binding),
-});
-
-const parentDefinition = defineModel({
-	name: 'Parent',
-	table: table,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new ParentModel(state, binding),
-});
 
 const collisionTable = defineTable<{ id: number; __STRATA_KEYSET_0: string }, 'id'>({
 	name: 'keyset_rows',
@@ -78,12 +88,16 @@ const order = [
 	{ column: 'id', direction: 'desc' },
 ] as const;
 
+function bound(database: DatabaseSession) {
+	return { Visible: database.model(VisibleModel), Parent: database.model(ParentModel) };
+}
+
 async function withFixture(
 	work: (ports: {
 		pageQuery: TableQuery<Row, 'id'>;
 		db: { unsafe: <T>(text: string, params?: readonly unknown[]) => Promise<readonly T[]> };
-		Visible: import('#core/database/definitions').BoundModel<Row, 'id', VisibleModel>;
-		Parent: import('#core/database/definitions').BoundModel<Row, 'id', ParentModel>;
+		Visible: ReturnType<typeof bound>['Visible'];
+		Parent: ReturnType<typeof bound>['Parent'];
 		statements: SqlStatement[];
 		collisionQuery: TableQuery<{ id: number; __STRATA_KEYSET_0: string }, 'id'>;
 	}) => unknown,
@@ -97,7 +111,7 @@ async function withFixture(
 			definition: {
 				default: 'test',
 
-				models: [visibleDefinition, childDefinition, parentDefinition],
+				models: [VisibleModel, ChildModel, ParentModel],
 			},
 		},
 		async (database) => {
@@ -107,17 +121,18 @@ async function withFixture(
 			};
 
 			await db.unsafe(
-				'CREATE TABLE keyset_rows (id INTEGER PRIMARY KEY,stamp TEXT,active INTEGER,label TEXT,score DOUBLE PRECISION,deleted_at TEXT)',
+				'CREATE TABLE keyset_rows (id INTEGER PRIMARY KEY,stamp TEXT,active INTEGER,label TEXT,score DOUBLE PRECISION,deleted_at TEXT,hidden_at TEXT)',
 			);
 			await db.unsafe(
-				"INSERT INTO keyset_rows VALUES (10,'2030-01-01 00:00:00.000001',1,'a',1.0000000000000002,NULL),(2,'2030-01-01 00:00:00.000002',1,'b',1.0000000000000004,NULL),(8,'2030-01-01 00:00:00.000002',1,'c',2,NULL),(1,'2030-01-02',0,'hidden',3,NULL),(3,'2030-01-03',1,'deleted',4,'2030-01-04')",
+				"INSERT INTO keyset_rows (id,stamp,active,label,score,deleted_at) VALUES (10,'2030-01-01 00:00:00.000001',1,'a',1.0000000000000002,NULL),(2,'2030-01-01 00:00:00.000002',1,'b',1.0000000000000004,NULL),(8,'2030-01-01 00:00:00.000002',1,'c',2,NULL),(1,'2030-01-02',0,'hidden',3,NULL),(3,'2030-01-03',1,'deleted',4,'2030-01-04')",
 			);
+			await db.unsafe("UPDATE keyset_rows SET hidden_at = '2030-01-05' WHERE id IN (1, 3)");
 			await work({
 				statements,
 				pageQuery: database.table(table),
 				db,
-				Visible: database.model(visibleDefinition),
-				Parent: database.model(parentDefinition),
+				Visible: database.model(VisibleModel),
+				Parent: database.model(ParentModel),
 				collisionQuery: database.table(collisionTable),
 			});
 		},
@@ -222,7 +237,7 @@ test('boundary survives deletion, excludes new rows before it and includes rows 
 
 	await db.unsafe('DELETE FROM keyset_rows WHERE id=8');
 	await db.unsafe(
-		"INSERT INTO keyset_rows VALUES (9,'2031-01-01',1,'new-before',5,NULL),(11,'2029-01-01',1,'new-after',6,NULL)",
+		"INSERT INTO keyset_rows (id,stamp,active,label,score,deleted_at) VALUES (9,'2031-01-01',1,'new-before',5,NULL),(11,'2029-01-01',1,'new-after',6,NULL)",
 	);
 	const page = await pageQuery
 		.clone()
@@ -389,7 +404,9 @@ test('reserved cursor aliases are rejected case-insensitively', async ({
 });
 
 test('three-column mixed ordering compares every equal prefix', async ({ pageQuery, db }) => {
-	await db.unsafe("INSERT INTO keyset_rows VALUES (12,'2030-01-01',1,'tie',2,NULL)");
+	await db.unsafe(
+		"INSERT INTO keyset_rows (id,stamp,active,label,score,deleted_at) VALUES (12,'2030-01-01',1,'tie',2,NULL)",
+	);
 	const orderBy = [
 		{ column: 'active', direction: 'asc' },
 		{ column: 'score', direction: 'asc' },
@@ -457,7 +474,6 @@ test('offset page bounds retain scoped results, empty metadata and explicit SQL 
 	expect(statements[0]?.text).toContain('COUNT(');
 	expect(statements[1]?.text).toContain('LIMIT 1 OFFSET 1');
 	expect(statements[1]?.text).toContain('IS NULL');
-	expect(statements[1]?.params).toContain(1);
 
 	statements.length = 0;
 	const empty = await pageQuery.clone().where({ id: -1 }).paginate({ page: 4, perPage: 1000 });

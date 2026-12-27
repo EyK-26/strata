@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
 import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -312,8 +313,6 @@ test('configured connections cannot alias one physical pool into two persistence
 	}
 });
 
-import { defineModel } from '#core/database/definitions';
-import { Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -396,20 +395,17 @@ test('published managers accept only their genuine configured pools and keep bot
 test('eager model loads and related table reads reject foreign app, pool and live branch before native SQL', async () => {
 	type Row = { id: number; title: string };
 
-	class Entry extends Model<Row, 'id'> {}
+	class Entry extends defineModel({
+		table: 'composition_entries',
+		fields: { id: field.number(), title: field.string() },
+	}) {
+		static $timestamps = false;
+	}
 
 	const entries = defineTable<Row, 'id'>({
 		name: 'composition_entries',
 		primaryKey: 'id',
 		columns: ['id', 'title'],
-	});
-
-	const entry = defineModel({
-		name: 'CompositionEntry',
-		table: entries,
-		dependencies: [],
-		attributes: { timestamps: false },
-		construct: (state, binding) => new Entry(state, binding),
 	});
 
 	let sql = 0;
@@ -418,7 +414,7 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 
 	const definition = (index: number) => ({
 		default: 'main',
-		models: [entry],
+		models: [Entry],
 		connections: {
 			main: isolatedConnection(present(databases[index * 2])),
 			other: isolatedConnection(present(databases[index * 2 + 1])),
@@ -485,7 +481,7 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 		await a.run(async (db) => {
 			const table = db.table(entries);
 
-			const model = db.model(entry).hydrate({ id: 1, title: 'original' });
+			const model = db.model(Entry).hydrate({ id: 1, title: 'original' });
 
 			const deny = async (
 				foreign: ReturnType<typeof db.table<Row, 'id'>>,

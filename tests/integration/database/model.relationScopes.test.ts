@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, type ModelDefinition } from '#core/database/definitions';
-import { DB, Model, op } from '#core/database/model';
+import { DB, defineModel, field, op } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -9,29 +8,7 @@ import { assertRelatedTable } from '../../../src/core/database/tablePorts';
 import { getTableBinding } from '../../../src/core/database/tableQuery';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
-type P = { id: number; child_id: number };
-
 type C = { id: number; parent_id: number; active: number; deleted_at: string | null };
-
-type T = { id: number; active: number; deleted_at: string | null };
-
-type B = { id: number; parent_id: number; archived_at: string | null };
-
-type F = { id: number; bridge_id: number; active: number; deleted_at: string | null };
-
-type I = {
-	id: number;
-	imageable_type: string;
-	imageable_id: number;
-	active: number;
-	deleted_at: string | null;
-};
-
-const parents = defineTable<P, 'id'>({
-	name: 'scope_parents',
-	primaryKey: 'id',
-	columns: ['id', 'child_id'],
-});
 
 const children = defineTable<C, 'id'>({
 	name: 'scope_children',
@@ -40,61 +17,99 @@ const children = defineTable<C, 'id'>({
 	softDeletes: true,
 });
 
-const tags = defineTable<T, 'id'>({
-	name: 'scope_tags',
-	primaryKey: 'id',
-	columns: ['id', 'active', 'deleted_at'],
+class ChildEntity extends defineModel({
+	table: 'scope_children',
+	fields: {
+		id: field.number(),
+		parent_id: field.number(),
+		active: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
 	softDeletes: true,
-});
+	name: 'children',
+}) {
+	static $guarded = [];
+	static $timestamps = false;
 
-const bridges = defineTable<B, 'id'>({
-	name: 'scope_bridges',
-	primaryKey: 'id',
-	columns: ['id', 'parent_id', 'archived_at'],
-	softDeletes: { column: 'archived_at' },
-});
-
-const far = defineTable<F, 'id'>({
-	name: 'scope_far',
-	primaryKey: 'id',
-	columns: ['id', 'bridge_id', 'active', 'deleted_at'],
-	softDeletes: true,
-});
-
-const images = defineTable<I, 'id'>({
-	name: 'scope_images',
-	primaryKey: 'id',
-	columns: ['id', 'imageable_type', 'imageable_id', 'active', 'deleted_at'],
-	softDeletes: true,
-});
-
-class ChildEntity extends Model<C, 'id'> {
 	peers() {
-		return this.hasMany(ChildDefinition, 'parent_id');
+		return this.hasMany(ChildEntity, 'parent_id');
 	}
 	owner() {
-		return this.belongsTo(ChildDefinition, 'parent_id');
+		return this.belongsTo(ChildEntity, 'parent_id');
 	}
 }
 
-class TagEntity extends Model<T, 'id'> {}
+class TagEntity extends defineModel({
+	table: 'scope_tags',
+	fields: {
+		id: field.number(),
+		active: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
+	softDeletes: true,
+	name: 'tags',
+}) {
+	static $timestamps = false;
+}
 
-class BridgeEntity extends Model<B, 'id'> {}
+class BridgeEntity extends defineModel({
+	table: 'scope_bridges',
+	fields: {
+		id: field.number(),
+		parent_id: field.number(),
+		archived_at: field.nullable(field.string()),
+	},
+	softDeletes: { column: 'archived_at' },
+	name: 'bridges',
+}) {
+	static $timestamps = false;
+}
 
-class FarEntity extends Model<F, 'id'> {}
+class FarEntity extends defineModel({
+	table: 'scope_far',
+	fields: {
+		id: field.number(),
+		bridge_id: field.number(),
+		active: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
+	softDeletes: true,
+	name: 'far',
+}) {
+	static $timestamps = false;
+}
 
-class ImageEntity extends Model<I, 'id'> {
+class ImageEntity extends defineModel({
+	table: 'scope_images',
+	fields: {
+		id: field.number(),
+		imageable_type: field.string(),
+		imageable_id: field.number(),
+		active: field.number(),
+		deleted_at: field.nullable(field.string()),
+	},
+	softDeletes: true,
+	name: 'images',
+}) {
+	static $timestamps = false;
+
 	imageable() {
-		return this.morphTo({ parents: ParentDefinition, children: ChildDefinition }, 'imageable');
+		return this.morphTo({ parents: ParentEntity, children: ChildEntity }, 'imageable');
 	}
 }
 
-class ParentEntity extends Model<P, 'id'> {
+class ParentEntity extends defineModel({
+	table: 'scope_parents',
+	fields: { id: field.number(), child_id: field.number() },
+	name: 'parents',
+}) {
+	static $timestamps = false;
+
 	shadowPivot() {
-		return this.belongsToMany(ChildDefinition, 'scope_parents', 'id', 'child_id');
+		return this.belongsToMany(ChildEntity, 'scope_parents', 'id', 'child_id');
 	}
 	selfChildren() {
-		return this.hasMany(ParentDefinition, 'child_id');
+		return this.hasMany(ParentEntity, 'child_id');
 	}
 	unrelated() {
 		return { kind: 'hasMany', get: () => [] };
@@ -103,34 +118,34 @@ class ParentEntity extends Model<P, 'id'> {
 		throw new Error('Relation resolution invoked an accessor.');
 	}
 	children() {
-		return this.hasMany(ChildDefinition, 'parent_id');
+		return this.hasMany(ChildEntity, 'parent_id');
 	}
 	newest() {
-		return this.hasOne(ChildDefinition, 'parent_id').latestOfMany('active');
+		return this.hasOne(ChildEntity, 'parent_id').latestOfMany('active');
 	}
 	oldest() {
-		return this.hasOne(ChildDefinition, 'parent_id').oldestOfMany();
+		return this.hasOne(ChildEntity, 'parent_id').oldestOfMany();
 	}
 	firstChild() {
-		return this.hasOne(ChildDefinition, 'parent_id');
+		return this.hasOne(ChildEntity, 'parent_id');
 	}
 	lastChild() {
-		return this.hasOne(ChildDefinition, 'parent_id').orderBy({ id: 'desc' });
+		return this.hasOne(ChildEntity, 'parent_id').orderBy({ id: 'desc' });
 	}
 	child() {
-		return this.belongsTo(ChildDefinition, 'child_id');
+		return this.belongsTo(ChildEntity, 'child_id');
 	}
 	tags() {
-		return this.belongsToMany(TagDefinition, 'scope_pivot', 'parent_id', 'tag_id');
+		return this.belongsToMany(TagEntity, 'scope_pivot', 'parent_id', 'tag_id');
 	}
 	far() {
-		return this.hasManyThrough(FarDefinition, BridgeDefinition, 'parent_id', 'bridge_id');
+		return this.hasManyThrough(FarEntity, BridgeEntity, 'parent_id', 'bridge_id');
 	}
 	images() {
-		return this.morphMany(ImageDefinition, 'imageable');
+		return this.morphMany(ImageEntity, 'imageable');
 	}
 	image() {
-		return this.morphOne(ImageDefinition, 'imageable');
+		return this.morphOne(ImageEntity, 'imageable');
 	}
 	filtered() {
 		return this.children().where({ id: 1 });
@@ -139,133 +154,6 @@ class ParentEntity extends Model<P, 'id'> {
 		return this.children().where({ active: 0 });
 	}
 }
-
-class HolderEntity extends Model<P, 'id'> {
-	children() {
-		return this.hasMany(EitherDefinition, 'parent_id');
-	}
-}
-
-class JoinedHolderEntity extends Model<P, 'id'> {
-	throughConflict() {
-		return this.hasManyThrough(
-			ThroughConflictDefinition,
-			BridgeDefinition,
-			'parent_id',
-			'bridge_id',
-		);
-	}
-	children() {
-		return this.hasMany(JoinedDefinition, 'parent_id');
-	}
-	ambiguous() {
-		return this.hasMany(AmbiguousDefinition, 'parent_id');
-	}
-}
-
-const ParentDefinition: ModelDefinition<P, 'id', ParentEntity> = defineModel({
-	name: 'parents',
-	table: parents,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new ParentEntity(state, binding),
-});
-
-const ChildDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
-	name: 'children',
-	table: children,
-	dependencies: [],
-	attributes: { timestamps: false, guarded: [] },
-	scopes: [(q) => q.where({ active: 1 })],
-	construct: (state, binding) => new ChildEntity(state, binding),
-});
-
-const TagDefinition: ModelDefinition<T, 'id', TagEntity> = defineModel({
-	name: 'tags',
-	table: tags,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.where({ active: 1 })],
-	construct: (state, binding) => new TagEntity(state, binding),
-});
-
-const BridgeDefinition: ModelDefinition<B, 'id', BridgeEntity> = defineModel({
-	name: 'bridges',
-	table: bridges,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new BridgeEntity(state, binding),
-});
-
-const FarDefinition: ModelDefinition<F, 'id', FarEntity> = defineModel({
-	name: 'far',
-	table: far,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.where({ active: 1 })],
-	construct: (state, binding) => new FarEntity(state, binding),
-});
-
-const ImageDefinition: ModelDefinition<I, 'id', ImageEntity> = defineModel({
-	name: 'images',
-	table: images,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.where({ active: 1 })],
-	construct: (state, binding) => new ImageEntity(state, binding),
-});
-
-const EitherDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
-	name: 'Either',
-	table: children,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.where({ id: 1 }).orWhere({ id: 3 })],
-	construct: (state, binding) => new ChildEntity(state, binding),
-});
-
-const HolderDefinition: ModelDefinition<P, 'id', HolderEntity> = defineModel({
-	name: 'Holder',
-	table: parents,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new HolderEntity(state, binding),
-});
-
-const JoinedDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
-	name: 'Joined',
-	table: children,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.join('scope_children.id', 'scope_visibility.child_id').where({ active: 1 })],
-	construct: (state, binding) => new ChildEntity(state, binding),
-});
-
-const AmbiguousDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
-	name: 'Ambiguous',
-	table: children,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.join('scope_children.parent_id', 'scope_parents.id')],
-	construct: (state, binding) => new ChildEntity(state, binding),
-});
-
-const ThroughConflictDefinition: ModelDefinition<F, 'id', FarEntity> = defineModel({
-	name: 'ThroughConflict',
-	table: far,
-	dependencies: [],
-	attributes: { timestamps: false },
-	scopes: [(q) => q.join('scope_far.bridge_id', 'scope_bridges.id')],
-	construct: (state, binding) => new FarEntity(state, binding),
-});
-
-const JoinedHolderDefinition: ModelDefinition<P, 'id', JoinedHolderEntity> = defineModel({
-	name: 'JoinedHolder',
-	table: parents,
-	dependencies: [],
-	attributes: { timestamps: false },
-	construct: (state, binding) => new JoinedHolderEntity(state, binding),
-});
 
 interface Trace {
 	calls: number;
@@ -276,18 +164,12 @@ function graph(database: DatabaseSession, trace: Trace) {
 	return {
 		database,
 		trace,
-		Parent: database.model(ParentDefinition),
-		Child: database.model(ChildDefinition),
-		Tag: database.model(TagDefinition),
-		Bridge: database.model(BridgeDefinition),
-		Far: database.model(FarDefinition),
-		Image: database.model(ImageDefinition),
-		Either: database.model(EitherDefinition),
-		Holder: database.model(HolderDefinition),
-		Joined: database.model(JoinedDefinition),
-		Ambiguous: database.model(AmbiguousDefinition),
-		ThroughConflict: database.model(ThroughConflictDefinition),
-		JoinedHolder: database.model(JoinedHolderDefinition),
+		Parent: database.model(ParentEntity),
+		Child: database.model(ChildEntity),
+		Tag: database.model(TagEntity),
+		Bridge: database.model(BridgeEntity),
+		Far: database.model(FarEntity),
+		Image: database.model(ImageEntity),
 	};
 }
 
@@ -300,20 +182,7 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 			definition: {
 				default: 'main',
 
-				models: [
-					ParentDefinition,
-					ChildDefinition,
-					TagDefinition,
-					BridgeDefinition,
-					FarDefinition,
-					ImageDefinition,
-					EitherDefinition,
-					HolderDefinition,
-					JoinedDefinition,
-					AmbiguousDefinition,
-					ThroughConflictDefinition,
-					JoinedHolderDefinition,
-				],
+				models: [ParentEntity, ChildEntity, TagEntity, BridgeEntity, FarEntity, ImageEntity],
 			},
 			observe: (statement) => {
 				trace.calls++;
@@ -330,12 +199,12 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 				'CREATE TABLE scope_far(id INTEGER PRIMARY KEY, bridge_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_images(id INTEGER PRIMARY KEY, imageable_type TEXT, imageable_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'INSERT INTO scope_parents VALUES(1,1),(2,3),(3,2),(4,5)',
-				"INSERT INTO scope_children VALUES(1,1,1,NULL),(2,1,0,NULL),(3,2,1,NULL),(4,3,0,NULL),(5,4,1,'deleted'),(9,99,1,NULL)",
-				"INSERT INTO scope_tags VALUES(1,1,NULL),(2,0,NULL),(3,1,'deleted'),(4,1,NULL)",
+				"INSERT INTO scope_children VALUES(1,1,1,NULL),(2,1,0,'deleted'),(3,2,1,NULL),(4,3,0,'deleted'),(5,4,1,'deleted'),(9,99,1,NULL)",
+				"INSERT INTO scope_tags VALUES(1,1,NULL),(2,0,'deleted'),(3,1,'deleted'),(4,1,NULL)",
 				'INSERT INTO scope_pivot VALUES(1,1),(1,2),(1,3),(2,4)',
 				"INSERT INTO scope_bridges VALUES(11,1,NULL),(12,2,NULL),(13,3,NULL),(14,3,'deleted'),(15,1,'deleted')",
-				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted'),(6,14,1,NULL),(7,15,1,NULL)",
-				"INSERT INTO scope_images VALUES(1,'parents',1,1,NULL),(2,'parents',1,0,NULL),(3,'parents',2,1,NULL),(4,'other',1,1,NULL),(5,'parents',1,1,'deleted'),(6,'children',2,1,NULL),(7,'children',1,1,NULL)",
+				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,'deleted'),(3,12,1,NULL),(4,13,0,'deleted'),(5,11,1,'deleted'),(6,14,1,NULL),(7,15,1,NULL)",
+				"INSERT INTO scope_images VALUES(1,'parents',1,1,NULL),(2,'parents',1,0,'deleted'),(3,'parents',2,1,NULL),(4,'other',1,1,NULL),(5,'parents',1,1,'deleted'),(6,'children',2,1,NULL),(7,'children',1,1,NULL)",
 			]) {
 				await database.execute({ text: sql, params: [] });
 			}
@@ -347,11 +216,11 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 	);
 }
 
-describe('related target model scopes', () => {
+describe('related target model filters', () => {
 	test('hasOne eager bounds retain scope and ordering for every owner', async () => {
 		await withModels(async ({ database, Parent, trace }) => {
 			await database.execute({
-				text: "INSERT INTO scope_children VALUES(10,1,1,NULL),(11,1,1,NULL),(12,2,1,NULL),(13,2,1,NULL),(98,1,0,NULL),(99,2,1,'deleted')",
+				text: "INSERT INTO scope_children VALUES(10,1,1,NULL),(11,1,1,NULL),(12,2,1,NULL),(13,2,1,NULL),(98,1,0,'deleted'),(99,2,1,'deleted')",
 				params: [],
 			});
 			trace.calls = 0;
@@ -381,7 +250,6 @@ describe('related target model scopes', () => {
 				expect(sql).toContain('PARTITION BY "scope_children"."parent_id"');
 				expect(sql).toContain('"__strata_eager_row_number" <= 1');
 				expect(sql).toContain('IS NULL');
-				expect(sql).toContain('"scope_children"."active" =');
 			}
 
 			expect(windows.some((sql) => sql.includes('"scope_children"."id" DESC'))).toBe(true);
@@ -671,68 +539,6 @@ describe('related target model scopes', () => {
 			]);
 
 			expect(trace.sqlLog.some((sql) => /\$\d+/.test(sql))).toBe(true);
-		});
-	});
-	test('OR scopes cannot escape relation keys in lazy, eager or existence queries', async () => {
-		await withModels(async ({ Holder }) => {
-			const first = await Holder.findOrFail(1);
-
-			expect((await first.children().get()).map((row) => row.id)).toEqual([1]);
-			expect(await first.children().where({ parent_id: 2 }).get()).toEqual([]);
-			const eager = await Holder.query()
-				.where({ id: op({ in: [1, 2] }) })
-				.with('children')
-				.get();
-
-			expect(
-				eager.map((row) => row.loaded<Array<{ id: unknown }>>('children')?.map((item) => item.id)),
-			).toEqual([[1], [3]]);
-			expect(
-				(
-					await Holder.query()
-						.whereHas('children', (query) => query.where?.({ parent_id: 2 }))
-						.get()
-				).map((row) => row.id),
-			).toEqual([2]);
-		});
-	});
-	test('scope joins retain predicates and ambiguous existence joins fail closed', async () => {
-		await withModels(async ({ JoinedHolder, database }) => {
-			await database.execute({
-				text: 'CREATE TABLE scope_visibility(child_id INTEGER)',
-				params: [],
-			});
-			await database.execute({ text: 'INSERT INTO scope_visibility VALUES(1)', params: [] });
-
-			expect(
-				(await (await JoinedHolder.findOrFail(1)).children().get()).map((row) => row.id),
-			).toEqual([1]);
-			const eager = await JoinedHolder.query()
-				.where({ id: op({ in: [1, 2] }) })
-				.with('children')
-				.get();
-
-			expect(
-				eager.map((row) => row.loaded<Array<{ id: unknown }>>('children')?.map((item) => item.id)),
-			).toEqual([[1], []]);
-			expect((await JoinedHolder.query().whereHas('children').get()).map((row) => row.id)).toEqual([
-				1,
-			]);
-			expect(
-				(await JoinedHolder.query().withCount('children', 'visible').get()).map(
-					(row) => row.toObject().visible,
-				),
-			).toEqual([1, 0, 0, 0]);
-			expect(() => JoinedHolder.query().whereHas('ambiguous')).toThrow('reserved relation table');
-			expect(() => JoinedHolder.query().whereHas('throughConflict')).toThrow(
-				'reserved relation table',
-			);
-			await expect((await JoinedHolder.findOrFail(1)).throughConflict().get()).rejects.toThrow(
-				'through table twice',
-			);
-			await expect(JoinedHolder.query().with('throughConflict').get()).rejects.toThrow(
-				'through table twice',
-			);
 		});
 	});
 });
@@ -1050,7 +856,7 @@ test('rolled-back associations restore existing or absent foreign keys and loade
 			let children: unknown;
 
 			await database.transaction(async (transaction) => {
-				const BoundParent = transaction.model(ParentDefinition);
+				const BoundParent = transaction.model(ParentEntity);
 
 				parent = projected
 					? BoundParent.newFromTrustedRecord({ id: 1 })
@@ -1088,7 +894,7 @@ test('association rollback preserves a later unsaved foreign-key edit for a rebo
 		let children: unknown;
 
 		await database.transaction(async (transaction) => {
-			parent = await transaction.model(ParentDefinition).findOrFail(1);
+			parent = await transaction.model(ParentEntity).findOrFail(1);
 			await parent.load('children');
 			children = parent.loaded('children');
 			await parent.child().associate({ id: 3 });
@@ -1163,7 +969,7 @@ test('withWhereHas filters matching owners and eagerly loads the same scoped sub
 test('ordered one-of-many eager loads use a stable primary key tie-breaker', async () => {
 	await withModels(async ({ database, Parent }) => {
 		await database.execute({
-			text: 'INSERT INTO scope_children VALUES (10,1,1,NULL),(11,1,1,NULL),(12,1,0,NULL)',
+			text: "INSERT INTO scope_children VALUES (10,1,1,NULL),(11,1,1,NULL),(12,1,0,'deleted')",
 			params: [],
 		});
 		const first = await Parent.query().with('newest', 'oldest').findOrFail(1);
@@ -1244,7 +1050,7 @@ test('query metrics time root, transaction and failed statements while isolating
 		const [observed, empty] = await Promise.all([
 			DB.withQueryMetrics(async (snapshot) => {
 				await Parent.findOrFail(1);
-				await database.transaction((tx) => tx.model(ParentDefinition).findOrFail(2));
+				await database.transaction((tx) => tx.model(ParentEntity).findOrFail(2));
 				await expect(database.execute({ text: 'SELECT 1 / 0', params: [] })).rejects.toThrow();
 
 				return snapshot();
@@ -1269,9 +1075,9 @@ test('query budgets are async-local across sibling tasks and aggregate nested tr
 			DB.expectsDatabaseQueryCount(3, async () => {
 				await DB.expectsDatabaseQueryCount(1, () => Parent.findOrFail(2));
 				await database.transaction(async (tx) => {
-					await tx.model(ParentDefinition).findOrFail(1);
+					await tx.model(ParentEntity).findOrFail(1);
 					await tx.transaction(async (child) => {
-						await child.model(ParentDefinition).findOrFail(2);
+						await child.model(ParentEntity).findOrFail(2);
 					});
 				});
 

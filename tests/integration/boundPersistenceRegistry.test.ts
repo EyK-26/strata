@@ -1,16 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import {
-	assertDefinition,
-	defineModel,
-	type ModelBinding,
-	type ModelDefinition,
-	type ModelState,
-} from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { modelEffects } from '#core/database/definitions';
+import { defineModel, field, type Model, modelTable } from '#core/database/model';
 import { DATABASE_OWNERSHIP_TOKEN } from '#core/database/ormInternal';
-import { defineTable, type TableDefinition } from '#core/database/table';
 
 import {
 	createIsolatedPostgres,
@@ -23,151 +16,73 @@ import {
 
 type Row = { id: number; title: string };
 
-class Note extends Model<Row, 'id'> {}
-
-type Definition = ModelDefinition<Row, 'id', Note>;
-
-function definition(name = 'BoundNotes'): Definition {
-	return defineModel<Row, 'id', Note, readonly []>({
+/** A new class on each call: equal names never make two declarations one. */
+function declaration(name = 'BoundNotes') {
+	return class extends defineModel({
+		table: 'bound_notes',
+		fields: { id: field.number(), title: field.string() },
 		name,
-		table: defineTable<Row, 'id'>({
-			name: 'bound_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		attributes: { timestamps: false },
-		construct() {
-			throw new Error('Definition validation must not construct a model');
-		},
-	});
+	}) {
+		static $timestamps = false;
+	};
 }
 
-test('BP1 definitions copy mutable metadata without executing model factories', () => {
-	let constructions = 0;
+test('BP1 declarations copy mutable metadata without building a record', () => {
+	const fields = { id: field.number(), title: field.string() };
 
-	const table: TableDefinition<Row, 'id'> = {
-		name: 'bound_notes',
-		primaryKey: 'id',
-		columns: ['id', 'title'],
-		defaultOrderBy: [{ column: 'id', direction: 'asc' }],
-	};
+	const defaultOrderBy = [{ column: 'id' as const, direction: 'asc' as 'asc' | 'desc' }];
 
-	const model = defineModel<Row, 'id', Note, readonly []>({
-		name: 'BoundNotes',
-		table,
-		dependencies: [],
-		attributes: { timestamps: false },
-		construct() {
-			constructions++;
-			throw new Error('No constructor during definition preparation');
-		},
-	});
+	const options = { table: 'bound_notes', fields, defaultOrderBy };
 
-	table.name = 'mutated_notes';
-	(table.columns as string[]).push('foreign');
+	const Notes = defineModel(options);
 
-	if (Array.isArray(table.defaultOrderBy)) {
-		present(table.defaultOrderBy[0]).direction = 'desc';
-	}
+	options.table = 'mutated_notes';
+	Object.assign(fields, { foreign: field.string() });
+	present(defaultOrderBy[0]).direction = 'desc';
 
-	assertDefinition(model, 'model');
-	assert.equal(constructions, 0);
-	assert.equal(model.table.name, 'bound_notes');
-	assert.deepEqual(model.table.columns, ['id', 'title']);
-	assert.deepEqual(model.table.defaultOrderBy, [{ column: 'id', direction: 'asc' }]);
-	assert.equal(Object.isFrozen(model), true);
-	assert.equal(Object.isFrozen(model.table), true);
-	assert.equal(Object.isFrozen(model.table.columns), true);
+	const table = modelTable(Notes);
+
+	assert.equal(table.name, 'bound_notes');
+	assert.deepEqual(table.columns, ['id', 'title']);
+	assert.deepEqual(table.defaultOrderBy, [{ column: 'id', direction: 'asc' }]);
+	assert.equal(Object.isFrozen(table), true);
+	assert.equal(Object.isFrozen(table.columns), true);
 });
 
-test('BP1 definitions reject copied or prototype-spoofed authority identities', () => {
-	const original = definition();
-
-	assert.doesNotThrow(() => assertDefinition(original, 'model'));
-	for (const spoof of [
-		Object.freeze({ ...original }),
-		Object.freeze(Object.create(original)),
-		Object.freeze({ kind: 'model', name: original.name, table: original.table }),
+test('BP1 the registry takes model classes only', () => {
+	for (const impostor of [
+		Object.freeze({ kind: 'model', name: 'Notes', table: modelTable(declaration()) }),
+		class Lookalike {},
 	]) {
-		assert.throws(() => assertDefinition(spoof, 'model'));
+		assert.throws(
+			() =>
+				createDatabaseBindings({
+					default: 'main',
+					connections: { main: UNOPENED_POSTGRES },
+					models: [impostor as never],
+				}),
+			TypeError,
+		);
 	}
-
-	assert.notEqual(definition(), original, 'Equal names never establish equal definition identity');
-});
-
-test('BP1 metadata accessors and forged dependency tokens reject before callbacks', () => {
-	let effects = 0;
-
-	const input = {
-		name: 'BadNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'bad_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		attributes: { timestamps: false },
-		construct() {
-			effects++;
-			throw new Error('No construction');
-		},
-	};
-
-	const accessor = Object.defineProperty({ ...input }, 'name', {
-		get() {
-			effects++;
-
-			return 'AccessorNotes';
-		},
-	});
-
-	assert.throws(() => defineModel(accessor));
-	assert.throws(() =>
-		defineModel({ ...input, dependencies: [Object.freeze({ name: 'forged' })] as never }),
-	);
-	assert.equal(effects, 0);
 });
 
 import type { ResourceSpec } from '#core/contracts/application';
-import { resourceService, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { RawPool } from '#core/database/driverPorts';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
-class LabelledNotes extends Model<Row, 'id'> {
-	#label: string;
-	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, label: string) {
-		super(state, binding);
-		this.#label = label;
-	}
-	label(): string {
-		return this.#label;
-	}
-}
-
-test('BP1 identical definitions bind private constructors and exact facade caches per application', async () => {
-	const Label = createServiceToken<string>('bound.notes.label');
-
+test('BP1 identical declarations bind private state and exact facade caches per application', async () => {
 	let constructions = 0;
 
-	const notes = defineModel<Row, 'id', LabelledNotes, readonly [typeof Label]>({
-		name: 'LabelledNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'bound_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [Label],
-		attributes: { timestamps: false },
-		construct(state, binding, _source, label) {
-			constructions++;
-
-			return new LabelledNotes(state, binding, label);
-		},
-	});
+	class Notes extends declaration('LabelledNotes') {
+		#seen = ++constructions;
+		seen(): number {
+			return this.#seen;
+		}
+	}
 
 	// Each application owns its database: both create and fill the same table.
 	const databases = await createIsolatedPostgresDatabases(['b3_registry', 'b3_registry']);
@@ -175,17 +90,17 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	const bindingsFor = (index: number) =>
 		createDatabaseBindings({
 			default: 'main',
-			models: [notes],
+			models: [Notes],
 			connections: {
 				main: isolatedConnection(present(databases[index])),
 				other: UNOPENED_POSTGRES,
 			},
 		});
 
-	const apps = ['first', 'second'].map((label, index) =>
+	const apps = [0, 1].map((index) =>
 		createApplication({
 			providers: [isolatedPostgresProvider(present(databases[index]))],
-			services: [valueService(Label, label), ...bindingsFor(index)],
+			services: bindingsFor(index),
 		}),
 	);
 
@@ -193,7 +108,7 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 		await Promise.all(
 			apps.map((app, index) => startIsolatedPostgresApplication(app, [present(databases[index])])),
 		);
-		assert.equal(constructions, 0, 'Preparation must not invoke per-session constructors');
+		assert.equal(constructions, 0, 'Preparation must not build a record');
 		const identities = await Promise.all(
 			apps.map((app) => app.run((scope) => scope.resolve(DATABASE_OWNERSHIP_TOKEN))),
 		);
@@ -220,14 +135,14 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 					const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 					assert.equal(db.connection('main'), db);
-					const model = db.model(notes);
+					const model = db.model(Notes);
 
 					const entity = model.hydrate({ id: index + 1, title: '' });
 
-					assert.equal(db.model(notes), model);
-					assert.notEqual(db.connection('other').model(notes), model);
+					assert.equal(db.model(Notes), model);
+					assert.notEqual(db.connection('other').model(Notes), model);
 					db.connection('other')
-						.model(notes)
+						.model(Notes)
 						.hydrate({ id: index + 1, title: '' });
 					await db.execute({
 						text: 'CREATE TABLE bound_notes (id INTEGER PRIMARY KEY, title TEXT)',
@@ -235,28 +150,28 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 					});
 					await db.execute({
 						text: 'INSERT INTO bound_notes VALUES ($1, $2)',
-						params: [index + 1, entity.label()],
+						params: [index + 1, `app ${index + 1}`],
 					});
-					const result = await db.table(notes.table).get();
+					const result = await db.table(modelTable(Notes)).get();
 
 					await db.transaction(async (tx) => {
-						assert.equal(tx.model(notes), tx.model(notes));
-						assert.notEqual(tx.model(notes), model);
-						tx.model(notes).hydrate({ id: index + 1, title: '' });
+						assert.equal(tx.model(Notes), tx.model(Notes));
+						assert.notEqual(tx.model(Notes), model);
+						tx.model(Notes).hydrate({ id: index + 1, title: '' });
 						await assert.rejects(
 							async () => model.query().get(),
 							'Root-bound authority must not route into a child',
 						);
 					});
 
-					return { label: entity.label(), rows: result };
+					return { own: entity.seen() > 0, rows: result };
 				}),
 			),
 		);
 
 		assert.deepEqual(values, [
-			{ label: 'first', rows: [{ id: 1, title: 'first' }] },
-			{ label: 'second', rows: [{ id: 2, title: 'second' }] },
+			{ own: true, rows: [{ id: 1, title: 'app 1' }] },
+			{ own: true, rows: [{ id: 2, title: 'app 2' }] },
 		]);
 		assert.equal(constructions, 6, 'Each app constructs once for root, other pool and exact child');
 	} finally {
@@ -264,10 +179,8 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	}
 });
 
-import { service } from '#core/contracts/services';
-
 test('BP1 reused declarations still create a fresh immutable identity and pool per application', async () => {
-	const notes = definition('ReusedNotes');
+	const notes = declaration('ReusedNotes');
 
 	const sharedBindings = createDatabaseBindings({
 		default: 'main',
@@ -299,75 +212,6 @@ test('BP1 reused declarations still create a fresh immutable identity and pool p
 	} finally {
 		await Promise.all(apps.map((app) => app.stop()));
 	}
-});
-
-test('BP1 missing and captive definition dependencies reject before native pool effects', async () => {
-	let callbacks = 0;
-
-	let nativeOpens = 0;
-
-	for (const kind of ['missing', 'captive'] as const) {
-		const dependency = createServiceToken<string>(`bound.${kind}`);
-
-		const notes = defineModel<Row, 'id', Note, readonly [typeof dependency]>({
-			name: `Graph${kind}`,
-			table: defineTable<Row, 'id'>({
-				name: 'notes',
-				primaryKey: 'id',
-				columns: ['id', 'title'],
-			}),
-			dependencies: [dependency],
-			attributes: { timestamps: false },
-			construct(state, binding) {
-				callbacks++;
-
-				return new Note(state, binding);
-			},
-		});
-
-		await assert.rejects(
-			async () => {
-				const bindings = createDatabaseBindings({
-					default: 'main',
-					models: [notes],
-					connections: { main: UNOPENED_POSTGRES },
-				});
-
-				const app = createApplication({
-					providers: [],
-					services: [
-						...(kind === 'captive'
-							? [
-									service(dependency, {
-										lifetime: 'execution',
-										dependencies: [],
-										create: () => {
-											callbacks++;
-
-											return 'execution';
-										},
-									}),
-								]
-							: []),
-						...bindings,
-					],
-					overrides: countingPoolOpens(bindings, () => {
-						nativeOpens++;
-					}),
-				});
-
-				await app.start();
-				await app.stop();
-			},
-			(error: unknown) =>
-				error instanceof Error &&
-				Reflect.get(error, 'code') ===
-					`SERVICE_GRAPH_${kind === 'missing' ? 'MISSING' : 'CAPTIVE'}_DEPENDENCY`,
-		);
-		assert.equal(nativeOpens, 0, 'Graph rejection must happen before any native pool opens');
-	}
-
-	assert.equal(callbacks, 0, 'Neither definition nor execution dependency constructor may execute');
 });
 
 /** Overrides that count how many native pools the application opens. */
@@ -405,16 +249,16 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-import {
-	type AfterCommitModelListener,
-	modelEffects,
-	type TransactionalModelListener,
+import { service } from '#core/contracts/services';
+import type {
+	AfterCommitModelListener,
+	TransactionalModelListener,
 } from '#core/database/definitions';
 
-test('BP1 catalog listeners validate original definitions and dependency lifetime before native pools', async () => {
-	const notes = definition('CatalogNotes');
+test('BP1 catalog listeners validate registered classes and dependency lifetime before native pools', async () => {
+	const notes = declaration('CatalogNotes');
 
-	const outside = definition('UnregisteredCatalogNotes');
+	const outside = declaration('UnregisteredCatalogNotes');
 
 	const Tx = createServiceToken<TransactionalModelListener<Row, 'id'>>('catalog.transactional');
 
@@ -429,10 +273,6 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 	};
 
 	assert.throws(
-		() => modelEffects(Object.freeze({ ...notes }), []),
-		'Copied definitions cannot acquire listener authority',
-	);
-	assert.throws(
 		() =>
 			createDatabaseBindings({
 				...connection,
@@ -446,7 +286,7 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 				...connection,
 				modelEffects: [modelEffects(outside, [])],
 			}),
-		'Catalog definition must be registered in this exact app graph',
+		'The model of a catalog entry must be registered in this exact app graph',
 	);
 	let callbacks = 0;
 
@@ -514,46 +354,31 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 	assert.equal(callbacks, 0);
 });
 
-class MetadataNote extends Model<Row, 'id'> {}
-
-test('public declarations reject inert metadata violations before getters, constructors or native acquisition', async () => {
+test('public declarations reject inert metadata violations before getters or native acquisition', async () => {
 	let effects = 0;
 
 	let nativeOpens = 0;
 
-	const modelBase = {
-		name: 'MetadataNote',
-		table: defineTable<Row, 'id'>({
-			name: 'metadata_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [] as const,
-		attributes: { timestamps: false },
-		construct(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>) {
-			effects++;
+	const base = () => ({
+		table: 'metadata_notes',
+		fields: { id: field.number(), title: field.string() },
+	});
 
-			return new MetadataNote(state, binding);
-		},
+	const original = declaration('MetadataNote');
+
+	type Selection = Pick<Parameters<typeof createDatabaseBindings>[0], 'models' | 'modelEffects'>;
+
+	const declare = (options: unknown): Selection => ({ models: [defineModel(options as never)] });
+
+	const withStatic = (name: string, value: unknown): Selection => {
+		class Notes extends defineModel(base()) {}
+
+		Object.defineProperty(Notes, name, { value });
+
+		return { models: [Notes] };
 	};
 
-	const original = defineModel(modelBase);
-
-	type Selection = Pick<Parameters<typeof createDatabaseBindings>[0], 'models'>;
-
-	const holes = new Array<string>(2);
-
-	holes[0] = 'id';
-	const accessorColumns = ['id', 'title'];
-
-	Object.defineProperty(accessorColumns, '1', {
-		get() {
-			effects++;
-
-			return 'title';
-		},
-	});
-	const accessorInput = Object.defineProperty({ ...modelBase }, 'name', {
+	const accessorOptions = Object.defineProperty(base(), 'table', {
 		get() {
 			effects++;
 
@@ -562,82 +387,21 @@ test('public declarations reject inert metadata violations before getters, const
 	});
 
 	const candidates: Array<[string, () => Selection]> = [
-		['null record', () => ({ models: [defineModel(null as never)] })],
-		['array record', () => ({ models: [defineModel([] as never)] })],
-		[
-			'custom prototype',
-			() => ({
-				models: [defineModel(Object.assign(Object.create({ inherited: true }), modelBase))],
-			}),
-		],
-		['accessor metadata', () => ({ models: [defineModel(accessorInput)] })],
-		['empty name', () => ({ models: [defineModel({ ...modelBase, name: ' ' })] })],
-		[
-			'symbol metadata field',
-			() => ({ models: [defineModel({ ...modelBase, [Symbol('foreign')]: true })] }),
-		],
-		[
-			'nonarray columns',
-			() => ({
-				models: [defineModel({ ...modelBase, table: { ...modelBase.table, columns: 1 as never } })],
-			}),
-		],
-		[
-			'nonarray dependencies',
-			() => ({ models: [defineModel({ ...modelBase, dependencies: {} as never })] }),
-		],
+		['null record', () => declare(null)],
+		['array record', () => declare([])],
+		['custom prototype', () => declare(Object.assign(Object.create({ inherited: true }), base()))],
+		['accessor options', () => declare(accessorOptions)],
+		['empty name', () => declare({ ...base(), name: ' ' })],
+		['empty table', () => declare({ ...base(), table: ' ' })],
+		['symbol option', () => declare({ ...base(), [Symbol('foreign')]: true })],
+		['unknown option', () => declare({ ...base(), unexpected: true })],
+		['untyped field', () => declare({ ...base(), fields: { id: 'number' } })],
+		['missing primary key', () => declare({ ...base(), fields: { title: field.string() } })],
 		['nonarray model registration', () => ({ models: {} as never })],
 		[
-			'nonarray model aliases',
-			() => ({ models: [defineModel({ ...modelBase, aliases: 'alias' as never })] }),
-		],
-		[
-			'nonfunction model constructor',
-			() => ({ models: [defineModel({ ...modelBase, construct: null as never })] }),
-		],
-		[
-			'nonfunction model scope',
-			() => ({ models: [defineModel({ ...modelBase, scopes: [null as never] })] }),
-		],
-		[
-			'column hole',
-			() => ({
-				models: [
-					defineModel({ ...modelBase, table: { ...modelBase.table, columns: holes as never } }),
-				],
-			}),
-		],
-		[
-			'column accessor',
-			() => ({
-				models: [
-					defineModel({
-						...modelBase,
-						table: { ...modelBase.table, columns: accessorColumns as never },
-					}),
-				],
-			}),
-		],
-		[
-			'missing primary key',
-			() => ({
-				models: [defineModel({ ...modelBase, table: { ...modelBase.table, columns: ['title'] } })],
-			}),
-		],
-		[
-			'nonfunction hook',
-			() => ({ models: [defineModel({ ...modelBase, hooks: { hydrateRow: 1 } as never })] }),
-		],
-		[
-			'invalid effect action',
-			() => ({
-				models: [defineModel({ ...modelBase, effects: [{ action: 'publish' }] as never })],
-			}),
-		],
-		[
-			'definition tuple hole',
+			'model array hole',
 			() => {
-				const models = new Array<Definition>(2);
+				const models = new Array<typeof original>(2);
 
 				models[0] = original;
 
@@ -645,7 +409,7 @@ test('public declarations reject inert metadata violations before getters, const
 			},
 		],
 		[
-			'definition tuple accessor',
+			'model array accessor',
 			() => {
 				const models = [original];
 
@@ -660,24 +424,21 @@ test('public declarations reject inert metadata violations before getters, const
 				return { models };
 			},
 		],
-	];
-
-	for (const [label, metadata] of [
-		['unknown model metadata', { unexpected: true }],
-		['nonarray fillable', { fillable: 'title' }],
-		['nonfunction dehydration', { dehydrate: 1 }],
-		['invalid timestamps', { timestamps: 'yes' }],
-		['unknown cast', { casts: { title: 'unsupported' } }],
-		['cast outside schema', { casts: { outside_schema: 'integer' } }],
-		['unknown schema column', { fillable: ['outside_schema'] }],
-	] as const) {
-		candidates.push([
-			label,
+		[
+			'invalid effect action',
 			() => ({
-				models: [defineModel({ ...modelBase, attributes: metadata as never })],
+				models: [original],
+				modelEffects: [modelEffects(original, [{ action: 'publish' as never }])],
 			}),
-		]);
-	}
+		],
+		['nonarray fillable', () => withStatic('$fillable', 'title')],
+		['nonarray guarded', () => withStatic('$guarded', 'title')],
+		['fillable names', () => withStatic('$fillable', [1])],
+		['invalid timestamps', () => withStatic('$timestamps', 'yes')],
+		['unknown cast', () => withStatic('$casts', { title: 'unsupported' })],
+		['cast outside schema', () => withStatic('$casts', { outside_schema: 'integer' })],
+		['unknown fillable column', () => withStatic('$fillable', ['outside_schema'])],
+	];
 
 	for (const [label, candidate] of candidates) {
 		let app: ReturnType<typeof createApplication> | undefined;
@@ -711,41 +472,29 @@ test('public declarations reject inert metadata violations before getters, const
 			}
 		}
 		assert.equal(nativeOpens, 0, `${label} must reject before any native pool opens`);
-		assert.equal(effects, 0, `${label} must not execute metadata getters or constructors`);
+		assert.equal(effects, 0, `${label} must not execute metadata getters`);
 	}
 });
 
-test('public soft-delete metadata snapshots and duplicate model identity checks are independent of constructors', () => {
-	type SoftRow = { id: number; deleted_at: string | null };
-
+test('public soft-delete metadata is copied and a model is registered once', () => {
 	const storage = { column: 'deleted_at' as 'deleted_at' | 'id' };
 
-	const table = defineTable<SoftRow, 'id'>({
-		name: 'soft_notes',
-		primaryKey: 'id',
-		columns: ['id', 'deleted_at'],
+	class Soft extends defineModel({
+		table: 'soft_notes',
+		fields: { id: field.number(), deleted_at: field.nullable(field.string()) },
 		softDeletes: storage,
-	});
+	}) {}
 
 	storage.column = 'id';
-	const soft = defineModel({
-		name: 'SoftNotes',
-		table,
-		dependencies: [] as const,
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new Model(state, binding),
-	});
+	assert.deepEqual(modelTable(Soft).softDeletes, { column: 'deleted_at' });
+	assert.equal(Object.isFrozen(modelTable(Soft).softDeletes), true);
+	const first = declaration('DuplicateNotes');
 
-	assert.deepEqual(table.softDeletes, { column: 'deleted_at' });
-	assert.deepEqual(soft.table.softDeletes, { column: 'deleted_at' });
-	assert.equal(Object.isFrozen(soft.table.softDeletes), true);
-	const first = definition('DuplicateNotes');
-
-	const sameName = definition('DuplicateNotes');
+	const sameName = declaration('DuplicateNotes');
 
 	for (const [models, failure] of [
-		[[first, first], /Duplicate model definition/],
-		[[first, sameName], /Duplicate model alias/],
+		[[first, first], /Duplicate model class/],
+		[[first, sameName], /Duplicate model name/],
 	] as const) {
 		assert.throws(
 			() =>
@@ -759,46 +508,38 @@ test('public soft-delete metadata snapshots and duplicate model identity checks 
 	}
 });
 
-test('registered model factories cannot substitute a foreign selected binding or a plain object', async () => {
+test('a model constructor cannot substitute a foreign selected binding or a plain object', async () => {
 	let misplaced: Model<Row, 'id'> | undefined;
 
 	let constructions = 0;
 
-	const proper = defineModel({
-		name: 'ProperFactory',
-		table: defineTable<Row, 'id'>({
-			name: 'factory_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [] as const,
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new Model(state, binding),
-	});
+	class Proper extends defineModel({
+		table: 'factory_notes',
+		fields: { id: field.number(), title: field.string() },
+	}) {
+		static $guarded = [];
+		static $timestamps = false;
+	}
 
-	const wrong = defineModel({
-		name: 'WrongFactory',
-		table: proper.table,
-		dependencies: [] as const,
-		attributes: { timestamps: false },
-		construct() {
+	class Wrong extends Proper {
+		constructor(...args: ConstructorParameters<typeof Proper>) {
+			super(...args);
 			constructions++;
 
-			return present(misplaced);
-		},
-	});
+			// biome-ignore lint/correctness/noConstructorReturn: a constructor that hands back another object is the case under test.
+			return present(misplaced) as Wrong;
+		}
+	}
 
-	const shape = defineModel({
-		name: 'PlainFactory',
-		table: proper.table,
-		dependencies: [] as const,
-		attributes: { timestamps: false },
-		construct() {
+	class Shape extends Proper {
+		constructor(...args: ConstructorParameters<typeof Proper>) {
+			super(...args);
 			constructions++;
 
-			return {} as Model<Row, 'id'>;
-		},
-	});
+			// biome-ignore lint/correctness/noConstructorReturn: a constructor that hands back another object is the case under test.
+			return {} as Shape;
+		}
+	}
 
 	const database = await createIsolatedPostgres('b3_registry');
 
@@ -807,7 +548,7 @@ test('registered model factories cannot substitute a foreign selected binding or
 		services: createDatabaseBindings({
 			default: 'main',
 			connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
-			models: [proper, wrong, shape],
+			models: [Proper, Wrong, Shape],
 		}),
 	});
 
@@ -816,16 +557,16 @@ test('registered model factories cannot substitute a foreign selected binding or
 		await app.run(async (scope) => {
 			const selected = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			misplaced = selected.connection('other').model(proper).hydrate({ id: 5, title: 'foreign' });
-			assert.throws(() => selected.model(wrong).newRecord({}), /wrong binding/);
-			assert.throws(() => selected.model(shape).newRecord({}), /wrong binding/);
+			misplaced = selected.connection('other').model(Proper).hydrate({ id: 5, title: 'foreign' });
+			assert.throws(() => selected.model(Wrong).newRecord({}), /wrong binding/);
+			assert.throws(() => selected.model(Shape).newRecord({}), /wrong binding/);
 			assert.equal(constructions, 2);
 			await selected.execute({
 				text: 'CREATE TABLE factory_notes(id INTEGER PRIMARY KEY,title TEXT)',
 				params: [],
 			});
 			assert.deepEqual(
-				(await selected.model(proper).create({ id: 1, title: 'valid factory' })).data,
+				(await selected.model(Proper).create({ id: 1, title: 'valid factory' })).data,
 				{ id: 1, title: 'valid factory' },
 			);
 		});

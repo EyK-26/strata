@@ -81,6 +81,14 @@ describe('upsert', () => {
 		);
 	});
 
+	test('an update column without an insert value is refused', () => {
+		for (const values of [{ slug: 'a' }, { slug: 'a', hits: undefined }]) {
+			expect(() =>
+				buildUpsertQuery(postgresDialect, counterTable, values, ['slug'], ['hits']),
+			).toThrow('Upsert updateColumns includes hits without a defined insert value.');
+		}
+	});
+
 	test('the table query returns null when a DO NOTHING upsert changes nothing', async () => {
 		const connection = new FakeConnection();
 

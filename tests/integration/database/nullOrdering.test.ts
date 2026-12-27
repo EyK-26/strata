@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, Model, op } from '#core/database/model';
+import { defineModel, field, op } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
 import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
@@ -18,15 +18,14 @@ const table = defineTable<Receipt, 'id'>({
 	columns: ['id', 'attempted', 'received'],
 });
 
-class ReceiptModel extends Model<Receipt, 'id'> {}
-
-const receiptDefinition = defineModel({
-	name: 'Receipt',
-	table: table,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new ReceiptModel(state, binding),
-});
+class ReceiptModel extends defineModel({
+	table: 'null_order_receipts',
+	fields: {
+		id: field.number(),
+		attempted: field.nullable(field.number()),
+		received: field.number(),
+	},
+}) {}
 
 test('PostgreSQL keeps omitted placement, compiles explicit placement and rejects malformed options', () => {
 	const reference = '"null_order_receipts"."attempted"';
@@ -94,7 +93,7 @@ test('PostgreSQL executes nullable table ordering with stable ties and limits', 
 			definition: {
 				default: 'test',
 
-				models: [receiptDefinition],
+				models: [ReceiptModel],
 			},
 		},
 		async (database) => {
@@ -105,7 +104,7 @@ test('PostgreSQL executes nullable table ordering with stable ties and limits', 
 			await database.execute({ text: fixtures, params: [] });
 			await verify(database.table(table));
 			const rows = await database
-				.model(receiptDefinition)
+				.model(ReceiptModel)
 				.query()
 				.orderBy([
 					{ column: 'attempted', nulls: 'first' },
@@ -131,7 +130,7 @@ test('Postgres executes nullable ordering on a transaction-owned connection', as
 				default: 'test',
 				connections: { test: { url } },
 
-				models: [receiptDefinition],
+				models: [ReceiptModel],
 			},
 		},
 		(database) =>

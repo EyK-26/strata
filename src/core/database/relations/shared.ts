@@ -3,7 +3,7 @@ import type { TableBinding } from '../definitions';
 import { Model } from '../model.ts';
 import { acceptRelationRecord, followModel } from '../modelAccess.ts';
 import { getBindingPorts, type Session } from '../ormInternal';
-import { buildJoinClause, buildQueryWhereClause, quoteIdentifier } from '../query.ts';
+import { buildQueryWhereClause, quoteIdentifier } from '../query.ts';
 import { buildReturningColumns } from '../queryClauses';
 import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
@@ -81,8 +81,8 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 	 * query owns. Same hydration as `newFromRecord`, without claiming the row is a `TRelated`.
 	 */
 	newFromTrustedRecord(record: object, exists?: boolean): RelatedRecord;
-	/** The related model's registered query scopes, when it has any. */
-	scopeQuery(): TableQuery<TRelated, RelatedKey>;
+	/** A query of the related model's table, with nothing selected yet. */
+	tableQuery(): TableQuery<TRelated, RelatedKey>;
 	/** This model on `session`: a transaction writes through its own model, not the relation's. */
 	on(session: Session): RelatedModelClass<TRelated, RelatedKey>;
 	/** A copy of `record`, loaded on another session of this database, bound to this one. */
@@ -194,7 +194,7 @@ function relatedOptions<T extends object, K extends keyof T & string>(
 	filters: QueryWhere<T>[],
 	options: Omit<QueryOptions<T>, 'where'> = {},
 ): QueryOptions<T> {
-	const query = model.scopeQuery();
+	const query = model.tableQuery();
 
 	for (const filter of filters) {
 		query.withOptions({ where: filter });
@@ -216,9 +216,9 @@ function relatedRead<
 	options: Omit<QueryOptions<T>, 'where'> = {},
 ): TableQuery<T, K> {
 	assertRelatedTable(owner, model.binding);
-	const query = model.scopeQuery();
+	const query = model.tableQuery();
 
-	query.withOptions({ where: binding }).protectWhere();
+	query.withOptions({ where: binding });
 	for (const filter of filters) {
 		query.withOptions({ where: filter });
 	}
@@ -248,12 +248,6 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 		throw new TypeError('The pivot or through table cannot shadow the outer relation table.');
 	}
 
-	if (compiled.joins?.some((join) => reservedTables.includes(join.table))) {
-		throw new Error(
-			'A related model scope joins a reserved relation table; use an explicitly aliased correlated predicate instead.',
-		);
-	}
-
 	const extra = buildQueryWhereClause(
 		dialect,
 		model.binding.table,
@@ -266,11 +260,8 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 
 	const source = quoteIdentifier(dialect, table.name);
 
-	const joins = buildJoinClause(dialect, compiled.joins);
-
 	if (reservedTables.includes(table.name)) {
-		// Qualify the correlation against an aliased derived table. Keeping joins and
-		// filters inside preserves scope SQL, including explicitly qualified references.
+		// Qualify the correlation against an aliased derived table, with the filters inside it.
 		// A relation can reserve the outer table plus at most one pivot or bridge.
 		const name =
 			['strata_related', 'strata_related_'].find(
@@ -278,10 +269,9 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 			) ?? 'strata_related__';
 
 		return {
-			source: `(SELECT ${buildReturningColumns(dialect, table)} FROM ${source}${joins}${extra.clause}) AS ${quoteIdentifier(dialect, name)}`,
+			source: `(SELECT ${buildReturningColumns(dialect, table)} FROM ${source}${extra.clause}) AS ${quoteIdentifier(dialect, name)}`,
 			target: { name, columns: table.columns },
 			sql: '',
-			joins: '',
 			params: extra.params,
 		};
 	}
@@ -290,7 +280,6 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 
 	return {
 		sql: predicate ? ` AND (${predicate})` : '',
-		joins,
 		source,
 		target: table,
 		params: extra.params,

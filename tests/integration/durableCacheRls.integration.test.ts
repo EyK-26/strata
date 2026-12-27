@@ -9,12 +9,10 @@ import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
-	defineModel,
 	modelEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
-import { Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field } from '#core/database/model';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -26,21 +24,15 @@ import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { withOutboxes } from '../helpers/outboxApplication';
 
-class RecordModel extends Model<Organization, 'id'> {}
+class RecordModel extends defineModel({
+	table: 'organization',
+	fields: { id: field.number(), name: field.string(), tenant_id: field.number() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+}
 
 type Organization = { id: number; name: string; tenant_id: number };
-
-const organization = defineModel({
-	name: 'rls.cache.organization',
-	table: defineTable<Organization, 'id'>({
-		name: 'organization',
-		primaryKey: 'id',
-		columns: ['id', 'name', 'tenant_id'],
-	}),
-	dependencies: [] as const,
-	attributes: { guarded: [], timestamps: false },
-	construct: (state, binding) => new RecordModel(state, binding),
-});
 
 const intent =
 	createServiceToken<TransactionalModelListener<Organization, 'id'>>('test.rls.cache.intent');
@@ -157,7 +149,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 							return fixture.transaction(async (selected) => {
 								await selected
-									.model(organization)
+									.model(RecordModel)
 									.create({ id, name: 'fixture', tenant_id: tenant.id });
 
 								if (url.searchParams.has('fail')) {
@@ -246,9 +238,9 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 						}
 
 						return {
-							models: [organization],
+							models: [RecordModel],
 							modelEffects: [
-								modelEffects(organization, [
+								modelEffects(RecordModel, [
 									{ action: 'created', transactional: intent, afterCommit: observed },
 								]),
 							],

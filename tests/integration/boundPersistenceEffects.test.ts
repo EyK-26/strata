@@ -8,7 +8,6 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	type AfterCommitModelContext,
 	type AfterCommitModelListener,
-	defineModel,
 	type ForceDeletedRow,
 	modelEffects,
 	type ModelPublication,
@@ -17,11 +16,10 @@ import {
 	type TransactionalModelListener,
 } from '#core/database/definitions';
 import type { RawPool } from '#core/database/driverPorts';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { getBindingPorts } from '#core/database/ormInternal';
 import { getModelBinding } from '#core/database/ormRuntime';
 import type { TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -33,15 +31,19 @@ import {
 
 type Row = { id: number; title: string };
 
-class EffectNote extends Model<Row, 'id'> {}
+class EffectNote extends defineModel({
+	table: 'effect_notes',
+	fields: { id: field.number(), title: field.string() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+}
 
-test('BP6 listeners share the write child and caught failure rolls back without repeating write transform', async () => {
+test('BP6 listeners share the write child and a caught failure rolls back', async () => {
 	const Transactional =
 		createServiceToken<TransactionalModelListener<Row, 'id'>>('bound.transactional');
 
 	const AfterCommit = createServiceToken<AfterCommitModelListener<Row>>('bound.afterCommit');
-
-	let transformations = 0;
 
 	let publications = 0;
 
@@ -51,25 +53,6 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 
 	const postCommit: unknown[] = [];
 
-	const notes = defineModel<Row, 'id', EffectNote, readonly []>({
-		name: 'EffectNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'effect_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new EffectNote(state, binding),
-		hooks: {
-			transformWrite(_action, values) {
-				transformations++;
-
-				return { ...values, title: `${values.title}:once` };
-			},
-		},
-	});
-
 	const database = await createIsolatedPostgres('b3_effects');
 
 	const app = createApplication({
@@ -77,7 +60,7 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 		services: [
 			valueService(Transactional, async (publication) => {
 				publications++;
-				assert.equal(publication.definition, notes);
+				assert.equal(publication.definition.name, 'EffectNote');
 				assert.equal(Object.isFrozen(publication.row), true);
 				assert.notEqual(
 					publication.session,
@@ -118,9 +101,9 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 			}),
 			...createDatabaseBindings({
 				default: 'main',
-				models: [notes],
+				models: [EffectNote],
 				modelEffects: [
-					modelEffects(notes, [
+					modelEffects(EffectNote, [
 						{ action: 'created', transactional: Transactional, afterCommit: AfterCommit },
 					]),
 				],
@@ -138,32 +121,29 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 				text: 'CREATE TABLE effect_notes (id INTEGER PRIMARY KEY, title TEXT)',
 				params: [],
 			});
-			await assert.rejects(async () => db.model(notes).create({ id: 99, title: 'forbidden root' }));
-			assert.equal(transformations, 0, 'Explicit-transaction preflight precedes the write hook');
+			await assert.rejects(async () =>
+				db.model(EffectNote).create({ id: 99, title: 'forbidden root' }),
+			);
+			assert.equal(publications, 0, 'Explicit-transaction preflight precedes publication');
 			await db.transaction(async (tx) => {
 				outer = tx;
-				await assert.rejects(async () => tx.model(notes).create({ id: 1, title: 'rollback' }));
+				await assert.rejects(async () => tx.model(EffectNote).create({ id: 1, title: 'rollback' }));
 				assert.deepEqual(
 					await plain(tx.execute({ text: 'SELECT id FROM effect_notes', params: [] })),
 					[],
 				);
 				assert.deepEqual(postCommit, []);
 				rejectPublication = false;
-				const row = await tx.model(notes).create({ id: 2, title: 'commit' });
+				const row = await tx.model(EffectNote).create({ id: 2, title: 'commit' });
 
-				assert.deepEqual(row.data, { id: 2, title: 'commit:once' });
+				assert.deepEqual(row.data, { id: 2, title: 'commit' });
 				assert.deepEqual(
 					postCommit,
 					[],
 					'Post-commit listener cannot run before outer ACK/release',
 				);
 			});
-			assert.deepEqual(postCommit, [[{ id: 2, title: 'commit:once' }]]);
-			assert.equal(
-				transformations,
-				2,
-				'A failed and successful public write each transform exactly once',
-			);
+			assert.deepEqual(postCommit, [[{ id: 2, title: 'commit' }]]);
 			assert.equal(publications, 2);
 		});
 	} finally {
@@ -188,21 +168,12 @@ test('noncallable declared effect services reject before native pools or model c
 
 	let nativeOpens = 0;
 
-	const notes = defineModel({
-		name: 'NoncallableEffectNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'invalid_effect_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [] as const,
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => {
+	class NoncallableEffectNotes extends EffectNote {
+		constructor(...args: ConstructorParameters<typeof EffectNote>) {
+			super(...args);
 			constructors++;
-
-			return new EffectNote(state, binding);
-		},
-	});
+		}
+	}
 
 	for (const [kind, invalid] of [
 		['transactional', { notAFunction: true }],
@@ -216,8 +187,10 @@ test('noncallable declared effect services reject before native pools or model c
 		const bindings = createDatabaseBindings({
 			default: 'main',
 			connections: { main: UNOPENED_POSTGRES },
-			models: [notes],
-			modelEffects: [modelEffects(notes, [{ action: 'created', [kind]: token } as never])],
+			models: [NoncallableEffectNotes],
+			modelEffects: [
+				modelEffects(NoncallableEffectNotes, [{ action: 'created', [kind]: token } as never]),
+			],
 		});
 
 		const app = createApplication({
@@ -283,7 +256,18 @@ test('all five public row actions reject root transactional publication before n
 
 	type EffectRow = { id: number; title: string; deleted_at: string | null };
 
-	class FiveActionNote extends Model<EffectRow, 'id'> {}
+	class FiveActionNote extends defineModel({
+		table: 'five_effect_actions',
+		fields: {
+			id: field.number(),
+			title: field.string(),
+			deleted_at: field.nullable(field.string()),
+		},
+		softDeletes: true,
+	}) {
+		static $guarded = [];
+		static $timestamps = false;
+	}
 
 	const Transactional = createServiceToken<TransactionalModelListener<EffectRow, 'id'>>(
 		'five actions transactional',
@@ -304,33 +288,11 @@ test('all five public row actions reject root transactional publication before n
 
 	const statements: string[] = [];
 
-	let transforms = 0;
-
 	const published: string[] = [];
 
 	const committed: number[] = [];
 
 	let parent: TransactionSession | undefined;
-
-	const definition = defineModel({
-		name: 'FiveActions',
-		table: defineTable<EffectRow, 'id'>({
-			name: 'five_effect_actions',
-			primaryKey: 'id',
-			columns: ['id', 'title', 'deleted_at'],
-			softDeletes: true,
-		}),
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new FiveActionNote(state, binding),
-		hooks: {
-			transformWrite(_action, values) {
-				transforms++;
-
-				return { ...values };
-			},
-		},
-	});
 
 	const actions = ['created', 'updated', 'deleted', 'force-deleted', 'restored'] as const;
 
@@ -343,7 +305,7 @@ test('all five public row actions reject root transactional publication before n
 			parent,
 			'Each row action publishes through its reselected write child',
 		);
-		assert.equal(publication.definition, definition);
+		assert.equal(publication.definition.name, 'FiveActionNote');
 		assert.equal(Object.isFrozen(publication.row), true);
 		assert.deepEqual(
 			await plain(publication.session.execute({ text: 'SELECT 71 AS value', params: [] })),
@@ -367,10 +329,10 @@ test('all five public row actions reject root transactional publication before n
 		{
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
-			models: [definition],
+			models: [FiveActionNote],
 			modelEffects: [
 				modelEffects(
-					definition,
+					FiveActionNote,
 					actions.map((action) =>
 						action === 'force-deleted'
 							? {
@@ -402,7 +364,7 @@ test('all five public row actions reject root transactional publication before n
 				text: "INSERT INTO five_effect_actions VALUES(1,'live',NULL),(2,'trashed','2026-01-01')",
 				params: [],
 			});
-			const root = database.model(definition);
+			const root = database.model(FiveActionNote);
 
 			const live = root.hydrate({ id: 1, title: 'live', deleted_at: null });
 
@@ -435,7 +397,6 @@ test('all five public row actions reject root transactional publication before n
 				/Transactional listeners require an explicit transaction/,
 			);
 
-			assert.equal(transforms, 0);
 			assert.deepEqual(published, []);
 			assert.deepEqual(committed, []);
 			assert.deepEqual(
@@ -452,7 +413,7 @@ test('all five public row actions reject root transactional publication before n
 			);
 			await database.transaction(async (selected) => {
 				parent = selected;
-				const child = selected.model(definition);
+				const child = selected.model(FiveActionNote);
 
 				const created = await child.create({ id: 3, title: 'new' });
 
@@ -495,17 +456,13 @@ test('declared after-commit listeners share one frozen publication context with 
 	const { createNativePersistenceApplication } =
 		await import('../helpers/nativePersistenceApplication');
 
-	const notes = defineModel({
-		name: 'ContextNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'context_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		construct: (state, binding) => new EffectNote(state, binding),
-	});
+	class Notes extends defineModel({
+		table: 'context_notes',
+		fields: { id: field.number(), title: field.string() },
+	}) {
+		static $guarded = [];
+		static $timestamps = false;
+	}
 
 	const contexts: import('#core/database/definitions').AfterCommitModelContext[] = [];
 
@@ -515,9 +472,9 @@ test('declared after-commit listeners share one frozen publication context with 
 		{
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
-			models: [notes],
+			models: [Notes],
 			modelEffects: [
-				modelEffects(notes, [
+				modelEffects(Notes, [
 					{ action: 'created', afterCommit: First },
 					{ action: 'created', afterCommit: Second },
 				]),
@@ -570,7 +527,7 @@ test('declared after-commit listeners share one frozen publication context with 
 			envelope.tenant.id = 9;
 			envelope.actor.claims.id = 9;
 			await database.transaction(async (tx) => {
-				await tx.model(notes).create({ id: 1, title: 'committed' });
+				await tx.model(Notes).create({ id: 1, title: 'committed' });
 				assert.equal(contexts.length, 0);
 			});
 			assert.equal(present(contexts[0]).database, database);
@@ -581,13 +538,13 @@ test('declared after-commit listeners share one frozen publication context with 
 				claims: { id: 1, label: 'original' },
 			});
 			// Preserve the existing nontransactional after-only publication path too.
-			await database.model(notes).create({ id: 2, title: 'direct' });
+			await database.model(Notes).create({ id: 2, title: 'direct' });
 			assert.equal(contexts.length, 2);
 			assert.notEqual(contexts[0], contexts[1]);
 			assert.equal(present(contexts[1]).execution, scope.context);
 			await assert.rejects(
 				database.transaction(async (tx) => {
-					await tx.model(notes).create({ id: 3, title: 'rollback' });
+					await tx.model(Notes).create({ id: 3, title: 'rollback' });
 					throw new Error('owned rollback');
 				}),
 			);

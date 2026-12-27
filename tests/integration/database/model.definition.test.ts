@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel, type ModelDefinition } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
@@ -28,25 +27,24 @@ const table = defineTable<Row, 'sku'>({
 	columns: ['sku', 'title'],
 });
 
-class Product extends Model<Row, 'sku'> {
+class Product extends defineModel({
+	table: 'definition_products',
+	fields: { sku: field.string(), title: field.string() },
+	primaryKey: 'sku',
+}) {
+	static $fillable = ['sku', 'title'];
+	static $timestamps = false;
+
 	label() {
 		return this.get('title');
 	}
 }
 
-const ProductDefinition = defineModel({
-	name: 'Product',
-	table,
-	dependencies: [],
-	attributes: { fillable: ['sku', 'title'], timestamps: false },
-	construct: (state, binding) => new Product(state, binding),
-});
-
 const config = {
 	default: 'main',
 	connections: { main: UNOPENED_POSTGRES },
 
-	models: [ProductDefinition],
+	models: [Product],
 };
 
 /** An application on its own PostgreSQL database; stopping the application drops it. */
@@ -72,43 +70,32 @@ async function schema(db: DatabaseSession) {
 }
 
 describe('table-backed model declarations', () => {
-	test('immutable definitions do not construct entities before a live facade is selected', async () => {
+	test('registration builds no record before a live facade is selected', async () => {
 		let constructors = 0;
 
 		class Featured extends Product {
 			#feature = 'featured';
+			constructor(...args: ConstructorParameters<typeof Product>) {
+				super(...args);
+				constructors++;
+			}
 			feature() {
 				return this.#feature;
 			}
 		}
 
-		const FeaturedDefinition = defineModel({
-			name: 'Featured',
-			table,
-			dependencies: [],
-			attributes: { fillable: ['title'] },
-			construct: (state, binding) => {
-				constructors++;
-
-				return new Featured(state, binding);
-			},
-		});
-
 		expect(constructors).toBe(0);
-		expect(Object.isFrozen(FeaturedDefinition)).toBe(true);
 		await withIsolatedBoundDatabase(
 			'b1_modeldef',
-			{ definition: { ...config, models: [ProductDefinition, FeaturedDefinition] } },
+			{ definition: { ...config, models: [Product, Featured] } },
 			async (db) => {
-				const model = db.model(ProductDefinition);
+				const model = db.model(Product);
 
 				expect(model.definition.table).toEqual(table);
-				expect(db.model(ProductDefinition)).toBe(model);
-				expect(db.model(FeaturedDefinition)).not.toBe(model);
+				expect(db.model(Product)).toBe(model);
+				expect(db.model(Featured)).not.toBe(model);
 				expect(constructors).toBe(0);
-				expect(db.model(FeaturedDefinition).newRecord({ title: 'feature' }).feature()).toBe(
-					'featured',
-				);
+				expect(db.model(Featured).newRecord({ title: 'feature' }).feature()).toBe('featured');
 				expect(constructors).toBe(1);
 			},
 		);
@@ -122,7 +109,7 @@ describe('table-backed model declarations', () => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				await schema(db);
-				const saved = await db.model(ProductDefinition).create({ sku: 'first', title: 'book' });
+				const saved = await db.model(Product).create({ sku: 'first', title: 'book' });
 
 				expect(saved).toBeInstanceOf(Product);
 				expect(saved.id).toBe('first');
@@ -131,13 +118,13 @@ describe('table-backed model declarations', () => {
 			await expect(
 				app.run((scope) =>
 					scope.resolve(DATABASE_SESSION_TOKEN).transaction(async (tx) => {
-						await tx.model(ProductDefinition).create({ sku: 'rollback', title: 'rollback' });
+						await tx.model(Product).create({ sku: 'rollback', title: 'rollback' });
 						throw new Error('abort');
 					}),
 				),
 			).rejects.toThrow('abort');
 			await app.run(async (scope) => {
-				const model = scope.resolve(DATABASE_SESSION_TOKEN).model(ProductDefinition);
+				const model = scope.resolve(DATABASE_SESSION_TOKEN).model(Product);
 
 				expect(await model.find('rollback')).toBeNull();
 				expect((await model.findOrFail('first')).label()).toBe('book');
@@ -163,14 +150,14 @@ describe('table-backed model declarations', () => {
 
 							await schema(db);
 							await db
-								.model(ProductDefinition)
+								.model(Product)
 								.create({ sku: 'shared', title: index === 0 ? 'first tenant' : 'second tenant' });
 
 							if (index === 0) {
 								await Bun.sleep(5);
 							}
 
-							return (await db.model(ProductDefinition).findOrFail('shared')).get('title');
+							return (await db.model(Product).findOrFail('shared')).get('title');
 						}),
 					),
 				);
@@ -189,99 +176,28 @@ describe('table-backed model declarations', () => {
 			}
 		}
 
-		const customModel = defineModel({
-			name: 'CustomProduct',
-			table,
-			dependencies: [],
-			attributes: {},
-			construct: (state, binding) => new CustomProduct(state, binding),
-		});
-
 		await withIsolatedBoundDatabase(
 			'b1_modeldef',
-			{ definition: { ...config, models: [ProductDefinition, customModel] } },
+			{ definition: { ...config, models: [Product, CustomProduct] } },
 			async (db) => {
-				const custom = db.model(customModel);
+				const custom = db.model(CustomProduct);
 
-				const plain = db.model(ProductDefinition);
+				const plain = db.model(Product);
 
 				expect(custom.newRecord({}).label()).toBe('custom');
 				expect(plain.newRecord({ title: 'plain' }).label()).toBe('plain');
 				expect(custom.definition.table).toEqual(plain.definition.table);
 				expect(custom).not.toBe(plain);
-				expect(db.model(customModel)).toBe(custom);
+				expect(db.model(CustomProduct)).toBe(custom);
 			},
 		);
 	});
-	test('all names and morph aliases are prepared before relation construction', async () => {
-		const child = defineModel({
-			name: 'DefinitionChild',
-			aliases: ['definition-child'],
-			table,
-			dependencies: [],
-			attributes: {},
-			construct: (state, binding) => new Product(state, binding),
-		});
-
-		class Parent extends Product {
-			children() {
-				return this.hasMany('definition-child', 'sku', 'sku');
-			}
-		}
-
-		const parent = defineModel({
-			name: 'DefinitionParent',
-			table,
-			dependencies: [],
-			attributes: { fillable: ['sku', 'title'] },
-			construct: (state, binding) => new Parent(state, binding),
-		});
-
-		await withIsolatedBoundDatabase(
-			'b1_modeldef',
-			{ definition: { ...config, models: [parent, child] } },
-			async (db) => {
-				expect(db.model(parent).newRecord({ sku: 'parent', title: 'parent' }).children().kind).toBe(
-					'hasMany',
-				);
-				expect(db.model(parent)).toBe(db.model(parent));
-			},
-		);
-	});
-	test('duplicate aliases fail before entity constructors and pool startup', () => {
-		let constructors = 0;
-
-		const make = (name: string) =>
-			defineModel({
-				name,
-				aliases: ['duplicate'],
-				table,
-				dependencies: [],
-				attributes: {},
-				construct: (state, binding) => {
-					constructors++;
-
-					return new Product(state, binding);
-				},
-			});
-
-		expect(() => createDatabaseBindings({ ...config, models: [make('one'), make('two')] })).toThrow(
-			'Duplicate model alias',
-		);
-		expect(constructors).toBe(0);
-	});
-	test('unregistered definitions reject before constructing a model', async () => {
-		const missing: ModelDefinition<Row, 'sku', Product> = defineModel({
-			name: 'Missing',
-			table,
-			dependencies: [],
-			attributes: {},
-			construct: (state, binding) => new Product(state, binding),
-		});
+	test('an unregistered class is refused before any record is built', async () => {
+		class Missing extends Product {}
 
 		await withIsolatedBoundDatabase('b1_modeldef', { definition: config }, async (db) => {
-			expect(() => db.model(missing)).toThrow();
-			expect(db.model(ProductDefinition).definition.table).toEqual(table);
+			expect(() => db.model(Missing)).toThrow();
+			expect(db.model(Product).definition.table).toEqual(table);
 		});
 	});
 });

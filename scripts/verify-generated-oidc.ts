@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
 import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
 import type { Model } from '#core/database/model';
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
@@ -485,7 +486,16 @@ try {
 		return user.id;
 	}
 
-	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
+	type UserFields = {
+		id: number;
+		email: string;
+		tenant_id: number;
+		mfa_enabled: boolean | number;
+		is_active: boolean | number;
+	};
+
+	const { User }: { User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> } =
+		await import(join(fixture.app, 'src/models/User.ts'));
 
 	const { accounts } = await loadGeneratedApp(fixture.app);
 
@@ -535,16 +545,8 @@ try {
 	assert.notEqual(newId, demoId);
 	assert.equal(await login('new.q01@example.test'), newId);
 
-	type UserFields = {
-		id: number;
-		email: string;
-		tenant_id: number;
-		mfa_enabled: boolean | number;
-		is_active: boolean | number;
-	};
-
 	await withTenant(async (selected) => {
-		const users = selected.model<UserFields, 'id', Model<UserFields, 'id'>>(User);
+		const users = selected.model(User);
 
 		assert.equal(
 			await users
@@ -594,7 +596,7 @@ try {
 	assert.equal(pending.status, 401, 'Pending MFA must not grant a session.');
 	await pending.text();
 	await withTenant(async (selected) => {
-		const users = selected.model<UserFields, 'id', Model<UserFields, 'id'>>(User);
+		const users = selected.model(User);
 
 		const user = await users.where({ id: demoId, tenant_id: tenant.id }).first();
 

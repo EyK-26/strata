@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, type ModelObserver } from '#core/database/definitions';
+import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
 import type { SqlStatement } from '#core/database/driverPorts';
-import { Model, op } from '#core/database/model';
+import { defineModel, field, op } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -31,28 +31,33 @@ const table = defineTable<Row, 'id'>({
 
 const rows = table;
 
-class Item extends Model<Row, 'id'> {
+class Child extends defineModel({
+	table: 'model_bulk_items',
+	fields: { id: field.number(), tenant_id: field.number() },
+}) {}
+
+class Item extends defineModel({
+	table: 'model_bulk_items',
+	fields: {
+		id: field.number(),
+		tenant_id: field.number(),
+		label: field.string(),
+		amount: field.number(),
+		deleted_at: field.nullable(field.timestamp()),
+		created_at: field.timestamp(),
+		updated_at: field.timestamp(),
+	},
+	softDeletes: true,
+}) {
+	static $fillable = ['label', 'amount'];
+	static $casts = { amount: 'integer' as const };
+
 	children() {
-		return this.hasMany<Row, 'id', Item>('BulkItem', 'tenant_id');
+		return this.hasMany(Child, 'tenant_id');
 	}
 }
 
 const observer = createServiceToken<ModelObserver<Item>>('bulk-item-observer');
-
-const items = defineModel({
-	name: 'BulkItem',
-	table: rows,
-	dependencies: [],
-	observers: [observer],
-	scopes: [(query) => query.where({ tenant_id: 7 })],
-	attributes: {
-		fillable: ['label', 'amount'],
-		casts: { amount: 'integer' },
-		dehydrate: (values) =>
-			values.label === undefined ? { ...values } : { ...values, label: values.label.toUpperCase() },
-	},
-	construct: (state, binding) => new Item(state, binding),
-});
 
 async function fixture(
 	work: (database: DatabaseSession, statements: SqlStatement[], events: string[]) => Promise<void>,
@@ -67,7 +72,8 @@ async function fixture(
 				default: 'main',
 				connections: { main: isolatedConnection(postgres) },
 
-				models: [items],
+				models: [Item, Child],
+				modelEffects: [modelObserverEffects(Item, observer)],
 			},
 			(statement) => statements.push(statement),
 			[
@@ -122,7 +128,7 @@ function batchStatements(statements: readonly SqlStatement[]) {
 
 test('model bulk insert preserves defaults, mass assignment and timestamps', () =>
 	fixture(async (database, statements, events) => {
-		const Items = database.model(items);
+		const Items = database.model(Item);
 
 		const rowsQuery = database.table(rows);
 
@@ -138,7 +144,7 @@ test('model bulk insert preserves defaults, mass assignment and timestamps', () 
 		expect(
 			records.map(({ id, tenant_id, label, amount }) => [id, tenant_id, label, amount]),
 		).toEqual([
-			[1, 7, 'INPUT', 0],
+			[1, 7, 'input', 0],
 			[2, 7, 'default', 8],
 		]);
 		expect(
@@ -190,13 +196,13 @@ test(
 
 test('model query writes require caller predicates and preserve model scope and soft deletes', () =>
 	fixture(async (database, _statements, events) => {
-		const Items = database.model(items);
+		const Items = database.model(Item);
 
 		const rowsQuery = database.table(rows);
 
 		await rowsQuery.insertMany([
 			{ id: 1, tenant_id: 7, label: 'first' },
-			{ id: 2, tenant_id: 8, label: 'other tenant' },
+			{ id: 2, label: 'other archived', deleted_at: new Date() },
 			{ id: 3, tenant_id: 7, label: 'archived', deleted_at: new Date() },
 		]);
 
@@ -213,7 +219,10 @@ test('model query writes require caller predicates and preserve model scope and 
 		).toBe(1);
 
 		expect(await Items.where({ id: 1 }).orWhere({ id: 2 }).delete()).toBe(1);
-		expect(await rowsQuery.findById(2)).toMatchObject({ label: 'other tenant', amount: 0 });
+		expect(await rowsQuery.clone().onlyTrashed().where({ id: 2 }).first()).toMatchObject({
+			label: 'other archived',
+			amount: 0,
+		});
 		expect(await rowsQuery.clone().onlyTrashed().where({ id: 1 }).first()).toMatchObject({
 			id: 1,
 			tenant_id: 7,
@@ -228,13 +237,13 @@ test('model query writes require caller predicates and preserve model scope and 
 
 test('model increment is atomic, refresh discards edits, and identity uses the persisted key', () =>
 	fixture(async (database, statements, events) => {
-		const Items = database.model(items);
+		const Items = database.model(Item);
 
 		const rowsQuery = database.table(rows);
 
 		await rowsQuery.insertMany([
 			{ id: 1, amount: 10, label: 'same row' },
-			{ id: 2, tenant_id: 8, amount: 4, label: 'outside scope' },
+			{ id: 2, amount: 4, label: 'outside scope', deleted_at: new Date() },
 		]);
 
 		const first = await Items.findOrFail(1);
@@ -255,7 +264,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 
 		expect(updates).toHaveLength(2);
 		expect(updates[0]?.text).toContain('"amount" = "amount" +');
-		expect(updates[0]?.text).toContain('"tenant_id"');
+		expect(updates[0]?.text).toContain('"deleted_at" IS NULL');
 
 		first.set('label', 'local edit').setLoaded('oldRelation', true);
 		expect(await first.refresh()).toBe(first);
@@ -267,7 +276,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 
 		await expect(foreign.increment('amount')).rejects.toThrow('not found');
 		await expect(foreign.refresh()).rejects.toThrow('not found');
-		expect((await rowsQuery.findById(2))?.amount).toBe(4);
+		expect((await rowsQuery.clone().onlyTrashed().where({ id: 2 }).first())?.amount).toBe(4);
 	}));
 
 test('bulk insert validates driver counts and PostgreSQL parameter limits', () =>
@@ -294,7 +303,7 @@ test('bulk insert validates driver counts and PostgreSQL parameter limits', () =
 
 test('model write preconditions and observer veto leave the stored row unchanged', () =>
 	fixture(async (database, _statements, events) => {
-		const Items = database.model(items);
+		const Items = database.model(Item);
 
 		await database.table(rows).insertMany([{ id: 1, amount: 10 }]);
 		const item = await Items.findOrFail(1);
@@ -316,7 +325,7 @@ test('rolling back refresh restores the previous relation snapshot', () =>
 
 		await expect(
 			database.transaction(async (tx) => {
-				reloaded = await tx.model(items).findOrFail(1);
+				reloaded = await tx.model(Item).findOrFail(1);
 				reloaded.setLoaded('original', true);
 				await reloaded.refresh();
 				expect(reloaded.loaded<boolean>('original')).toBeUndefined();

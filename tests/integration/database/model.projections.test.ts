@@ -1,28 +1,28 @@
 import { expect, test } from 'bun:test';
 
-import { type BoundModel, defineModel } from '#core/database/definitions';
-import { Model, op } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field, op } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
-type Row = {
-	id: number;
-	tenant_id: number;
-	title: string;
-	price: number;
-	active: boolean;
-	meta: { tags: string[] };
-	note: string | null;
-};
+class ProductEntity extends defineModel({
+	table: 'projection_products',
+	fields: {
+		id: field.number(),
+		tenant_id: field.number(),
+		title: field.string(),
+		price: field.number(),
+		active: field.boolean(),
+		meta: field.json<{ tags: string[] }>(),
+		note: field.nullable(field.string()),
+		archived_at: field.nullable(field.string()),
+	},
+	softDeletes: { column: 'archived_at' },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+	static $casts = { active: 'boolean' as const };
 
-const table = defineTable<Row, 'id'>({
-	name: 'projection_products',
-	primaryKey: 'id',
-	columns: ['id', 'tenant_id', 'title', 'price', 'active', 'meta', 'note'],
-});
-
-class ProductEntity extends Model<Row, 'id'> {
 	label() {
 		return this.get('title');
 	}
@@ -34,28 +34,14 @@ class FeaturedEntity extends ProductEntity {
 	}
 }
 
-const ProductDefinition = defineModel({
-	name: 'Product',
-	table,
-	dependencies: [],
-	attributes: { timestamps: false, guarded: [], casts: { active: 'boolean', meta: 'json' } },
-	scopes: [(query) => query.where({ tenant_id: 1 })],
-	construct: (state, binding) => new ProductEntity(state, binding),
-});
-
-const FeaturedDefinition = defineModel({
-	name: 'Featured',
-	table,
-	dependencies: [],
-	attributes: { timestamps: false, guarded: [], casts: { active: 'boolean', meta: 'json' } },
-	scopes: [(query) => query.where({ tenant_id: 1 })],
-	construct: (state, binding) => new FeaturedEntity(state, binding),
-});
+function bound(database: DatabaseSession) {
+	return { Product: database.model(ProductEntity), Featured: database.model(FeaturedEntity) };
+}
 
 async function fixture(
 	work: (
-		Product: BoundModel<Row, 'id', ProductEntity>,
-		Featured: BoundModel<Row, 'id', FeaturedEntity>,
+		Product: ReturnType<typeof bound>['Product'],
+		Featured: ReturnType<typeof bound>['Featured'],
 		selects: string[],
 	) => Promise<void>,
 ) {
@@ -67,7 +53,7 @@ async function fixture(
 			definition: {
 				default: 'main',
 
-				models: [ProductDefinition, FeaturedDefinition],
+				models: [ProductEntity, FeaturedEntity],
 			},
 			observe: (statement) => {
 				if (statement.text.startsWith('SELECT')) {
@@ -77,11 +63,11 @@ async function fixture(
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE projection_products(id SERIAL PRIMARY KEY,tenant_id INTEGER DEFAULT 1,title TEXT NOT NULL,price INTEGER DEFAULT 10,active BOOLEAN DEFAULT TRUE,meta JSONB DEFAULT \'{"tags":[]}\',note TEXT)',
+				text: 'CREATE TABLE projection_products(id SERIAL PRIMARY KEY,tenant_id INTEGER DEFAULT 1,title TEXT NOT NULL,price INTEGER DEFAULT 10,active BOOLEAN DEFAULT TRUE,meta JSONB DEFAULT \'{"tags":[]}\',note TEXT,archived_at TEXT)',
 				params: [],
 			});
 			await db.execute({
-				text: "INSERT INTO projection_products VALUES(1,1,'one',10,TRUE,'{\"tags\":[\"first\"]}',null),(2,1,'two',20,FALSE,'{\"tags\":[]}',null),(3,2,'other',30,TRUE,'{\"tags\":[]}',null)",
+				text: "INSERT INTO projection_products VALUES(1,1,'one',10,TRUE,'{\"tags\":[\"first\"]}',null,null),(2,1,'two',20,FALSE,'{\"tags\":[]}',null,null),(3,2,'other',30,TRUE,'{\"tags\":[]}',null,'2026-01-01')",
 				params: [],
 			});
 			await db.execute({
@@ -89,12 +75,12 @@ async function fixture(
 				params: [],
 			});
 			selects.length = 0;
-			await work(db.model(ProductDefinition), db.model(FeaturedDefinition), selects);
+			await work(db.model(ProductEntity), db.model(FeaturedEntity), selects);
 		},
 	);
 }
 
-test('projection keeps tenant scopes and boolean/JSON casts but exposes no omitted fields or model methods', async () => {
+test('projection keeps the soft-delete filter and boolean/JSON casts but exposes no omitted fields or model methods', async () => {
 	await fixture(async (Product, Featured, selects) => {
 		const projection = Product.query().orderBy({ id: 'asc' }).select('title', 'active', 'meta');
 
@@ -109,7 +95,7 @@ test('projection keeps tenant scopes and boolean/JSON casts but exposes no omitt
 		expect(rows[1]).toEqual({ title: 'two', active: false, meta: { tags: [] } });
 		expect(selects).toHaveLength(2);
 		expect(selects[0]).not.toContain('"price"');
-		expect(selects[0]).toContain('"tenant_id"');
+		expect(selects[0]).toContain('"archived_at" IS NULL');
 		// Normal reads retain concrete subclass methods, unrelated to the projection.
 		const featured = await Featured.findOrFail(1);
 

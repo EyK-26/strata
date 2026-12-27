@@ -4,42 +4,30 @@ import { SQL } from 'bun';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineModel, type ModelObserver } from '#core/database/definitions';
-import { Model } from '#core/database/model';
+import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import type { TransactionSession } from '../../../src/core/database/transactionSession';
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { createIsolatedPostgres, isolatedConnection } from '../../helpers/isolatedPostgres';
 
-type Row = {
-	id: number;
-	code: string;
-	title: string;
-	admin: number;
-	note: string | null;
-};
-
-class Entry extends Model<Row, 'id'> {}
+class Entry extends defineModel({
+	table: 'insert_entries',
+	fields: {
+		id: field.number(),
+		code: field.string(),
+		title: field.string(),
+		admin: field.number(),
+		note: field.nullable(field.string()),
+	},
+}) {
+	static $fillable = ['code', 'title'];
+	static $timestamps = false;
+}
 
 const Observer = createServiceToken<ModelObserver<Entry>>('insert-recovery.observer');
-
-const entryTable = defineTable<Row, 'id'>({
-	name: 'insert_entries',
-	primaryKey: 'id',
-	columns: ['id', 'code', 'title', 'admin', 'note'],
-});
-
-const definition = defineModel({
-	name: 'InsertEntry',
-	table: entryTable,
-	dependencies: [],
-	attributes: { fillable: ['code', 'title'], timestamps: false },
-	observers: [Observer],
-	construct: (state, binding) => new Entry(state, binding),
-});
 
 async function fixture(
 	work: (db: DatabaseSession, native: SQL) => Promise<void>,
@@ -59,7 +47,8 @@ async function fixture(
 					default: 'main',
 					connections: { main: isolatedConnection(database) },
 
-					models: [definition],
+					models: [Entry],
+					modelEffects: [modelObserverEffects(Entry, Observer)],
 				},
 				services: [
 					valueService(Observer, {
@@ -77,7 +66,7 @@ async function fixture(
 
 test('first save persists explicit guarded attributes while newRecord, fill and create stay guarded', async () => {
 	await fixture(async (db) => {
-		const Item = db.model(definition);
+		const Item = db.model(Entry);
 
 		const explicit = Item.newRecord({
 			code: 'explicit',
@@ -129,7 +118,7 @@ test('first save persists explicit guarded attributes while newRecord, fill and 
 test('creating observer assignments persist on first save', async () => {
 	await fixture(
 		async (db) => {
-			const Item = db.model(definition);
+			const Item = db.model(Entry);
 
 			const entry = Item.newRecord({ code: 'observer', title: 'observer' });
 
@@ -148,7 +137,7 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 			await fixture(
 				async (db, native) => {
 					const run = async (session: DatabaseSession | TransactionSession) => {
-						const Item = session.model(definition);
+						const Item = session.model(Entry);
 
 						const entry = await Item[method]({ code: 'race' }, { title: 'candidate', admin: 99 });
 
@@ -197,7 +186,7 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 					'unique title',
 				]);
 				const run = async (session: DatabaseSession | TransactionSession) => {
-					const Item = session.model(definition);
+					const Item = session.model(Entry);
 
 					await expect(
 						Item[method]({ code: 'missing' }, { title: 'unique title' }),
@@ -231,17 +220,17 @@ test('a successful race-safe insert keeps parent rollback restoration and can be
 		let entry!: Entry;
 
 		await db.transaction(async (tx) => {
-			entry = await tx.model(definition).firstOrCreate({ code: 'rollback' }, { title: 'rollback' });
+			entry = await tx.model(Entry).firstOrCreate({ code: 'rollback' }, { title: 'rollback' });
 			expect(entry.$exists).toBe(true);
 			tx.requestRollback();
 		});
 		expect(await native.unsafe('SELECT id FROM insert_entries')).toEqual([]);
 		expect(entry.$exists).toBe(false);
-		const rebound = db.model(definition).bind(entry);
+		const rebound = db.model(Entry).bind(entry);
 
 		rebound.set('admin', 5);
 		await rebound.save();
 		expect(rebound.$exists).toBe(true);
-		expect((await db.model(definition).findOrFail(rebound.id)).get('admin')).toBe(5);
+		expect((await db.model(Entry).findOrFail(rebound.id)).get('admin')).toBe(5);
 	});
 });

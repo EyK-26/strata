@@ -133,7 +133,7 @@ class HasManyRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.foreignKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.foreignKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
 		return { sql, params: extra.params, target: extra.target };
 	}

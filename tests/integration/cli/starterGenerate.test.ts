@@ -62,6 +62,8 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
+
 import { authLabel, decide } from '../../../packages/create-strata/src/decisions.ts';
 import { parseFlags, usage } from '../../../packages/create-strata/src/flags.ts';
 import {
@@ -1253,7 +1255,8 @@ export default probeModule;
 		});
 		const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-		const { User } = await import(join(app, 'src/models/User.ts'));
+		const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+			await import(join(app, 'src/models/User.ts'));
 
 		const { hashPassword } = await import('#core/auth/password');
 
@@ -1284,7 +1287,7 @@ export default probeModule;
 			const password = await hashPassword('Initial!Password123');
 
 			const first = await run(async (database) =>
-				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+				database.model(User).create(
 					{ name: 'First' },
 					{
 						email: 'tenant-first@example.test',
@@ -1297,7 +1300,7 @@ export default probeModule;
 			);
 
 			const second = await run(async (database) =>
-				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+				database.model(User).create(
 					{ name: 'Second' },
 					{
 						email: 'tenant-second@example.test',
@@ -1418,10 +1421,7 @@ export default probeModule;
 			expect(
 				(
 					await run(async (database) =>
-						database
-							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-							.where({ email: 'tenant-created@example.test' })
-							.first(),
+						database.model(User).where({ email: 'tenant-created@example.test' }).first(),
 					)
 				)?.get('tenant_id'),
 			).toBe(2);
@@ -1437,10 +1437,7 @@ export default probeModule;
 			expect(
 				(
 					await run(async (database) =>
-						database
-							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-							.where({ email: 'tenant-created@example.test' })
-							.first(),
+						database.model(User).where({ email: 'tenant-created@example.test' }).first(),
 					)
 				)?.get('email'),
 			).toBe('tenant-created@example.test');
@@ -1502,7 +1499,8 @@ export default probeModule;
 
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User } = await import(join(app, 'src/models/User.ts'));
+				const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+					await import(join(app, 'src/models/User.ts'));
 
 				const { hashPassword } = await import('#core/auth/password');
 
@@ -1574,7 +1572,7 @@ export default probeModule;
 					const password = await hashPassword('Initial!Password123');
 
 					const neighbor = await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+						database.model(User).create(
 							{ name: 'Neighbor' },
 							{
 								email: 'scim-neighbor@example.test',
@@ -1714,9 +1712,7 @@ export default probeModule;
 						expect(rejected.body.schemas).toEqual(['urn:ietf:params:scim:api:messages:2.0:Error']);
 						expect(rejected.body.status).toBe('400');
 						const stored = await run(async (database) =>
-							database
-								.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-								.findOrFail(databaseId),
+							database.model(User).findOrFail(databaseId),
 						);
 
 						expect(stored.get('name')).toBe('Original');
@@ -1735,10 +1731,7 @@ export default probeModule;
 						expect(rejected.status).toBe(400);
 						expect(
 							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.where({ email: 'inactive@example.test' })
-									.count(),
+								database.model(User).where({ email: 'inactive@example.test' }).count(),
 							),
 						).toBe(0);
 					}
@@ -1757,9 +1750,7 @@ export default probeModule;
 
 							expect((await request(`Users/${id}`, method, body)).status).toBe(500);
 							const unchanged = await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.findOrFail(databaseId),
+								database.model(User).findOrFail(databaseId),
 							);
 
 							expect(unchanged.get('name')).toBe('Original');
@@ -1781,10 +1772,7 @@ export default probeModule;
 						).toBe(500);
 						expect(
 							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.where({ email: 'rollback-created@example.test' })
-									.count(),
+								database.model(User).where({ email: 'rollback-created@example.test' }).count(),
 							),
 						).toBe(0);
 					} finally {
@@ -1794,11 +1782,7 @@ export default probeModule;
 					try {
 						expect((await request(`Users/${id}`, 'DELETE')).status).toBe(500);
 						expect(
-							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.findOrFail(databaseId),
-							),
+							await run(async (database) => database.model(User).findOrFail(databaseId)),
 						).not.toBeNull();
 					} finally {
 						failObserver = undefined;
@@ -1852,10 +1836,7 @@ export default probeModule;
 					expect(
 						(
 							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.where({ email: 'created@example.test' })
-									.first(),
+								database.model(User).where({ email: 'created@example.test' }).first(),
 							)
 						)?.get('tenant_id'),
 					).toBe(2);
@@ -1870,9 +1851,7 @@ export default probeModule;
 					expect(replaced.status).toBe(200);
 					expect(replaced.body.name).toEqual({ formatted: 'Replaced' });
 					const untouched = await run(async (database) =>
-						database
-							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-							.findOrFail(neighbor.get('id')),
+						database.model(User).findOrFail(neighbor.get('id')),
 					);
 
 					expect(untouched.get('name')).toBe('Neighbor');
@@ -1928,11 +1907,13 @@ export default probeModule;
 
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { User } = await import(join(app, 'src/models/User.ts'));
+			const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+				await import(join(app, 'src/models/User.ts'));
 
-			const { AuthOneTimeToken } = await import(
-				Bun.resolveSync('#bootstrap/auth/accountModels', app)
-			);
+			const {
+				AuthOneTimeToken,
+			}: { AuthOneTimeToken: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+				await import(Bun.resolveSync('#bootstrap/auth/accountModels', app));
 
 			const { hashOneTimeToken, generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
 				await import('#core/auth/oneTimeToken');
@@ -1995,7 +1976,7 @@ export default probeModule;
 				const password = await hashPassword('Initial!Password123');
 
 				const neighbor = await run(async (database) =>
-					database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+					database.model(User).create(
 						{ name: 'Neighbor' },
 						{
 							email: 'verification-neighbor@example.test',
@@ -2010,7 +1991,7 @@ export default probeModule;
 					const path = html ? '/email/verify' : '/api/v1/auth/verify-email';
 
 					const user = await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+						database.model(User).create(
 							{ name: 'Verification fixture' },
 							{
 								email: `verify-${html}@example.test`,
@@ -2044,7 +2025,7 @@ export default probeModule;
 						const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 						const row = await run(async (database) =>
-							database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken).create({
+							database.model(AuthOneTimeToken).create({
 								purpose,
 								user_id: id,
 								token_hash: issued.hash,
@@ -2090,9 +2071,7 @@ export default probeModule;
 					const consumed = async (row: { get(key: string): unknown }) =>
 						(
 							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken)
-									.findOrFail(Number(row.get('id'))),
+								database.model(AuthOneTimeToken).findOrFail(Number(row.get('id'))),
 							)
 						).get('consumed_at');
 
@@ -2115,11 +2094,9 @@ export default probeModule;
 					expect((await submit(expired.link)).status).toBe(html ? 302 : 403);
 					expect(await consumed(expired.row)).toBeNull();
 					expect(
-						(
-							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-							)
-						).get('email_verified_at'),
+						(await run(async (database) => database.model(User).findOrFail(id))).get(
+							'email_verified_at',
+						),
 					).toBeNull();
 					await owner.unsafe(
 						`CREATE TRIGGER reject_verification BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.id = ${id}) EXECUTE FUNCTION reject_write()`,
@@ -2131,11 +2108,9 @@ export default probeModule;
 					}
 					expect(await consumed(valid.row)).toBeNull();
 					expect(
-						(
-							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-							)
-						).get('email_verified_at'),
+						(await run(async (database) => database.model(User).findOrFail(id))).get(
+							'email_verified_at',
+						),
 					).toBeNull();
 					const previousEvents = verifiedEvents.length;
 
@@ -2148,11 +2123,9 @@ export default probeModule;
 					}
 					expect(await consumed(valid.row)).toBeNull();
 					expect(
-						(
-							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-							)
-						).get('email_verified_at'),
+						(await run(async (database) => database.model(User).findOrFail(id))).get(
+							'email_verified_at',
+						),
 					).toBeNull();
 					expect(
 						await executeFixture(
@@ -2172,20 +2145,16 @@ export default probeModule;
 						},
 					]);
 					expect(await consumed(valid.row)).not.toBeNull();
-					const verified = (
-						await run(async (database) =>
-							database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-						)
-					).get('email_verified_at');
+					const verified = (await run(async (database) => database.model(User).findOrFail(id))).get(
+						'email_verified_at',
+					);
 
 					expect(verified).not.toBeNull();
 					expect((await submit(valid.link)).status).toBe(html ? 302 : 200);
 					expect(
-						(
-							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-							)
-						).get('email_verified_at'),
+						(await run(async (database) => database.model(User).findOrFail(id))).get(
+							'email_verified_at',
+						),
 					).toEqual(verified);
 					expect(
 						await executeFixture(
@@ -2195,7 +2164,7 @@ export default probeModule;
 						),
 					).toEqual([{ writes: 1 }]);
 					const next = await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+						database.model(User).create(
 							{ name: 'Concurrent verification' },
 							{
 								email: `concurrent-${html}@example.test`,
@@ -2213,7 +2182,7 @@ export default probeModule;
 					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 					await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken).create({
+						database.model(AuthOneTimeToken).create({
 							purpose: AUTH_ONE_TIME_PURPOSES.emailVerify,
 							user_id: nextId,
 							token_hash: issued.hash,
@@ -2244,11 +2213,9 @@ export default probeModule;
 					expect(attempts.map((r) => r.status).sort()[0]).toBe(html ? 302 : 200);
 					expect(attempts.every((r) => (html ? [302] : [200, 403]).includes(r.status))).toBe(true);
 					expect(
-						(
-							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(nextId),
-							)
-						).get('email_verified_at'),
+						(await run(async (database) => database.model(User).findOrFail(nextId))).get(
+							'email_verified_at',
+						),
 					).not.toBeNull();
 					expect(
 						await executeFixture(
@@ -2259,19 +2226,11 @@ export default probeModule;
 					).toEqual([{ writes: 1 }]);
 					expect(
 						(
-							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.findOrFail(neighbor.get('id')),
-							)
+							await run(async (database) => database.model(User).findOrFail(neighbor.get('id')))
 						).get('email_verified_at'),
 					).toBeNull();
 					expect(
-						(
-							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-							)
-						).get('password'),
+						(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
 					).toBe(password);
 				}
 
@@ -2384,11 +2343,13 @@ export default probeModule;
 			process.env.QUEUE_DRIVER = 'sync';
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { User } = await import(join(app, 'src/models/User.ts'));
+			const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+				await import(join(app, 'src/models/User.ts'));
 
-			const { AuthOneTimeToken } = await import(
-				Bun.resolveSync('#bootstrap/auth/accountModels', app)
-			);
+			const {
+				AuthOneTimeToken,
+			}: { AuthOneTimeToken: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+				await import(Bun.resolveSync('#bootstrap/auth/accountModels', app));
 
 			const { generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
 				await import('#core/auth/oneTimeToken');
@@ -2436,7 +2397,7 @@ export default probeModule;
 					const replacement = 'Replacement!Password123';
 
 					const user = await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+						database.model(User).create(
 							{ name: 'Reset fixture' },
 							{
 								email: `reset-${html}@example.test`,
@@ -2604,7 +2565,7 @@ export default probeModule;
 					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 					await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken).create({
+						database.model(AuthOneTimeToken).create({
 							purpose: AUTH_ONE_TIME_PURPOSES.passwordReset,
 							user_id: id,
 							token_hash: issued.hash,
@@ -2627,11 +2588,7 @@ export default probeModule;
 					const consumed = async () =>
 						(
 							await run(async (database) =>
-								database
-									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken)
-									.query()
-									.where({ token_hash: issued.hash })
-									.first(),
+								database.model(AuthOneTimeToken).query().where({ token_hash: issued.hash }).first(),
 							)
 						)?.get('consumed_at');
 
@@ -2679,11 +2636,9 @@ export default probeModule;
 						expect(
 							await verifyPassword(
 								password,
-								(
-									await run(async (database) =>
-										database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-									)
-								).get('password'),
+								(await run(async (database) => database.model(User).findOrFail(id))).get(
+									'password',
+								),
 							),
 						).toBe(true);
 						for (const bearer of [undefined, token]) {
@@ -2696,11 +2651,7 @@ export default probeModule;
 					expect(
 						await verifyPassword(
 							replacement,
-							(
-								await run(async (database) =>
-									database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-								)
-							).get('password'),
+							(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
 						),
 					).toBe(true);
 					for (const bearer of [undefined, token]) {
@@ -2714,11 +2665,7 @@ export default probeModule;
 					expect(
 						await verifyPassword(
 							replacement,
-							(
-								await run(async (database) =>
-									database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
-								)
-							).get('password'),
+							(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
 						),
 					).toBe(true);
 				}

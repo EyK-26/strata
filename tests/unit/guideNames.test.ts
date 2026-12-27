@@ -33,7 +33,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
 	requiredWith: 'a validation rule or a column type',
 	same: 'a validation rule or a column type',
 	text: 'a validation rule or a column type',
-	transformWrite: 'a hook of a model definition',
 };
 
 async function exportedNames(directory: string): Promise<Set<string>> {

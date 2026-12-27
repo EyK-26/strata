@@ -1,4 +1,3 @@
-import type { AnyModelDefinition } from './definitions';
 import { foreignKeyFromTable, pivotTableName } from './inflection.ts';
 import { Model } from './model.ts';
 import { getModelBinding } from './modelAccess.ts';
@@ -249,17 +248,14 @@ function buildMorphOne<
 
 /** A callable morph target is an authored class (a Model subclass) or a lazy thunk. */
 function isMorphThunk(
-	related: AnyModelClass | (() => AnyModelDefinition | AnyModelClass),
-): related is () => AnyModelDefinition | AnyModelClass {
+	related: AnyModelClass | (() => AnyModelClass),
+): related is () => AnyModelClass {
 	return !(related.prototype instanceof Model);
 }
 
 function buildMorphTo<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	owner: Model<TEntity, PrimaryKey>,
-	relatedByType: Record<
-		string,
-		AnyModelDefinition | AnyModelClass | string | (() => AnyModelDefinition | AnyModelClass)
-	>,
+	relatedByType: Record<string, AnyModelClass | (() => AnyModelClass)>,
 	morphName: string,
 	typeKey?: keyof TEntity & string,
 	idKey?: keyof TEntity & string,

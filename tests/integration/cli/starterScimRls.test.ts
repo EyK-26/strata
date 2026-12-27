@@ -13,6 +13,7 @@ import type {
 	SelectedSession,
 } from '#core/contracts/persistence';
 import type { Model } from '#core/database/model';
+import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 
 import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
@@ -134,7 +135,10 @@ for (const encryptEmail of [false, true]) {
 
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User } = await import(join(app, 'src/models/User.ts'));
+				const {
+					User,
+				}: { User: AuthoredModelClass<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>> } =
+					await import(join(app, 'src/models/User.ts'));
 
 				let rejectUpdate = false;
 
@@ -162,8 +166,7 @@ for (const encryptEmail of [false, true]) {
 					await command?.context.dispose();
 					await boot.context.dispose();
 				};
-				const selectedUsers = (database: SelectedSession) =>
-					database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
+				const selectedUsers = (database: SelectedSession) => database.model(User);
 
 				const run = <T>(
 					work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,

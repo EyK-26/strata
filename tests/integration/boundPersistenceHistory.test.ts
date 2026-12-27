@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { defineModel } from '#core/database/definitions';
 import type {
 	Decision,
 	RawPin,
@@ -14,39 +13,28 @@ import type {
 	SqlStatement,
 	Terminal,
 } from '#core/database/driverPorts';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { getBindingPorts } from '#core/database/ormInternal';
 import { getModelBinding } from '#core/database/ormRuntime';
 import { postgresDialect } from '#core/database/sqlDialects';
-import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
-type Row = { id: number; title: string };
+class Note extends defineModel({
+	table: 'history_notes',
+	fields: { id: field.number(), title: field.string() },
+}) {
+	static $fillable = ['title'];
+	static $timestamps = false;
 
-class Note extends Model<Row, 'id'> {
 	#identity = 'native-history-model';
 	identity(): string {
 		return this.#identity;
 	}
 }
-
-const notes = defineTable<Row, 'id'>({
-	name: 'history_notes',
-	primaryKey: 'id',
-	columns: ['id', 'title'],
-});
-
-const note = defineModel<Row, 'id', Note, readonly []>({
-	name: 'HistoryNote',
-	table: notes,
-	dependencies: [],
-	attributes: { fillable: ['title'], timestamps: false },
-	construct: (state, binding) => new Note(state, binding),
-});
 
 // Synthetic terminal evidence is explicit; canonical registry/session/controller ownership is real.
 function fixture(
@@ -173,7 +161,7 @@ function fixture(
 
 	const bindings = createDatabaseBindings({
 		default: 'test',
-		models: [note],
+		models: [Note],
 		connections: { test: UNOPENED_POSTGRES },
 	});
 
@@ -211,7 +199,7 @@ test('BP5 native outer ACK gates restores and released-unhealthy child history s
 		await scope.resolve(DATABASE_SESSION_TOKEN).transaction(async (outer) => {
 			await assert.rejects(async () =>
 				outer.transaction(async (child) => {
-					entity = await child.model(note).create({ title: 'retry' });
+					entity = await child.model(Note).create({ title: 'retry' });
 					getBindingPorts(getModelBinding(entity)).registerRestore(() => {
 						restored.push('child');
 
@@ -261,7 +249,7 @@ test('BP5 unknown child history waits through confirmed middle rollback until or
 		await scope.resolve(DATABASE_SESSION_TOKEN).transaction(async (outer) => {
 			await assert.rejects(async () =>
 				outer.transaction(async (middle) => {
-					const owner = middle.model(note).newRecord({ title: 'middle' });
+					const owner = middle.model(Note).newRecord({ title: 'middle' });
 
 					getBindingPorts(getModelBinding(owner)).registerRestore(() => {
 						restored.push('middle');
@@ -270,7 +258,7 @@ test('BP5 unknown child history waits through confirmed middle rollback until or
 					});
 					await assert.rejects(async () =>
 						middle.transaction((inner) => {
-							const entity = inner.model(note).newRecord({ title: 'unknown' });
+							const entity = inner.model(Note).newRecord({ title: 'unknown' });
 
 							getBindingPorts(getModelBinding(entity)).registerRestore(() => {
 								restored.push('unknown');
@@ -324,7 +312,7 @@ test('an unknown savepoint defers its released descendant restores until confirm
 						await assert.rejects(
 							middle.transaction(async (inner) => {
 								await inner.transaction((descendant) => {
-									const entity = descendant.model(note).newRecord({ title: 'released descendant' });
+									const entity = descendant.model(Note).newRecord({ title: 'released descendant' });
 
 									getBindingPorts(getModelBinding(entity)).registerRestore(() => {
 										restored.push('descendant');
@@ -370,7 +358,7 @@ test('BP5 committed or unknown outer outcomes never restore from commit or physi
 		await f.app.start();
 		const actual = f.app.run(async (scope) => {
 			await scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
-				const entity = tx.model(note).newRecord({ title: mode });
+				const entity = tx.model(Note).newRecord({ title: mode });
 
 				getBindingPorts(getModelBinding(entity)).registerRestore(() => {
 					restores++;

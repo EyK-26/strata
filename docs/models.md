@@ -103,7 +103,7 @@ address, for an account outside the current workspace, and for a value that is n
 
 ## Search over a relation
 
-A callback given to `where` or `orWhere` is a group in parentheses. It filters like the query does, relations included, and a related model keeps its own scopes and workspace. This finds tickets whose subject matches, or that have a message that does:
+A callback given to `where` or `orWhere` is a group in parentheses. It filters like the query does, relations included, and a related model still leaves out its deleted records and stays in the workspace. This finds tickets whose subject matches, or that have a message that does:
 
 ```ts
 // src/models/Ticket.ts
@@ -151,5 +151,3 @@ Filters added after the group apply to both sides of it: `searchTickets('refund'
 | Type error in a factory after you add a column           | Add the column to the factory's `definition`.                                                  |
 
 A response body that is still streaming is outside its request: [read the rows first](responses.md#export-rows-as-a-file).
-
-Static `scopeX` methods and `$scopes` are not supported. Write a function that takes the query, like `titled` above.

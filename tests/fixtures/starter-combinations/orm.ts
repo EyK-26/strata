@@ -10,20 +10,38 @@ import FailedJobService from '#core/queue/failedJobService';
 import type { FailedJobRecord } from '#core/queue/types';
 
 import {
-	casts,
-	frozenDefinition,
-	type Line,
-	lineDefinition,
-	type LineRow,
-	lineTable,
-	observedDefinition,
-	orderDefinition,
-	orderTable,
-	type Pivot,
-	pivotTable,
+	FrozenOrder as FrozenOrders,
+	Line as Lines,
+	ObservedOrder as ObservedOrders,
+	Order as Orders,
 } from './src/modules/combination/index.ts';
 
 const { default: definition } = await import(resolve('src/app.ts'));
+type OrderRow = { id: number; reference: string; status: string };
+type LineRow = {
+	id: number;
+	order_id: number;
+	kind: string;
+	score: number;
+	deleted_at: string | null;
+};
+type Pivot = { id: number; owner_id: number; child_id: number };
+const orderTable = defineTable<OrderRow, 'id'>({
+	name: 'combination_orders',
+	primaryKey: 'id',
+	columns: ['id', 'reference', 'status'],
+});
+const lineTable = defineTable<LineRow, 'id'>({
+	name: 'combination_lines',
+	primaryKey: 'id',
+	columns: ['id', 'order_id', 'kind', 'score', 'deleted_at'],
+	softDeletes: true,
+});
+const pivotTable = defineTable<Pivot, 'id'>({
+	name: 'combination_pivot',
+	primaryKey: 'id',
+	columns: ['id', 'owner_id', 'child_id'],
+});
 const failedJobTable = defineTable<FailedJobRecord, 'id'>({
 	name: 'failed_job',
 	primaryKey: 'id',
@@ -40,10 +58,10 @@ try {
 		const orders = database.table(orderTable),
 			lines = database.table(lineTable),
 			pivot = database.table(pivotTable);
-		const Order = database.model(orderDefinition),
-			Line = database.model(lineDefinition),
-			ObservedOrder = database.model(observedDefinition),
-			FrozenOrder = database.model(frozenDefinition);
+		const Order = database.model(Orders),
+			Line = database.model(Lines),
+			ObservedOrder = database.model(ObservedOrders),
+			FrozenOrder = database.model(FrozenOrders);
 		for (const id of [1, 2, 3])
 			await Order.create({ id, reference: `order-${id}`, status: 'draft' });
 		for (let id = 1; id <= 7; id++) {
@@ -73,7 +91,7 @@ try {
 		assert.equal(JSON.stringify(all), JSON.stringify(page.data));
 		assert.equal(JSON.stringify(all), JSON.stringify(keyset.data));
 		assert.deepEqual(
-			all.map((order) => (order.loaded('recentLines') as Line[]).map((line) => line.id)),
+			all.map((order) => (order.loaded('recentLines') as Lines[]).map((line) => line.id)),
 			expected,
 		);
 		assert.equal(page.meta.total, 3);
@@ -160,14 +178,12 @@ try {
 			status: 'draft',
 		});
 		assert.equal(observed.get('status'), 'created');
-		assert.equal(casts, 2);
-		assert.equal((await orders.findById(observed.id))?.reference, 'stored:observer');
+		assert.equal((await orders.findById(observed.id))?.reference, 'observer');
 		const forced = await ObservedOrder.create(
 			{ id: 102, reference: 'forced' },
 			{ status: 'trusted' },
 		);
 		assert.equal(forced.get('status'), 'trusted');
-		assert.equal(casts, 3);
 		const frozen = await FrozenOrder.create({ id: 103, reference: 'frozen', status: 'initial' });
 		assert.equal((await orders.findById(frozen.id))?.status, 'frozen-observer');
 		const failures = new FailedJobService(database);
@@ -212,8 +228,6 @@ try {
 				consumer: 'orm-combination-boundaries',
 				offsetPages: 'attached',
 				boundedRelations: 4,
-				observerCasts: casts,
-				immutableWriteOutputs: true,
 				recoveryProjections: true,
 				durableReplay: true,
 			}),

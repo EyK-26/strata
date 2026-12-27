@@ -5,14 +5,9 @@ import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnersh
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import {
-	defineModel,
-	type ModelBinding,
-	type ModelObserver,
-	type ModelState,
-} from '#core/database/definitions';
+import { type ModelObserver, modelObserverEffects } from '#core/database/definitions';
 import type { DatabaseConnectionOptions } from '#core/database/driverPorts';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -30,62 +25,60 @@ import {
 
 type Row = { id: number; title: string; stamp?: Date; payload?: Buffer };
 
-class Note extends Model<Row, 'id'> {
-	#memo: string;
-	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, source?: Note) {
-		super(state, binding);
-		this.#memo = source ? source.#memo : 'native-private-memo';
-	}
+class Note extends defineModel({
+	table: 'bound_notes',
+	fields: {
+		id: field.number(),
+		title: field.string(),
+		stamp: field.timestamp(),
+		payload: field.binary(),
+	},
+}) {
+	static $fillable = ['title'];
+	static $timestamps = false;
+	#memo = 'native-private-memo';
 	memo(): string {
 		return this.#memo;
 	}
 }
 
-const table = defineTable<Row, 'id'>({
-	name: 'bound_notes',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'stamp', 'payload'],
-});
+type Observer = ReturnType<typeof createServiceToken<ModelObserver<Note>>>;
 
-function model(
-	observers: readonly ReturnType<typeof createServiceToken<ModelObserver<Note>>>[] = [],
-) {
-	return defineModel<Row, 'id', Note, readonly []>({
-		name: 'BoundNote',
-		table,
-		dependencies: [],
-		attributes: { fillable: ['title'], timestamps: false },
-		observers,
-		construct: (state, binding, source) => new Note(state, binding, source),
-	});
+/** A class of its own on each call, so each application registers one declaration. */
+function model() {
+	return class BoundNote extends Note {};
 }
 
 function declarations(
-	note: ReturnType<typeof model>,
-	extra: ReturnType<typeof model>[] = [],
+	note: typeof Note,
+	extra: (typeof Note)[] = [],
 	connections: { main: DatabaseConnectionOptions; other: DatabaseConnectionOptions } = {
 		main: UNOPENED_POSTGRES,
 		other: UNOPENED_POSTGRES,
 	},
+	observers: readonly Observer[] = [],
 ) {
 	return createDatabaseBindings({
 		default: 'main',
 		models: [note, ...extra],
+		modelEffects: observers.map((observer) => modelObserverEffects(note, observer)),
 		connections,
 	});
 }
 
 /** Declarations whose two connections are fresh databases that stopping the application drops. */
-async function isolatedDeclarations(note: ReturnType<typeof model>) {
+async function isolatedDeclarations(note: typeof Note, observers: readonly Observer[] = []) {
 	const [main, other] = await createIsolatedPostgresDatabases(['b3_models', 'b3_models']);
 
 	return {
 		databases: [main, other],
 		providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(other)],
-		services: declarations(note, [], {
-			main: isolatedConnection(main),
-			other: isolatedConnection(other),
-		}),
+		services: declarations(
+			note,
+			[],
+			{ main: isolatedConnection(main), other: isolatedConnection(other) },
+			observers,
+		),
 	};
 }
 
@@ -97,18 +90,10 @@ function rowsOf<T>(rows: Promise<readonly T[]>): Promise<T[]> {
 	return rows.then((result) => [...result]);
 }
 
-test('BP2 private-state binding copies expired source snapshots and clears loaded relations', async () => {
+test('BP2 binding copies expired source snapshots and clears loaded relations', async () => {
 	const note = model();
 
-	const sameClassOtherDefinition = defineModel<Row, 'id', Note, readonly []>({
-		name: 'OtherBoundNote',
-		table,
-		dependencies: [],
-		attributes: {},
-		construct: (state, binding, source) => new Note(state, binding, source),
-	});
-
-	const sharedBindings = declarations(note, [sameClassOtherDefinition]);
+	const sharedBindings = declarations(note, [Note]);
 
 	const app = createApplication({ providers: [], services: sharedBindings });
 
@@ -150,7 +135,7 @@ test('BP2 private-state binding copies expired source snapshots and clears loade
 			assert.equal(source.get('title'), 'original');
 			assert.throws(() => db.connection('other').model(note).bind(source));
 			assert.throws(
-				() => db.model(sameClassOtherDefinition).bind(source),
+				() => db.model(Note).bind(source),
 				'Identical subclass/row cannot substitute another model definition',
 			);
 		});
@@ -171,13 +156,13 @@ test('BP2 private-state binding copies expired source snapshots and clears loade
 test('BP3 entity latch admits owned observer edits and rejects recursive, sibling and bind mutations', async () => {
 	const Observer = createServiceToken<ModelObserver<Note>>('bound.note.observer');
 
-	const note = model([Observer]);
+	const note = model();
 
 	const entered = deferred();
 
 	const release = deferred();
 
-	const isolated = await isolatedDeclarations(note);
+	const isolated = await isolatedDeclarations(note, [Observer]);
 
 	const app = createApplication({
 		providers: isolated.providers,
@@ -251,9 +236,9 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 
 	let hooks = 0;
 
-	const note = model([Observer]);
+	const note = model();
 
-	const isolated = await isolatedDeclarations(note);
+	const isolated = await isolatedDeclarations(note, [Observer]);
 
 	const app = createApplication({
 		providers: isolated.providers,
@@ -404,7 +389,7 @@ test('model binding rejects unattached handles and seals edits during pending mu
 	}
 });
 
-test('a named relation rejects an unknown model before issuing SQL', async () => {
+test('a relation to an unregistered model rejects before issuing SQL', async () => {
 	const note = model();
 
 	const app = createApplication({ providers: [], services: declarations(note) });
@@ -417,7 +402,7 @@ test('a named relation rejects an unknown model before issuing SQL', async () =>
 
 			const entity = db.model(note).newRecord({ title: 'unsaved' });
 
-			assert.throws(() => entity.hasMany('UnregisteredNote'), /Unknown related model/);
+			assert.throws(() => entity.hasMany(model()), /not registered in this application/);
 		});
 	} finally {
 		assert.equal((await app.stop()).successful, true);
@@ -522,26 +507,34 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-test('model factories cannot substitute another selected model binding or a plain object', async () => {
+test('a model constructor cannot substitute another selected binding or a plain object', async () => {
 	const proper = model();
 
 	let misplaced: Note | undefined;
 
 	let constructors = 0;
 
-	const bad = ['wrong-binding', 'plain-object'].map((kind) =>
-		defineModel<Row, 'id', Note, readonly []>({
-			name: `FactoryFailure-${kind}`,
-			table,
-			dependencies: [],
-			attributes: { fillable: ['title'], timestamps: false },
-			construct() {
-				constructors++;
+	class WrongBinding extends Note {
+		constructor(...args: ConstructorParameters<typeof Note>) {
+			super(...args);
+			constructors++;
 
-				return kind === 'wrong-binding' ? present(misplaced) : ({} as Note);
-			},
-		}),
-	);
+			// biome-ignore lint/correctness/noConstructorReturn: a constructor that hands back another object is the case under test.
+			return present(misplaced) as WrongBinding;
+		}
+	}
+
+	class PlainObject extends Note {
+		constructor(...args: ConstructorParameters<typeof Note>) {
+			super(...args);
+			constructors++;
+
+			// biome-ignore lint/correctness/noConstructorReturn: a constructor that hands back another object is the case under test.
+			return {} as PlainObject;
+		}
+	}
+
+	const bad = [WrongBinding, PlainObject];
 
 	const app = createApplication({ providers: [], services: declarations(proper, bad) });
 
@@ -695,7 +688,7 @@ test('public root and transaction bindings always return rejected Promises after
 test('model mutation failure and a real deadline release the latch for same-entity retry and fresh binding', async () => {
 	const Observer = createServiceToken<ModelObserver<Note>>('mutation admission recovery');
 
-	const definition = model([Observer]);
+	const definition = model();
 
 	const observerFailure = new Error('ordinary asynchronous observer failure');
 
@@ -707,7 +700,7 @@ test('model mutation failure and a real deadline release the latch for same-enti
 
 	const deadlineEntered = deferred();
 
-	const isolated = await isolatedDeclarations(definition);
+	const isolated = await isolatedDeclarations(definition, [Observer]);
 
 	const app = createApplication({
 		providers: isolated.providers,

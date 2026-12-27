@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 
 import { SQL } from 'bun';
 
-import { defineModel } from '#core/database/definitions';
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { Model } from '#core/database/model';
-import { defineTable } from '#core/database/table';
+import { defineModel, field } from '#core/database/model';
 import {
 	generatedRlsBootstrapSql,
 	grantPostgresAppRolePrivileges,
@@ -243,40 +241,27 @@ export async function observePostgresRuntimeGrants(
 		>("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid='notes'::regclass");
 
 		assert.ok(policy);
-		interface NoteRecord {
-			id: number;
-			tenant_id: number;
-			body: string;
+
+		class NoteEntity extends defineModel({
+			table: 'notes',
+			fields: { id: field.number(), tenant_id: field.number(), body: field.string() },
+		}) {
+			static $fillable = ['tenant_id', 'body'];
+			static $timestamps = false;
 		}
-
-		class NoteEntity extends Model<NoteRecord, 'id'> {}
-
-		const noteTable = defineTable<NoteRecord, 'id'>({
-			name: 'notes',
-			primaryKey: 'id',
-			columns: ['id', 'tenant_id', 'body'],
-		});
-
-		const noteDefinition = defineModel({
-			name: 'RuntimeNote',
-			table: noteTable,
-			dependencies: [],
-			attributes: { fillable: ['tenant_id', 'body'], timestamps: false },
-			construct: (state, binding) => new NoteEntity(state, binding),
-		});
 
 		const persistence = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: { url: target.href, max: 1 } },
 
-			models: [noteDefinition],
+			models: [NoteEntity],
 		});
 
 		let crud: boolean;
 
 		try {
 			crud = await persistence.tenant(1, async (tx) => {
-				const Note = tx.model(noteDefinition);
+				const Note = tx.model(NoteEntity);
 
 				assert.equal(await Note.find(2), null);
 				const note = await Note.create({ tenant_id: 1, body: 'Příliš žluťoučký' });

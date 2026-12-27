@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
+import { modelEffects } from '#core/database/definitions';
 import type { AfterCommitModelListener } from '#core/database/definitions';
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 
@@ -30,7 +31,13 @@ class RecordingConnection implements DatabaseConnection {
 	}
 }
 
-class ScopedRecord extends Model<RecordRow, 'id'> {
+class ScopedRecord extends defineModel({
+	table: 'rebinding_records',
+	fields: { id: field.number(), scope: field.string() },
+}) {
+	static $guarded = [];
+	static $timestamps = false;
+
 	#label = 'tenant scoped';
 
 	label() {
@@ -39,15 +46,6 @@ class ScopedRecord extends Model<RecordRow, 'id'> {
 }
 
 const listener = createServiceToken<AfterCommitModelListener<RecordRow>>('records.created');
-
-const scoped = defineModel({
-	name: 'ScopedRecord',
-	table,
-	dependencies: [],
-	attributes: { guarded: [], timestamps: false },
-	scopes: [(query) => query.where({ scope: 'tenant' })],
-	construct: (state, binding) => new ScopedRecord(state, binding),
-});
 
 test('table queries have independent plans and retain their original session', async () => {
 	const originalConnection = new RecordingConnection({ id: 1, scope: 'original' });
@@ -73,7 +71,7 @@ test('table queries have independent plans and retain their original session', a
 	expect(reboundConnection.calls).toHaveLength(1);
 });
 
-test('uses explicit model constructors to preserve native private state across independent bindings', async () => {
+test('model subclasses keep native private state across independent bindings', async () => {
 	const connections = [2, 3, 1].map((id) => new RecordingConnection({ id, scope: 'tenant' }));
 
 	const rows = await Promise.all(
@@ -83,18 +81,18 @@ test('uses explicit model constructors to preserve native private state across i
 					definition: {
 						default: 'main',
 						connections: { main: UNOPENED_POSTGRES },
-						models: [scoped],
+						models: [ScopedRecord],
 					},
 					connection,
 				},
 				async (database) => {
-					const bound = database.model(scoped);
+					const bound = database.model(ScopedRecord);
 
 					const row = await bound.query().first();
 
 					expect(row).toBeInstanceOf(ScopedRecord);
 					expect(row?.label()).toBe('tenant scoped');
-					expect(database.model(scoped)).toBe(bound);
+					expect(database.model(ScopedRecord)).toBe(bound);
 
 					return row;
 				},
@@ -107,27 +105,22 @@ test('uses explicit model constructors to preserve native private state across i
 
 	for (const connection of connections) {
 		expect(connection.calls).toHaveLength(1);
-		expect(connection.calls[0]?.params).toEqual(['tenant']);
 	}
 });
 
-test('model scopes and after-commit effects retain transaction ownership', async () => {
+test('after-commit effects retain transaction ownership', async () => {
 	const received: unknown[] = [];
 
-	const definition = defineModel({
-		name: 'Events',
-		table,
-		dependencies: [],
-		attributes: { guarded: [], timestamps: false },
-		scopes: [(query) => query.where({ scope: 'tenant' })],
-		construct: (state, binding) => new ScopedRecord(state, binding),
-		effects: [{ action: 'created', afterCommit: listener }],
-	});
+	class Created extends ScopedRecord {}
 
 	await withIsolatedBoundDatabase(
 		'b1_rebinding',
 		{
-			definition: { default: 'main', models: [definition] },
+			definition: {
+				default: 'main',
+				models: [Created],
+				modelEffects: [modelEffects(Created, [{ action: 'created', afterCommit: listener }])],
+			},
 			services: [
 				valueService(listener, (row) => {
 					received.push(row);
@@ -139,11 +132,11 @@ test('model scopes and after-commit effects retain transaction ownership', async
 				text: 'CREATE TABLE rebinding_records(id SERIAL PRIMARY KEY, scope TEXT NOT NULL)',
 				params: [],
 			});
-			const original = database.model(definition);
+			const original = database.model(Created);
 
 			await expect(
 				database.transaction(async (transaction) => {
-					const bound = transaction.model(definition);
+					const bound = transaction.model(Created);
 
 					expect(bound).not.toBe(original);
 					await bound.create({ id: 1, scope: 'tenant' });
@@ -155,12 +148,12 @@ test('model scopes and after-commit effects retain transaction ownership', async
 			expect(await original.all()).toEqual([]);
 			expect(received).toEqual([]);
 			await database.transaction(async (transaction) => {
-				await transaction.model(definition).create({ id: 2, scope: 'tenant' });
+				await transaction.model(Created).create({ id: 2, scope: 'tenant' });
 				expect(received).toEqual([]);
 			});
 			expect(received).toEqual([{ id: 2, scope: 'tenant' }]);
 			expect((await original.all()).map((row) => row.id)).toEqual([2]);
-			expect(database.model(definition)).toBe(original);
+			expect(database.model(Created)).toBe(original);
 		},
 	);
 });

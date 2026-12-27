@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
 import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
@@ -16,20 +16,15 @@ const table = defineTable<{ id: number; stock: number }, 'id'>({
 	columns: ['id', 'stock'],
 });
 
-class Stock extends Model<{ id: number; stock: number }, 'id'> {}
-
-const stockDefinition = defineModel({
-	name: 'Stock',
-	table: table,
-	dependencies: [] as const,
-	attributes: {},
-	construct: (state, binding) => new Stock(state, binding),
-});
+class Stock extends defineModel({
+	table: 'stock',
+	fields: { id: field.number(), stock: field.number() },
+}) {}
 
 const definition = {
 	default: 'test',
 
-	models: [stockDefinition],
+	models: [Stock],
 };
 
 describe('typed row locks', () => {
@@ -101,7 +96,7 @@ describe('typed row locks', () => {
 				text: 'CREATE TABLE stock (id SERIAL PRIMARY KEY, stock INTEGER NOT NULL)',
 				params: [],
 			});
-			const bound = database.model(stockDefinition);
+			const bound = database.model(Stock);
 
 			const of = ['stock'];
 
@@ -122,7 +117,7 @@ describe('typed row locks', () => {
 			await database.execute({ text: 'INSERT INTO stock VALUES (1, 5), (2, 6)', params: [] });
 			await database.transaction(async (transaction) => {
 				const rows = await transaction
-					.model(stockDefinition)
+					.model(Stock)
 					.query()
 					.lockForUpdate({ of: ['stock'] })
 					.orderBy({ column: 'id' })

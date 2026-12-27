@@ -32,13 +32,7 @@ import type {
 	ModelRelationName,
 	RelatedRef,
 } from './modelRelationTypes';
-import {
-	delegateOrmTerminal,
-	getBindingPorts,
-	ormTerminalRun,
-	type Session,
-	withHydrationState,
-} from './ormInternal';
+import { delegateOrmTerminal, getBindingPorts, ormTerminalRun, type Session } from './ormInternal';
 import { assertWriteData, isDatabaseScalar } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { assertWhereObject } from './queryWhere.ts';
@@ -69,9 +63,7 @@ function isLazyRelatedRef<
 	A extends object,
 	B extends keyof A & string,
 	Related extends Model<A, B>,
->(
-	reference: RelatedRef<A, B, Related>,
-): reference is () => ModelDefinition<A, B, Related> | AuthoredModelClass<A, B, Related> {
+>(reference: RelatedRef<A, B, Related>): reference is () => AuthoredModelClass<A, B, Related> {
 	return typeof reference === 'function' && !(reference.prototype instanceof Model);
 }
 
@@ -152,14 +144,14 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	 * definition that constructs `M` (the same invariant as {@link definition}), so every
 	 * construction through this facade recovers `M` here and nowhere else.
 	 */
-	#preparedConstructor(): (state: ModelState<R>, source: Model<R, K> | undefined) => M {
-		const { construct } = getBindingPorts(this.binding);
+	#preparedConstructor(): (state: ModelState<R>) => M {
+		const { instantiate } = getBindingPorts(this.binding);
 
-		if (!construct) {
+		if (!instantiate) {
 			throw new TypeError('A model requires a prepared constructor.');
 		}
 
-		return (state, source) => construct(state, source) as M;
+		return (state) => instantiate(state) as M;
 	}
 	get name(): string {
 		return this.definition.name;
@@ -186,18 +178,10 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		return this.definition.attributes.appends;
 	}
 	on(session: Session): BoundModelFacade<R, K, M> {
-		return modelStatics(session.model(this.definition));
+		return new BoundModelFacade(getBindingPorts(this.binding).onSession(session));
 	}
-	scopeQuery(): TableQuery<R, K> {
-		const ports = getBindingPorts(this.binding);
-
-		let scoped = new TableQuery(this.binding);
-
-		for (const scope of ports.scopes) {
-			scoped = scope(scoped).protectWhere();
-		}
-
-		return scoped;
+	tableQuery(): TableQuery<R, K> {
+		return new TableQuery(this.binding);
 	}
 	hydrateAttributes<A extends object>(values: A): A {
 		// A partial attribute record widens to the erased record applyCasts transforms; the
@@ -219,24 +203,11 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			});
 		}
 
-		return this.binding.run(async () => {
-			const cast = await applyCasts(captured, this.$casts, 'dehydrate');
-
-			const hook = getBindingPorts(this.binding).dehydrate;
-
-			// Capture already owns every nested value. Only user hooks can retain one.
-			if (!hook) {
-				return cast;
-			}
-
-			const written = await hook(snapshotAttributes(cast) as Readonly<Partial<R>>);
-
-			return snapshotAttributes<LoadedAttributes>(written);
-		});
+		return this.binding.run(() => applyCasts(captured, this.$casts, 'dehydrate'));
 	}
 	hydrate(values: Partial<R>, exists = true): M {
 		getBindingPorts(this.binding).assertActive();
-		const construct = this.#preparedConstructor();
+		const instantiate = this.#preparedConstructor();
 
 		const attributes = this.hydrateAttributes(snapshotAttributes(values));
 
@@ -249,7 +220,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			appends: [],
 		};
 
-		return withHydrationState(state, () => construct(state, undefined));
+		return instantiate(state);
 	}
 	newRecord(values: Partial<R>): M {
 		getBindingPorts(this.binding).assertActive();
@@ -279,14 +250,14 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 		const state = inspectModelState(source);
 
-		return withHydrationState(state, () => this.#preparedConstructor()(state, source));
+		return this.#preparedConstructor()(state);
 	}
 	resolveRelated<A extends object, B extends keyof A & string, Related extends Model<A, B>>(
 		reference: RelatedRef<A, B, Related>,
 	): RelatedModelClass<A, B> {
-		const definition = isLazyRelatedRef(reference) ? reference() : reference;
+		const model = isLazyRelatedRef(reference) ? reference() : reference;
 
-		return modelStatics(getBindingPorts(this.binding).model(definition));
+		return modelStatics(getBindingPorts(this.binding).model(model));
 	}
 	private terminal<V, A>(
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
@@ -318,7 +289,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}
 	query<TModel extends object>(this: { prototype: TModel }): ModelQuery<TModel>;
 	query(this: object): ModelQuery {
-		return new ModelQuery(this, modelStatics(this).scopeQuery());
+		return new ModelQuery(this, modelStatics(this).tableQuery());
 	}
 
 	newFromRecord<TModel extends object>(

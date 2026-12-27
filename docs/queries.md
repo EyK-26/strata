@@ -115,7 +115,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-`DB.table` bypasses your model: scopes, casts, `$fillable` and observers. It shows soft-deleted rows unless the table declares `softDeletes: true`. A query scope is not access control: check the user's rights yourself.
+`DB.table` bypasses your model: casts, `$fillable` and observers. It shows soft-deleted rows unless the table declares `softDeletes: true`.
 
 ## Transactions
 

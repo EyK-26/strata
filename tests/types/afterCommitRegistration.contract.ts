@@ -1,28 +1,18 @@
 /** Compiled against source and packed package exports; not executed. */
 import { createServiceToken } from '#core/contracts/token';
-import { Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 
-class Note extends Model<Row, 'id'> {}
+class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
 
 import {
 	type AfterCommitModelListener,
 	type AfterCommitModelRegistration,
-	defineModel,
 	modelEffects,
 } from '#core/database/definitions';
-import { defineTable } from '#core/database/table';
 
 type Row = { id: number };
 
 export function afterCommitRegistrationContract(): void {
-	const note = defineModel({
-		name: 'after-commit-contract',
-		table: defineTable<Row, 'id'>({ name: 'notes', primaryKey: 'id', columns: ['id'] }),
-		dependencies: [] as const,
-		attributes: {},
-		construct: (state, binding) => new Note(state, binding),
-	});
-
 	const listener = createServiceToken<AfterCommitModelListener<Row>>('ordinary-after-commit');
 
 	const registration =
@@ -50,11 +40,11 @@ export function afterCommitRegistrationContract(): void {
 		},
 	};
 
-	modelEffects(note, [
+	modelEffects(Note, [
 		{ action: 'created', afterCommit: listener },
 		{ action: 'updated', afterCommit: registration },
 	]);
 	// @ts-expect-error Post-commit registrations are not transactional listeners.
-	modelEffects(note, [{ action: 'created', transactional: registration }]);
+	modelEffects(Note, [{ action: 'created', transactional: registration }]);
 	void prepared;
 }

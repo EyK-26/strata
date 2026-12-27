@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-import { defineModel, Model } from '#core/database/model';
+import { defineModel, field } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 import {
 	createNativePersistenceApplication,
@@ -14,38 +13,16 @@ const url = process.env.MIGRATION_DATABASE_URL;
 describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 	const table = `pivot_${crypto.randomUUID().replaceAll('-', '')}`;
 
-	class Tag extends Model<{ id: number }, 'id'> {}
+	class Tag extends defineModel({ table: table, fields: { id: field.number() } }) {}
 
-	class Owner extends Model<{ id: number }, 'id'> {
+	class Owner extends defineModel({ table: table, fields: { id: field.number() } }) {
 		tags() {
-			return this.belongsToMany(tagDefinition, table, 'user_id', 'tag_id');
+			return this.belongsToMany(Tag, table, 'user_id', 'tag_id');
 		}
 	}
 
-	const records = defineTable<{ id: number }, 'id'>({
-		name: table,
-		primaryKey: 'id',
-		columns: ['id'],
-	});
-
-	const tagDefinition = defineModel({
-		name: 'Tag',
-		table: records,
-		dependencies: [] as const,
-		attributes: {},
-		construct: (state, binding) => new Tag(state, binding),
-	});
-
-	const ownerDefinition = defineModel({
-		name: 'Owner',
-		table: records,
-		dependencies: [] as const,
-		attributes: {},
-		construct: (state, binding) => new Owner(state, binding),
-	});
-
 	const owner = (database: DatabaseSession | TransactionSession) =>
-		database.model(ownerDefinition).hydrate({ id: 1 });
+		database.model(Owner).hydrate({ id: 1 });
 
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
@@ -58,7 +35,7 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 			default: 'test',
 			connections: { test: { url } },
 
-			models: [tagDefinition, ownerDefinition],
+			models: [Tag, Owner],
 		});
 		await native.run((database) =>
 			database.execute({

@@ -1,4 +1,3 @@
-import type { ModelDefinition } from './definitions';
 import type { Model } from './model';
 import type { AuthoredModelClass } from './modelAuthoring';
 import type { ModelAttributes } from './modelQuery';
@@ -62,16 +61,13 @@ type ModelRelation<Q extends RelationQueryShape, M extends object> = Omit<
 						: never;
 } & PromiseLike<RelationValue<Awaited<ReturnType<Q['get']>>, M>>;
 
-/** A related model by definition, authored class, registered name, or lazy reference. */
+/** A related model by class, or lazily by a function that returns the class. */
 type RelatedRef<
 	TRelated extends object,
 	RelatedKey extends keyof TRelated & string,
 	M extends Model<TRelated, RelatedKey> = Model<TRelated, RelatedKey>,
 > =
-	| ModelDefinition<TRelated, RelatedKey, M>
-	| AuthoredModelClass<TRelated, RelatedKey, M>
-	| string
-	| (() => ModelDefinition<TRelated, RelatedKey, M> | AuthoredModelClass<TRelated, RelatedKey, M>);
+	AuthoredModelClass<TRelated, RelatedKey, M> | (() => AuthoredModelClass<TRelated, RelatedKey, M>);
 
 export type {
 	LoadedModelRelation,

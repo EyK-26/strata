@@ -5,7 +5,7 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import type { AfterCommitModelListener } from '#core/database/definitions';
-import { defineModel } from '#core/database/model';
+import { defineModel, field, modelEffects } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { errorResponse } from '#core/http/response';
@@ -29,12 +29,15 @@ const effectsTable = defineTable<{ value: number }, 'value'>({
 	columns: ['value'],
 });
 
-const definition = defineModel({
+class Effect extends defineModel({
 	name: 'Effects',
-	table: effectsTable,
-	attributes: { fillable: ['value'] },
-	effects: [{ action: 'created', afterCommit: listener }],
-});
+	table: 'effects',
+	primaryKey: 'value',
+	fields: { value: field.number() },
+}) {
+	static $fillable = ['value'];
+	static $timestamps = false;
+}
 
 const sql = (db: Pick<DatabaseSession, 'execute'>, text: string) =>
 	db.execute<{ value: number }>({ text, params: [] });
@@ -50,7 +53,8 @@ async function fixture(
 				definition: {
 					default: 'main',
 					connections: { main: isolatedConnection(isolated) },
-					models: [definition],
+					models: [Effect],
+					modelEffects: [modelEffects(Effect, [{ action: 'created', afterCommit: listener }])],
 				},
 				services: [
 					valueService(listener, (row) => {
@@ -157,11 +161,11 @@ describe('transaction composition', () => {
 				await sql(outer, 'INSERT INTO effects VALUES (1)');
 				await expect(
 					outer.transaction(async (child) => {
-						await child.model(definition).create({ value: 2 });
+						await child.model(Effect).create({ value: 2 });
 						throw new Error('observer failed');
 					}),
 				).rejects.toThrow('observer failed');
-				await outer.transaction((child) => child.model(definition).create({ value: 3 }));
+				await outer.transaction((child) => child.model(Effect).create({ value: 3 }));
 				expect(seen).toEqual([]);
 			});
 			expect(await sql(database, 'SELECT value FROM effects ORDER BY value')).toEqual([
@@ -174,7 +178,7 @@ describe('transaction composition', () => {
 		fixture(async (database, _invoke, seen) => {
 			await expect(
 				database.transaction(async (outer) => {
-					await outer.transaction((child) => child.model(definition).create({ value: 1 }));
+					await outer.transaction((child) => child.model(Effect).create({ value: 1 }));
 					throw new Error('outer failure');
 				}),
 			).rejects.toThrow('outer failure');

@@ -1,73 +1,16 @@
-import { createServiceToken } from '#core/contracts/token';
 /** Compiled against source and packed declarations; not executed. */
-import { defineModel, type ModelHooks } from '#core/database/definitions';
-import { applyCasts, dehydrateValue, Model } from '#core/database/model';
+import { applyCasts, defineModel, dehydrateValue, field } from '#core/database/model';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
 
 type Attributes = Record<string, unknown>;
 
-type Row = { id: number; name: string };
+class Entity extends defineModel({
+	table: 'async_cast_contract',
+	fields: { id: field.number(), name: field.string() },
+}) {
+	static $guarded = [];
+}
 
-class Entity extends Model<Row, 'id'> {}
-
-const table = defineTable<Row, 'id'>({
-	name: 'async_cast_contract',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
-});
-
-const synchronous: ModelHooks<Row, 'id'> = {
-	transformWrite: (_action, attributes) => ({ ...attributes }),
-};
-
-const asynchronous: ModelHooks<Row, 'id'> = {
-	transformWrite: async (_action, attributes) => await Promise.resolve({ ...attributes }),
-};
-
-const SyncModel = defineModel({
-	name: 'SyncModel',
-	table,
-	hooks: synchronous,
-	dependencies: [],
-	attributes: { guarded: [] },
-	construct: (state, binding) => new Entity(state, binding),
-});
-
-const AsyncModel = defineModel({
-	name: 'AsyncModel',
-	table,
-	hooks: asynchronous,
-	dependencies: [],
-	attributes: { guarded: [] },
-	construct: (state, binding) => new Entity(state, binding),
-});
-
-const Prefix = createServiceToken<string>('cast-prefix');
-
-export const DependencyCastModel = defineModel({
-	name: 'DependencyCast',
-	table,
-	hooks: synchronous,
-	dependencies: [Prefix] as const,
-	attributes: {
-		guarded: [],
-		dehydrate: async (values, prefix) => ({ ...values, name: `${prefix}${values.name ?? ''}` }),
-	},
-	construct: (state, binding) => new Entity(state, binding),
-});
-
-defineModel({
-	name: 'WrongDependencyCast',
-	table,
-	hooks: synchronous,
-	dependencies: [Prefix] as const,
-	attributes: {
-		// @ts-expect-error Attribute transformation receives exactly the declared dependency values.
-		dehydrate: (values, prefix: number) => ({ ...values, name: String(prefix) }),
-	},
-	construct: (state, binding) => new Entity(state, binding),
-});
 export async function asyncWriteCastContracts(database: DatabaseSession): Promise<void> {
 	const values = { password: 'plain' };
 
@@ -91,7 +34,6 @@ export async function asyncWriteCastContracts(database: DatabaseSession): Promis
 	// @ts-expect-error A password hash is asynchronous.
 	const earlyHash: string = dehydrateValue('plain', 'hashed');
 
-	await database.model(SyncModel).create({ name: 'sync' });
-	await database.model(AsyncModel).create({ name: 'async' });
+	await database.model(Entity).create({ name: 'sync' });
 	void [hydrated, textJson, written, hash, early, earlyHash];
 }
