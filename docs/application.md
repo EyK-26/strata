@@ -198,7 +198,8 @@ export default {
 } satisfies AppModule;
 ```
 
-`bun strata make:module Invoice` writes a module with a model, a controller and a migration.
+`bun strata make:module Billing` writes that file with no routes yet. `make:resource --crud` writes
+models and controllers, in `src/models` and `src/http`.
 To use a module from a package, re-export it: `export { default } from '@acme/billing';`.
 
 ## Feature flags

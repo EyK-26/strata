@@ -1,7 +1,7 @@
 import { dirname, join, relative, sep } from 'node:path';
 
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
+import { toPascalCase } from './utils';
 
 /** An observer of an existing model, in src/observers where the application reads it. */
 async function makeObserverCommand(...args: string[]): Promise<void> {
@@ -13,23 +13,11 @@ async function makeObserverCommand(...args: string[]): Promise<void> {
 
 	const modelName = name.replace(/Observer$/, '') || name;
 
-	const files = [
-		join(process.cwd(), 'src', 'models', ...parts, `${modelName}.ts`),
-		join(moduleDirectory(toKebabCase(modelName)), 'models', `${modelName}.ts`),
-	];
+	const modelFile = join(process.cwd(), 'src', 'models', ...parts, `${modelName}.ts`);
 
-	let modelFile: string | undefined;
-
-	for (const file of files) {
-		if (await Bun.file(file).exists()) {
-			modelFile = file;
-			break;
-		}
-	}
-
-	if (!modelFile) {
+	if (!(await Bun.file(modelFile).exists())) {
 		throw new Error(
-			`Model ${modelName} was not found. Create it with make:model or make:module before make:observer.`,
+			`Model ${modelName} was not found. Create it with make:model before make:observer.`,
 		);
 	}
 
@@ -44,7 +32,7 @@ async function makeObserverCommand(...args: string[]): Promise<void> {
 
 	const content = `import { defineObserver } from "@getstrata/framework/listeners";
 
-import { ${modelName} } from "${from.startsWith('.') ? from : `./${from}`}";
+import { ${modelName} } from "${from}";
 
 export default defineObserver(${modelName}, {
   // Runs after the insert. Inside DB.transaction a throw undoes it; without one the row stays.

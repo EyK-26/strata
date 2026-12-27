@@ -13,8 +13,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { renderModuleScaffold } from '#cli/scaffold/renderModule';
-
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 async function workspace(
@@ -141,21 +139,3 @@ test('make:view refuses unknown options', () =>
 		await expect(command('welcome', '--force')).rejects.toThrow(/option/i);
 		expect(existsSync(join(root, 'resources'))).toBe(false);
 	}));
-
-test('web modules render a typed index page and return it by component', () => {
-	const { viewFiles, webFiles } = renderModuleScaffold({
-		moduleSlug: 'invoice',
-		moduleName: 'Invoice',
-		moduleIdentifier: 'invoice',
-		withWeb: true,
-	});
-
-	const source = viewFiles.get('index.tsx');
-
-	expect(source).toBeDefined();
-	expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(source ?? '')).not.toThrow();
-	expect(source).toContain('toInvoiceResource');
-	expect(source).not.toContain('dangerouslySetInnerHTML');
-	expect(webFiles.get('http/controllers/InvoiceWebController.ts')).toMatch(/view\(\s*Index,/);
-	expect(webFiles.get('webRoutes.ts')).toContain('[InvoiceWebController, "index"]');
-});

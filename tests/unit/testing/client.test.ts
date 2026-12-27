@@ -73,6 +73,34 @@ describe('the test client', () => {
 		]);
 	});
 
+	test('{ form: values } is sent as a browser posts a form', async () => {
+		const seen: Request[] = [];
+
+		const client = createClient(
+			() => host(seen),
+			'guest',
+			async () => undefined,
+		);
+
+		await client.calls.post('/things', {
+			form: { name: 'a b', on: true, off: false, none: null, gone: undefined, meta: [1], n: 0 },
+		});
+		await client.calls.patch('/things', { form: {} });
+		// A body with more than `form`, or with a `form` that holds no fields, stays JSON.
+		await client.calls.post('/things', { form: {}, other: 1 });
+		await client.calls.post('/things', { form: 'contact' });
+		await client.calls.post('/things', null);
+
+		expect(seen[0]?.headers.get('content-type')).toContain('application/x-www-form-urlencoded');
+		expect(await seen[0]?.text()).toBe('name=a+b&on=true&meta=%5B1%5D&n=0');
+		expect(await seen[1]?.text()).toBe('');
+		expect(await Promise.all(seen.slice(2).map((request) => request.text()))).toEqual([
+			'{"form":{},"other":1}',
+			'{"form":"contact"}',
+			'null',
+		]);
+	});
+
 	test('cookies, CSRF, routes by name, queries, hosts and conditional writes', async () => {
 		const seen: Request[] = [];
 

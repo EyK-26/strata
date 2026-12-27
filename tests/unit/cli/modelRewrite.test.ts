@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { rewriteFields, tokenize, UnsupportedFields } from '#cli/modelRewrite';
+import { rewriteFields, UnsupportedFields } from '#cli/modelRewrite';
 import { columnFieldType, compareColumns, driftLines, type ModelShape } from '#cli/modelSchema';
+import { tokenize } from '#cli/sourceText';
 
 const column = (name: string, base: string, nullable = false, enumerated = false) => ({
 	name,

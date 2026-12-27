@@ -68,31 +68,7 @@ test('model then factory imports the generated model and preserves existing outp
 	await expect(makeFactoryCommand('Product')).rejects.toThrow('already exists');
 	expect(await file.text()).toBe(source);
 });
-test('module uses an ordinary model without pass-through service or provider', async () => {
-	await setup();
-	await makeModuleCommand('Product');
-	const files = await readdir(join(workspace, 'src/modules/product'));
-
-	expect(files).toContain('models');
-	expect(files).not.toContain('table.ts');
-	expect(files).not.toContain('types.ts');
-	expect(await Bun.file(join(workspace, 'src/modules/product/models/Product.ts')).text()).toContain(
-		'class Product extends defineModel({',
-	);
-	expect(files).not.toContain('repository.ts');
-	expect(files).not.toContain('service.ts');
-	expect(files).not.toContain('provider.ts');
-	const index = await Bun.file(join(workspace, 'src/modules/product/index.ts')).text();
-
-	expect(index).toContain('import { routes } from "./routes.ts";');
-	expect(index).toContain('policies: [ProductPolicy],');
-	const routes = await Bun.file(join(workspace, 'src/modules/product/routes.ts')).text();
-
-	expect(routes).toMatch(/show: \{ etag: true \}/);
-	expect(routes).not.toContain('requireIfMatch');
-});
-
-test('a migration write failure rolls back the module and web views and allows retry', async () => {
+test('a migration write failure rolls back the model, factory and seeder and allows retry', async () => {
 	await setup();
 	const db = join(workspace, 'src/db');
 
@@ -103,7 +79,7 @@ test('a migration write failure rolls back the module and web views and allows r
 	const output = captureConsole();
 
 	try {
-		await expect(makeModuleCommand('Product', '--web')).rejects.toThrow('not a directory');
+		await expect(makeModelCommand('Product', '-mfs')).rejects.toThrow('not a directory');
 		expect(output.logs).toEqual([]);
 		expect(await readdir(workspace)).toEqual(['src']);
 		expect(await readdir(join(workspace, 'src'))).toEqual(['db']);
@@ -112,7 +88,7 @@ test('a migration write failure rolls back the module and web views and allows r
 		await rm(migrations);
 		await mkdir(migrations);
 		await writeFile(join(migrations, '29900102030405_create_legacy.ts'), '// Existing migration\n');
-		await makeModuleCommand('Product', '--web');
+		await makeModelCommand('Product', '-mfs');
 		expect((await readdir(migrations)).sort()).toEqual([
 			'29900102030405_create_legacy.ts',
 			'29900102030406_create_products.ts',
@@ -120,12 +96,8 @@ test('a migration write failure rolls back the module and web views and allows r
 		expect(await readFile(join(migrations, '29900102030405_create_legacy.ts'), 'utf8')).toBe(
 			'// Existing migration\n',
 		);
-		expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(true);
-		expect(await Bun.file(join(workspace, 'resources/js/pages/products/index.tsx')).exists()).toBe(
-			true,
-		);
-		expect(output.logs).toContain('Created module scaffold in: src/modules/product/');
-		expect(output.logs).toContain('Created web view scaffold in: resources/js/pages/products/');
+		expect(await Bun.file(join(workspace, 'src/models/Product.ts')).exists()).toBe(true);
+		expect(await Bun.file(join(workspace, 'src/db/seeders/ProductSeeder.ts')).exists()).toBe(true);
 		expect(output.logs).toContain(
 			'Created migration: src/db/migrations/29900102030406_create_products.ts',
 		);
@@ -209,7 +181,7 @@ test('model, factory and module journey preserves factory and typechecks emitted
 
 	const before = await Bun.file(factory).text();
 
-	await makeModuleCommand('Product', '--web');
+	await makeModuleCommand('Product');
 	await makeListenerCommand('ProductCreated', '--event', 'products.created');
 	const listener = Bun.file(join(workspace, 'src/listeners/ProductCreated.ts'));
 
@@ -262,7 +234,7 @@ test('missing factory models fail before creating files', async () => {
 	expect(await readdir(workspace)).toEqual([]);
 });
 
-test('nested model factories use matching class names and stay outside module discovery', async () => {
+test('nested model factories use matching class names', async () => {
 	await setup();
 	await makeModelCommand('Native/Lead', '--key-type=string');
 	await makeFactoryCommand('Native/Lead');
@@ -270,33 +242,10 @@ test('nested model factories use matching class names and stay outside module di
 
 	expect(source).toContain('NativeLeadRecord');
 	expect(source).toContain('from "../../../models/Native/Lead.ts"');
-	expect(await Bun.file(join(workspace, 'src/modules/native-lead/factory.ts')).exists()).toBe(
-		false,
-	);
-});
-
-test('factory resolves configured module records and prefers standalone models', async () => {
-	await setup();
-	await makeModuleCommand('Widget');
-	await makeFactoryCommand('Widget');
-	expect(await Bun.file(join(workspace, 'src/db/factories/WidgetFactory.ts')).text()).toContain(
-		'from "../../modules/widget/models/Widget.ts"',
-	);
-	await makeModelCommand('Product');
-	await makeModuleCommand('Product');
-	await makeFactoryCommand('Product');
-	expect(await Bun.file(join(workspace, 'src/db/factories/ProductFactory.ts')).text()).toContain(
-		'from "../../models/Product.ts"',
-	);
 });
 
 test('factory requires an authored model file before creating a scaffold', async () => {
 	await setup();
-	await mkdir(join(workspace, 'src/modules/widget'), { recursive: true });
-	await writeFile(
-		join(workspace, 'src/modules/widget/types.ts'),
-		'export interface WidgetRecord { id: number; }',
-	);
 	await expect(makeFactoryCommand('Widget')).rejects.toThrow('Model Widget was not found');
 	expect(await Bun.file(join(workspace, 'src/db/factories/WidgetFactory.ts')).exists()).toBe(false);
 });
@@ -315,7 +264,7 @@ test('controller, request and policy use conventional nested names and preserve 
 	const source = await Bun.file(controller).text();
 
 	expect(source).toContain('class ProductController');
-	expect(source).toContain('  index() {');
+	expect(source).toBe('export class ProductController {}\n');
 	expect(source).not.toContain('constructor(');
 	expect(source).not.toContain('_request');
 	expect(
@@ -356,11 +305,11 @@ test('request generation refuses names that shadow the imported form base', asyn
 	await expect(makeRequestCommand('FormRequest')).rejects.toThrow('specific request name');
 });
 
-test('factory aliases type-name collisions and imports a colocated model via a relative path', async () => {
+test('factory aliases a model named like one of its types', async () => {
 	await setup();
-	const source = factoryScaffold(['Key'], join(workspace, 'src/db/factories/Key.ts')).content;
+	const source = factoryScaffold(['Key']).content;
 
-	expect(source).toContain('import { Key as FactoryModel } from "./Key.ts"');
+	expect(source).toContain('import { Key as FactoryModel } from "../../models/Key.ts"');
 	expect(source).toContain('ClassModelKey<typeof FactoryModel>');
 	expect(source).toContain('FactoryModel.create({}, values)');
 });

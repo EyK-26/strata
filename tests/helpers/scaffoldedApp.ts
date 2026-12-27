@@ -173,29 +173,46 @@ function scaffoldedApp(profile: (typeof PROFILES)[number]) {
 			'in the class body': /\}\) \{/,
 			'in the object databaseRules() returns': /databaseRules\([^)]*\)[^{]*\{\s*return \{/,
 			'in the rules': /FormRequest\.rules\(\{/,
-			'in the definition': /const definition = \(\) => \(\{/,
-			'in the values passed to create()': /\.create\(\s*\{\},\s*\{/,
 			'in the resource': /defineJsonResource<\w+>\(\)\(\{/,
-			'in const values': /const values = \{/,
-			'in const changes': /const changes = \{/,
 		};
 
-		const sections = [...printed.matchAll(/^ {2}(\S+), (in (?!place)[^\n]+):\n((?: {4}.*\n?)+)/gm)];
+		const sections = [...printed.matchAll(/^ {2}(\S+), (in [^\n]+):\n((?: {4}.*\n?)+)/gm)];
 
-		expect(sections.length).toBeGreaterThanOrEqual(7);
+		// $fillable, both requests and the presenter.
+		expect(sections.length).toBeGreaterThanOrEqual(4);
 		const originals = new Map<string, string>();
 
-		for (const [, file = '', heading = '', lines = ''] of printed.matchAll(
-			/^ {2}(\S+), in place of type (\w+):\n {4}(.+)$/gm,
-		)) {
-			const path = join(app.directory, file);
+		// The factory is the developer's to complete: here it stops requiring what it does not give.
+		const factory = /may need the new columns too: (\S+Factory\.ts)/.exec(printed)?.[1];
+
+		if (factory) {
+			const path = join(app.directory, factory);
 
 			const source = await readFile(path, 'utf8');
 
 			originals.set(path, source);
 			await writeFile(
 				path,
-				source.replace(new RegExp(`type ${heading} =[\\s\\S]*?;\n\n`), `${lines}\n\n`),
+				source.replace(/type (\w+Record) =([\s\S]*?);\n\n/, 'type $1 = Partial<$2>;\n\n'),
+			);
+		}
+
+		// And the test's to send: a store request wants each nullable field present.
+		const test = /may need the new columns too: .*?(\S+\.test\.ts)/.exec(printed)?.[1];
+
+		const wanted = [...printed.matchAll(/^ {4}(\w+): \[rule\.nullable\(\)/gm)].map(
+			([, name]) => `  ${name}: null,\n`,
+		);
+
+		if (test && wanted.length) {
+			const path = join(app.directory, test);
+
+			const source = await readFile(path, 'utf8');
+
+			originals.set(path, source);
+			await writeFile(
+				path,
+				source.replace('const values = {\n', `const values = {\n${wanted.join('')}`),
 			);
 		}
 

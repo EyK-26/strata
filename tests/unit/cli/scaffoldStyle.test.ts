@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ESLint } from 'eslint';
 
 import { templateMaker } from '#cli/scaffold/makeApplication';
-import { makeModuleCommand } from '#cli/scaffold/makeModule';
+import { makeResourceCommand } from '#cli/scaffold/makeResource';
 
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
@@ -18,7 +18,7 @@ const repoRoot = join(import.meta.dir, '../../..');
 test('CLI scaffolds follow the application spacing and brace rules', async () => {
 	const scenarios = [
 		['make:model', 'Product'],
-		['make:model', 'Shop/Order', '-mfsc', '--resource'],
+		['make:model', 'Shop/Order', '-mfs'],
 		['make:middleware', 'Trace'],
 		['make:event', 'OrderPlaced'],
 		['make:notification', 'OrderShipped'],
@@ -48,8 +48,6 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		['make:factory', 'Product'],
 		['make:view', 'products/index'],
 		['make:module', 'Warehouse'],
-		['make:module', 'Catalog', '--web'],
-		['make:factory', 'Catalog'],
 		['make:model', 'Depot', '-a', '--fields=name:string:unique,notes:text?'],
 		[
 			'make:model',
@@ -57,8 +55,13 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			'-a',
 			'--fields=depot:belongsTo,weight:decimal,sent_at:timestamp?,due:date,seen:timestamp:unique,scan:binary?,meta:json?,extra:json,count:integer:unique,ratio:float:unique,when:date:unique,ref:uuid:index,ok:boolean,origin_depot:string?',
 		],
-		['make:model', 'Crate', '-mfsc', '--fields', 'label:string,depot:belongsTo,parcel:belongsTo'],
-		['make:module', 'Pallet', '--web', '--fields=sku:string:unique,stacked:date?,depot:belongsTo'],
+		['make:model', 'Crate', '-mfs', '--fields', 'label:string,depot:belongsTo,parcel:belongsTo'],
+		[
+			'make:resource',
+			'Pallet',
+			'--web',
+			'--fields=sku:string:unique,stacked:date?,depot:belongsTo',
+		],
 		['make:resource', 'Sticker', '--crud', '--fields=name:string,printed:date?'],
 		['make:migration', 'add_stock_to_depots', '--fields=stock:integer,depot:belongsTo'],
 		['make:migration', 'remove_stock_from_depots_table', '--fields=stock:integer'],
@@ -87,6 +90,10 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			process.chdir(directory);
 			await mkdir('src/routes', { recursive: true });
 			await writeFile(
+				'src/routes/web.ts',
+				'import { defineRoutes } from "#bootstrap/routes";\n\nexport default defineRoutes({});\n',
+			);
+			await writeFile(
 				'src/routes/api.ts',
 				'import { defineRoutes } from "#bootstrap/routes";\n\nexport default defineRoutes({});\n',
 			);
@@ -105,8 +112,12 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 
 			await mkdir('src/config', { recursive: true });
 			await writeFile('src/app.ts', 'export default { auth: {}, tenancy: "rls" };\n');
-			await makeModuleCommand('Ticket', '--rls');
-			await makeModuleCommand('Locker', '--fields=code:string,depot:belongsTo,opened:timestamp?');
+			await makeResourceCommand('Ticket', '--crud');
+			await makeResourceCommand(
+				'Locker',
+				'--crud',
+				'--fields=code:string,depot:belongsTo,opened:timestamp?',
+			);
 		} finally {
 			process.chdir(previousCwd);
 			output.restore();
@@ -162,8 +173,8 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 	}
 }, 30_000);
 
-test('a view collision rolls back the ordinary module and permits retry', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'module-conflict-'));
+test('a view collision rolls back the resource and permits retry', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'resource-conflict-'));
 
 	const previous = process.cwd();
 
@@ -172,17 +183,25 @@ test('a view collision rolls back the ordinary module and permits retry', async 
 	try {
 		process.chdir(directory);
 		await mkdir('resources/js/pages/tickets', { recursive: true });
+		await mkdir('src/routes', { recursive: true });
+		await writeFile('src/routes/web.ts', 'export default defineRoutes({});\n');
+		await writeFile('src/routes/api.ts', 'export default defineRoutes({});\n');
 		const view = 'resources/js/pages/tickets/index.tsx';
 
 		await writeFile(view, 'original');
-		await expect(makeModuleCommand('Ticket', '--web')).rejects.toThrow('overwrite refused');
+		await expect(makeResourceCommand('Ticket', '--web')).rejects.toThrow('overwrite refused');
 		expect(output.logs).toEqual([]);
-		expect(await readdir(directory)).toEqual(['resources']);
+		expect((await readdir(directory)).sort()).toEqual(['resources', 'src']);
+		expect((await readdir('src', { recursive: true })).sort()).toEqual([
+			'routes',
+			'routes/api.ts',
+			'routes/web.ts',
+		]);
 		expect(await readdir('resources/js/pages/tickets')).toEqual(['index.tsx']);
 		expect(await readFile(view, 'utf8')).toBe('original');
 		await rm(view);
-		await makeModuleCommand('Ticket', '--web');
-		expect(await readdir('src/modules/ticket')).toContain('index.ts');
+		await makeResourceCommand('Ticket', '--web');
+		expect(await Bun.file('src/models/Ticket.ts').exists()).toBe(true);
 		expect(await readdir('src/db/migrations')).toHaveLength(1);
 	} finally {
 		process.chdir(previous);

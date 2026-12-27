@@ -1,8 +1,9 @@
-import type {
-	CursorPaginatedResult,
-	KeysetCursor,
-	KeysetOptions,
-	PaginatedResult,
+import {
+	type CursorPaginatedResult,
+	type KeysetCursor,
+	type KeysetOptions,
+	type Page,
+	paginated,
 } from '../pagination/index.ts';
 
 import type { TableBinding } from './definitions.ts';
@@ -95,7 +96,7 @@ interface TableSelection<Row extends object, Id> {
 	get(): Promise<Row[]>;
 	first(): Promise<Row | null>;
 	findById(id: Id): Promise<Row | null>;
-	paginate(options: { page: number; perPage: number }): Promise<PaginatedResult<Row>>;
+	paginate(options: { page: number; perPage: number }): Promise<Page<Row>>;
 	lazy(count?: number): AsyncGenerator<Row>;
 	// biome-ignore lint/suspicious/noConfusingVoidType: a callback can return nothing to continue.
 	chunk(count: number, callback: (rows: Row[]) => Promise<boolean | void>): Promise<void>;
@@ -963,7 +964,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		});
 	}
 
-	paginate(options: { page: number; perPage: number }): Promise<PaginatedResult<TEntity>> {
+	paginate(options: { page: number; perPage: number }): Promise<Page<TEntity>> {
 		return this.runTerminal([options], async (plan, options) => {
 			const page = await paginateRows(plan.#binding, {
 				...plan.buildOptions(),
@@ -971,7 +972,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				perPage: options.perPage,
 			});
 
-			return { ...page, data: await plan.attach(page.data) };
+			return paginated(await plan.attach(page.data), page.meta);
 		});
 	}
 

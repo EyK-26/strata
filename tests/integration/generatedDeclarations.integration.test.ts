@@ -9,7 +9,7 @@ import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
 const repository = resolve(import.meta.dir, '../..');
 
 const commands: readonly (readonly string[])[] = [
-	['make:model', 'Product', '--seeder', '--migration', '--controller', '--resource'],
+	['make:model', 'Product', '--seeder', '--migration'],
 	['make:command', 'Reports/Refresh'],
 	['make:controller', 'Status'],
 	['make:event', 'ProductCreated'],

@@ -219,11 +219,11 @@ test('offset pages preserve the query window and use its size for pagination met
 
 		const query = ordered().offset(1).limit(2).select(['id']);
 
-		expect(await query.paginate({ page: 1, perPage: 1 })).toEqual({
+		expect(await query.paginate({ page: 1, perPage: 1 })).toMatchObject({
 			data: [{ id: 2 }],
 			meta: { page: 1, per_page: 1, total: 1, last_page: 1 },
 		});
-		expect(await query.paginate({ page: 2, perPage: 1 })).toEqual({
+		expect(await query.paginate({ page: 2, perPage: 1 })).toMatchObject({
 			data: [],
 			meta: { page: 2, per_page: 1, total: 1, last_page: 1 },
 		});

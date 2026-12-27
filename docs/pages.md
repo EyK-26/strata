@@ -79,6 +79,10 @@ checks it against the component's props. Options: `layout: { title }` (or `false
 
 `bun strata make:view orders/index` writes a page.
 
+`links(request.url)` of a [`paginate()` result](queries.md) gives the paths of the pages around it,
+with the rest of the query. Pass them to the page, and `<Pagination page={links} />` from
+`@getstrata/framework/react` shows them. A copy of the result, such as a cached one, has no `links`.
+
 ## The layout
 
 `resources/js/layout.tsx` wraps every page. It receives `children`, the `layout` options, and

@@ -490,7 +490,7 @@ test('offset page bounds retain scoped results, empty metadata and explicit SQL 
 	statements.length = 0;
 	const empty = await pageQuery.clone().where({ id: -1 }).paginate({ page: 4, perPage: 1000 });
 
-	expect(empty).toEqual({
+	expect(empty).toMatchObject({
 		data: [],
 		meta: { page: 4, per_page: 1000, total: 0, last_page: 1 },
 	});

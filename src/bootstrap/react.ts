@@ -8,6 +8,7 @@ import {
 	createElement,
 	type FormEvent,
 	type FormHTMLAttributes,
+	Fragment,
 	type ReactNode,
 	useEffect,
 	useId,
@@ -21,6 +22,7 @@ import {
 	translate,
 	type Values as TextValues,
 } from '#core/language/translate';
+import type { PageLinks } from '#core/pagination';
 
 import type { FormFields, FormName, FormOptions } from './router/formTypes';
 import type { RouteRegistry, UrlOf } from './router/types';
@@ -729,5 +731,32 @@ function Form<Fields extends object>({ form, children, ...attributes }: FormProp
 	);
 }
 
-export type { FieldProps, FormFields, FormHandle, FormName, PageRoute, PageState };
-export { Form, keepTyped, route, setPageState, useForm, useLanguage, withPageState };
+/** The links between the pages of a list, from what `links()` of a paginated result gave the page. */
+function Pagination({ page }: { page: PageLinks }) {
+	const { t } = useLanguage();
+
+	const link = (href: string, text: FrameworkText) => createElement('a', { href }, t(text));
+
+	return createElement(
+		Fragment,
+		null,
+		page.last &&
+			createElement(
+				'p',
+				null,
+				t('This page does not exist.'),
+				' ',
+				link(page.last, 'Go to the last page'),
+			),
+		createElement(
+			'p',
+			null,
+			page.previous && link(page.previous, 'Previous'),
+			' ',
+			page.next && link(page.next, 'Next'),
+		),
+	);
+}
+
+export type { FieldProps, FormFields, FormHandle, FormName, PageLinks, PageRoute, PageState };
+export { Form, keepTyped, Pagination, route, setPageState, useForm, useLanguage, withPageState };

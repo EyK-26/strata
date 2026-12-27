@@ -298,15 +298,12 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		['make:rule', 'Reference'],
 		['make:exception', 'Unavailable'],
 		['make:observer', 'AuthoringProbe'],
-		['make:model', 'Shop/Order', '-mfsc', '--resource'],
-		['make:controller', 'Shop/OrderInventoryController', '--resource', '--model', 'Shop/Order'],
+		['make:model', 'Shop/Order', '-mfs'],
 		['make:controller', 'ProductsController', '--resource'],
 	] as const) {
 		const scaffold = await run(['bun', 'x', '--no-install', 'strata', command, ...args], appDir);
 
 		const settings = await Bun.file(join(appDir, 'src/app.ts')).text();
-
-		const tenantModule = command === 'make:module' && /tenancy:\s*"rls"/.test(settings);
 
 		const frontend = /frontend:\s*"react"/.test(settings) ? 'react' : 'api';
 
@@ -319,26 +316,6 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 				(await Bun.file(page).exists())
 			) {
 				failures.push(`${testCase.name}: API app accepted make:view`);
-			}
-		} else if (tenantModule) {
-			const migrations = join(appDir, 'src/db/migrations');
-
-			const matches = await Array.fromAsync(
-				new Bun.Glob('*_create_scaffold_product.ts').scan(migrations),
-			);
-
-			const migration =
-				matches.length === 1 && matches[0]
-					? await Bun.file(join(migrations, matches[0])).text()
-					: '';
-
-			if (
-				scaffold.exitCode !== 0 ||
-				!migration.includes('schema.createTenantTable("module_scaffold_product"')
-			) {
-				failures.push(
-					`${testCase.name}: inferred tenant CRUD requires one scoped migration and a tenant default\n${scaffold.output}`,
-				);
 			}
 		} else if (scaffold.exitCode !== 0) {
 			failures.push(

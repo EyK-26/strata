@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError } from '#core/errors/http';
 import { buildPaginationMeta, parsePaginationQuery } from '#core/http/pagination';
+import { paginated } from '#core/pagination';
 
 describe('parsePaginationQuery', () => {
 	test('defaults page and per_page when query params are omitted', () => {
@@ -88,6 +89,49 @@ describe('buildPaginationMeta', () => {
 			per_page: 15,
 			total: 0,
 			last_page: 1,
+		});
+	});
+});
+
+describe('the links of a page', () => {
+	const page = (number: number, total = 5) =>
+		paginated([], buildPaginationMeta({ page: number, perPage: 2, total }));
+
+	const url = 'http://acme.test/products?q=a%20b&tag=x&tag=y&per_page=2';
+
+	const to = (number: number) => `/products?q=a+b&tag=x&tag=y&per_page=2&page=${number}`;
+
+	test('are paths with the rest of the query, up to the ends of the list', () => {
+		expect(page(1).links(url)).toEqual({ previous: null, next: to(2), last: null });
+		expect(page(2).links(url)).toEqual({ previous: to(1), next: to(3), last: null });
+		expect(page(3).links(url)).toEqual({ previous: to(2), next: null, last: null });
+		expect(page(1, 0).links(url)).toEqual({ previous: null, next: null, last: null });
+		expect(page(2).links('/products')).toMatchObject({ next: '/products?page=3' });
+	});
+
+	test('lead from past the end to the last page', () => {
+		expect(page(9).links(url)).toEqual({ previous: null, next: null, last: to(3) });
+	});
+
+	test('encode their values and stay on the host of the application', () => {
+		expect(page(1).links('http://acme.test//other.test/x?q="<b>')).toEqual({
+			previous: null,
+			next: '/other.test/x?q=%22%3Cb%3E&page=2',
+			last: null,
+		});
+		expect(page(1).links('http://acme.test/\\\\other.test')).toMatchObject({
+			next: '/other.test?page=2',
+		});
+	});
+
+	test('the page itself is plain data: its items and counts', () => {
+		const result = page(1, 0);
+
+		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+		expect(Object.keys(result)).toEqual(['data', 'meta']);
+		expect(JSON.parse(JSON.stringify(result))).toEqual({
+			data: [],
+			meta: { page: 1, per_page: 2, total: 0, last_page: 1 },
 		});
 	});
 });

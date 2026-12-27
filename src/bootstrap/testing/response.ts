@@ -171,7 +171,7 @@ export class TestResponse {
 
 		if (!this.formErrors && this.headers.get('content-type')?.includes('text/html')) {
 			return this.fail(
-				`${expected}, which an HTML page does not carry: send a web form as FormData or URLSearchParams, or check a page with assertSee`,
+				`${expected}, which an HTML page does not carry: send a web form as { form: values }, or check a page with assertSee`,
 			);
 		}
 

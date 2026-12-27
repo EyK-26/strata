@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { act, createElement as h } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { FormHandle } from '../../src/bootstrap/react';
 
@@ -748,5 +749,42 @@ describe('a form with JavaScript', () => {
 		await settled();
 		expect(form.values).toMatchObject({ count: 1, quantity: '', size: 'small' });
 		expect(form.errors).toEqual({});
+	});
+});
+
+describe('the links between the pages of a list', () => {
+	const render = async (
+		page: { previous: string | null; next: string | null; last: string | null },
+		messages: Record<string, string> = {},
+	) => {
+		const { Pagination, withPageState } = await import('../../src/bootstrap/react');
+
+		const state = {
+			csrfToken: 'token',
+			language: { tag: 'de', messages },
+			route: () => undefined,
+			errors: {},
+			old: {},
+		};
+
+		return withPageState(state, () => renderToStaticMarkup(h(Pagination, { page })));
+	};
+
+	test('are the previous and the next page, in the language of the page', async () => {
+		expect(
+			await render(
+				{ previous: '/a?q="b"&page=1', next: '/a?page=3', last: null },
+				{ Previous: 'Zurück' },
+			),
+		).toBe(
+			'<p><a href="/a?q=&quot;b&quot;&amp;page=1">Zurück</a> <a href="/a?page=3">Next</a></p>',
+		);
+		expect(await render({ previous: null, next: null, last: null })).toBe('<p> </p>');
+	});
+
+	test('lead from past the end to the last page', async () => {
+		expect(await render({ previous: null, next: null, last: '/a?page=2' })).toBe(
+			'<p>This page does not exist. <a href="/a?page=2">Go to the last page</a></p><p> </p>',
+		);
 	});
 });

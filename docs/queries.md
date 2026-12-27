@@ -49,14 +49,14 @@ Never pass `undefined`: build optional filters with `when` or `if`. A missing wo
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `orderBy({ id: "desc" })`, `orderByDesc("id")`                | Sorts.                                                                                                      |
 | `limit(n)`, `offset(n)`                                       | Bounds.                                                                                                     |
-| `get()`, `first()`, `sole()`                                  | Models. `sole` requires exactly one row.                                                                    |
+| `get()`, `first()`, `sole()`                                  | Models. `sole`: exactly one.                                                                                |
 | `count()`, `exists()`, `value("name")`, `pluck("name", "id")` | Values without models.                                                                                      |
 | `sum("price")`                                                | Total, or `0`. A string for decimal columns and huge totals.                                                |
 | `avg("price")`                                                | Decimal string (float column: number), or `null`.                                                           |
 | `min("price")`                                                | Smallest, or `null`.                                                                                        |
 | `max("price")`                                                | Largest, or `null`.                                                                                         |
 | `select("id", "name")`                                        | Plain records, without `$hidden` filtering. Call it just before `get`, `first` or `keysetPaginate`.         |
-| `paginate({ page, perPage })`                                 | `{ data, meta: { page, per_page, total, last_page } }`.                                                     |
+| `paginate({ page, perPage })`                                 | `{ data, meta: { page, per_page, total, last_page } }`. [Links](pages.md).                                  |
 | `keysetPaginate({ perPage, orderBy, cursor })`                | `{ data, meta: { per_page, has_more, next_cursor, current_cursor } }`.                                      |
 | `chunkById(200, async (batch) => {})`                         | Batches by primary key. Return `false` to stop.                                                             |
 | `chunk(200, fn)`, `lazy(200)`                                 | Batches, or rows one by one, in query order. No `groupBy`/JSON order.                                       |

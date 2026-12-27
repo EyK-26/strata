@@ -1,6 +1,7 @@
 /** The pages, web controller and field component `make:resource --web` writes. */
 import type { FieldSpec } from './fields.ts';
 import { tsString } from './literals.ts';
+import { toCamelCase } from './utils.ts';
 
 /** `due_on` and `dueOn` both read "Due on". */
 function label(name: string): string {
@@ -91,6 +92,23 @@ function fieldBlock(spec: FieldSpec): string {
 
 /** What was refused without a field to show it by, such as a record others depend on. */
 const FORM_ERROR = '{form.errors.form && <p className="error" role="alert">{form.errors.form}</p>}';
+
+/** What no page can call its record: a name it already uses, or a word JavaScript keeps. */
+const TAKEN = new Set(
+	(
+		'form route t arguments await break case catch class const continue debugger default delete do ' +
+		'else enum eval export extends false finally for function if implements import in instanceof ' +
+		'interface let new null package private protected public return static super switch this ' +
+		'throw true try typeof var void while with yield'
+	).split(' '),
+);
+
+/** The prop and variable the pages hold one record in: `project`. */
+function recordName(leaf: string): string {
+	const name = toCamelCase(leaf);
+
+	return TAKEN.has(name) ? 'record' : name;
+}
 
 interface WebNames {
 	/** The model and class prefix, such as `Project`. */
@@ -198,7 +216,7 @@ function renderIndexPage(names: WebNames, fields: readonly FieldSpec[]): string 
 
 	const shown = fields.find(({ type }) => type !== 'json')?.name ?? 'id';
 
-	return `import { Form, route, useForm, useLanguage } from "@getstrata/framework/react";
+	return `import { Form, type PageLinks, Pagination, route, useForm, useLanguage } from "@getstrata/framework/react";
 import type { ${presenter} } from "${names.presenterFrom.page}";
 
 function Delete({ id }: { id: number }) {
@@ -214,11 +232,9 @@ function Delete({ id }: { id: number }) {
   );
 }
 
-export default function ${leaf}Index({ records, previous, next, last }: {
+export default function ${leaf}Index({ records, links }: {
   records: readonly ReturnType<typeof ${presenter}>[];
-  previous: string | null;
-  next: string | null;
-  last: string | null;
+  links: PageLinks;
 }) {
   const { t } = useLanguage();
 
@@ -234,11 +250,8 @@ export default function ${leaf}Index({ records, previous, next, last }: {
           </li>
         ))}
       </ul>
-      {records.length === 0 && !last && <p>{t("Nothing yet.")}</p>}
-      {last && <p>{t("This page does not exist.")} <a href={last}>{t("Go to the last page")}</a></p>}
-      <p>
-        {previous && <a href={previous}>{t("Previous")}</a>} {next && <a href={next}>{t("Next")}</a>}
-      </p>
+      {records.length === 0 && !links.last && <p>{t("Nothing yet.")}</p>}
+      <Pagination page={links} />
     </section>
   );
 }
@@ -249,6 +262,8 @@ interface ControllerImports {
 	/** `import` lines the controller starts with. */
 	readonly lines: readonly string[];
 	readonly controller: string;
+	/** The model's name in the controller. */
+	readonly model: string;
 	readonly store: string;
 	/** What `store` sets beside the input. */
 	readonly owner?: string;
@@ -258,7 +273,7 @@ interface ControllerImports {
 
 function renderWebController(
 	{ leaf, path, route, record, presenter }: WebNames,
-	{ lines, controller, store, owner, ownerColumn }: ControllerImports,
+	{ lines, controller, model, store, owner, ownerColumn }: ControllerImports,
 ): string {
 	return `import { t } from "@getstrata/framework/language";
 import { type Context, redirect, view } from "@getstrata/framework/routes";
@@ -266,28 +281,11 @@ ${lines.join('\n')}
 
 export class ${controller} {
   async index({ request, page${ownerColumn ? ', user' : ''} }: Context) {
-    const { data, meta } = await ResourceModel.query()${ownerColumn ? `.where({ ${ownerColumn}: user.id })` : ''}.orderBy({ id: "asc" }).paginate(page);
-
-    // The links keep the rest of the query.
-    const link = (number: number) => {
-      const url = new URL(request.url);
-
-      url.searchParams.set("page", String(number));
-
-      return url.pathname + url.search;
-    };
-
-    // A page past the end, such as one whose last record was deleted.
-    const beyond = meta.page > meta.last_page;
+    const result = await ${model}.query()${ownerColumn ? `.where({ ${ownerColumn}: user.id })` : ''}.orderBy({ id: "asc" }).paginate(page);
 
     return view(
       Index,
-      {
-        records: data.map(${presenter}),
-        previous: meta.page > 1 && !beyond ? link(meta.page - 1) : null,
-        next: meta.page < meta.last_page ? link(meta.page + 1) : null,
-        last: beyond ? link(meta.last_page) : null,
-      },
+      { records: result.data.map(${presenter}), links: result.links(request.url) },
       { layout: { title: t("${label(route)}") } },
     );
   }
@@ -297,22 +295,22 @@ export class ${controller} {
   }
 
   async store({ input${owner ? ', user' : ''} }: Context<{ input: typeof ${store} }>) {
-    await ResourceModel.create(input${owner ? `, { ${owner} }` : ''});
+    await ${model}.create(input${owner ? `, { ${owner} }` : ''});
 
     return redirect("/${path}", { flash: "${label(leaf)} created." });
   }
 
-  edit({ record }: Context<{ record: ResourceModel }>) {
+  edit({ record }: Context<{ record: ${model} }>) {
     return view(Edit, { ${record}: ${presenter}(record) }, { layout: { title: t("Edit ${label(leaf).toLowerCase()}") } });
   }
 
-  async update({ record, input }: Context<{ record: ResourceModel; input: typeof ${store} }>) {
+  async update({ record, input }: Context<{ record: ${model}; input: typeof ${store} }>) {
     await record.update(input);
 
     return redirect("/${path}", { flash: "${label(leaf)} updated." });
   }
 
-  async destroy({ record }: Context<{ record: ResourceModel }>) {
+  async destroy({ record }: Context<{ record: ${model} }>) {
     await record.delete();
 
     return redirect("/${path}", { flash: "${label(leaf)} deleted." });
@@ -326,6 +324,7 @@ export {
 	renderCreatePage,
 	renderEditPage,
 	renderFieldsComponent,
+	recordName,
 	renderIndexPage,
 	renderWebController,
 };

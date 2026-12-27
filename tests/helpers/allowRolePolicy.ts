@@ -12,7 +12,7 @@ export async function allowRolePolicy(
 	role: 'admin' | 'member',
 	allowed: 'all' | 'list' = 'all',
 ) {
-	const path = join(app, 'src/modules', name.toLowerCase(), 'policies', `${name}Policy.ts`);
+	const path = join(app, 'src/policies', `${name}Policy.ts`);
 
 	const source = await readFile(path, 'utf8');
 

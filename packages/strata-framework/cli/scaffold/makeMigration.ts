@@ -11,7 +11,6 @@ import { renderAlterMigration, renderTableMigration } from './renderTableMigrati
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile.ts';
 import { tableDeclaration } from './tableDeclarations.ts';
 import {
-	assertUnreservedTableName,
 	migrationDirectory,
 	nextMigrationTimestamp,
 	scaffoldChoices,
@@ -104,10 +103,6 @@ async function makeMigrationCommand(...input: string[]): Promise<void> {
 		throw new Error(
 			'--fields needs a name that states the table: create_products_table, add_price_to_products or remove_price_from_products.',
 		);
-	}
-
-	if (table) {
-		assertUnreservedTableName(table, 'make:migration');
 	}
 
 	const directory = migrationDirectory();

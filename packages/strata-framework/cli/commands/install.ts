@@ -2,9 +2,10 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CAPABILITIES, type Capability, renderCapabilityMigration } from '../capabilities.ts';
-import { addProperty, readFlag, switchOn, withoutComments } from '../configProperty.ts';
+import { addProperty, readFlag, switchOn } from '../configProperty.ts';
 import { environmentAddition, exampleAddition, settingValues } from '../environmentFile.ts';
 import { definitionChoices } from '../resolveApp.ts';
+import { withoutComments } from '../sourceText.ts';
 import { closest } from '../suggest.ts';
 
 const AUTH_CONFIG = 'src/config/auth.ts';

@@ -34,11 +34,11 @@ const profiles = [
 ];
 
 for (const profile of profiles) {
-	test(`installed make:module ${profile.name}: boot, API-only OpenAPI and module authorization`, async () => {
+	test(`installed make:resource ${profile.name}: boot, API-only OpenAPI and authorization`, async () => {
 		const child = Bun.spawn(
 			[
 				process.execPath,
-				join(import.meta.dir, '../../../scripts/verify-starter-module.ts'),
+				join(import.meta.dir, '../../../scripts/verify-starter-resource.ts'),
 				...profile.flags,
 			],
 			{

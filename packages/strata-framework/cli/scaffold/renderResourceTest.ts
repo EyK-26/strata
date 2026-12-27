@@ -1,4 +1,4 @@
-import type { FieldSpec } from './fields.ts';
+import { type FieldSpec, isOptional } from './fields.ts';
 import type { Audience } from './makePolicy';
 import type { ParentFixture } from './relations.ts';
 import { isRequestField, testValue } from './renderFields.ts';
@@ -13,12 +13,14 @@ interface ResourceTestOptions {
 	readonly routes: string;
 	readonly table: string;
 	/** The model and its quoted import specifier. */
-	readonly model: { readonly name: string; readonly from: string; readonly isDefault?: boolean };
+	readonly model: { readonly name: string; readonly from: string };
 	readonly rls: boolean;
 	/** Whom the generated policy lets act. */
 	readonly allow?: Audience;
 	/** The resource is nested under one record of the parent the route names. */
 	readonly nested?: { readonly column: string; readonly param: string };
+	/** A deleted record stays in the table, marked. */
+	readonly softDeletes?: boolean;
 	/** The pages `--web` adds. */
 	readonly web?: WebPages;
 }
@@ -30,8 +32,8 @@ interface WebPages {
 		readonly component: { readonly name: string; readonly from: string };
 		readonly props: string;
 	};
-	/** The form that page posts, when every field a record needs can be typed into it. */
-	readonly form?: {
+	/** The form that page posts. */
+	readonly form: {
 		readonly store: string;
 		/** Where a stored, updated or deleted record and a refused post lead. */
 		readonly redirect: string;
@@ -56,36 +58,19 @@ function renderWebTest(
 	options: {
 		readonly table: string;
 		readonly setUp: string;
-		/** The route name of the API that stores a record. */
-		readonly store: string;
+		readonly softDeletes: boolean;
 		/** The variable holding what the edit form types. */
 		readonly edits: string;
 		/** What the form posts to be refused; none when it accepts whatever it is sent. */
 		readonly refused: string | undefined;
 		/** The statements that sign in the client. */
 		readonly writer: string;
-		/** The function that returns a client the policy allows. */
-		readonly actor: string;
 		/** The entries of a request that names another account, and of what it gets instead. */
 		readonly claim: string | undefined;
 		readonly owned: string | undefined;
 	},
 ) {
 	const shown = `  (await client.get("${page.target}")).assertOk().assertPage(${page.component.name}, ${page.props});`;
-
-	// A page without a form lists what is stored.
-	if (!form) {
-		return `
-test("the page lists the records", async () => {
-${options.setUp}  const client = await ${options.actor}();
-
-${shown}
-  const created = (await client.post("${options.store}", values)).assertCreated();
-
-  (await client.get("${page.target}")).assertOk().assertPage(${page.component.name}, { records: [created.json] });
-});
-`;
-	}
 
 	return `
 test("a record is created, listed, edited and deleted in the pages", async () => {
@@ -98,31 +83,20 @@ ${shown}${
   // A refused post goes back to the form.
   (await client.post("${form.store}", ${options.refused})).assertRedirect("${form.back}");`
 	}
-  (await client.post("${form.store}", formData(${overriding('values', [options.claim])}))).assertRedirect("${form.redirect}");
+  (await client.post("${form.store}", { form: ${overriding('values', [options.claim])} })).assertRedirect("${form.redirect}");
   await app.assertDatabaseCount("${options.table}", 1);
 
   const { id } = (await client.get("${form.list}")).assertOk().json.data[0];
 
   (await client.get("${form.index}")).assertOk().assertSee(\`href="${form.redirect}/\${id}/edit"\`);
   (await client.get(["${form.edit}", { id }])).assertOk().assertSee("<form");
-  (await client.patch(["${form.update}", { id }], formData(${overriding(options.edits, [options.claim])}))).assertRedirect("${form.redirect}");
+  (await client.patch(["${form.update}", { id }], { form: ${overriding(options.edits, [options.claim])} })).assertRedirect("${form.redirect}");
   (await client.get(["${form.show}", { id }])).assertOk().assertJson(${overriding(options.edits, [options.owned])});
   (await client.delete(["${form.destroy}", { id }])).assertRedirect("${form.redirect}");
-  await app.assertDatabaseCount("${options.table}", 0);
+  ${options.softDeletes ? `await app.assertDatabaseMissing("${options.table}", { deleted_at: null });` : `await app.assertDatabaseCount("${options.table}", 0);`}
 });
 `;
 }
-
-/** As a browser posts a form: an unticked box and an empty choice send nothing. */
-const FORM_DATA = `const formData = (values: Record<string, unknown>) =>
-  new URLSearchParams(
-    Object.entries(values).flatMap(([name, value]): [string, string][] =>
-      value === null || value === false
-        ? []
-        : [[name, typeof value === "object" ? JSON.stringify(value) : String(value)]],
-    ),
-  );
-`;
 
 /** Only `id` is a property of a model instance. */
 const readKey = (key: string) => (key === 'id' ? '.id' : `.get("${key}")`);
@@ -284,7 +258,7 @@ function renderResourceTest(options: ResourceTestOptions): string {
 
 	const parent = nested && parents.ids.get(nested.column);
 
-	const edits = options.web?.form && fields.some((spec) => spec.nullable) ? 'edits' : 'changes';
+	const edits = options.web && fields.some((spec) => spec.nullable) ? 'edits' : 'changes';
 
 	const declared = (indent: string) =>
 		edits === 'edits'
@@ -335,7 +309,7 @@ ${object('update', '  ')}};${declared('')}`;
 	const expected = overriding('values', [nested && `${nested.column}: ${nested.param}`, owned]);
 
 	// What a create without any field is told it lacks.
-	const required = fields.filter((spec) => !spec.nullable && spec.default === undefined);
+	const required = fields.filter((spec) => !spec.nullable && !isOptional(spec));
 
 	// An account reference is a string of its own rules.
 	const long = fields.find((spec) => spec.type === 'string' && !spec.relation);
@@ -385,20 +359,19 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 
 	// An unticked box is a value of its own: a form of nothing but boxes is accepted.
 	const refused = long
-		? `formData({ ...values, ${long.name}: ${tooLong(long)} })`
+		? `{ form: { ...values, ${long.name}: ${tooLong(long)} } }`
 		: required.some((spec) => spec.type !== 'boolean')
-			? 'new URLSearchParams()'
+			? '{ form: {} }'
 			: undefined;
 
 	const webTest = web
 		? renderWebTest(web, {
 				table,
-				setUp: setUp(web.form ? ['values', 'changes', edits === 'edits' ? edits : ''] : ['values']),
-				store: `${routes}.store`,
+				softDeletes: options.softDeletes === true,
+				setUp: setUp(['values', 'changes', edits === 'edits' ? edits : '']),
 				edits,
 				refused,
 				writer,
-				actor,
 				claim,
 				owned,
 			})
@@ -409,9 +382,7 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 		'import { useApplication } from "@getstrata/framework/testing";',
 		...parents.imports,
 		...(web ? [`import ${web.page.component.name} from ${web.page.component.from};`] : []),
-		...(rls
-			? [`import ${model.isDefault ? model.name : `{ ${model.name} }`} from ${model.from};`]
-			: []),
+		...(rls ? [`import { ${model.name} } from ${model.from};`] : []),
 	];
 
 	const otherWorkspace = rls
@@ -509,7 +480,7 @@ ${setUp(['values', 'changes', param, account])}${writer}
 
   (await client.delete(${routeFor('destroy')}, { match: current })).assertNoContent();
 
-  await app.assertDatabaseMissing("${table}", record);${
+  await app.assertDatabaseMissing("${table}", ${options.softDeletes ? '{ ...record, deleted_at: null }' : 'record'});${
 		nested
 			? `
 
@@ -528,7 +499,7 @@ ${invalid}${webTest}${otherWorkspace}`;
 const app = useApplication();
 ${helper}
 ${values}
-${web?.form ? `\n${FORM_DATA}` : ''}
+
 ${tests}`;
 }
 

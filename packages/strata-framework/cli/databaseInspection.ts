@@ -19,7 +19,7 @@ interface ColumnDescription {
 	readonly hasDefault?: boolean;
 	/** PostgreSQL computes it: no write may set it. */
 	readonly generated?: boolean;
-	/** A unique index covers it. */
+	/** A unique index covers it, and no other column beside the tenant's. */
 	readonly unique?: boolean;
 	/** The table a foreign key on it points to, the tenant column aside. */
 	readonly references?: string;
@@ -55,7 +55,8 @@ CASE WHEN $1::text[] IS NOT NULL THEN (
    WHERE k.conrelid=c.oid AND k.contype='c' AND k.conkey=ARRAY[a.attnum]),
   'hasDefault',(a.atthasdef AND a.attgenerated='') OR a.attidentity<>'',
   'generated',a.attgenerated<>'',
-  'unique',EXISTS(SELECT 1 FROM pg_catalog.pg_index u WHERE u.indrelid=c.oid AND u.indisunique AND NOT u.indisprimary AND a.attnum=ANY(u.indkey)),
+  'unique',EXISTS(SELECT 1 FROM pg_catalog.pg_index u WHERE u.indrelid=c.oid AND u.indisunique AND NOT u.indisprimary AND a.attnum=ANY(u.indkey)
+   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute o WHERE o.attrelid=c.oid AND o.attnum=ANY(u.indkey) AND o.attnum<>a.attnum AND o.attname<>'tenant_id')),
   'references',(SELECT f.relname FROM pg_catalog.pg_constraint fk JOIN pg_catalog.pg_class f ON f.oid=fk.confrelid
    WHERE fk.conrelid=c.oid AND fk.contype='f' AND a.attnum=ANY(fk.conkey) AND a.attname<>'tenant_id' LIMIT 1)
   ) ORDER BY a.attnum)

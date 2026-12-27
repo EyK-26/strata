@@ -246,7 +246,8 @@ bun strata migrate
 bun strata route:list --path=products
 \`\`\`
 
-This writes a model, migration, validated controller, resource presenter and policy. The policy allows ${decisions.rls ? 'the administrators of the workspace' : 'administrators'} only until you change it. In your own code:
+This writes a model, migration, requests, controller, resource presenter, policy, factory, seeder,
+feature test and routes. The policy allows ${decisions.rls ? 'the administrators of the workspace' : 'administrators'} only until you change it. In your own code:
 
 \`\`\`ts
 import { DB } from "@getstrata/framework/database";

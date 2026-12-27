@@ -17,7 +17,10 @@ export interface SendOptions {
 
 export interface TestCalls {
 	get(target: RouteTarget, options?: SendOptions): Promise<TestResponse>;
-	/** An object body is sent as JSON; `FormData`, `URLSearchParams`, strings and bytes as they are. */
+	/**
+	 * An object body is sent as JSON; `FormData`, `URLSearchParams`, strings and bytes as they are.
+	 * `{ form: values }` is sent as a browser posts a form.
+	 */
 	post(target: RouteTarget, body?: unknown, options?: SendOptions): Promise<TestResponse>;
 	put(target: RouteTarget, body?: unknown, options?: SendOptions): Promise<TestResponse>;
 	patch(target: RouteTarget, body?: unknown, options?: SendOptions): Promise<TestResponse>;
@@ -52,6 +55,26 @@ function isRawBody(body: unknown): body is NonNullable<RequestInit['body']> {
 		body instanceof ArrayBuffer ||
 		ArrayBuffer.isView(body) ||
 		body instanceof ReadableStream
+	);
+}
+
+/** The values of `{ form: values }`, which is all that body holds. */
+function formValues(body: unknown): object | undefined {
+	const values: unknown = Object(body).form;
+
+	const alone = typeof body === 'object' && body !== null && Object.keys(body).join() === 'form';
+
+	return alone && typeof values === 'object' && values !== null ? values : undefined;
+}
+
+/** As a browser posts a form: an unticked box and an empty choice send nothing. */
+function formBody(values: object): URLSearchParams {
+	return new URLSearchParams(
+		Object.entries(values).flatMap(([name, value]): [string, string][] =>
+			value === null || value === undefined || value === false
+				? []
+				: [[name, typeof value === 'object' ? JSON.stringify(value) : String(value)]],
+		),
 	);
 }
 
@@ -240,7 +263,11 @@ export function createClient(
 		let payload: RequestInit['body'];
 
 		if (body !== undefined) {
-			if (isRawBody(body)) {
+			const form = formValues(body);
+
+			if (form) {
+				payload = formBody(form);
+			} else if (isRawBody(body)) {
 				payload = body;
 			} else {
 				payload = JSON.stringify(body);

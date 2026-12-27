@@ -4,12 +4,7 @@
  */
 import type { Drift } from './modelSchema.ts';
 import { fieldSource } from './scaffold/renderFields.ts';
-
-interface Token {
-	readonly text: string;
-	readonly start: number;
-	readonly end: number;
-}
+import { closing, OPENING, type Token, tokenize } from './sourceText.ts';
 
 interface Entry {
 	readonly name: string;
@@ -29,73 +24,28 @@ interface Edit {
 /** A model file whose `fields` block cannot be rewritten safely. */
 class UnsupportedFields extends Error {}
 
-const TOKEN =
-	/(?<space>\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<text>'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|[A-Za-z_$][A-Za-z0-9_$]*|\d[\w.]*|=>|\.\.\.|\S)/y;
-
-const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
-
-/** A `/` after these starts a regular expression rather than a division. */
-const BEFORE_REGEX = /^(?:[(,=:[!&|?{};+\-*%<>~^]|=>|return|typeof|case|throw)?$/;
-
-/** The significant tokens of a TypeScript source: comments and white space are skipped. */
-function tokenize(source: string): Token[] {
-	const tokens: Token[] = [];
-
-	let index = 0;
-
-	while (index < source.length) {
-		TOKEN.lastIndex = index;
-		let text = TOKEN.exec(source)?.groups?.text;
-
-		if (text === '/' && BEFORE_REGEX.test(tokens.at(-1)?.text ?? '')) {
-			REGEX.lastIndex = index;
-			text = REGEX.exec(source)?.[0] ?? text;
-		}
-
-		if (text === undefined) {
-			index = TOKEN.lastIndex || index + 1;
-			continue;
-		}
-
-		tokens.push({ text, start: index, end: index + text.length });
-		index += text.length;
-	}
-
-	return tokens;
-}
-
-const OPENING = new Set(['(', '{', '[']);
-
-const CLOSING = new Set([')', '}', ']']);
-
 /** The index of the bracket that closes the one at `open`. */
-function closing(tokens: readonly Token[], open: number): number {
-	let depth = 0;
+function closingBracket(tokens: readonly Token[], open: number): number {
+	const found = closing(tokens, open);
 
-	for (let index = open; index < tokens.length; index++) {
-		const text = tokens[index]?.text ?? '';
-
-		depth += OPENING.has(text) ? 1 : CLOSING.has(text) ? -1 : 0;
-
-		if (depth === 0) {
-			return index;
-		}
+	if (found < 0) {
+		throw new UnsupportedFields('the file has unbalanced brackets');
 	}
 
-	throw new UnsupportedFields('the file has unbalanced brackets');
+	return found;
 }
 
 /** The value token index of each own property of the object opening at `open`. */
 function properties(tokens: readonly Token[], open: number): Map<string, number> {
 	const found = new Map<string, number>();
 
-	const end = closing(tokens, open);
+	const end = closingBracket(tokens, open);
 
 	for (let index = open + 1; index < end; index++) {
 		const text = tokens[index]?.text ?? '';
 
 		if (OPENING.has(text)) {
-			index = closing(tokens, index);
+			index = closingBracket(tokens, index);
 		} else if (tokens[index + 1]?.text === ':') {
 			found.set(text.replace(/^["']|["']$/g, ''), index + 2);
 		}
@@ -147,7 +97,7 @@ const PLAIN_FIELD = new RegExp(`^field\\.${KIND}\\(\\)(?:\\.nullable\\(\\))?$`);
 const WRAPPED_FIELD = new RegExp(`^field\\.nullable\\(field\\.${KIND}\\(\\)\\)$`);
 
 function parseEntries(source: string, tokens: readonly Token[], open: number): Entry[] {
-	const end = closing(tokens, open);
+	const end = closingBracket(tokens, open);
 
 	const entries: Entry[] = [];
 
@@ -162,7 +112,7 @@ function parseEntries(source: string, tokens: readonly Token[], open: number): E
 			const text = tokens[last]?.text ?? '';
 
 			if (OPENING.has(text)) {
-				last = closing(tokens, last);
+				last = closingBracket(tokens, last);
 				continue;
 			}
 
@@ -382,7 +332,7 @@ function rewriteFields(
 
 	const start = tokens[open]?.start ?? 0;
 
-	const end = tokens[closing(tokens, open)]?.end ?? 0;
+	const end = tokens[closingBracket(tokens, open)]?.end ?? 0;
 
 	const block = source.slice(start, end);
 
@@ -436,4 +386,4 @@ function rewriteFields(
 	return { source: result, before: block, after, comments };
 }
 
-export { rewriteFields, tokenize, UnsupportedFields };
+export { rewriteFields, UnsupportedFields };

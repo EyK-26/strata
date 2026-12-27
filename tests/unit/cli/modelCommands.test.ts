@@ -5,7 +5,9 @@ import { dirname, join, resolve } from 'node:path';
 
 import { reportModelDrift } from '#cli/commands/models';
 import { runTool, type Tool } from '#cli/commands/tools';
+import { existingModel } from '#cli/scaffold/existingModel';
 import { makeModelCommand } from '#cli/scaffold/makeModel';
+import { makeResourceCommand } from '#cli/scaffold/makeResource';
 
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
@@ -19,7 +21,7 @@ const column = (
 	base: string,
 	nullable = false,
 	enumerated = false,
-	more: { references?: string } = {},
+	more: { references?: string; hasDefault?: boolean; generated?: boolean } = {},
 ) => ({
 	...more,
 	name,
@@ -109,6 +111,7 @@ ${extra}
 ${extra ? 'export const models = [Product, Shop, Comment];' : register}
 
 export const state = { tables: [], boots: [], fail: "", reads: [] };
+export const auth = {};
 
 export const migrations = {
   async readModels(environment, work) {
@@ -683,11 +686,8 @@ test('model:sync prints the lines that expose a column and where a removed one i
 		'src/http/requests/StoreProductRequest.ts, in the rules (import rule from "@getstrata/framework/validation"):\n    ' +
 			stamp,
 		'src/http/requests/UpdateProductRequest.ts, in the rules (import rule from "@getstrata/framework/validation"):\n    added: [rule.sometimes(), rule.nullable(), rule.timestamp()],',
-		'src/db/factories/ProductFactory.ts, in the definition:\n    added: null,',
-		'src/db/seeders/ProductSeeder.ts, in the values passed to create():\n    added: null,',
 		'src/http/resources/ProductResource.ts, in the resource (import serializeDate from "@getstrata/framework/http"):\n    added: { schema: ',
-		'tests/feature/ProductResource.test.ts, in const values:\n    added: ',
-		'tests/feature/ProductResource.test.ts, in const changes:\n    added: ',
+		'  These write rows and may need the new columns too: src/db/factories/ProductFactory.ts, src/db/seeders/ProductSeeder.ts, tests/feature/ProductResource.test.ts',
 		'  gone is still named here:\n    src/http/resources/ProductResource.ts:1: const shown = (record) => record.gone;',
 	]) {
 		expect(output).toContain(line);
@@ -707,4 +707,239 @@ test('model:sync names the comment it leaves above a removed field', async () =>
 	await app.run('model:sync', ['Product']);
 
 	expect(app.text()).toContain('Left in place above the removed field gone: // Old imports.');
+});
+
+/** A model written by hand, under a name no other case of this file imports. */
+async function writeModel(name: string, fields: string, body = '', table = 'records') {
+	await writeFile(
+		`src/models/${name}.ts`,
+		`import { defineModel, encrypted, field } from "@getstrata/framework/model";
+
+export class ${name} extends defineModel({
+  table: "${table}",
+  fields: { id: field.number(), ${fields} },
+}) {
+  ${body}
+}
+`,
+	);
+}
+
+/** The application of `app`, as the working directory of a make command. */
+async function inside(root: string, work: () => Promise<void>) {
+	const previous = process.cwd();
+
+	try {
+		process.chdir(root);
+		await writeFakeApplication(process.cwd(), 'src/app.ts');
+		await writeFile(
+			'src/models/User.ts',
+			'import { defineAccountModel } from "@getstrata/framework/model";\n\nexport class User extends defineAccountModel() {}\n',
+		);
+		await work();
+	} finally {
+		process.chdir(previous);
+	}
+}
+
+const read = (name: string, rls = false) =>
+	existingModel(name, ['src', 'models', `${name}.ts`], { rls });
+
+test('the fields of a model that exists are what it declares and what its table allows', async () => {
+	await using app = await application();
+
+	app.state.tables = [
+		table('records', [
+			column('id', 'integer'),
+			column('title', 'text'),
+			column('seen', 'integer', false, false, { hasDefault: true }),
+			column('total', 'integer', false, false, { generated: true }),
+			column('secret', 'text', true),
+			column('secret_lookup', 'text', true),
+			column('token', 'text', true),
+			column('at', 'timestamp with time zone', true),
+			column('shop_id', 'integer', false, false, { references: 'shops' }),
+			column('user_id', 'integer', false, false, { references: 'users' }),
+			column('created_at', 'timestamp with time zone'),
+		]),
+		SHOP_TABLE,
+	];
+
+	await inside(app.root, async () => {
+		await writeModel(
+			'Entry',
+			`title: field.string(), seen: field.number(), total: field.number(),
+    secret: encrypted({ lookup: "secret_lookup" }).nullable(), token: field.nullable(field.string()),
+    at: field.nullable(field.string()), shop_id: field.number(), user_id: field.number(),
+    created_at: field.timestamp()`,
+			`static $fillable = ["title", "secret", "shop_id", "token"] as const;
+  static $visible = ["id", "title", "seen", "total", "secret", "at", "shop_id", "user_id"] as const;
+  static $casts = { at: "datetime" } as const;`,
+		);
+		const model = await read('Entry');
+
+		const summary = Object.fromEntries(
+			model.fields.map((spec) => [
+				spec.name,
+				[spec.type, spec.readOnly ?? false, spec.hidden ?? false, spec.relation?.related.className],
+			]),
+		);
+
+		expect(summary).toEqual({
+			title: ['text', false, false, undefined],
+			seen: ['integer', true, false, undefined],
+			total: ['integer', true, false, undefined],
+			secret: ['encrypted', false, false, undefined],
+			token: ['text', true, true, undefined],
+			// Declared as text over a timestamp column: a request sends it as it is written.
+			at: ['text', true, false, undefined],
+			shop_id: ['integer', false, false, 'Shop'],
+			user_id: ['integer', false, false, 'User'],
+		});
+		expect(model.bookkeeping).toEqual(['created_at']);
+		expect(model.unwritten).toEqual(['total']);
+		expect(model.softDeletes).toBe(false);
+	});
+});
+
+test('a model that exists is refused where a resource of it could not be written safely', async () => {
+	await using app = await application();
+
+	const id = column('id', 'integer');
+
+	await inside(app.root, async () => {
+		const refused = async (
+			name: string,
+			fields: string,
+			columns: ReturnType<typeof column>[],
+			message: string,
+			{ body = 'static $fillable = ["title"] as const;', rls = false, name: own = 'records' } = {},
+		) => {
+			app.state.tables = [table(own, columns), SHOP_TABLE];
+			await writeModel(name, fields, body, own);
+			await expect(read(name, rls)).rejects.toThrow(message);
+		};
+
+		const title = column('title', 'text');
+
+		const titled = 'title: field.string()';
+
+		await writeFile('src/models/Nothing.ts', 'export const other = 1;\n');
+		await expect(read('Nothing')).rejects.toThrow('must export a model class named Nothing');
+		await refused('Account', titled, [id, title], 'is the account model', { name: 'users' });
+		await writeFile(
+			'src/models/Keyless.ts',
+			(await Bun.file('src/models/Account.ts').text())
+				.replace('class Account', 'class Keyless')
+				.replace('"users",', '"keyless",\n  primaryKey: "title",'),
+		);
+		await expect(read('Keyless')).rejects.toThrow('numeric key named id');
+		await refused('Shared', titled, [id, title], 'is not tenant-isolated', { rls: true });
+		await refused('Drifted', titled, [id], 'disagree');
+		await refused(
+			'Placed',
+			titled,
+			[id, column('title', 'point')],
+			'cannot validate title (point)',
+		);
+		await refused(
+			'Locked',
+			`${titled}, code: field.string()`,
+			[id, title, column('code', 'text')],
+			'code is required, but no request sets it',
+		);
+		// A column PostgreSQL computes does not hide the one after it.
+		await refused(
+			'Coded',
+			`${titled}, slug: field.string(), code: field.string()`,
+			[
+				id,
+				title,
+				column('slug', 'text', false, false, { generated: true }),
+				column('code', 'text'),
+			],
+			'code is required, but no request sets it',
+		);
+		await refused(
+			'Veiled',
+			`${titled}, code: field.string()`,
+			[id, title, column('code', 'text')],
+			'static $hidden of Veiled keeps it out of requests',
+			{
+				body: 'static $fillable = ["title", "code"] as const; static $hidden = ["code"] as const;',
+			},
+		);
+		await refused(
+			'Sealed',
+			'title: field.nullable(field.string())',
+			[id, column('title', 'text', true)],
+			'needs a column a request may set',
+			{ body: '' },
+		);
+		await refused(
+			'Orphaned',
+			`${titled}, thing_id: field.number()`,
+			[id, title, column('thing_id', 'integer', false, false, { references: 'things' })],
+			'which no model declares',
+			{ body: 'static $guarded = ["id"] as const;' },
+		);
+		await refused(
+			'Misnamed',
+			`${titled}, store: field.number()`,
+			[id, title, column('store', 'integer', false, false, { references: 'shops' })],
+			'from a column named <relation>_id',
+			{ body: 'static $guarded = ["id"] as const;' },
+		);
+	});
+});
+
+test('make:resource reads a model that exists and writes neither it nor a migration', async () => {
+	await using app = await application();
+
+	app.state.tables = [
+		table('records', [
+			column('id', 'integer'),
+			column('title', 'text'),
+			column('created_at', 'timestamp with time zone'),
+			column('deleted_at', 'timestamp with time zone', true),
+		]),
+		table('stores', [column('id', 'integer'), column('name', 'text')]),
+	];
+
+	await inside(app.root, async () => {
+		await mkdir('src/routes', { recursive: true });
+		await writeFile(
+			'src/routes/api.ts',
+			'import { defineRoutes } from "@getstrata/framework/routes";\n\nexport default defineRoutes({});\n',
+		);
+		await writeModel(
+			'Record',
+			'title: field.string(), created_at: field.timestamp(), deleted_at: field.nullable(field.timestamp())',
+			'static $fillable = ["title"] as const;',
+		);
+		await writeModel(
+			'Store',
+			'name: field.string()',
+			'static $fillable = ["name"] as const;',
+			'stores',
+		);
+		await mkdir('src/policies', { recursive: true });
+		await writeFile('src/policies/StorePolicy.ts', '');
+		const before = await readFile('src/models/Record.ts', 'utf8');
+
+		await expect(makeResourceCommand('Record', '--crud', '--fields=title:string')).rejects.toThrow(
+			'--fields is for a new model',
+		);
+		await expect(makeResourceCommand('Record', '--crud', '--parent=Store')).rejects.toThrow(
+			'has no column store_id',
+		);
+		await makeResourceCommand('Record', '--crud');
+
+		expect(await readFile('src/models/Record.ts', 'utf8')).toBe(before);
+		expect(await Bun.file('src/db/migrations').exists()).toBe(false);
+		const factory = await readFile('src/db/factories/RecordFactory.ts', 'utf8');
+
+		expect(factory).toContain('created_at: new Date()');
+		expect(factory).toContain('deleted_at: null');
+	});
 });

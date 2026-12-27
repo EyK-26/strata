@@ -7,6 +7,7 @@ import {
 	describeTables,
 	type TableDescription,
 } from './databaseInspection.ts';
+import { COLUMN_TYPES, FIELD_TYPES, type FieldSpec } from './scaffold/fields.ts';
 import { escapeUnprintable } from './scaffold/literals.ts';
 import { fieldSource } from './scaffold/renderFields.ts';
 
@@ -48,33 +49,33 @@ interface Drift {
 	readonly message: string;
 }
 
-const FIELD_TYPES_BY_BASE: ReadonlyMap<string, ModelFieldType> = new Map([
-	['smallint', 'number'],
-	['integer', 'number'],
-	['real', 'number'],
-	['double precision', 'number'],
-	// Bun returns these as strings, which keeps every digit.
-	['bigint', 'string'],
-	['numeric', 'string'],
-	['text', 'string'],
-	['character varying', 'string'],
-	['character', 'string'],
-	['citext', 'string'],
-	['uuid', 'string'],
-	['time without time zone', 'string'],
-	['time with time zone', 'string'],
-	['interval', 'string'],
-	['inet', 'string'],
-	['cidr', 'string'],
-	['macaddr', 'string'],
-	['boolean', 'boolean'],
-	['date', 'date'],
-	['timestamp with time zone', 'timestamp'],
-	['timestamp without time zone', 'timestamp'],
-	['json', 'json'],
-	['jsonb', 'json'],
-	['bytea', 'binary'],
-]);
+/** The account a row belongs to, which only the signed-in request names. */
+const isOwnerColumn = ({ name, references }: ColumnDescription) =>
+	name === 'user_id' && references === 'users';
+
+/** The column as the generators describe one. */
+function columnSpec(column: ColumnDescription): FieldSpec {
+	const values = column.labels?.length ? column.labels : undefined;
+
+	const type = values ? 'enum' : (COLUMN_TYPES.get(column.base) ?? 'text');
+
+	const [first, second] = [...(/\((\d+)(?:,(\d+))?\)/.exec(column.type)?.slice(1) ?? [])].map(
+		(digits) => (digits === undefined ? undefined : Number(digits)),
+	);
+
+	return {
+		name: column.name,
+		type,
+		nullable: column.nullable,
+		unique: column.unique === true,
+		index: false,
+		...(values ? { values } : {}),
+		...(column.base === 'smallint' ? { smallint: true } : {}),
+		...(isOwnerColumn(column) ? { owner: true } : {}),
+		...(type === 'string' && first ? { length: first } : {}),
+		...(type === 'decimal' && first ? { precision: first, scale: second ?? 0 } : {}),
+	};
+}
 
 /** The query builder quotes these names only. */
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -85,7 +86,13 @@ function columnFieldType(column: ColumnDescription): ModelFieldType | undefined 
 		return undefined;
 	}
 
-	return column.enumerated ? 'string' : FIELD_TYPES_BY_BASE.get(column.base);
+	if (column.enumerated) {
+		return 'string';
+	}
+
+	const type = COLUMN_TYPES.get(column.base);
+
+	return type && FIELD_TYPES[type].field;
 }
 
 function modelName(model: RegisteredModel): string {
@@ -278,6 +285,8 @@ function driftLines(drift: readonly Drift[]): string[] {
 export type { Drift, ModelShape, RegisteredModel };
 export {
 	columnFieldType,
+	columnSpec,
+	isOwnerColumn,
 	compareColumns,
 	compareModels,
 	PLAIN_IDENTIFIER,

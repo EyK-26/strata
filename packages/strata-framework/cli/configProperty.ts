@@ -2,37 +2,7 @@
  * Reads and edits one property of the object passed to a definition call, such as
  * `defineAuth({ ... })`, without touching any other byte of the file.
  */
-
-export interface Token {
-	readonly text: string;
-	readonly start: number;
-	readonly end: number;
-}
-
-const TOKEN =
-	/(\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`)|([A-Za-z_$][\w$]*|\d[\w.]*)|(\.\.\.|=>|[\s\S])/g;
-
-/** Comments and blank space are dropped; a string is one token, so its text is never read as code. */
-export function tokenize(source: string): Token[] {
-	return [...source.matchAll(TOKEN)]
-		.filter((match) => match[1] === undefined)
-		.map((match) => ({
-			text: match[0],
-			start: match.index,
-			end: match.index + match[0].length,
-		}));
-}
-
-const OPEN = new Set(['{', '[', '(']);
-
-const CLOSE = new Set(['}', ']', ')']);
-
-/** `source` with each comment replaced by a space, so that code is never found in one. */
-export function withoutComments(source: string): string {
-	return source.replace(TOKEN, (token, blank: string | undefined) =>
-		blank === undefined ? token : ' ',
-	);
-}
+import { closing, OPENING, type Token, tokenize } from './sourceText.ts';
 
 /** The value tokens of `name` in the one `call({ ... })` of `source`. */
 function propertyValue(source: string, call: string, name: string): Token[] | 'absent' | 'code' {
@@ -50,59 +20,60 @@ function propertyValue(source: string, call: string, name: string): Token[] | 'a
 		return 'code';
 	}
 
-	let depth = 0;
+	const end = closing(tokens, open);
+
+	if (end < 0) {
+		return 'code';
+	}
 
 	let found: Token[] | 'absent' | 'code' = 'absent';
 
 	let spread = false;
 
-	for (let index = open; index < tokens.length; index++) {
+	for (let index = open + 1; index < end; index++) {
 		const text = tokens[index]?.text ?? '';
 
-		if (depth === 1) {
-			// A spread after the property may override it; a value written later overrides one.
-			if (text === '...') {
-				spread = true;
-				found = found === 'absent' ? found : 'code';
-			}
-
-			const before = tokens[index - 1]?.text;
-
-			if ((before === '{' || before === ',') && text.replace(/^['"]|['"]$/g, '') === name) {
-				if (tokens[index + 1]?.text !== ':' || found !== 'absent') {
-					return 'code';
-				}
-
-				found = valueFrom(tokens, index + 2);
-			}
+		// A spread after the property may override it; a value written later overrides one.
+		if (text === '...') {
+			spread = true;
+			found = found === 'absent' ? found : 'code';
 		}
 
-		depth += OPEN.has(text) ? 1 : CLOSE.has(text) ? -1 : 0;
+		const before = tokens[index - 1]?.text;
 
-		if (depth === 0) {
-			// Without the property written, only the spread could have set it.
-			return found === 'absent' && spread ? 'code' : found;
+		if ((before === '{' || before === ',') && text.replace(/^['"]|['"]$/g, '') === name) {
+			if (tokens[index + 1]?.text !== ':' || found !== 'absent') {
+				return 'code';
+			}
+
+			found = valueFrom(tokens, index + 2);
+		}
+
+		if (OPENING.has(text)) {
+			index = closing(tokens, index);
 		}
 	}
 
-	return 'code';
+	// Without the property written, only the spread could have set it.
+	return found === 'absent' && spread ? 'code' : found;
 }
 
 function valueFrom(tokens: readonly Token[], from: number): Token[] {
-	const value: Token[] = [];
+	let end = from;
 
-	let depth = 0;
+	for (; end < tokens.length; end++) {
+		const text = tokens[end]?.text ?? '';
 
-	for (const token of tokens.slice(from)) {
-		if (depth === 0 && (token.text === ',' || token.text === '}')) {
+		if (text === ',' || text === '}') {
 			break;
 		}
 
-		depth += OPEN.has(token.text) ? 1 : CLOSE.has(token.text) ? -1 : 0;
-		value.push(token);
+		if (OPENING.has(text)) {
+			end = closing(tokens, end);
+		}
 	}
 
-	return value;
+	return tokens.slice(from, end);
 }
 
 /** `on` and `off` are literals this module can rewrite; anything else is the application's code. */
@@ -150,17 +121,7 @@ export function addProperty(source: string, call: string, name: string, value: s
 			token.text === '{' && tokens[index - 1]?.text === '(' && tokens[index - 2]?.text === call,
 	);
 
-	let depth = 0;
-
-	const close = tokens.findIndex((token, index) => {
-		if (index < open) {
-			return false;
-		}
-
-		depth += OPEN.has(token.text) ? 1 : CLOSE.has(token.text) ? -1 : 0;
-
-		return depth === 0;
-	});
+	const close = closing(tokens, open);
 
 	const [first, last] = [tokens[open + 1], tokens[close - 1]];
 

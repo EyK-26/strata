@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { kebabCase as toKebabCase } from '#core/database/inflection';
@@ -73,10 +73,6 @@ function nextMigrationTimestamp(directory: string, now: Date = new Date()): stri
 	);
 }
 
-function moduleDirectory(name: string): string {
-	return join(process.cwd(), 'src', 'modules', ...name.split('/').map(toKebabCase));
-}
-
 function migrationDirectory(): string {
 	return join(process.cwd(), 'src', 'db', 'migrations');
 }
@@ -105,15 +101,8 @@ async function assertAccounts(command: string): Promise<void> {
 	}
 }
 
-/** Tables with this prefix belong to modules generated for RLS apps. */
-const RLS_MODULE_TABLE_PREFIX = 'module_';
-
 /** Match the generated create convention without importing or executing a migration. */
 function tableCreationGuard(table: string, migrationName: string) {
-	const stem = table.startsWith(RLS_MODULE_TABLE_PREFIX)
-		? table.slice(RLS_MODULE_TABLE_PREFIX.length)
-		: table;
-
 	return () => {
 		const directory = migrationDirectory();
 
@@ -130,13 +119,9 @@ function tableCreationGuard(table: string, migrationName: string) {
 		}
 
 		for (const entry of readdirSync(directory, { withFileTypes: true })) {
-			const match = /^\d+_create_(\w+)\.[cm]?[jt]s$/.exec(entry.name);
+			const created = /^\d+_create_(\w+)\.[cm]?[jt]s$/.exec(entry.name)?.[1];
 
-			if (
-				!match ||
-				entry.name === `${migrationName}.ts` ||
-				(match[1] !== stem && match[1] !== table)
-			) {
+			if (created !== table || entry.name === `${migrationName}.ts`) {
 				continue;
 			}
 
@@ -144,41 +129,24 @@ function tableCreationGuard(table: string, migrationName: string) {
 				throw new Error(`Expected a regular migration file: ${entry.name}`);
 			}
 
-			// RLS modules use create_<slug> for module_<slug>. Ordinary tables may share
-			// the slug. Only disambiguate this convention, never infer arbitrary schema changes.
-			const source = readFileSync(join(directory, entry.name), 'utf8');
-
-			const created = /\bschema\.(?:create|createTenantTable)\(\s*["'](\w+)["']/.exec(source)?.[1];
-
-			const target = created === RLS_MODULE_TABLE_PREFIX + stem ? created : match[1];
-
-			if (target === table) {
-				throw new Error(
-					`A create migration for "${table}" already exists: ${entry.name}. Reuse it or create an alteration migration. Omit -m when generating only the model.`,
-				);
-			}
+			throw new Error(
+				`A create migration for "${table}" already exists: ${entry.name}. Reuse it or create an alteration migration. Omit -m when generating only the model.`,
+			);
 		}
 	};
 }
 
-function assertUnreservedTableName(table: string, command: string): void {
-	if (table.toLowerCase().startsWith(RLS_MODULE_TABLE_PREFIX)) {
-		throw new Error(
-			`${command} cannot use table ${JSON.stringify(table)}: the ${RLS_MODULE_TABLE_PREFIX} prefix is reserved for RLS module tables. Choose a different name or --table.`,
-		);
-	}
-}
-
-function webViewsDirectory(pluralSlug: string): string {
-	return join(process.cwd(), 'resources', 'js', 'pages', pluralSlug);
+/** How a file imports `name`: under that name, unless the file already has it. */
+function importedAs(name: string, taken: readonly string[]): { local: string; clause: string } {
+	return taken.includes(name)
+		? { local: `${name}Model`, clause: `${name} as ${name}Model` }
+		: { local: name, clause: name };
 }
 
 export {
 	assertAccounts,
-	assertUnreservedTableName,
+	importedAs,
 	migrationDirectory,
-	moduleDirectory,
-	RLS_MODULE_TABLE_PREFIX,
 	scaffoldChoices,
 	tableCreationGuard,
 	nextMigrationTimestamp,
@@ -186,5 +154,4 @@ export {
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
-	webViewsDirectory,
 };

@@ -8,10 +8,7 @@ class ${className} extends FormRequest.rules({
   name: [rule.required(), rule.string(), rule.minLength(1), rule.maxLength(255)],
 }) {}
 
-type ${className}Data = ReturnType<${className}["validatePayload"]>;
-
 export default ${className};
-export type { ${className}Data };
 `;
 
 	return {

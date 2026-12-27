@@ -34,8 +34,27 @@ afterEach(async () => {
 	}
 });
 
+/** A model an author wrote. */
+async function writeModel(workspace: string, name: string, table: string): Promise<void> {
+	const directory = join(workspace, 'src/models');
+
+	await mkdir(directory, { recursive: true });
+	await writeFile(
+		join(directory, `${name}.ts`),
+		`import { defineModel, field } from "@getstrata/framework/model";
+
+export class ${name} extends defineModel({
+  table: "${table}",
+  fields: { id: field.number(), name: field.string() },
+}) {
+  static $fillable = ["name"] as const;
+}
+`,
+	);
+}
+
 describe('makeModuleCommand', () => {
-	test('creates a module scaffold in a temp directory', async () => {
+	test('writes one file: a module with no routes, and its route names', async () => {
 		await withTempWorkspace(async (workspace) => {
 			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
@@ -47,106 +66,15 @@ describe('makeModuleCommand', () => {
 				output.restore();
 			}
 
-			const moduleDirectory = join(workspace, 'src', 'modules', 'billing-widget');
+			expect(await Array.fromAsync(new Bun.Glob('**/*').scan(workspace))).toEqual([
+				'src/modules/billing-widget/index.ts',
+			]);
+			expect(output.logs).toContain('Created module: src/modules/billing-widget/index.ts');
+			const source = await Bun.file(join(workspace, 'src/modules/billing-widget/index.ts')).text();
 
-			expect(await Bun.file(join(moduleDirectory, 'index.ts')).exists()).toBe(true);
-			expect(
-				await Bun.file(
-					join(moduleDirectory, 'http/controllers/BillingWidgetController.ts'),
-				).exists(),
-			).toBe(true);
-			expect(
-				await Bun.file(join(moduleDirectory, 'policies/BillingWidgetPolicy.ts')).exists(),
-			).toBe(true);
-			expect(output.logs.some((line) => line.includes('Created module scaffold in:'))).toBe(true);
-			expect(output.logs).toContain('Created module scaffold in: src/modules/billing-widget/');
-			expect(output.logs.some((line) => line.includes(workspace))).toBe(false);
-			// The module's table comes with its migration, in the template make:model -m uses.
-			const [migration, ...others] = await Array.fromAsync(
-				new Bun.Glob('*_create_billing_widgets.ts').scan(join(workspace, 'src/db/migrations')),
-			);
-
-			expect(others).toEqual([]);
-			expect(output.logs).toContain(`Created migration: src/db/migrations/${migration}`);
-			const source = await Bun.file(join(workspace, 'src/db/migrations', migration ?? '')).text();
-
-			expect(source).toContain('export default defineMigration({');
-			expect(source).toContain(
-				'    schema.create("billing_widgets", (table) => {\n      table.id();\n      table.string("name", 255);\n    });',
-			);
-			expect(source).toContain('schema.dropIfEmpty("billing_widgets");');
-			expect(source).not.toContain('tenant_id');
-			expect(output.logs.some((line) => line.includes('&& strata migrate'))).toBe(false);
-		});
-	});
-
-	test('creates web scaffolds when --web is passed', async () => {
-		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			const output = captureConsole();
-
-			try {
-				await makeModuleCommand('--web', 'release note');
-			} finally {
-				output.restore();
-			}
-
-			const moduleDirectory = join(workspace, 'src', 'modules', 'release-note');
-
-			expect(await Bun.file(join(moduleDirectory, 'webRoutes.ts')).exists()).toBe(true);
-			expect(
-				await Bun.file(join(workspace, 'resources/js/pages/release-notes/index.tsx')).exists(),
-			).toBe(true);
-			expect(output.logs.some((line) => line.includes('Created web view scaffold'))).toBe(true);
-		});
-	});
-
-	test('writes React pages under resources/js/pages even when views/ exists', async () => {
-		await withTempWorkspace(async (workspace) => {
-			await mkdir(join(workspace, 'views'), { recursive: true });
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			const output = captureConsole();
-
-			try {
-				await makeModuleCommand('--web', 'catalog item');
-			} finally {
-				output.restore();
-			}
-
-			expect(
-				await Bun.file(join(workspace, 'resources/js/pages/catalog-items/index.tsx')).exists(),
-			).toBe(true);
-		});
-	});
-
-	test('make:module registers its model and abilities in its own manifest', async () => {
-		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			const output = captureConsole();
-
-			try {
-				await makeModuleCommand('invoice');
-			} finally {
-				output.restore();
-			}
-
-			const generatedModel = await Bun.file(
-				join(workspace, 'src/modules/invoice/models/Invoice.ts'),
-			).text();
-
-			expect(generatedModel).toContain('class Invoice extends defineModel({');
-			// The module registers its own model and grants its own abilities.
-			const index = await Bun.file(join(workspace, 'src/modules/invoice/index.ts')).text();
-
-			expect(index).toContain('import { Invoice } from "./models/Invoice.ts";');
-			expect(index).toContain('models: [Invoice],');
-			expect(index).toContain('abilities: { member: resourceAbilities("invoices") },');
-			expect(output.logs).toContain(
-				'The module registers Invoice and grants members the API token abilities invoices:list, :view, :create, :update and :delete in index.ts. InvoicePolicy allows administrators and refuses everyone else: change it to decide who else may act.',
-			);
+			expect(source).toContain('name: "billing-widget",');
+			expect(source).toContain('const routes = defineRoutes({});');
+			expect(source).toContain('"api:billing-widget": typeof routes;');
 		});
 	});
 
@@ -156,121 +84,16 @@ describe('makeModuleCommand', () => {
 		await expect(makeModuleCommand()).rejects.toThrow('make:module requires a name.');
 	});
 
-	test('rejects duplicate modules', async () => {
-		await withTempWorkspace(async () => {
+	test('keeps the module that exists', async () => {
+		await withTempWorkspace(async (workspace) => {
 			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			await makeModuleCommand('duplicate-module');
-			await expect(makeModuleCommand('duplicate-module')).rejects.toThrow('Module already exists:');
-		});
-	});
+			const path = join(workspace, 'src/modules/duplicate-module/index.ts');
 
-	test.each([false, true])(
-		'RLS app writes a tenant-owned API module and separate migration (explicit flag %s)',
-		async (explicit) => {
-			await withTempWorkspace(async (workspace) => {
-				const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-				await mkdir(join(workspace, 'src'), { recursive: true });
-				await writeFile(
-					join(workspace, 'src/app.ts'),
-					'export default { tenancy: "rls", auth: {} };',
-				);
-				await expect(makeModuleCommand('Ticket', '--rls', '--web')).rejects.toThrow(
-					'requires a configured server view renderer',
-				);
-				const output = captureConsole();
-
-				try {
-					await makeModuleCommand('Ticket', ...(explicit ? ['--rls'] : []));
-				} finally {
-					output.restore();
-				}
-
-				const module = join(workspace, 'src/modules/ticket');
-
-				const index = await Bun.file(join(module, 'index.ts')).text();
-
-				expect(index).toContain('models: [Ticket],');
-				expect(index).toContain('abilities: { member: resourceAbilities("tickets") },');
-				expect(output.logs).toContain(
-					'The module registers its model and grants members its API token abilities in index.ts.',
-				);
-
-				expect(await Bun.file(join(module, 'models/Ticket.ts')).text()).toContain('tenant_id');
-				expect(await Bun.file(join(module, 'http/controllers/TicketController.ts')).exists()).toBe(
-					true,
-				);
-				expect(await Bun.file(join(module, 'webRoutes.ts')).exists()).toBe(false);
-				const migrations = join(workspace, 'src/db/migrations');
-
-				const files = await Array.fromAsync(new Bun.Glob('*_create_ticket.ts').scan(migrations));
-
-				expect(files).toHaveLength(1);
-				const migration = await Bun.file(join(migrations, files[0] ?? '')).text();
-
-				expect(migration).toContain('schema.createTenantTable("module_ticket", (table) => {');
-			});
-		},
-	);
-
-	test('a React RLS app can scaffold the API and workspace list page together', async () => {
-		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			await mkdir(join(workspace, 'src'), { recursive: true });
-			await writeFile(
-				join(workspace, 'src/app.ts'),
-				'export default { tenancy: "rls", frontend: "react", auth: {} };',
-			);
-			await makeModuleCommand('Ticket', '--rls', '--web');
-			const directory = join(workspace, 'src/modules/ticket');
-
-			expect(await Bun.file(join(directory, 'index.ts')).text()).toContain('  webRoutes,');
-			const routes = await Bun.file(join(directory, 'webRoutes.ts')).text();
-
-			expect(routes).toContain('ability: "tickets:list"');
-			expect(routes).toContain('policy: { resource: "tickets", action: "viewAny" }');
-			expect(await Bun.file(join(workspace, 'resources/js/pages/tickets/index.tsx')).exists()).toBe(
-				true,
-			);
-		});
-	});
-
-	test('RLS mode requires an app configured for RLS before writing output', async () => {
-		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
-			await mkdir(join(workspace, 'src'), { recursive: true });
-			await writeFile(
-				join(workspace, 'src/app.ts'),
-				'export default { tenancy: "none", auth: {} };',
-			);
-			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
-			expect(await Bun.file(join(workspace, 'src/modules/ticket/index.ts')).exists()).toBe(false);
-		});
-	});
-
-	test('RLS mode leaves a retryable workspace when the migration cannot be written', async () => {
-		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			await mkdir(join(workspace, 'src'), { recursive: true });
-			await writeFile(
-				join(workspace, 'src/app.ts'),
-				'export default { tenancy: "rls", auth: {} };',
-			);
-			await mkdir(join(workspace, 'src/db'), { recursive: true });
-			const destination = join(workspace, 'src/db/migrations');
-
-			await writeFile(destination, 'existing file');
-			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('not a directory');
-			expect(await Bun.file(destination).text()).toBe('existing file');
-			expect(await Bun.file(join(workspace, 'src/modules/ticket/index.ts')).exists()).toBe(false);
-			await rm(destination);
-			await makeModuleCommand('Ticket', '--rls');
-			expect(await Bun.file(join(workspace, 'src/modules/ticket/index.ts')).exists()).toBe(true);
+			await writeFile(path, '// mine');
+			await expect(makeModuleCommand('duplicate-module')).rejects.toThrow('already exists');
+			expect(await Bun.file(path).text()).toBe('// mine');
 		});
 	});
 
@@ -333,13 +156,11 @@ describe('makeMigrationCommand', () => {
 });
 
 describe('makeFactoryCommand', () => {
-	test('creates a factory file for an existing module', async () => {
+	test('creates a factory file for an existing model', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
 			const { makeFactoryCommand } = await import('../../helpers/scaffoldCommands');
 
-			await makeModuleCommand('widget');
+			await writeModel(workspace, 'Widget', 'widgets');
 
 			const output = captureConsole();
 
@@ -604,11 +425,9 @@ test('job names with a Job suffix do not repeat it', async () => {
 	});
 });
 
-test('model listeners reference existing standalone and module model classes', async () => {
+test('model listeners reference existing model classes', async () => {
 	await withTempWorkspace(async (workspace) => {
 		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
-
-		const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 		const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
@@ -637,50 +456,10 @@ test('model listeners reference existing standalone and module model classes', a
 
 		expect(source).toContain('import { Contact } from "../models/Contact.ts"');
 		expect(source).toMatch(/defineModelListener\(\s*Contact,\s*"created"/);
-		await makeModuleCommand('invoice');
+		await writeModel(workspace, 'Invoice', 'invoices');
 		await makeListenerCommand('invoice created', '--event', 'invoices.created');
 		expect(await Bun.file(join(workspace, 'src/listeners/InvoiceCreated.ts')).text()).toContain(
-			'import { Invoice } from "../modules/invoice/models/Invoice.ts"',
+			'import { Invoice } from "../models/Invoice.ts"',
 		);
 	});
-});
-
-test('module compatibility checks selected app choices before writes or boot', async () => {
-	for (const choices of [
-		{ views: false, tenancy: 'none' },
-		{ views: true, tenancy: 'rls' },
-	]) {
-		await withTempWorkspace(async (workspace) => {
-			await mkdir(join(workspace, 'src'), { recursive: true });
-			await writeFile(
-				join(workspace, 'src/app.ts'),
-				`export default { ${choices.views ? 'frontend: "react", ' : ''}tenancy: "${choices.tenancy}", auth: {} };`,
-			);
-			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
-
-			if (choices.tenancy === 'rls') {
-				await makeModuleCommand('Product', '--web');
-				expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).text()).toContain(
-					'abilities: { member: resourceAbilities("products") },',
-				);
-				expect(
-					await Bun.file(join(workspace, 'resources/js/pages/products/index.tsx')).exists(),
-				).toBe(true);
-
-				return;
-			}
-
-			await expect(makeModuleCommand('Product', '--web')).rejects.toThrow(
-				choices.views ? 'tenancy' : 'server view renderer',
-			);
-			expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(false);
-			expect(
-				await Bun.file(join(workspace, 'resources/js/pages/products/index.tsx')).exists(),
-			).toBe(false);
-
-			if (choices.tenancy !== 'none') {
-				await expect(makeModuleCommand('Product')).rejects.toThrow('tenant scoping');
-			}
-		});
-	}
 });

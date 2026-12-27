@@ -68,7 +68,7 @@ export default defineMigration({
 		await succeed('migrate', '--test');
 		await httpTests();
 
-		// A required reference has no key to print: the lines still compile, and say so.
+		// A required reference: the lines compile.
 		const depot = join(project.app.directory, 'src/models/Depot.ts');
 
 		const synced = await readFile(depot, 'utf8');
@@ -78,7 +78,7 @@ export default defineMigration({
 
 		const printed = await succeed('model:sync', 'Depot');
 
-		expect(printed).toContain('shop_id: 1, // TODO: the key of a shops record');
+		expect(printed).toContain('shop_id: [rule.required(),');
 		const undo = await follow(printed);
 
 		await typeCheck();

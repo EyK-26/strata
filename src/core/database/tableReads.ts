@@ -2,7 +2,8 @@ import type { KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 import {
 	buildPaginationMeta,
 	type CursorPaginatedResult,
-	type PaginatedResult,
+	type Page,
+	paginated,
 } from '../pagination/index.ts';
 
 import { numericAggregateValue, safeAggregateCount } from './aggregateValues';
@@ -267,7 +268,7 @@ export async function paginateRows<
 		page: number;
 		perPage: number;
 	} & QueryOptions<TEntity>,
-): Promise<PaginatedResult<TEntity>> {
+): Promise<Page<TEntity>> {
 	const { whereNodes, where = {}, page, perPage, offset: base = 0, ...queryOptions } = options;
 
 	const pageOffset = paginationOffset(page, perPage);
@@ -299,7 +300,7 @@ export async function paginateRows<
 		// Preserve validation, including session locks, without counting or loading a page.
 		const data = await findAllRows(binding, pageOptions);
 
-		return { data, meta: buildPaginationMeta({ page, perPage, total: 0 }) };
+		return paginated(data, buildPaginationMeta({ page, perPage, total: 0 }));
 	}
 
 	const countOptions = {
@@ -319,10 +320,7 @@ export async function paginateRows<
 	// Even an exhausted window must compile and validate the requested row selection.
 	const data = await findAllRows(binding, total ? pageOptions : { ...pageOptions, limit: 0 });
 
-	return {
-		data,
-		meta,
-	};
+	return paginated(data, meta);
 }
 
 /** The first `limit` rows of the conditions, read in turn, that also pass the filters. */

@@ -105,9 +105,7 @@ describe('TestResponse', () => {
 			headers: { 'content-type': 'text/html; charset=utf-8' },
 		});
 
-		expect(() => page.assertInvalid('name')).toThrow(
-			'send a web form as FormData or URLSearchParams',
-		);
+		expect(() => page.assertInvalid('name')).toThrow('send a web form as { form: values }');
 	});
 
 	test('redirects, headers and cookies', () => {

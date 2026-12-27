@@ -4,25 +4,44 @@ import { rule } from '#core/validation/rules';
 
 import type { KeyColumn } from './tableDeclarations.ts';
 
-/** Each grammar type: the model field that declares it. The migration column bears its name. */
+/**
+ * Each grammar type: the model field that declares it, and the PostgreSQL types that are read as
+ * it. The migration column bears its name.
+ */
 const FIELD_TYPES = {
-	string: 'string',
-	text: 'string',
-	integer: 'number',
-	float: 'number',
-	decimal: 'string',
-	// A bigint arrives as a string: a number would lose digits.
-	bigint: 'string',
-	enum: 'string',
-	boolean: 'boolean',
-	uuid: 'string',
-	date: 'date',
-	timestamp: 'timestamp',
-	json: 'json',
-	binary: 'binary',
+	string: { field: 'string', columns: ['character varying', 'character'] },
+	// Also what a column is read as when the grammar has no name for it.
+	text: {
+		field: 'string',
+		columns: [
+			'text',
+			'citext',
+			'time without time zone',
+			'time with time zone',
+			'interval',
+			'inet',
+			'cidr',
+			'macaddr',
+		],
+	},
+	integer: { field: 'number', columns: ['integer', 'smallint'] },
+	float: { field: 'number', columns: ['double precision', 'real'] },
+	// Bun returns these two as strings, which keeps every digit.
+	decimal: { field: 'string', columns: ['numeric'] },
+	bigint: { field: 'string', columns: ['bigint'] },
+	enum: { field: 'string', columns: [] },
+	boolean: { field: 'boolean', columns: ['boolean'] },
+	uuid: { field: 'string', columns: ['uuid'] },
+	date: { field: 'date', columns: ['date'] },
+	timestamp: {
+		field: 'timestamp',
+		columns: ['timestamp with time zone', 'timestamp without time zone'],
+	},
+	json: { field: 'json', columns: ['json', 'jsonb'] },
+	binary: { field: 'binary', columns: ['bytea'] },
 	// Stored as ciphertext in a text column, and read as the string.
-	encrypted: 'string',
-} as const satisfies Record<string, ModelFieldType>;
+	encrypted: { field: 'string', columns: [] },
+} as const satisfies Record<string, { field: ModelFieldType; columns: readonly string[] }>;
 
 type ColumnType = keyof typeof FIELD_TYPES;
 
@@ -48,6 +67,8 @@ interface FieldSpec {
 	readonly nullable: boolean;
 	readonly unique: boolean;
 	readonly index: boolean;
+	/** An `integer` column that holds 16 bits, as only an existing table can have. */
+	readonly smallint?: boolean;
 	/** Character limit of a `string` column; 255 unless stated. */
 	readonly length?: number;
 	/** Total and fraction digits of a `decimal` column; 20 and 6 unless stated. */
@@ -57,6 +78,12 @@ interface FieldSpec {
 	readonly values?: readonly string[];
 	/** The column's default, as the value of its type; JSON as its text. */
 	readonly default?: string | number | boolean;
+	/** The database has a default for it, which only the column knows. */
+	readonly hasDefault?: boolean;
+	/** `$fillable` does not list it: it is shown, and no request sets it. */
+	readonly readOnly?: boolean;
+	/** `$hidden` keeps it out of responses, and so out of requests. */
+	readonly hidden?: boolean;
 	/** The accessor and target of a `belongsTo` column, once resolved. */
 	readonly relation?: {
 		readonly method: string;
@@ -71,7 +98,11 @@ interface FieldSpec {
 }
 
 /** Whether a request may set the column. */
-const isClientSet = ({ fromRoute, owner }: FieldSpec) => !fromRoute && !owner;
+const isClientSet = ({ fromRoute, owner, readOnly, hidden }: FieldSpec) =>
+	!fromRoute && !owner && !readOnly && !hidden;
+
+/** A create may leave it out. */
+const isOptional = (spec: FieldSpec) => spec.default !== undefined || spec.hasDefault === true;
 
 /** A parsed field; a `belongsTo` one still names its relation and target only. */
 type ParsedField = Omit<FieldSpec, 'relation'> & {
@@ -113,6 +144,15 @@ const ENUM_VALUE = /^[A-Za-z0-9_-]+$/;
 function isColumnType(value: string): value is ColumnType {
 	return Object.hasOwn(FIELD_TYPES, value);
 }
+
+/** The grammar type of a column, by its PostgreSQL type. */
+const COLUMN_TYPES: ReadonlyMap<string, ColumnType> = new Map(
+	Object.keys(FIELD_TYPES)
+		.filter(isColumnType)
+		.flatMap((type) =>
+			FIELD_TYPES[type].columns.map((column): [string, ColumnType] => [column, type]),
+		),
+);
 
 function checkName(name: string, column: string, primaryKey: string): void {
 	if (!IDENTIFIER.test(name) || ['constructor', 'prototype'].includes(name)) {
@@ -477,4 +517,14 @@ function takeOption(args: readonly string[], option: string) {
 }
 
 export type { ColumnType, FieldSpec, ParsedField, RelatedModel };
-export { DECIMAL, FIELD_TYPES, isClientSet, lookupColumn, NAME_FIELD, parseFields, takeOption };
+export {
+	COLUMN_TYPES,
+	DECIMAL,
+	FIELD_TYPES,
+	isClientSet,
+	isOptional,
+	lookupColumn,
+	NAME_FIELD,
+	parseFields,
+	takeOption,
+};

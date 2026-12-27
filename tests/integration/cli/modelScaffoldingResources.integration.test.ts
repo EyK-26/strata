@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
 import { describeScaffoldedApps } from '../../helpers/scaffoldedApp';
 
 describeScaffoldedApps('scaffolded resources and forms', (project) => {
 	const { succeed, typeCheck, httpTests } = project;
 
-	test('--allow opens a resource and a module to users or to owners, tests included', async () => {
+	test('--allow opens a resource to users or to owners, tests included', async () => {
 		const web = project.profile.frontend === 'react' ? ['--web'] : ['--crud'];
 
 		await succeed('make:resource', 'Leaflet', ...web, '--fields=title:string', '--allow=users');
@@ -54,16 +56,40 @@ describeScaffoldedApps('scaffolded resources and forms', (project) => {
 			'--fields=body:text,user:belongsTo',
 			'--allow=owner',
 		);
+		// Models named as what the generated files themselves declare or import.
+		await succeed('make:resource', 'Create', ...web, '--fields=title:string');
+		await succeed('make:resource', 'Edit', ...web, '--fields=title:string');
+
+		// And as what the pages call their form and their route, or as a word of JavaScript.
+		for (const name of ['Form', 'Route', 'Package']) {
+			await succeed('make:resource', name, ...web, '--fields=title:string');
+		}
+
+		await succeed('make:resource', 'Context', '--crud', '--parent=Create', '--fields=body:text');
 		await succeed(
-			'make:module',
-			'Locker',
-			...(project.profile.frontend === 'react' ? ['--web'] : []),
-			'--fields=label:string,user:belongsTo',
+			'make:resource',
+			'Policy',
+			'--crud',
+			'--fields=title:string,user:belongsTo',
 			'--allow=owner',
 		);
 		await typeCheck();
 		await succeed('migrate');
 		await succeed('migrate', '--test');
+
+		// Under tenancy the owner of the tables is held to their row-level security too.
+		if (project.profile.tenancy === 'rls') {
+			const sql = new SQL(project.database.url);
+
+			try {
+				expect(
+					await sql`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'diaries'`,
+				).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+			} finally {
+				await sql.close();
+			}
+		}
+
 		// The pages hydrate, and the bundler resolves the framework through the app's tsconfig alone.
 		const tsconfig = join(project.app.directory, 'tsconfig.json');
 
@@ -83,7 +109,10 @@ describeScaffoldedApps('scaffolded resources and forms', (project) => {
 			await httpTests('tests/feature/StampResource.test.ts');
 			await httpTests('tests/feature/StrokeResource.test.ts');
 			await httpTests('tests/feature/SlotResource.test.ts');
-			await httpTests('tests/feature/LockerModule.test.ts');
+
+			for (const name of ['Create', 'Edit', 'Form', 'Route', 'Package', 'Context', 'Policy']) {
+				await httpTests(`tests/feature/${name}Resource.test.ts`);
+			}
 		} finally {
 			await writeFile(tsconfig, original);
 		}

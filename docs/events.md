@@ -134,7 +134,7 @@ An observer watches the records of one model. `bun strata make:observer Product`
 // src/observers/ProductObserver.ts
 import { defineObserver } from '@getstrata/framework/listeners';
 
-import { Product } from '../modules/product/models/Product.ts';
+import { Product } from '../models/Product.ts';
 
 export default defineObserver(Product, {
 	creating(product) {

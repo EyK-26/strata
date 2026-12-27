@@ -1,17 +1,17 @@
-/** Real installed make:module, OpenAPI and HTTP admission; no scaffold/guard replacements. */
+/** Real installed make:resource, OpenAPI and HTTP admission; no scaffold/guard replacements. */
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { allowRolePolicy } from '../tests/helpers/allowRolePolicy';
 import {
 	availablePort,
 	createChildSupervisor,
 	type ObservedChild,
 	throwFailures,
 } from '../tests/helpers/childSupervisor';
-import { allowRolePolicy } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { publicAuthFlags } from '../tests/helpers/starterFixture';
@@ -234,27 +234,26 @@ try {
 			'MIGRATION_DATABASE_URL=',
 		),
 	);
-	// The module registers its own model and grants its own abilities: the auth composition stays
-	// as generated through the whole run.
+	// A resource needs no edit to the application entry or the auth composition.
 	const centralFiles = ['src/app.ts', 'src/config/auth.ts'].map((path) => join(fixture.app, path));
 
 	const centralBefore = await Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
 
-	await command(['make:module', 'target', ...(withWeb ? ['--web'] : [])]);
+	await command(['make:resource', 'Target', withWeb ? '--web' : '--crud']);
 
 	if (withWeb || crud) {
 		const directory = join(fixture.app, 'src/db/migrations');
 
 		const file = (await readdir(directory)).find((name) => name.endsWith('_create_targets.ts'));
 
-		assert.ok(file, "The installed CLI must generate the module's migration.");
+		assert.ok(file, "The installed CLI must generate the resource's migration.");
 		assert.match(await readFile(join(directory, file), 'utf8'), /schema\.create\("targets"/);
 	}
 
 	if (cachedJson) {
 		const directory = join(fixture.app, 'src/modules/qualification-cache');
 
-		await mkdir(directory);
+		await mkdir(directory, { recursive: true });
 		await writeFile(
 			join(directory, 'index.ts'),
 			await readFile(
@@ -272,7 +271,7 @@ try {
 	assert.deepEqual(
 		await Promise.all(centralFiles.map((path) => readFile(path, 'utf8'))),
 		centralBefore,
-		'A generated module needs no edit to the model registry or the auth composition.',
+		'A generated resource needs no edit to the application entry or the auth composition.',
 	);
 
 	await command(['migrate', '--seed'], true);
@@ -584,15 +583,19 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			signal: AbortSignal.timeout(5000),
 		});
 
-		assert.equal(html.status, 200, await html.clone().text());
+		// A resource's pages take a session; an API token does not open them.
+		assert.equal(html.status, issuedToken ? 403 : 200, await html.clone().text());
 		assert.match(html.headers.get('content-type') ?? '', /text\/html/);
-		const fullPage = await html.text();
 
-		assert.match(fullPage, /<h1>Targets<\/h1>/);
-		assert.match(fullPage, /<title>Targets/);
-		assert.match(fullPage, /<!doctype html>/i);
-		assert.match(fullPage, /<main>/);
-		assert.match(fullPage, /<\/html>$/);
+		if (!issuedToken) {
+			const fullPage = await html.text();
+
+			assert.match(fullPage, /<h1>Targets<\/h1>/);
+			assert.match(fullPage, /<title>Targets/);
+			assert.match(fullPage, /<!doctype html>/i);
+			assert.match(fullPage, /<main>/);
+			assert.match(fullPage, /<\/html>$/);
+		}
 	}
 
 	if (tokenCrud) {
@@ -859,5 +862,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: module-declared model and grants, CLI module discovery, API-only OpenAPI, guest 401, module grants and shutdown`,
+	`PASS installed resource ${auth}/${dev ? 'dev' : 'start'}: generated resource, API-only OpenAPI, guest 401, token abilities and shutdown`,
 );

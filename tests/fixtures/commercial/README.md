@@ -7,7 +7,7 @@ bun run build:packages
 sh scripts/with-host-env.sh bun scripts/verify-commercial-app.ts
 ```
 
-The runner packs and installs `create-strata`, generates a React storefront, and installs the candidate Core, Bootstrap and CLI archives outside the workspace. It checks the generated layer selections and the installed package versions. The starter discovers the shop module at boot. After the first migration, the runner adds a promotion module with the installed `make:module --rls` command and applies its migration. It checks that generation preserved the starter's composition files. The installed CLI generates and checks OpenAPI and the TypeScript SDK before strict compilation, including unused-symbol checks.
+The runner packs and installs `create-strata`, generates a React storefront, and installs the candidate Core, Bootstrap and CLI archives outside the workspace. It checks the generated layer selections and the installed package versions. The starter discovers the shop module at boot. After the first migration, the runner adds a promotion resource with the installed `make:resource --crud` command and applies its migration. It checks that generation preserved the application entry. The installed CLI generates and checks OpenAPI and the TypeScript SDK before strict compilation, including unused-symbol checks.
 
 The journey starts HTTP with a restricted database role and checks deployment health. Two workspaces use the same catalog IDs. A buyer views the authenticated React catalog with typed props from its controller. SDK calls browse the paginated products, check out orders, and exercise membership and promotion endpoints with workspace-scoped tokens. The promotion policy keeps active promotions from being deleted. The SDK reads a strong ETag and sends two competing edits with the same tag. One edit commits, and the other receives HTTP 412. A generated application command reports remaining stock in the selected workspace. The shop also verifies multipart image conversion and ownership, competing purchases and inventory rollback, and tenant-local Redis cache invalidation after a category change.
 
@@ -20,7 +20,7 @@ The runner removes its generated projects, database, roles, prefixed Redis keys 
 ## Companion checks
 
 - `scripts/verify-starter-outbox.ts` exercises public event publication, committed delivery, worker interruption and leased recovery against a packed RLS application.
-- `scripts/verify-model-generator.ts` exercises installed model, migration, factory, seeder and resource controller generation.
+- `scripts/verify-model-generator.ts` exercises installed model, migration, factory and seeder generation.
 - `scripts/verify-rls-resource-generator.ts` exercises generated CRUD, policy checks and workspace isolation using React sessions and API tokens against PostgreSQL.
 - `scripts/verify-starter-pairwise.ts` qualifies React and API-only shapes across tenancy, authentication and driver combinations.
 - `scripts/verify-starter-billing-rollback.ts --tenancy=rls --webhooks` exercises the installed billing and webhook schema boundaries. `tests/unit/bootstrap/outboundWebhooks.test.ts` checks workspace-scoped delivery metadata, and `tests/unit/stripeWebhook.test.ts` checks the inbound signing contract with synthetic fixtures.

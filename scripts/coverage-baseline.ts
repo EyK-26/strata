@@ -17,7 +17,6 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 		'packages/strata-framework/cli/bunChildResource.ts': { funcs: 96.97, lines: 100 },
 		// Runs only as the server process of `start` and `dev`.
 		'packages/strata-framework/cli/serveEntry.ts': null,
-		'packages/strata-framework/cli/scaffold/scaffoldFile.ts': { funcs: 100, lines: 89.7 },
 		// The entrypoint block runs only in the subprocess that guards the compiler.
 		'packages/strata-framework/cli/typecheckGuard.ts': { funcs: 83.33, lines: 94.59 },
 	},

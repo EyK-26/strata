@@ -265,6 +265,12 @@ export const FRAMEWORK_TEXTS = [
 	'Waiting for your device…',
 	'Passkey request failed. Check your credentials or use password recovery.',
 
+	// The links between the pages of a list.
+	'Previous',
+	'Next',
+	'This page does not exist.',
+	'Go to the last page',
+
 	// Forms in the browser.
 	'This page has expired, reload it.',
 	'The request failed. Try again.',

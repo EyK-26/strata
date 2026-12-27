@@ -194,7 +194,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 		for (const argv of [
 			['run', '--verbose', 'script.ts', '--help', '--verbose'],
 			['migrate:rollback', '--force'],
-			['make:model', 'Item', '-mfsc', '--table=custom_items'],
+			['make:model', 'Item', '-mfs', '--table=custom_items'],
 			['outbox:replay', '--', '--old-event', '-listener'],
 			['auth:provision-admin', '--password-stdin', '--email=a@b.test', '--name', '-h'],
 		]) {
@@ -204,7 +204,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 		expect(calls).toEqual([
 			['script.ts', '--help', '--verbose'],
 			['--force'],
-			['Item', '-mfsc', '--table=custom_items'],
+			['Item', '-mfs', '--table=custom_items'],
 			['--old-event', '-listener'],
 			['--password-stdin', '--email=a@b.test', '--name', '-h'],
 		]);

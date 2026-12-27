@@ -24,6 +24,7 @@ import { importPath as sourcePath } from './renderModel.ts';
 import { renderResourceTest, type WebPages } from './renderResourceTest';
 import {
 	formFields,
+	recordName,
 	renderCreatePage,
 	renderEditPage,
 	renderFieldsComponent,
@@ -34,7 +35,7 @@ import { addRoute } from './routeFile.ts';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
 	assertAccounts,
-	assertUnreservedTableName,
+	importedAs,
 	scaffoldChoices,
 	toCamelCase,
 	toKebabCase,
@@ -122,6 +123,25 @@ async function planNesting(model: string, given: readonly FieldSpec[] | undefine
 	};
 }
 
+/** What a model that exists says of its columns, which `--fields` would say again. */
+async function readExisting(
+	classParts: readonly string[],
+	fieldList: string | undefined,
+	rls: boolean,
+) {
+	const name = classParts.join('');
+
+	if (fieldList !== undefined) {
+		throw new Error(
+			`--fields is for a new model, and ${name} exists: change its columns with bun strata make:migration and then bun strata model:sync ${name}.`,
+		);
+	}
+
+	const { existingModel } = await import('./existingModel.ts');
+
+	return existingModel(name, modelSegments(classParts), { rls });
+}
+
 async function makeResourceCommand(...input: string[]): Promise<void> {
 	const { value: fieldList, rest: withoutFields } = takeOption(input, '--fields');
 
@@ -158,9 +178,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	assertModelName(parts, `${command} ${crud}`);
 
-	const table = defaultModelTable(parts);
-
-	assertUnreservedTableName(table, `${command} ${crud}`);
+	let table = defaultModelTable(parts);
 
 	await assertAccounts(`${command} ${crud}`);
 
@@ -194,9 +212,33 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 					tenant: rls,
 				});
 
-	const nesting = parentName === undefined ? undefined : await planNesting(parentName, given);
+	const modelFile = modelSegments(classParts);
 
-	const declared = nesting?.fields ?? given;
+	const existing = existsSync(join(process.cwd(), ...modelFile));
+
+	const written = ['src', 'http', 'controllers', ...groups, `${classParts.at(-1)}Controller.ts`];
+
+	// Refused before the database is read: the resource is there.
+	if (existing && existsSync(join(process.cwd(), ...written))) {
+		throw new Error(`Controller already exists: ${written.join('/')}; overwrite refused.`);
+	}
+
+	const current = existing ? await readExisting(classParts, fieldList, rls) : undefined;
+
+	if (current && parentName !== undefined) {
+		const column = `${toKebabCase(parentName).replaceAll('-', '_')}_id`;
+
+		if (!current.fields.some((spec) => spec.name === column)) {
+			throw new Error(
+				`--parent=${parentName}: ${classParts.join('')} has no column ${column}. Add it with make:migration, then model:sync.`,
+			);
+		}
+	}
+
+	const nesting =
+		parentName === undefined ? undefined : await planNesting(parentName, current?.fields ?? given);
+
+	const declared = nesting?.fields ?? current?.fields ?? given;
 
 	const fields = declared ?? [NAME_FIELD];
 
@@ -216,14 +258,19 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const leaf = classParts.at(-1);
 
-	const model = modelScaffold(classParts, table, 'id', 'number', {
-		migration: true,
-		resource: true,
-		rls,
-		fields: declared,
-	});
+	table = current?.table ?? table;
 
-	const migration = migrationScaffold(table, 'id', 'number', tenancy, { fields: declared });
+	const model = current
+		? { name: classParts.join(''), segments: modelFile }
+		: modelScaffold(classParts, table, 'id', 'number', {
+				migration: true,
+				rls,
+				fields: declared,
+			});
+
+	const migration = current
+		? undefined
+		: migrationScaffold(table, 'id', 'number', tenancy, { fields: declared });
 
 	const requestName = `Store${leaf}Request`;
 
@@ -282,7 +329,17 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		},
 	);
 
-	const controller = ['src', 'http', 'controllers', ...groups, `${controllerName}.ts`];
+	const controller = written;
+
+	/** The model as a controller names it, beside what else the controller imports. */
+	const inController = importedAs(model.name, ['Context', requestName, updateName]);
+
+	/** A model may belong to itself, as a reply to a comment does: one import serves both. */
+	const ownParent = nesting?.model === model.name;
+
+	const parent = nesting && !ownParent ? importedAs(nesting.model, ['Context']) : undefined;
+
+	const parentType = ownParent ? inController.local : parent?.local;
 
 	const presenter = ['src', 'http', 'resources', ...groups, `${leaf}Resource.ts`];
 
@@ -333,14 +390,35 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		};
 	}
 
-	const files = [
-		model,
-		migration,
+	const factory = modelFactory(
+		classParts,
+		'id',
+		'number',
+		current ? current.bookkeeping.includes('tenant_id') : rls,
+		true,
+		declared,
+		current,
+	);
+
+	const seeder = modelSeeder(
+		name,
+		model.name,
+		model.segments,
+		undefined,
+		declared?.filter((spec) => !current?.unwritten.includes(spec.name)),
+	);
+
+	/** A model may come with a factory and a seeder, which are its author's. */
+	const supporting = [factory, seeder].filter(
+		(file) => !current || !existsSync(join(process.cwd(), ...file.segments)),
+	);
+
+	const files: { label: string; segments: string[]; content: string }[] = [
+		...('content' in model && migration ? [model, migration] : []),
 		requestFile,
 		update,
 		policy,
-		modelFactory(classParts, 'id', 'number', rls, true, true, declared),
-		modelSeeder(name, model.name, model.segments, undefined, declared),
+		...supporting,
 		{
 			label: 'Feature test',
 			segments: test,
@@ -352,6 +430,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 				allow,
 				fields,
 				parents,
+				softDeletes: current?.softDeletes,
 				nested: nesting && { column: nesting.column, param: nesting.param },
 				web: withWeb ? webTest() : undefined,
 				specifier: (file) => sourcePath(join(process.cwd(), ...test), file),
@@ -361,9 +440,9 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 			label: 'Presenter',
 			segments: presenter,
 			content: `import { defineJsonResource${presented.dates ? ', serializeDate' : ''} } from "@getstrata/framework/http";
-import type { ${model.name} as ResourceModel } from ${importPath(presenter, model.segments)};
+import type { ${model.name} } from ${importPath(presenter, model.segments)};
 
-export const ${presenterName} = defineJsonResource<ResourceModel>()({
+export const ${presenterName} = defineJsonResource<${model.name}>()({
 ${presented.entries}
 });
 `,
@@ -372,9 +451,9 @@ ${presented.entries}
 			label: 'Controller',
 			segments: controller,
 			content: `import type { Context } from "@getstrata/framework/routes";
-import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};${
-				nesting
-					? `\nimport type { ${nesting.model} } from ${importPath(controller, nesting.segments)};`
+import { ${inController.clause} } from ${importPath(controller, model.segments)};${
+				nesting && parent
+					? `\nimport type { ${parent.clause} } from ${importPath(controller, nesting.segments)};`
 					: ''
 			}
 import type ${requestName} from ${importPath(controller, requestFile.segments)};
@@ -383,35 +462,35 @@ import type ${updateName} from ${importPath(controller, update.segments)};
 export class ${controllerName} {
 ${
 	nesting
-		? `  index({ parent, page${ownerColumn ? ', user' : ''} }: Context<{ parent: ${nesting.model} }>) {
-    return ResourceModel.query()
+		? `  index({ parent, page${ownerColumn ? ', user' : ''} }: Context<{ parent: ${parentType} }>) {
+    return ${inController.local}.query()
       .where({ ${nesting.column}: ${nesting.key} })${owned}
       .orderBy({ id: "asc" })
       .paginate(page);
   }
 
   // The parent is the one in the URL, which the visitor may view: never one the body names.
-  store({ parent, input${user} }: Context<{ parent: ${nesting.model}; input: typeof ${requestName} }>) {
-    return ResourceModel.create(${storeArguments});
+  store({ parent, input${user} }: Context<{ parent: ${parentType}; input: typeof ${requestName} }>) {
+    return ${inController.local}.create(${storeArguments});
   }`
 		: `  index({ page${ownerColumn ? ', user' : ''} }: Context) {
-    return ResourceModel.query()${owned}.orderBy({ id: "asc" }).paginate(page);
+    return ${inController.local}.query()${owned}.orderBy({ id: "asc" }).paginate(page);
   }
 
   store({ input${user} }: Context<{ input: typeof ${requestName} }>) {
-    return ResourceModel.create(${storeArguments});
+    return ${inController.local}.create(${storeArguments});
   }`
 }
 
-  show({ record }: Context<{ record: ResourceModel }>) {
+  show({ record }: Context<{ record: ${inController.local} }>) {
     return record;
   }
 
-  update({ record, input }: Context<{ record: ResourceModel; input: typeof ${updateName} }>) {
+  update({ record, input }: Context<{ record: ${inController.local}; input: typeof ${updateName} }>) {
     return record.update(input);
   }
 
-  async destroy({ record }: Context<{ record: ResourceModel }>) {
+  async destroy({ record }: Context<{ record: ${inController.local} }>) {
     await record.delete();
   }
 }
@@ -448,7 +527,7 @@ ${
 			leaf: leaf ?? '',
 			path: route,
 			route: routeName,
-			record: toCamelCase(leaf ?? ''),
+			record: recordName(leaf ?? ''),
 			presenter: presenterName,
 			presenterFrom: {
 				page: unquoted(page('index'), presenter),
@@ -456,6 +535,15 @@ ${
 			},
 			componentFrom: unquoted(page('create'), component),
 		};
+
+		const onPages = importedAs(model.name, [
+			't',
+			'Context',
+			'Create',
+			'Edit',
+			'Index',
+			requestName,
+		]);
 
 		const view = (label: string, segments: string[], content: string) => ({
 			label,
@@ -481,8 +569,9 @@ ${
 						store: requestName,
 						owner,
 						ownerColumn,
+						model: onPages.local,
 						lines: [
-							`import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};`,
+							`import { ${onPages.clause} } from ${importPath(controller, model.segments)};`,
 							`import type ${requestName} from ${importPath(controller, requestFile.segments)};`,
 							`import { ${presenterName} } from ${importPath(controller, presenter)};`,
 							`import Create from ${importPath(controller, page('create'))};`,
@@ -495,7 +584,7 @@ ${
 		};
 	}
 
-	await writeScaffoldFiles([...files, ...(pages?.files ?? [])], migration.validate);
+	await writeScaffoldFiles([...files, ...(pages?.files ?? [])], migration?.validate);
 
 	for (const file of [...files, ...(pages?.files ?? [])]) {
 		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
@@ -504,7 +593,11 @@ ${
 	console.log(
 		`${policySummary(policyName, allow, rls)} Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
 	);
-	printInverseRelations(model.name, model.segments, declared);
+
+	// A model that exists declares its relations itself.
+	if (!current) {
+		printInverseRelations(model.name, model.segments, declared);
+	}
 
 	const from = (segments: string[]) => sourcePath(join(...routes), join(...segments)).slice(1, -1);
 
@@ -557,7 +650,9 @@ ${
 		console.log(`Added /${route} to ${webRoutes.join('/')}`);
 	}
 
-	console.log('Review the generated schema before bun strata migrate.');
+	if (!current) {
+		console.log('Review the generated schema before bun strata migrate.');
+	}
 }
 
 export { makeResourceCommand };

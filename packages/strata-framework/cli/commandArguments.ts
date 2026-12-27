@@ -57,7 +57,7 @@ function findOption(contract: CommandContract, token: string) {
 	return option && name !== undefined ? { name, option } : undefined;
 }
 
-/** Whether `token` is one dash followed only by short flags, as in -mfsc. */
+/** Whether `token` is one dash followed only by short flags, as in -mfs. */
 function isShortFlagGroup(contract: CommandContract, token: string): boolean {
 	const letters = token.slice(1);
 

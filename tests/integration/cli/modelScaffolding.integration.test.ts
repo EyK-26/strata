@@ -24,9 +24,9 @@ describeScaffoldedApps('model scaffolding', (project) => {
 		await succeed('make:model', 'Shop', '-a', '--fields=name:string:unique,notes:text?');
 		await succeed('make:model', 'Product', '-a', `--fields=${FIELDS}`);
 		await succeed(
-			'make:module',
+			'make:resource',
 			'Gadget',
-			...(project.profile.frontend === 'react' ? ['--web'] : []),
+			'--crud',
 			'--fields=label:string,launched:date:unique,shop:belongsTo',
 		);
 		await typeCheck();

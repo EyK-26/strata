@@ -1,7 +1,7 @@
-import { dirname, join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
+import { toPascalCase } from './utils';
 
 async function makeFactoryCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:factory', args);
@@ -22,21 +22,13 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 		throw new Error(`Factory already exists: ${filePath}`);
 	}
 
-	const standalone = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`;
-
-	const module = moduleDirectory(toKebabCase(modelName));
-
-	const moduleModel = join(module, 'models', `${modelName}.ts`);
-
-	const recordPath = (await Bun.file(standalone).exists()) ? standalone : moduleModel;
-
-	if (!(await Bun.file(recordPath).exists())) {
+	if (!(await Bun.file(`${join(process.cwd(), 'src', 'models', ...classParts)}.ts`).exists())) {
 		throw new Error(
-			`Model ${modelName} was not found. Create it with make:model or make:module before make:factory.`,
+			`Model ${modelName} was not found. Create it with make:model before make:factory.`,
 		);
 	}
 
-	const { segments, content, label } = factoryScaffold(classParts, recordPath);
+	const { segments, content, label } = factoryScaffold(classParts);
 
 	const path = await writeScaffoldFile(segments, content, label);
 
@@ -138,27 +130,23 @@ function factorySegments(classParts: string[]) {
 
 function factoryScaffold(
 	classParts: string[],
-	recordPath = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`,
 	defaults?: {
 		readonly values: string[];
 		readonly rls: boolean;
 		/** The database assigns this key, so a definition leaves it out. */
 		readonly generatedKey?: string;
+		/** Columns no write of the factory names: PostgreSQL fills them. */
+		readonly unwritten?: readonly string[] | undefined;
 		/** Further factory parameters, after the tenant: the parents a record must reference. */
 		readonly parameters?: readonly FactoryParent[];
 	},
 ) {
 	const segments = factorySegments(classParts);
 
-	const filePath = join(process.cwd(), ...segments);
-
 	const modelName = classParts.join('');
 
-	let recordImport = relative(dirname(filePath), recordPath).split(sep).join('/');
-
-	if (!recordImport.startsWith('.')) {
-		recordImport = `./${recordImport}`;
-	}
+	// From src/db/factories/<groups> to src/models/<groups>.
+	const recordImport = `${'../'.repeat(classParts.length + 1)}models/${classParts.join('/')}.ts`;
 
 	const model = ['ClassModelKey', 'Key', 'ModelAttributes'].includes(modelName)
 		? 'FactoryModel'
@@ -176,8 +164,12 @@ function factoryScaffold(
 		: `definition: () => ${modelName}Record`;
 
 	// Every other column is required: one the definition misses is a type error.
+	const omitted = [defaults?.generatedKey, ...(defaults?.unwritten ?? [])]
+		.flatMap((column) => (column ? [JSON.stringify(column)] : []))
+		.join(' | ');
+
 	const record = defaults?.generatedKey
-		? `Omit<${attributes}, "${defaults.generatedKey}"> & { ${defaults.generatedKey}?: number }`
+		? `Omit<${attributes}, ${omitted}> & { ${defaults.generatedKey}?: number }`
 		: attributes;
 
 	const declaration = defaults

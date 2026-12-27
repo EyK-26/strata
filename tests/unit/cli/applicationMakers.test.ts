@@ -146,7 +146,7 @@ test('generated HTTP components preserve the response and expose only selected f
 test('generated observer, provider and command exports are usable', async () => {
 	await inApp(async (root) => {
 		await expect(make('observer', 'Stock')).rejects.toThrow(
-			'Model Stock was not found. Create it with make:model or make:module before make:observer.',
+			'Model Stock was not found. Create it with make:model before make:observer.',
 		);
 		await make('model', 'Stock');
 		await make('observer', 'StockObserver');
@@ -370,7 +370,7 @@ test('listener discovery reports ambiguous events and missing lifecycle models b
 			'The event "shop.order.placed" matches multiple source files: Shop/OrderPlaced.ts, ShopOrderPlaced.ts.',
 		);
 		await expect(make('listener', 'Receipt', '--event', 'orders.created')).rejects.toThrow(
-			'Model Order was not found. Create it with make:model or make:module before make:listener.',
+			'Model Order was not found. Create it with make:model before make:listener.',
 		);
 		expect(await Bun.file(join(root, 'src/listeners/Receipt.ts')).exists()).toBe(false);
 	}));
@@ -398,10 +398,7 @@ test('the CRUD generators refuse an application without accounts, naming defineA
 		await writeFile(join(root, 'app.ts'), 'export {};');
 		await writeFakeApplication(root, 'app.ts');
 
-		for (const [kind, ...args] of [
-			['module', 'Orders'],
-			['resource', 'Order', '--crud'],
-		] as const) {
+		for (const [kind, ...args] of [['resource', 'Order', '--crud']] as const) {
 			await expect(make(kind, ...args)).rejects.toThrow(
 				'give defineApplication an "auth" made by defineAuth first.',
 			);

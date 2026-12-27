@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { columnSamples } from '#cli/columnSamples';
 import type { ColumnDescription } from '#cli/databaseInspection';
 import type { ModelSource } from '#cli/modelFiles';
-import { requestRules, testValue } from '#cli/scaffold/renderFields';
-import { addedChecklist, columnSpec } from '#cli/syncChecklist';
+import { columnSpec } from '#cli/modelSchema';
+import { factoryValue, requestRules, testValue } from '#cli/scaffold/renderFields';
+import { addedChecklist } from '#cli/syncChecklist';
 
 const column = (
 	name: string,
@@ -15,25 +15,23 @@ const column = (
 	more: Partial<ColumnDescription> = {},
 ): ColumnDescription => ({ name, base, type: base, nullable: false, enumerated: false, ...more });
 
-test('the checklist renders each kind of column into a module', async () => {
+test('the checklist renders each kind of column', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-checklist-'));
 
 	try {
-		const module = join(root, 'src/modules/gadget');
-
-		for (const file of ['http/requests/StoreGadgetRequest.ts', 'resources.ts']) {
-			await mkdir(dirname(join(module, file)), { recursive: true });
-			await writeFile(join(module, file), '');
+		for (const file of ['requests/StoreGadgetRequest.ts', 'resources/GadgetResource.ts']) {
+			await mkdir(dirname(join(root, 'src/http', file)), { recursive: true });
+			await writeFile(join(root, 'src/http', file), '');
 		}
 
 		await mkdir(join(root, 'src/db/factories'), { recursive: true });
 		const factory = join(root, 'src/db/factories/GadgetFactory.ts');
 
-		await writeFile(factory, 'type GadgetRecord = Omit<A, "id"> & {\n  id?: number;\n};\n\n');
+		await writeFile(factory, '');
 		const source = {
 			className: 'Gadget',
 			exportName: 'Gadget',
-			file: join(module, 'models/Gadget.ts'),
+			file: join(root, 'src/models/Gadget.ts'),
 		} as Omit<ModelSource, 'model'> as ModelSource;
 
 		const text = addedChecklist(
@@ -47,6 +45,7 @@ test('the checklist renders each kind of column into a module', async () => {
 				column('total', 'integer', { generated: true }),
 				column('raw', 'bytea', { nullable: true }),
 				column('updated_at', 'timestamp with time zone'),
+				column('bays', 'smallint'),
 			],
 			root,
 		).join('\n');
@@ -54,52 +53,26 @@ test('the checklist renders each kind of column into a module', async () => {
 		for (const line of [
 			'code: [rule.required(), rule.string(), rule.maxLength(4)],',
 			'price: [rule.required(), rule.decimal(0, 2), rule.pattern(/^[+-]?[0-9]{1,6}(?:[.]|$)/)],',
-			'src/db/factories/GadgetFactory.ts, in the definition:',
-			'shop_id: 1, // TODO: the key of a shops record',
-			'owner_id: null,',
-			'size: "1",',
-			'raw: null,',
-			'src/modules/gadget/resources.ts, in the resource:',
+			'bays: [rule.required(), rule.integer({ minimum: -32_768, maximum: 32_767 })],',
+			'src/http/resources/GadgetResource.ts, in the resource:',
 			'total: { schema: { type: "integer" }',
-			'src/db/factories/GadgetFactory.ts, in place of type GadgetRecord:\n    type GadgetRecord = Omit<Omit<A, "id"> & { id?: number; }, "total">;',
+			'These write rows and may need the new columns too: src/db/factories/GadgetFactory.ts',
 		]) {
 			expect(text).toContain(line);
 		}
 
 		// Computed by the database, so no write sets it; maintained columns are not listed.
-		expect(text).not.toContain('total: 1,');
+		expect(text).not.toContain('"total",');
+		expect(text).not.toContain('total: [');
 		expect(text).not.toContain('updated_at');
-		expect(text).toContain('Then run: bun fmt src/modules/gadget/models/Gadget.ts ');
+		expect(text).toContain('Then run: bun fmt src/models/Gadget.ts ');
 		expect(addedChecklist(source, [column('tenant_id', 'integer')], root)).toEqual([]);
-		// Reshaped by hand: say what to do without guessing the line.
-		await writeFile(factory, '');
-		expect(
-			addedChecklist(source, [column('total', 'integer', { generated: true })], root).join('\n'),
-		).toContain('leave the computed column(s) "total" out of the record type.');
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
 });
 
-test('sample values and rules suit the column they are for', () => {
-	const at = (type: string, base: string, extra = {}) => {
-		const described = column('c', type, { base, ...extra });
-
-		return columnSamples(described, columnSpec(described));
-	};
-
-	expect(at('character(3)', 'character')).toEqual({
-		factory: '"AAA"',
-		create: '"AAA"',
-		update: '"BBB"',
-	});
-	expect(at('character varying(2)', 'character varying').create).toBe('"Ex"');
-	expect(at('character varying(8)', 'character varying', { unique: true }).create).toBe(
-		'crypto.randomUUID().replaceAll("-", "").slice(0, 8)',
-	);
-	expect(
-		at('character varying(5)', 'character varying', { unique: true, labels: ['web'] }),
-	).toEqual({});
+test('the values and rules of a column the generators did not create', () => {
 	// An enumerated type is the generators' own enum, down to a single label.
 	const mood = columnSpec(column('c', 'mood', { base: 'mood', labels: ['sad', 'happy'] }));
 
@@ -108,27 +81,25 @@ test('sample values and rules suit the column they are for', () => {
 	expect(testValue(columnSpec(column('c', 'one', { base: 'one', labels: ['x'] }))).update).toBe(
 		'"x"',
 	);
-	expect(at('smallint', 'smallint', { unique: true })).toMatchObject({
-		factory: 'Math.floor(Math.random() * 30_000)',
-		rules: ['rule.integer({ minimum: -32_768, maximum: 32_767 })'],
-	});
+	// A smallint column takes only what its 16 bits hold.
+	const rank = columnSpec(column('c', 'smallint', { unique: true }));
+
+	const sample = 'Math.floor(Math.random() * 32_000)';
+
+	expect(factoryValue(rank, 'Gadget')).toBe(sample);
+	expect(testValue(rank)).toEqual({ create: sample, update: sample });
+	// A unique column shorter than a UUID takes the start of one.
+	const code = column('c', 'character varying(8)', { base: 'character varying', unique: true });
+
+	expect(factoryValue(columnSpec(code), 'Gadget')).toBe(
+		'crypto.randomUUID().replaceAll("-", "").slice(0, 8)',
+	);
 	const numeric = (type: string, extra = {}) =>
 		columnSpec(column('c', type, { base: 'numeric', ...extra }));
 
 	expect(testValue(numeric('numeric(3,2)'))).toEqual({ create: '"9.99"', update: '"4.50"' });
 	expect(testValue(numeric('numeric(2,2)')).create).toBe('"0.99"');
 	expect(testValue(numeric('numeric(4,0)')).update).toBe('"24"');
-	expect(at('time without time zone', 'time without time zone').create).toBe('"03:04:05"');
-	expect(at('point', 'point').create).toBe('"TODO: a valid point value"');
-	expect(at('text', 'text')).toEqual({});
-	// The generators' own values already fit these.
-	for (const unconstrained of [
-		at('character varying(255)', 'character varying'),
-		at('character varying(255)', 'character varying', { unique: true }),
-	]) {
-		expect(unconstrained).toEqual({});
-	}
-
 	expect(testValue(numeric('numeric(4,1)', { unique: true })).create).toBe(
 		'String(Math.floor(Math.random() * 1000)) + ".0"',
 	);
@@ -248,28 +219,16 @@ test('the account a row belongs to is exposed as output alone', async () => {
 		expect(lines).not.toContain('activeWorkspaceMember');
 		expect(lines).not.toContain('in the rules');
 
-		for (const file of ['GadgetController', 'GadgetWebController']) {
-			expect(lines).toContain(
-				`src/http/controllers/${file}.ts, in store, which takes user beside input, in the second argument of create():\n    user_id: user.id,`,
-			);
-		}
-
-		// An index alone has nothing to set.
-		await writeFile(join(root, 'src/http/controllers/GadgetWebController.ts'), 'index() {}');
-		const nullable = addedChecklist(
-			source,
-			[column('user_id', 'integer', { references: 'users', nullable: true })],
-			root,
-		).join('\n');
-
-		expect(nullable).toContain('user_id: user.id,');
-		expect(nullable).not.toContain('GadgetWebController');
+		expect(lines).toContain(
+			'may need the new columns too: src/http/controllers/GadgetController.ts, src/http/controllers/GadgetWebController.ts',
+		);
 
 		// Without its foreign key the column names no account.
 		const plain = addedChecklist(source, [column('user_id', 'integer')], root).join('\n');
 
 		expect(plain).toContain('in static $fillable');
-		expect(plain).not.toContain('user.id');
+		// An ordinary column: the request sets it, so no controller is named.
+		expect(plain).not.toContain('Controller');
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

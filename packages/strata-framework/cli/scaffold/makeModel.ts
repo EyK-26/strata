@@ -4,7 +4,6 @@ import { declaredFields } from './declaredFields.ts';
 import { type FieldSpec, NAME_FIELD, takeOption } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { seederScaffold } from './makeApplication';
-import { controllerScaffold } from './makeController';
 import { factoryScaffold } from './makeFactory';
 import { factoryValue, isRequestField, type ModelEntry, modelEntry } from './renderFields.ts';
 import { renderModel } from './renderModel.ts';
@@ -12,7 +11,6 @@ import { readKey } from './renderResourceTest.ts';
 import { renderTableMigration } from './renderTableMigration';
 import { scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile';
 import {
-	assertUnreservedTableName,
 	migrationDirectory,
 	nextMigrationTimestamp,
 	scaffoldChoices,
@@ -37,7 +35,6 @@ const shortFlags = new Map([
 	['m', 'migration'],
 	['f', 'factory'],
 	['s', 'seeder'],
-	['c', 'controller'],
 ]);
 
 /** The boolean options of `flags`, with combined short flags spelled out. */
@@ -45,12 +42,12 @@ function modelOptions(flags: string[]) {
 	const options = new Map<string, string>();
 
 	for (const arg of flags) {
-		const names = /^-[mfsc]+$/.test(arg)
+		const names = /^-[mfs]+$/.test(arg)
 			? [...arg.slice(1)].map((flag) => `--${shortFlags.get(flag)}`)
 			: [arg];
 
 		for (const flag of names) {
-			const name = /^--(migration|factory|seeder|controller|resource)$/.exec(flag)?.[1];
+			const name = /^--(migration|factory|seeder)$/.exec(flag)?.[1];
 
 			if (!name || options.has(name)) {
 				throw new Error(`Unsupported or duplicate make:model option: ${arg}. Use --help.`);
@@ -227,12 +224,7 @@ function modelScaffold(
 	table: string,
 	key: string,
 	keyType: 'number' | 'string',
-	{
-		migration,
-		resource,
-		rls,
-		fields,
-	}: { migration: boolean; resource: boolean; rls: boolean; fields?: readonly FieldSpec[] },
+	{ migration, rls, fields }: { migration: boolean; rls: boolean; fields?: readonly FieldSpec[] },
 ) {
 	const name = classParts.join('');
 
@@ -241,7 +233,7 @@ function modelScaffold(
 	// Declared fields describe the whole table, so its timestamps come with them.
 	const timestamps = migration || fields !== undefined;
 
-	const declared = fields ?? ((migration || resource) && key !== 'name' ? [NAME_FIELD] : []);
+	const declared = fields ?? (migration && key !== 'name' ? [NAME_FIELD] : []);
 
 	const entries: ModelEntry[] = [
 		{ name: key, type: keyType, nullable: false },
@@ -279,12 +271,13 @@ function modelFactory(
 	keyType: 'string' | 'number',
 	rls: boolean,
 	migration: boolean,
-	resource: boolean,
 	fields?: readonly FieldSpec[],
+	/** For a model that exists: the bookkeeping columns it declares and those no write names. */
+	existing?: { readonly bookkeeping: readonly string[]; readonly unwritten: readonly string[] },
 ) {
 	const className = classParts.join('');
 
-	const declared = fields ?? ((migration || resource) && key !== 'name' ? [NAME_FIELD] : []);
+	const declared = fields ?? (migration && key !== 'name' ? [NAME_FIELD] : []);
 
 	const parameters: {
 		name: string;
@@ -296,32 +289,41 @@ function modelFactory(
 	const values = [
 		...(keyType === 'string' ? [`${key}: crypto.randomUUID()`] : []),
 		...(rls ? ['tenant_id: tenantId'] : []),
-		...declared.map((spec) => {
-			const { relation } = spec;
+		...declared
+			.filter((spec) => !existing?.unwritten.includes(spec.name))
+			.map((spec) => {
+				const { relation } = spec;
 
-			if (!relation || spec.nullable) {
-				return `${spec.name}: ${factoryValue(spec, className)}`;
-			}
+				if (!relation || spec.nullable) {
+					return `${spec.name}: ${factoryValue(spec, className)}`;
+				}
 
-			const parameter = `${relation.method}Id`;
+				const parameter = `${relation.method}Id`;
 
-			parameters.push({
-				name: parameter,
-				type: relation.related.keyType,
-				column: spec.name,
-				model: relation.related.className,
-			});
+				parameters.push({
+					name: parameter,
+					type: relation.related.keyType,
+					column: spec.name,
+					model: relation.related.className,
+				});
 
-			return `${spec.name}: ${parameter}`;
-		}),
-		...(migration || fields ? ['created_at: new Date()', 'updated_at: new Date()'] : []),
+				return `${spec.name}: ${parameter}`;
+			}),
+		...(existing
+			? existing.bookkeeping
+					.filter((column) => column !== 'tenant_id')
+					.map((column) => `${column}: ${column === 'deleted_at' ? 'null' : 'new Date()'}`)
+			: migration || fields
+				? ['created_at: new Date()', 'updated_at: new Date()']
+				: []),
 	];
 
-	return factoryScaffold(classParts, undefined, {
+	return factoryScaffold(classParts, {
 		values,
 		rls,
 		parameters,
 		generatedKey: keyType === 'number' ? key : undefined,
+		unwritten: existing?.unwritten,
 	});
 }
 
@@ -383,24 +385,10 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 
 	const table = modelIdentifier(options.get('table') ?? defaultModelTable(parts), '--table');
 
-	assertUnreservedTableName(table, 'make:model');
-
 	const keyType = options.get('key-type') ?? 'number';
 
 	if (keyType !== 'number' && keyType !== 'string') {
 		throw new Error('--key-type must be number or string; UUID model keys use string.');
-	}
-
-	const resource = options.has('resource');
-
-	if (resource && key === 'name') {
-		throw new Error('Resource controllers require a primary key distinct from name.');
-	}
-
-	if (resource && fieldList !== undefined) {
-		throw new Error(
-			'--resource writes a controller for one name field. Use make:model -a with --fields for a controller over every field.',
-		);
 	}
 
 	const migration = options.has('migration');
@@ -427,12 +415,7 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 		);
 	}
 
-	const model = modelScaffold(classParts, table, key, keyType, {
-		migration,
-		resource,
-		rls,
-		fields,
-	});
+	const model = modelScaffold(classParts, table, key, keyType, { migration, rls, fields });
 
 	const { segments } = model;
 
@@ -447,7 +430,7 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 	}
 
 	if (options.has('factory')) {
-		files.push(modelFactory(classParts, key, keyType, rls, migration, resource, fields));
+		files.push(modelFactory(classParts, key, keyType, rls, migration, fields));
 	}
 
 	const name = parts.join('/');
@@ -459,19 +442,6 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 				: seederScaffold(name);
 
 		files.push(seeder);
-	}
-
-	if (options.has('controller') || resource) {
-		files.push(
-			controllerScaffold(name, resource, {
-				segments,
-				name: className,
-				key,
-				stringKey: keyType === 'string',
-				field: 'name',
-				rls,
-			}),
-		);
 	}
 
 	await writeScaffoldFiles(files, pairedMigration?.validate);

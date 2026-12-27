@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { parseFields, takeOption } from '#cli/scaffold/fields';
 import { makeMigrationCommand } from '#cli/scaffold/makeMigration';
 import { makeModelCommand } from '#cli/scaffold/makeModel';
-import { makeModuleCommand } from '#cli/scaffold/makeModule';
 import { makeResourceCommand } from '#cli/scaffold/makeResource';
 import { migrationColumns, requestRules } from '#cli/scaffold/renderFields';
 
@@ -208,7 +207,7 @@ test('one --fields list drives the model, migration, requests, presenter, factor
 
 test('a parent without a factory is created from its required columns', () =>
 	workspace(async (read) => {
-		await makeModuleCommand('Region', '--fields=code:string');
+		await makeModelCommand('Region', '-m', '--fields=code:string');
 		await makeModelCommand('Depot', '--fields=region:belongsTo,opened:date');
 		await makeResourceCommand('Crate', '--crud', '--fields=depot:belongsTo');
 		const feature = await read('tests/feature/CrateResource.test.ts');
@@ -266,11 +265,7 @@ test('make:migration refuses a table name PostgreSQL would truncate', () =>
 test('without --fields an update is partial too, and a string is as long', () =>
 	workspace(async (read) => {
 		await makeResourceCommand('Widget', '--crud');
-		await makeModuleCommand('Gadget');
 		expect(await read('src/http/requests/UpdateWidgetRequest.ts')).toContain(
-			'name: [rule.sometimes(), rule.required(), rule.string(), rule.maxLength(255)],',
-		);
-		expect(await read('src/modules/gadget/http/requests/UpdateGadgetRequest.ts')).toContain(
 			'name: [rule.sometimes(), rule.required(), rule.string(), rule.maxLength(255)],',
 		);
 		expect(await read('src/http/requests/StoreWidgetRequest.ts')).toContain(
@@ -1025,12 +1020,9 @@ test('--fields is refused where a generator could not honour it', () =>
 		await expect(makeResourceCommand('Product', '--fields=a:text')).rejects.toThrow(
 			'requires --crud',
 		);
-		await expect(makeModelCommand('Product', '--resource', '--fields=a:text')).rejects.toThrow(
-			'make:model -a',
-		);
 		for (const run of [
 			() => makeModelCommand('Product', '-a', '--fields=photo:binary'),
-			() => makeModuleCommand('Product', '--fields=photo:binary'),
+			() => makeResourceCommand('Product', '--crud', '--fields=photo:binary'),
 		]) {
 			await expect(run()).rejects.toThrow('required binary field photo');
 		}
@@ -1097,28 +1089,6 @@ test('an added column of a shared table is not tenant scoped', () =>
 		expect(await migration('_add_code_to_plans.ts')).toContain('table.unique("code");');
 	}));
 
-test('a module shows another column when it has no name', () =>
-	workspace(async (read) => {
-		await mkdir('views', { recursive: true });
-		await makeModuleCommand('Ticket', '--web', '--fields=title:string,due:date?');
-		const directory = 'src/modules/ticket';
-
-		expect(await read(`${directory}/models/Ticket.ts`)).toContain(
-			'due: field.nullable(field.date()),',
-		);
-		expect(await read(`${directory}/resources.ts`)).toContain('serializeDate');
-		const [view] = (await readdir('.', { recursive: true })).filter((path) =>
-			path.endsWith('index.tsx'),
-		);
-
-		expect(await read(view ?? '')).toContain('String(record.title)');
-		// The page is compared with a stored record, so a list that drops one fails.
-		const feature = await read('tests/feature/TicketModule.test.ts');
-
-		expect(feature).toContain('test("the page lists the records"');
-		expect(feature).toMatch(/records: \[created\.json\]/);
-	}));
-
 const USER_MODEL = `import { defineModel, field } from "#core/database/model";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
@@ -1126,13 +1096,13 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 
 describe('the owner of a record, the user relation to User', () => {
 	for (const rls of [false, true]) {
-		test(`is the signed-in user in a resource and a module${rls ? ' under RLS' : ''}`, () =>
+		test(`is the signed-in user, also where the column may be empty${rls ? ' under RLS' : ''}`, () =>
 			workspace(async (read) => {
 				await mkdir('src/models', { recursive: true });
 				await writeFile('src/models/User.ts', USER_MODEL);
 				await writeFile('src/routes/web.ts', 'export default defineRoutes({});\n');
 				await makeResourceCommand('Note', '--web', '--fields=title:string,user:belongsTo');
-				await makeModuleCommand('memo', '--fields=title:string,user:belongsTo?');
+				await makeResourceCommand('Memo', '--crud', '--fields=title:string,user:belongsTo:User?');
 
 				for (const [model, request, controller] of [
 					[
@@ -1141,9 +1111,9 @@ describe('the owner of a record, the user relation to User', () => {
 						'src/http/controllers/NoteController.ts',
 					],
 					[
-						'src/modules/memo/models/Memo.ts',
-						'src/modules/memo/http/requests/StoreMemoRequest.ts',
-						'src/modules/memo/http/controllers/MemoController.ts',
+						'src/models/Memo.ts',
+						'src/http/requests/StoreMemoRequest.ts',
+						'src/http/controllers/MemoController.ts',
 					],
 				] as const) {
 					expect(await read(model)).toContain('static $fillable = ["title"] as const;');
@@ -1154,7 +1124,7 @@ describe('the owner of a record, the user relation to User', () => {
 				}
 
 				expect(await read('src/http/controllers/NoteWebController.ts')).toContain(
-					'await ResourceModel.create(input, { user_id: user.id });',
+					'await Note.create(input, { user_id: user.id });',
 				);
 				expect(await read('resources/js/components/note-fields.tsx')).not.toContain('user_id');
 				// The factory, which seeds and tests may call, still says whose the record is.
@@ -1165,13 +1135,13 @@ describe('the owner of a record, the user relation to User', () => {
 				expect(feature).toContain('const stranger = (await app.user()).id;');
 				expect(feature).toContain('.assertJson({ ...values, user_id: signedIn.id });');
 				expect(feature).toContain('{ ...changes, user_id: stranger }');
-				expect(feature).toContain('formData({ ...values, user_id: stranger })');
+				expect(feature).toContain('form: { ...values, user_id: stranger }');
 				// An edit that names another account leaves the owner as it was.
-				expect(feature).toContain('formData({ ...changes, user_id: stranger })');
+				expect(feature).toContain('form: { ...changes, user_id: stranger }');
 
 				if (!rls) {
 					expect(feature).toMatch(
-						/formData\(\{ \.\.\.changes, user_id: stranger \}\),\s+\)\s+\)\.assertRedirect\("\/notes"\);\s+\(await client\.get\(\["api\.notes\.show", \{ id \}\]\)\)\s+\.assertOk\(\)\s+\.assertJson\(\{ \.\.\.changes, user_id: signedIn\.id \}\);/,
+						/form: \{ \.\.\.changes, user_id: stranger \},\s+\}\)\s+\)\.assertRedirect\("\/notes"\);\s+\(await client\.get\(\["api\.notes\.show", \{ id \}\]\)\)\s+\.assertOk\(\)\s+\.assertJson\(\{ \.\.\.changes, user_id: signedIn\.id \}\);/,
 					);
 				}
 
@@ -1180,7 +1150,7 @@ describe('the owner of a record, the user relation to User', () => {
 					/client\.patch\([^;]+\{ \.\.\.changes, user_id: stranger \}[^;]+\.assertJson\(\{ \.\.\.changes, user_id: signedIn\.id \}\);/,
 				);
 				expect(feature).not.toContain('["user_id",');
-				expect(await read('tests/feature/MemoModule.test.ts')).toContain(
+				expect(await read('tests/feature/MemoResource.test.ts')).toContain(
 					'{ ...values, user_id: stranger }',
 				);
 			}, rls));
@@ -1308,7 +1278,7 @@ describe('the owner of a record, at the edges', () => {
 				'--fields=body:string,user:belongsTo',
 			);
 			expect(await read('src/http/controllers/CommentController.ts')).toMatch(
-				/\.create\(input, \{\s+offer_id: parent\.id,\s+user_id: user\.id,\s+\}\);/,
+				/\.create\(input, \{\s+offer_id: parent\.id,\s+user_id: user\.id,?\s+\}\);/,
 			);
 		}));
 
@@ -1367,8 +1337,9 @@ test('the hint for a required column names the type as typed, and what a nullabl
 
 test('a parent without a factory gets a value its column accepts', () =>
 	workspace(async (read) => {
-		await makeModuleCommand(
+		await makeModelCommand(
 			'Region',
+			'-m',
 			'--fields=state:enum(draft,live),area:decimal(5,2),people:bigint',
 		);
 		await makeResourceCommand('Crate', '--crud', '--fields=region:belongsTo');
@@ -1430,12 +1401,5 @@ test('an encrypted field is a text column, with its keyed hash for unique and in
 		expect(model).toContain('import { defineModel, encrypted, field }');
 		expect(model).toContain('passport: encrypted({ lookup: "passport_lookup" }),');
 		expect(model).toContain('note: encrypted().nullable(),');
-	}, false);
-});
-
-test('a module with an encrypted field caches no response', async () => {
-	await workspace(async (read) => {
-		await makeModuleCommand('Guest', '--fields=passport:encrypted');
-		expect(await read('src/modules/guest/routes.ts')).not.toContain('cache:');
 	}, false);
 });

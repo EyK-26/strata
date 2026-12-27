@@ -1,5 +1,4 @@
-import { constants, lstatSync, readSync, rmdirSync, type Stats, unlinkSync } from 'node:fs';
-import { type FileHandle, lstat, mkdir, open } from 'node:fs/promises';
+import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** Extensions the application's own `bun fmt` formats; scaffold output must pass its check. */
@@ -63,84 +62,39 @@ function scaffoldNameParts(
 	return parts;
 }
 
-interface ScaffoldDirectory {
-	path: string;
-	identity: Stats;
-	parents?: ScaffoldDirectory[];
+interface ScaffoldOutput {
+	segments: string[];
+	content: string;
+	label: string;
 }
 
-interface ScaffoldFile {
-	path: string;
-	file: FileHandle;
-	content: Buffer;
-	parents: ScaffoldDirectory[];
-	written?: Stats;
-	bytesWritten: number;
+/** What one command created so far: all of it goes again if the command fails. */
+interface Created {
+	readonly files: string[];
+	readonly directories: string[];
 }
 
 function errorCode(error: unknown): unknown {
 	return error instanceof Error && 'code' in error ? error.code : undefined;
 }
 
-function sameIdentity(left: Stats, right: Stats): boolean {
-	return left.dev === right.dev && left.ino === right.ino;
-}
-
-function sameFileState(current: Stats, recorded: Stats): boolean {
-	return (
-		current.isFile() &&
-		sameIdentity(current, recorded) &&
-		current.mode === recorded.mode &&
-		current.size === recorded.size &&
-		current.mtimeMs === recorded.mtimeMs &&
-		current.ctimeMs === recorded.ctimeMs
-	);
-}
-
-/** Exclusive creation; never overwrite existing files or follow existing output symlinks. */
-async function createScaffoldFile(
-	segments: string[],
-	content: string,
-	label: string,
-	createdFiles: ScaffoldFile[],
-	createdDirectories: ScaffoldDirectory[],
-): Promise<string> {
-	const target = resolve(process.cwd(), ...segments);
-
-	const local = relative(process.cwd(), target);
-
-	if (!local || local.startsWith(`..${sep}`) || local === '..' || isAbsolute(local)) {
-		throw new Error('Scaffold output must stay inside the application directory.');
-	}
-
-	segments = local.split(sep);
+/** The directory of an output, made as needed. No part of it may be a symbolic link. */
+async function scaffoldDirectory(segments: readonly string[], created: Created): Promise<string> {
 	let directory = process.cwd();
 
-	const parents: ScaffoldDirectory[] = [{ path: directory, identity: await lstat(directory) }];
-
-	for (const segment of segments.slice(0, -1)) {
+	for (const segment of segments) {
 		directory = join(directory, segment);
-		let entry: Stats;
 
 		try {
-			entry = await lstat(directory);
+			await mkdir(directory);
+			created.directories.push(directory);
 		} catch (error) {
-			if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') {
+			if (errorCode(error) !== 'EEXIST') {
 				throw error;
 			}
-
-			try {
-				await mkdir(directory);
-				entry = await lstat(directory);
-				createdDirectories.push({ path: directory, identity: entry, parents: [...parents] });
-			} catch (failure) {
-				if (errorCode(failure) !== 'EEXIST') {
-					throw failure;
-				}
-
-				entry = await lstat(directory);
-			}
 		}
+
+		const entry = await lstat(directory);
 
 		if (entry.isSymbolicLink()) {
 			throw new Error(`Refusing symbolic link in scaffold output: ${directory}`);
@@ -149,75 +103,100 @@ async function createScaffoldFile(
 		if (!entry.isDirectory()) {
 			throw new Error(`Scaffold parent is not a directory: ${directory}`);
 		}
-
-		parents.push({ path: directory, identity: entry });
 	}
 
-	const path = join(directory, segments.at(-1) ?? '');
+	return directory;
+}
+
+/** Exclusive creation; never overwrite existing files or follow existing output symlinks. */
+async function createScaffoldFile(
+	{ segments, content, label }: ScaffoldOutput,
+	created: Created,
+): Promise<string> {
+	const local = relative(process.cwd(), resolve(process.cwd(), ...segments));
+
+	if (!local || local.startsWith(`..${sep}`) || local === '..' || isAbsolute(local)) {
+		throw new Error('Scaffold output must stay inside the application directory.');
+	}
+
+	const parts = local.split(sep);
+
+	const path = join(await scaffoldDirectory(parts.slice(0, -1), created), parts.at(-1) ?? '');
 
 	const formatted = formatScaffoldContent(path, content);
 
-	checkParents(parents);
-
-	const file = await open(
-		path,
-		constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW,
-	).catch((error: unknown) => {
-		if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+	const file = await open(path, 'wx').catch((error: unknown) => {
+		if (errorCode(error) === 'EEXIST') {
 			throw new Error(`${label} already exists: ${path}; overwrite refused.`, { cause: error });
 		}
 
 		throw error;
 	});
 
-	// Keep the handle until the transaction ends: a removed inode cannot be reused by a
-	// replacement, and failed writes can still be checked through the original handle.
-	const created: ScaffoldFile = {
-		path,
-		file,
-		content: Buffer.from(formatted),
-		parents,
-		bytesWritten: 0,
-	};
-
-	createdFiles.push(created);
+	created.files.push(path);
 
 	try {
-		while (created.bytesWritten < created.content.length) {
-			const { bytesWritten } = await file.write(
-				created.content,
-				created.bytesWritten,
-				created.content.length - created.bytesWritten,
-				created.bytesWritten,
-			);
-
-			if (bytesWritten === 0) {
-				throw new Error(`Scaffold write made no progress: ${path}`);
-			}
-
-			created.bytesWritten += bytesWritten;
-		}
-	} catch (error) {
-		// A failed write can leave a prefix behind. Never adopt arbitrary bytes as our own.
-		// If stat fails, rollback must preserve the file and report uncertain ownership.
-		try {
-			created.written = await file.stat();
-		} catch {
-			// Preserve the original write failure.
-		}
-
-		throw error;
+		await file.writeFile(formatted);
+	} finally {
+		await file.close();
 	}
-
-	created.written = await file.stat();
 
 	return path;
 }
 
-interface ScaffoldOutput {
-	segments: string[];
-	content: string;
-	label: string;
+/** Remove what a failed command created. A directory with anything else in it stays. */
+async function removeCreated({ files, directories }: Created, failure: unknown): Promise<void> {
+	const errors: unknown[] = [];
+
+	const remove = async (removal: () => Promise<void>, expected: readonly string[]) => {
+		try {
+			await removal();
+		} catch (error) {
+			if (!expected.includes(String(errorCode(error)))) {
+				errors.push(error);
+			}
+		}
+	};
+
+	for (const path of files.toReversed()) {
+		await remove(() => unlink(path), ['ENOENT']);
+	}
+
+	for (const path of directories.toReversed()) {
+		await remove(() => rmdir(path), ['ENOENT', 'ENOTEMPTY', 'EEXIST']);
+	}
+
+	if (errors.length > 0) {
+		throw new AggregateError([failure, ...errors], 'Unable to clean up partial scaffold output.', {
+			cause: failure,
+		});
+	}
+}
+
+async function writeScaffoldFiles(
+	outputs: readonly ScaffoldOutput[],
+	validate?: () => void,
+): Promise<string[]> {
+	validate?.();
+
+	const created: Created = { files: [], directories: [] };
+
+	try {
+		const paths: string[] = [];
+
+		for (const output of outputs) {
+			paths.push(await createScaffoldFile(output, created));
+		}
+
+		// Another maker can choose a different timestamp while we write the companion files.
+		// Recheck before committing so a conflict rolls back only this invocation's files.
+		validate?.();
+
+		return paths;
+	} catch (error) {
+		await removeCreated(created, error);
+		throw error;
+	}
 }
 
 async function writeScaffoldFile(
@@ -225,159 +204,9 @@ async function writeScaffoldFile(
 	content: string,
 	label: string,
 ): Promise<string> {
-	return writeWithRollback((files, directories) =>
-		createScaffoldFile(segments, content, label, files, directories),
-	);
-}
+	const [path = ''] = await writeScaffoldFiles([{ segments, content, label }]);
 
-async function writeScaffoldFiles(
-	outputs: readonly ScaffoldOutput[],
-	validate?: () => void,
-): Promise<void> {
-	validate?.();
-	await writeWithRollback(async (files, directories) => {
-		for (const { segments, content, label } of outputs) {
-			await createScaffoldFile(segments, content, label, files, directories);
-		}
-
-		// Another maker can choose a different timestamp while we write the companion files.
-		// Recheck before committing so a conflict rolls back only this invocation's files.
-		validate?.();
-	});
-}
-
-/** Check every parent before touching a pathname; lstat never follows a final symlink. */
-function checkParents(parents: ScaffoldDirectory[]): void {
-	for (const { path, identity } of parents) {
-		const current = lstatSync(path);
-
-		if (!current.isDirectory() || !sameIdentity(current, identity)) {
-			throw new Error(`Concurrent change in scaffold directory: ${path}`);
-		}
-	}
-}
-
-function rollbackFile({ path, file, content, parents, written, bytesWritten }: ScaffoldFile): void {
-	checkParents(parents);
-	const current = lstatSync(path);
-
-	if (!written || !sameFileState(current, written) || current.size !== bytesWritten) {
-		throw new Error(`Concurrent change or uncertain ownership during scaffold rollback: ${path}`);
-	}
-
-	const expected = content.subarray(0, current.size);
-
-	const actual = Buffer.alloc(expected.length);
-
-	let offset = 0;
-
-	while (offset < actual.length) {
-		const count = readSync(file.fd, actual, offset, actual.length - offset, offset);
-
-		if (count === 0) {
-			break;
-		}
-
-		offset += count;
-	}
-
-	if (offset !== actual.length || !actual.equals(expected)) {
-		throw new Error(`Concurrent change during scaffold rollback: ${path}`);
-	}
-
-	// Recheck after reading, then remove without yielding to other in-process writers.
-	checkParents(parents);
-
-	if (!sameFileState(lstatSync(path), written)) {
-		throw new Error(`Concurrent change during scaffold rollback: ${path}`);
-	}
-
-	unlinkSync(path);
-}
-
-async function writeWithRollback<T>(
-	write: (files: ScaffoldFile[], directories: ScaffoldDirectory[]) => Promise<T>,
-): Promise<T> {
-	const files: ScaffoldFile[] = [];
-
-	const directories: ScaffoldDirectory[] = [];
-
-	let result!: T;
-
-	let failed = false;
-
-	let failure: unknown;
-
-	try {
-		result = await write(files, directories);
-	} catch (error) {
-		failed = true;
-		failure = error;
-		const cleanupErrors: unknown[] = [];
-
-		for (const file of files.toReversed()) {
-			try {
-				rollbackFile(file);
-			} catch (failure) {
-				if (errorCode(failure) !== 'ENOENT') {
-					cleanupErrors.push(failure);
-				}
-			}
-		}
-
-		for (const { path, identity, parents } of directories.toReversed()) {
-			try {
-				// Check ancestors as well, so a replaced parent cannot redirect cleanup.
-				checkParents(parents ?? []);
-
-				const current = lstatSync(path);
-
-				if (!current.isDirectory() || !sameIdentity(current, identity)) {
-					throw new Error(`Concurrent change in scaffold directory: ${path}`);
-				}
-
-				rmdirSync(path);
-			} catch (failure) {
-				const code = errorCode(failure);
-
-				if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST') {
-					cleanupErrors.push(failure);
-				}
-			}
-		}
-
-		if (cleanupErrors.length > 0) {
-			failure = new AggregateError(
-				[error, ...cleanupErrors],
-				'Unable to clean up partial scaffold output; changed files were preserved.',
-				{ cause: error },
-			);
-		}
-	}
-
-	const closeErrors: unknown[] = [];
-
-	for (const { file } of files) {
-		try {
-			await file.close();
-		} catch (error) {
-			closeErrors.push(error);
-		}
-	}
-
-	if (closeErrors.length > 0) {
-		throw new AggregateError(
-			failed ? [failure, ...closeErrors] : closeErrors,
-			'Unable to close scaffold output.',
-			{ cause: failure },
-		);
-	}
-
-	if (failed) {
-		throw failure;
-	}
-
-	return result;
+	return path;
 }
 
 export {

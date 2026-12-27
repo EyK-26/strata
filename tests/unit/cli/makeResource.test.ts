@@ -63,9 +63,9 @@ test('grouped resource files agree on model, validation, projection and policy',
 		expect(controller).toContain(
 			'import type StoreProductRequest from "../../requests/Shop/StoreProductRequest.ts"',
 		);
-		expect(controller).toContain('ResourceModel.query().orderBy({ id: "asc" }).paginate(page)');
-		expect(controller).toContain('show({ record }: Context<{ record: ResourceModel }>)');
-		expect(controller).toContain('ResourceModel.create(input)');
+		expect(controller).toContain('ShopProduct.query().orderBy({ id: "asc" }).paginate(page)');
+		expect(controller).toContain('show({ record }: Context<{ record: ShopProduct }>)');
+		expect(controller).toContain('ShopProduct.create(input)');
 		expect(controller).toContain('return record.update(input)');
 		const request = await readFile('src/http/requests/Shop/StoreProductRequest.ts', 'utf8');
 
@@ -320,7 +320,7 @@ test('generated policies and tests follow the tenancy of the application', () =>
 		);
 		expect(plain).toContain('["name", null],');
 		expect(plain).toContain('["name", "x".repeat(256)],');
-		expect(plain).not.toContain('formData');
+		expect(plain).not.toContain('{ form:');
 
 		await writeFile(
 			'src/app.ts',
@@ -378,8 +378,7 @@ test('--web writes the pages, a controller for them and the routes its forms nee
 		const index = await readFile('resources/js/pages/products/index.tsx', 'utf8');
 
 		expect(index).not.toContain('hydrate');
-		expect(index).toContain('{previous && <a href={previous}>{t("Previous")}</a>}');
-		expect(index).toContain('{next && <a href={next}>{t("Next")}</a>}');
+		expect(index).toContain('<Pagination page={links} />');
 		const controller = await readFile('src/http/controllers/ProductWebController.ts', 'utf8');
 
 		// An application in another language translates the pages by adding these to its file.
@@ -392,20 +391,15 @@ test('--web writes the pages, a controller for them and the routes its forms nee
 		expect(controller).toContain('{ layout: { title: t("Products") } }');
 		expect(controller).toContain('{ layout: { title: t("New product") } }');
 
-		expect(controller).toContain('const url = new URL(request.url);');
-		expect(controller).toContain('meta.page < meta.last_page ? link(meta.page + 1) : null');
-		// Past the end there is no previous page to send the visitor to, only the last one.
-		expect(controller).toContain('previous: meta.page > 1 && !beyond');
-		expect(controller).toContain('last: beyond ? link(meta.last_page) : null');
-		expect(index).toContain('{records.length === 0 && !last && <p>{t("Nothing yet.")}</p>}');
-		expect(index).toContain('<a href={last}>{t("Go to the last page")}</a>');
+		expect(controller).toContain('links: result.links(request.url)');
+		expect(index).toContain('{records.length === 0 && !links.last && <p>{t("Nothing yet.")}</p>}');
 		expect(await readFile('src/routes/web.ts', 'utf8')).toContain(
 			'only: ["index", "create", "store", "edit", "update", "destroy"]',
 		);
 		const tested = await readFile('tests/feature/ProductResource.test.ts', 'utf8');
 
 		expect(tested).toContain('.assertPage(CreateProduct, {});');
-		expect(tested).toContain('formData({ ...values, name: "x".repeat(256) })');
+		expect(tested).toContain('form: { ...values, name: "x".repeat(256) }');
 		expect(tested).toContain('.assertRedirect("/products/create");');
 		expect(tested).toContain('await app.assertDatabaseCount("products", 1);');
 		// The edit form's write is read back.
@@ -451,7 +445,6 @@ test('--web writes a control for each kind of field, starting from its value', (
 		// What no input holds is not posted, and every required field is named when it is missing.
 		const tested = await readFile('tests/feature/TaskResource.test.ts', 'utf8');
 
-		expect(tested).toContain('JSON.stringify(value)');
 		// Every rule is tried on a create and an update alike, and every page is walked.
 		for (const entry of [
 			'["title", null]',
@@ -465,7 +458,7 @@ test('--web writes a control for each kind of field, starting from its value', (
 
 		expect(tested).toMatch(/client\.patch\([^;]*\[name\]: value[^;]*assertInvalid\(name\)/);
 		// The edit form types a value where the API update clears one, and reads it back.
-		expect(tested).toContain('formData(edits)');
+		expect(tested).toContain('{ form: edits }');
 		expect(tested).toContain('.assertJson(edits);');
 		expect(tested).toMatch(/const edits = \{[^}]*cost: 2\.5,/);
 		for (const action of ['index', 'edit', 'update', 'destroy']) {
@@ -493,7 +486,7 @@ test('--web tests no refusal of a form that accepts whatever it is sent', () =>
 		await makeResourceCommand('Memo', '--crud', '--web', '--fields', 'body:text?');
 		const tested = await readFile('tests/feature/MemoResource.test.ts', 'utf8');
 
-		expect(tested).toContain('formData(values)');
+		expect(tested).toContain('{ form: values }');
 		expect(tested).not.toContain('A refused post');
 		expect(tested).not.toContain('invalid input is refused');
 	}));
@@ -651,7 +644,7 @@ export default defineRoutes({});
 		const controller = await readFile('src/http/controllers/ReviewController.ts', 'utf8');
 
 		expect(controller).toContain('.where({ store_id: parent.get("code") })');
-		expect(controller).toContain('ResourceModel.create(input, { store_id: parent.get("code") })');
+		expect(controller).toContain('Review.create(input, { store_id: parent.get("code") })');
 		const model = await readFile('src/models/Review.ts', 'utf8');
 
 		expect(model).toContain('store_id: field.number()');
@@ -753,3 +746,67 @@ for (const [reason, input, message] of [
 			expect(await Bun.file('src/models/Review.ts').exists()).toBe(false);
 		}));
 }
+
+test('a model is imported under another name only where the file already has its own', () =>
+	workspace(async () => {
+		await writeSourceTsconfig('tsconfig.json');
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		await mkdir('resources/js', { recursive: true });
+		await mkdir('src/models', { recursive: true });
+		await writeFile(
+			'src/models/User.ts',
+			'import { defineAccountModel } from "@getstrata/framework/model";\n\nexport class User extends defineAccountModel() {}\n',
+		);
+		await makeResourceCommand('Create', '--web', '--fields', 'name:string');
+		await makeResourceCommand('Context', '--crud', '--fields', 'name:string', '--parent', 'Create');
+		await makeResourceCommand(
+			'Policy',
+			'--crud',
+			'--allow',
+			'owner',
+			'--fields',
+			'title:string,user:belongsTo',
+		);
+		const read = (path: string) => readFile(path, 'utf8');
+
+		const web = await read('src/http/controllers/CreateWebController.ts');
+
+		expect(web).toContain('import { Create as CreateModel } from "../../models/Create.ts";');
+		expect(web).toContain('await CreateModel.create(input);');
+		expect(web).toContain('import Create from "../../../resources/js/pages/creates/create.tsx";');
+
+		const api = await read('src/http/controllers/CreateController.ts');
+
+		expect(api).toContain('import { Create } from "../../models/Create.ts";');
+
+		const nested = await read('src/http/controllers/ContextController.ts');
+
+		expect(nested).toContain('import { Context as ContextModel } from "../../models/Context.ts";');
+		expect(nested).toContain('import type { Create } from "../../models/Create.ts";');
+		expect(nested).toContain('show({ record }: Context<{ record: ContextModel }>)');
+
+		const policy = await read('src/policies/PolicyPolicy.ts');
+
+		expect(policy).toContain('import type { Policy as PolicyModel } from "../models/Policy.ts";');
+		expect(policy).toContain('view(user: AuthUser | null, resource: PolicyModel): boolean');
+		expect(await read('src/http/requests/StoreCreateRequest.ts')).not.toContain('export type');
+	}));
+
+test('a parent declared outside the models folder is imported from its file and has no factory', () =>
+	workspace(async () => {
+		await writeSourceTsconfig('tsconfig.json');
+		await mkdir('src/modules/billing', { recursive: true });
+		await writeFile(
+			'src/modules/billing/plan.ts',
+			'import { defineModel, field } from "@getstrata/framework/model";\n\nexport class Plan extends defineModel({ table: "plans", fields: { id: field.number(), name: field.string() } }) {}\n',
+		);
+		await makeResourceCommand('Invoice', '--crud', '--fields=title:string,plan:belongsTo:Plan');
+
+		expect(await readFile('src/models/Invoice.ts', 'utf8')).toContain(
+			'import { Plan } from "../modules/billing/plan.ts";',
+		);
+		const generated = await readFile('tests/feature/InvoiceResource.test.ts', 'utf8');
+
+		expect(generated).toContain('Plan.create({');
+		expect(generated).not.toContain('createPlanFactory');
+	}));

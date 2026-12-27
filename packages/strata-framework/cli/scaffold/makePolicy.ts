@@ -2,7 +2,7 @@ import { pluralize } from '#core/database/inflection';
 
 import type { FieldSpec } from './fields.ts';
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
+import { importedAs, scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 /** What makes someone an administrator of the place a record lives in. */
 function administrator(rls: boolean): string {
@@ -51,7 +51,6 @@ function policySummary(policy: string, allow: Audience, rls: boolean): string {
 /** The five actions: one line per action to change. */
 function policyActions(
 	rls: boolean,
-	collection = 'the resource',
 	record = 'unknown',
 	{ allow = 'admins', ownerColumn }: PolicyShape = {},
 ): string {
@@ -63,7 +62,7 @@ function policyActions(
 
 	const resource = owns ? 'resource' : '_resource';
 
-	return `  /** Collection routes: may this user list ${collection} at all? */
+	return `  /** Collection routes: may this user list the resource at all? */
   override viewAny(user: AuthUser | null): boolean {
     return ${anyone};
   }
@@ -105,14 +104,16 @@ function policyScaffold(
 	// An owner policy reads the record, so it names its model.
 	const model = shape.allow === 'owner' ? shape.model : undefined;
 
-	const imports = model ? `\nimport type { ${model.name} } from ${model.from};` : '';
+	const imported = model && importedAs(model.name, ['AuthUser', 'Policy', administrator(rls)]);
+
+	const imports = model ? `\nimport type { ${imported?.clause} } from ${model.from};` : '';
 
 	const content = `${policyImports(rls, shape)}${imports}
 
 class ${className} extends Policy {${
 		resource === undefined ? '' : `\n  static resource = ${JSON.stringify(resource)};\n`
 	}
-${policyActions(rls, undefined, model?.name, shape)}}
+${policyActions(rls, imported?.local, shape)}}
 
 export default ${className};
 `;
@@ -155,4 +156,4 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 }
 
 export type { Audience };
-export { audience, makePolicyCommand, policyActions, policyImports, policyScaffold, policySummary };
+export { audience, makePolicyCommand, policyScaffold, policySummary };

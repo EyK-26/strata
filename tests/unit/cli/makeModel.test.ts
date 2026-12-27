@@ -18,7 +18,6 @@ import { makeResourceCommand } from '#cli/scaffold/makeResource';
 import {
 	makeControllerCommand,
 	makeMigrationCommand,
-	makeModuleCommand,
 	scaffoldCommands,
 } from '../../helpers/scaffoldCommands';
 
@@ -183,7 +182,7 @@ test('make:model with a seeder alone does not assume a migration or a name colum
 
 test('make:model bundles nested companions with an inferred record and matching string key', () =>
 	workspace(async (root, command) => {
-		await command('Shop/Product', '-mfsc', '--primary-key=sku', '--key-type=string');
+		await command('Shop/Product', '-mfs', '--primary-key=sku', '--key-type=string');
 		const read = (file: string) => readFile(join(root, 'src', file), 'utf8');
 
 		expect(await read('models/Shop/Product.ts')).toContain('static $fillable = ["sku", "name"]');
@@ -192,10 +191,6 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(factory).toContain('ShopProduct } from "../../../models/Shop/Product.ts"');
 		expect(factory).toContain('type ShopProductRecord = ModelAttributes<ShopProduct>;');
 		expect(await read('db/seeders/Shop/ProductSeeder.ts')).toContain('function ProductSeeder(');
-		const controller = await read('http/controllers/Shop/ProductController.ts');
-
-		expect(controller).toContain('index() {');
-		expect(controller).not.toContain('destroy(');
 		const migrations = await readdir(join(root, 'src/db/migrations'));
 
 		expect(migrations).toEqual([expect.stringMatching(/^\d{14}_create_shop_products\.ts$/)]);
@@ -236,11 +231,8 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 			await expect(command('Invoice', '-m', option)).rejects.toThrow(/RLS|PostgreSQL/);
 		}
 
-		await expect(makeModuleCommand('x'.repeat(57), '--rls')).rejects.toThrow(
-			'too long for PostgreSQL identifiers',
-		);
 		expect((await readdir(join(root, 'src'))).sort()).toEqual(['app.ts', 'config']);
-		await command('Invoice', '--migration', '--factory', '--controller', '--seeder', '--resource');
+		await command('Invoice', '--migration', '--factory', '--seeder');
 		const model = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
 
 		expect(model).toContain('id: field.number(),\n    tenant_id: field.number(),');
@@ -255,14 +247,6 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		expect(migration).not.toContain('tenant_id");');
 		expect(migration).not.toContain('table.unique(');
 		expect(migration).toContain('schema.dropIfEmpty("invoices");');
-		const controller = await readFile(
-			join(root, 'src/http/controllers/InvoiceController.ts'),
-			'utf8',
-		);
-
-		expect(controller).toContain('async destroy({ record }: Context<{ record: Invoice }>)');
-		expect(controller).not.toContain('  edit(');
-		expect(controller).not.toContain('  create(');
 	}));
 
 test('make:model rejects duplicate flags before writing files', () =>
@@ -273,265 +257,47 @@ test('make:model rejects duplicate flags before writing files', () =>
 		expect(await readdir(join(root, 'src'))).toEqual(['config']);
 	}));
 
-test('a late controller collision rolls back all new files and preserves application code', () =>
+test('a late seeder collision rolls back all new files and preserves application code', () =>
 	workspace(async (root, command) => {
-		await makeControllerCommand('Product');
-		const controller = join(root, 'src/http/controllers/ProductController.ts');
+		const seeder = join(root, 'src/db/seeders/ProductSeeder.ts');
 
-		await writeFile(controller, '// custom');
-		await expect(command('Product', '-mfsc')).rejects.toThrow('Controller already exists');
-		expect(await readFile(controller, 'utf8')).toBe('// custom');
-		expect(await readdir(join(root, 'src'))).toEqual(['http']);
+		await mkdir(join(root, 'src/db/seeders'), { recursive: true });
+		await writeFile(seeder, '// custom');
+		await expect(command('Product', '-mfs')).rejects.toThrow('Seeder already exists');
+		expect(await readFile(seeder, 'utf8')).toBe('// custom');
+		expect((await readdir(join(root, 'src'), { recursive: true })).sort()).toEqual([
+			'db',
+			'db/seeders',
+			'db/seeders/ProductSeeder.ts',
+		]);
 	}));
 
-test('model-aware resource generation uses the existing class, its key, and a selected field', () =>
-	workspace(async (root) => {
-		const models = join(root, 'src/models/Sales');
-
-		await mkdir(models, { recursive: true });
-		const path = join(models, 'Product.ts');
-
-		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
-export class Product extends defineModel({
-  table: 'catalog_products',
-  primaryKey: 'sku',
-  fields: { sku: field.string(), label: field.string().nullable(), cost: field.number() },
-}) { static $fillable = ['label'] as const; }`;
-
-		await writeFile(path, source);
-		await makeControllerCommand(
-			'ProductController',
-			'--resource',
-			'--model',
-			'Sales/Product',
-			'--field=label',
-		);
-		const controller = join(root, 'src/http/controllers/ProductController.ts');
-
-		const generated = await readFile(controller, 'utf8');
-
-		expect(generated).toContain('from "../../models/Sales/Product.ts"');
-		expect(generated).toContain('Product.query().paginate(page)');
-		expect(generated).toContain('Product.create(input, { sku: crypto.randomUUID() })');
-		expect(generated).not.toContain('database.model(');
-		expect(generated).toContain('toProductResource');
-		expect(generated).toContain('export class SaveProductRequest');
-		expect(generated).toContain('record.get("label")');
-		expect(generated).not.toContain('Collection<');
-		expect(generated).not.toContain('cost');
-		expect(await readFile(path, 'utf8')).toBe(source);
-		await expect(
-			makeControllerCommand(
-				'ProductController',
-				'--resource',
-				'--model=Sales/Product',
-				'--field=label',
-			),
-		).rejects.toThrow('already exists');
-		expect(await readFile(controller, 'utf8')).toBe(generated);
-	}));
-
-test('model-aware resource generation refuses invalid requests before writing', () =>
-	workspace(async (root) => {
-		const models = join(root, 'src/models');
-
-		const outside = join(root, 'unrelated');
-
-		await mkdir(models, { recursive: true });
-		await mkdir(outside);
-		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
-export default class Product extends defineModel({
-  table: 'catalog_products',
-  fields: { id: field.number(), stock: field.number(), label: field.string(), secret: field.string(), notes: field.string() },
-}) {
-  static $fillable = ['label'] as const;
-  static $hidden = ['secret'] as const;
-  static $visible = ['id', 'label'] as const;
-}`;
-
-		await writeFile(join(models, 'Product.ts'), source);
-		await writeFile(
-			join(models, 'SaveReportRequest.ts'),
-			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
-export default class SaveReportRequest extends defineModel({
-  table: 'reports',
-  fields: { id: field.json<string>(), 'display-name': field.string() },
-}) { static $fillable = ['display-name'] as const; }`,
-		);
-		await writeFile(join(models, 'Unrelated.ts'), 'export class Unrelated {}');
-		await writeFile(join(outside, 'Product.ts'), 'throw new Error("must not import");');
-		await symlink(outside, join(models, 'Outside'));
-		await symlink(join(outside, 'Product.ts'), join(models, 'Alias.ts'));
-		for (const [options, message] of [
-			[['--model=Product'], 'requires --resource'],
-			[['--resource', '--field=label'], 'requires --model'],
-			[['--resource', '--model'], 'requires a model name'],
-			[['--resource', '--model=Product', '--model', 'Product'], 'only once'],
-			[['--resource', '--model=../Product'], 'valid relative name'],
-			[['--resource', '--model=Nested/Product'], 'was not found'],
-			[['--resource', '--model=Outside/Product'], 'regular model file'],
-			[['--resource', '--model=Alias'], 'regular model file'],
-			[['--resource', '--model=Unrelated'], 'authored model class'],
-			[['--resource', '--model=Product'], 'choose a text field with --field'],
-			[['--resource', '--model=Product', '--field=stock'], 'choose a text field with --field'],
-			[['--resource', '--model=Product', '--field=id'], 'distinct from the primary key'],
-			[['--resource', '--model=Product', '--field=secret'], 'require public model fields'],
-			[['--resource', '--model=Product', '--field=notes'], 'require public model fields'],
-			[
-				['--resource', '--model=Product', '--key-type=boolean'],
-				'--key-type must be number or string',
-			],
-			[
-				['--resource', '--model=Product', '--field=label', '--key-type=string'],
-				'declared number primary key',
-			],
-			[['--resource', '--model=SaveReportRequest', '--field=display-name'], 'Specify --key-type'],
-		] as const) {
-			await expect(makeControllerCommand('Nested/Product', ...options)).rejects.toThrow(message);
-		}
-
-		expect(await readdir(join(root, 'src'))).toEqual(['models']);
-		await makeControllerCommand(
-			'--resource',
-			'--model=Product',
-			'Nested/Product',
-			'--field',
-			'label',
-		);
-		const generated = await readFile(
-			join(root, 'src/http/controllers/Nested/ProductController.ts'),
-			'utf8',
-		);
-
-		expect(generated).toContain('import Product from "../../../models/Product.ts"');
-		expect(generated).toContain('show({ record }: Context<{ record: Product }>)');
-		expect(generated).toContain('Product.create(input)');
-		expect(generated).not.toContain('randomUUID');
-		await makeControllerCommand(
-			'Report',
-			'--resource',
-			'--model=SaveReportRequest',
-			'--field=display-name',
-			'--key-type=string',
-		);
-		const report = await readFile(join(root, 'src/http/controllers/ReportController.ts'), 'utf8');
-
-		expect(report).toContain(
-			'import ResourceSaveReportRequest from "../../models/SaveReportRequest.ts"',
-		);
-		expect(report).toContain('record.get("display-name")');
-
-		await mkdir(join(root, 'src/config'));
-		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
-		await writeFile(
-			join(models, 'WorkspaceItem.ts'),
-			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
-export class WorkspaceItem extends defineModel({
-  table: 'workspace_items',
-  fields: { id: field.number(), tenant_id: field.string() },
-}) {}`,
-		);
-		await expect(
-			makeControllerCommand(
-				'WorkspaceItem',
-				'--resource',
-				'--model=WorkspaceItem',
-				'--field=tenant_id',
-			),
-		).rejects.toThrow('Workspace ownership cannot be edited');
-		expect(existsSync(join(root, 'src/http/controllers/WorkspaceItemController.ts'))).toBe(false);
-	}));
-
-for (const views of [true, false]) {
-	test(`resource scaffold supports model actions and custom domain stubs for views=${views}`, () =>
-		workspace(async (root, command) => {
-			await mkdir(join(root, 'src/config'), { recursive: true });
-			await writeFile(
-				join(root, 'src/app.ts'),
-				`export default {auth:{},${views ? 'frontend:"react"' : ''}};`,
-			);
-			await expect(makeControllerCommand('Product', '--resource', '--resource')).rejects.toThrow(
-				'only once',
-			);
-			await makeControllerCommand('ProductController', '--resource');
-			await command('Order', '--resource');
-			const path = join(root, 'src/http/controllers/ProductController.ts');
-
-			const source = await readFile(path, 'utf8');
-
-			const bundled = await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8');
-
-			expect(bundled).toContain('Order.create(input)');
-			expect(bundled).not.toContain('501');
-			expect(source).not.toContain('interface');
-			expect(source).not.toContain('constructor(');
-			await writeFile(path, new Bun.Transpiler({ loader: 'ts' }).transformSync(source));
-			const { ProductController } = await import(path);
-
-			const controller = new ProductController();
-
-			for (const name of ['index', 'store', 'show', 'update', 'destroy'] as const) {
-				const action = controller[name];
-
-				expect(action().status).toBe(501);
-			}
-
-			await expect(command('Invalid', '--resource', '--primary-key=name')).rejects.toThrow(
-				'distinct from name',
-			);
+for (const gone of ['-c', '--controller', '--resource']) {
+	test(`make:model writes no controller for ${gone}`, () =>
+		workspace(async (_root, command) => {
+			await expect(command('Lead', gone)).rejects.toThrow('option');
 		}));
 }
 
-test('make:module infers RLS for a React app and reserves the module_ prefix', () =>
-	workspace(async (root, command) => {
-		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(
-			join(root, 'src/app.ts'),
-			'export default {auth:{},tenancy:"rls",frontend:"react"};',
-		);
-		await makeModuleCommand('Tasks', '--web');
-		const [moduleMigration] = await readdir(join(root, 'src/db/migrations'));
-
-		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
-		const moduleSql = await readFile(join(root, `src/db/migrations/${moduleMigration}`), 'utf8');
-
-		expect(moduleSql).toContain('schema.createTenantTable("module_tasks", (table) => {');
-		expect(existsSync(join(root, 'src/modules/tasks/webRoutes.ts'))).toBe(true);
-
-		for (const args of [
-			['ModuleTask', '-m'],
-			['ModuleTask'],
-			['Billing/Task', '--table=module_tasks'],
-			['Task', '--table=Module_Tasks', '-m'],
-			['Task', '--table=MODULE_x'],
-		]) {
-			await expect(command(...args)).rejects.toThrow(
-				'the module_ prefix is reserved for RLS module tables',
-			);
-		}
-
-		for (const name of ['create_module_tasks', 'CreateModuleTasks', 'create module_notes']) {
-			await expect(makeMigrationCommand(name)).rejects.toThrow('make:migration cannot use table');
-		}
-
-		expect(await readdir(join(root, 'src/db/migrations'))).toEqual([String(moduleMigration)]);
-		expect(existsSync(join(root, 'src/models/ModuleTask.ts'))).toBe(false);
-		expect(existsSync(join(root, 'src/models/Task.ts'))).toBe(false);
-
-		await makeMigrationCommand('add_status_to_module_tasks');
-		await command('Task', '--table=modules_tasks');
-		expect(await readdir(join(root, 'src/db/migrations'))).toHaveLength(2);
-	}));
-
-test('make:module refuses explicit RLS and the reserved RLS table prefix in a non-RLS app', () =>
+test('make:controller writes an empty class, or empty resource actions with --resource', () =>
 	workspace(async (root) => {
-		await expect(makeModuleCommand('Task', '--rls')).rejects.toThrow(
-			'make:module --rls requires an app configured for PostgreSQL RLS.',
+		await makeControllerCommand('Report');
+		expect(await readFile(join(root, 'src/http/controllers/ReportController.ts'), 'utf8')).toBe(
+			'export class ReportController {}\n',
 		);
-		await expect(makeModuleCommand('ModuleTask')).rejects.toThrow(
-			'make:module in a non-RLS app cannot use table "module_tasks"',
-		);
-		expect(existsSync(join(root, 'src'))).toBe(false);
+		await makeControllerCommand('ProductController', '--resource');
+		const path = join(root, 'src/http/controllers/ProductController.ts');
+
+		const source = await readFile(path, 'utf8');
+
+		await writeFile(path, new Bun.Transpiler({ loader: 'ts' }).transformSync(source));
+		const { ProductController } = await import(path);
+
+		const controller = new ProductController();
+
+		for (const name of ['index', 'store', 'show', 'update', 'destroy'] as const) {
+			expect(controller[name]().status).toBe(501);
+		}
 	}));
 
 test('every scaffold command reports its output relative to the application root', () =>
@@ -544,8 +310,8 @@ test('every scaffold command reports its output relative to the application root
 		const argumentsFor: Record<string, string[]> = {
 			'make:listener': ['WidgetShipped', '--event', 'widgets.shipped'],
 			'make:view': ['widgets/show'],
-			'make:module': ['Gadget', '--web'],
-			'make:model': ['Widget', '-mc'],
+			'make:module': ['Gadget'],
+			'make:model': ['Widget', '-m'],
 			'make:factory': ['Widget'],
 			'make:observer': ['Widget'],
 			'make:migration': ['create_parts'],
@@ -597,9 +363,8 @@ test('a create migration blocks every maker before it leaves companion files', (
 		const before = (await readdir(root, { recursive: true })).sort();
 
 		for (const attempt of [
-			() => command('Category', '-mfsc', '--resource'),
+			() => command('Category', '-mfs'),
 			() => command('Store/Item', '--table=categories', '-m'),
-			() => makeModuleCommand('Category', '--web'),
 			() => makeResourceCommand('Category', '--crud'),
 			() => makeMigrationCommand('create categories'),
 		]) {
@@ -614,27 +379,15 @@ test('a create migration blocks every maker before it leaves companion files', (
 		expect(await readdir(directory)).toHaveLength(3);
 	}));
 
-test('paired and module migrations reserve their table across generators and timestamps', () =>
+test('a create migration reserves its table across generators and timestamps', () =>
 	workspace(async (root, command) => {
 		await command('Order', '-m');
 		await expect(makeMigrationCommand('create_orders')).rejects.toThrow('create_orders.ts');
-		await makeModuleCommand('Ticket');
-		await expect(command('Ticket', '-m')).rejects.toThrow('create_tickets.ts');
 		const directory = join(root, 'src/db/migrations');
 
 		await writeFile(join(directory, '0003_create_tags.ts'), 'throw Error("do not import");');
 		await expect(command('Tag', '-m')).rejects.toThrow('0003_create_tags.ts');
-		expect(await readdir(directory)).toHaveLength(3);
-	}));
-
-test('the RLS module table and a same-named ordinary table are independent', () =>
-	workspace(async (root, command) => {
-		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
-		await makeModuleCommand('Tasks');
-		await command('Task', '-m');
-		await expect(makeMigrationCommand('create_tasks')).rejects.toThrow('create_tasks.ts');
-		expect(await readdir(join(root, 'src/db/migrations'))).toHaveLength(2);
+		expect(await readdir(directory)).toHaveLength(2);
 	}));
 
 test('migrations created within one second run in the order they were created', () =>

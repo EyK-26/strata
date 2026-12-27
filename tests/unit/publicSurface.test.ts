@@ -67,8 +67,8 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'JobMiddleware',
 	},
 	react: {
-		values: 'Form route useForm useLanguage',
-		types: 'FieldProps FormFields FormHandle',
+		values: 'Form Pagination route useForm useLanguage',
+		types: 'FieldProps FormFields FormHandle PageLinks',
 	},
 	routes: {
 		values: 'asset defineRoutes del get group match patch post put redirect resource view',

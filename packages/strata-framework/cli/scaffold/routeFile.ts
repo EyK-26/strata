@@ -1,7 +1,7 @@
 /** Add one route to a `defineRoutes({ ... })` file without touching what is already written. */
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 
-import { type Token, tokenize } from '../configProperty.ts';
+import { closing, OPENING, type Token, tokenize } from '../sourceText.ts';
 
 interface RouteImport {
 	/** The exported name; absent for a default export. */
@@ -21,10 +21,6 @@ interface RouteEntry {
 
 const ROUTES_MODULE = '@getstrata/framework/routes';
 
-const OPEN = new Set(['{', '[', '(']);
-
-const CLOSE = new Set(['}', ']', ')']);
-
 /** The object of the one `defineRoutes({ ... })` call, unless it already has `key`. */
 function routeObject(source: string, key: string) {
 	const tokens = tokenize(source);
@@ -43,29 +39,27 @@ function routeObject(source: string, key: string) {
 		return;
 	}
 
-	let depth = 0;
+	const end = closing(tokens, open);
 
-	for (let index = open; index < tokens.length; index++) {
+	for (let index = open + 1; index < end; index++) {
 		const text = tokens[index]?.text ?? '';
 
 		const before = tokens[index - 1]?.text;
 
-		if (depth === 1 && (before === '{' || before === ',')) {
-			if (text.replace(/^['"]|['"]$/g, '') === key) {
-				return;
-			}
+		if ((before === '{' || before === ',') && text.replace(/^['"]|['"]$/g, '') === key) {
+			return;
 		}
 
-		depth += OPEN.has(text) ? 1 : CLOSE.has(text) ? -1 : 0;
-
-		if (depth === 0) {
-			const close = tokens[index];
-
-			const last = tokens[index - 1];
-
-			return close && last && tokens[index + 1]?.text === ')' ? { close, last, tokens } : undefined;
+		if (OPENING.has(text)) {
+			index = closing(tokens, index);
 		}
 	}
+
+	const close = tokens[end];
+
+	const last = tokens[end - 1];
+
+	return close && last && tokens[end + 1]?.text === ')' ? { close, last, tokens } : undefined;
 }
 
 const importLine = ({ name, local, from }: RouteImport) =>
@@ -84,14 +78,18 @@ interface ImportDeclaration {
 function importDeclarations(tokens: readonly Token[]): ImportDeclaration[] {
 	const found: ImportDeclaration[] = [];
 
-	let depth = 0;
-
 	for (let index = 0; index < tokens.length; index++) {
 		const text = tokens[index]?.text ?? '';
 
-		depth += OPEN.has(text) ? 1 : CLOSE.has(text) ? -1 : 0;
+		// A declaration stands outside every bracket.
+		if (OPENING.has(text)) {
+			const end = closing(tokens, index);
 
-		if (depth !== 0 || text !== 'import' || ['(', '.'].includes(tokens[index + 1]?.text ?? '')) {
+			index = end < 0 ? tokens.length : end;
+			continue;
+		}
+
+		if (text !== 'import' || ['(', '.'].includes(tokens[index + 1]?.text ?? '')) {
 			continue;
 		}
 

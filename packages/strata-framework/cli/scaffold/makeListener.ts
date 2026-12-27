@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 import { singularize } from '#core/database/inflection';
 
 import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile.ts';
-import { moduleDirectory, toKebabCase, toPascalCase } from './utils.ts';
+import { toKebabCase, toPascalCase } from './utils.ts';
 
 const LIFECYCLE_EVENTS = new Set(['created', 'updated', 'deleted', 'restored', 'force-deleted']);
 
@@ -154,23 +154,11 @@ export default defineEventListener(${linked.type}, async (payload, { signal }) =
 	} else if (table && action && extra.length === 0 && LIFECYCLE_EVENTS.has(action)) {
 		const modelName = toPascalCase(singularize(table));
 
-		const files = [
-			join(process.cwd(), 'src', 'models', `${modelName}.ts`),
-			join(moduleDirectory(toKebabCase(modelName)), 'models', `${modelName}.ts`),
-		];
+		const modelPath = join(process.cwd(), 'src', 'models', `${modelName}.ts`);
 
-		let modelPath: string | undefined;
-
-		for (const file of files) {
-			if (await Bun.file(file).exists()) {
-				modelPath = file;
-				break;
-			}
-		}
-
-		if (!modelPath) {
+		if (!(await Bun.file(modelPath).exists())) {
 			throw new Error(
-				`Model ${modelName} was not found. Create it with make:model or make:module before make:listener.`,
+				`Model ${modelName} was not found. Create it with make:model before make:listener.`,
 			);
 		}
 

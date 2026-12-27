@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { migrationDirectory, moduleDirectory } from '../../helpers/scaffoldCommands';
+import { migrationDirectory } from '../../helpers/scaffoldCommands';
 
 import { repoRoot } from './helpers';
 
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 describe('scaffold utils paths', () => {
-	test('moduleDirectory and migrationDirectory resolve from process.cwd()', async () => {
+	test('migrationDirectory resolves from process.cwd()', async () => {
 		const workspace = await mkdtemp(join(tmpdir(), 'strata-cli-utils-'));
 
 		tempDirectories.push(workspace);
@@ -30,9 +30,6 @@ describe('scaffold utils paths', () => {
 		process.chdir(workspace);
 
 		try {
-			expect(await moduleDirectory('Billing Widget')).toBe(
-				join(process.cwd(), 'src', 'modules', 'billing-widget'),
-			);
 			expect(migrationDirectory()).toBe(join(process.cwd(), 'src', 'db', 'migrations'));
 		} finally {
 			process.chdir(previousCwd);

@@ -24,8 +24,6 @@ interface ModelSourceOptions {
 	/** Resolved `belongsTo` fields become relation methods. */
 	readonly fields?: readonly FieldSpec[];
 	readonly softDeletes?: boolean;
-	/** Order lists by the key, as a module's model does. */
-	readonly ordered?: boolean;
 	/** Lines kept in the fields block that declare nothing. */
 	readonly comments?: readonly string[];
 }
@@ -56,12 +54,7 @@ function renderModel(options: ModelSourceOptions): string {
 		...(options.comments ?? []).map((comment) => `    // ${comment}`),
 	];
 
-	const extra = [
-		...(options.ordered
-			? [`\n  defaultOrderBy: { column: ${tsString(options.key)}, direction: "ASC" },`]
-			: []),
-		...(options.softDeletes ? ['\n  softDeletes: true,'] : []),
-	].join('');
+	const extra = options.softDeletes ? '\n  softDeletes: true,' : '';
 
 	const methods = relations
 		.map(

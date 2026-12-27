@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { makeControllerCommand } from '#cli/scaffold/makeController';
-import { renderModuleScaffold } from '#cli/scaffold/renderModule';
-import { renderRlsModuleScaffold } from '#cli/scaffold/renderRlsModule';
 
 const directories: string[] = [];
 
@@ -23,7 +21,7 @@ afterEach(async () => {
 	}
 });
 
-test('make:controller emits a controller whose action returns plain data', async () => {
+test('make:controller emits a class to write actions in', async () => {
 	const root = await directory();
 
 	const previous = process.cwd();
@@ -42,39 +40,5 @@ test('make:controller emits a controller whose action returns plain data', async
 	expect(source).not.toContain('constructor(');
 	const { ReportController } = await import(path);
 
-	expect(new ReportController().index()).toEqual({ message: 'ReportController' });
-});
-
-test('module controllers take the context and leave access to the declarations', () => {
-	const names = { moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' };
-
-	const ordinary = renderModuleScaffold({ ...names, withWeb: true });
-
-	const rls = renderRlsModuleScaffold(names, '0002_tickets');
-
-	for (const source of [
-		ordinary.files.get('http/controllers/TicketController.ts'),
-		ordinary.webFiles.get('http/controllers/TicketWebController.ts'),
-		rls.files.get('http/controllers/TicketController.ts'),
-	]) {
-		expect(source).toBeDefined();
-		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source ?? '')).not.toThrow();
-		expect(source).toContain('.query().paginate(page)');
-		// Nothing request-scoped is retained by an application-lifetime controller.
-		expect(source).not.toMatch(/private readonly (database|user|tenantId|binding)\b/);
-		expect(source).not.toMatch(/authorize|HttpKernel|securedBindRouteModel/);
-	}
-
-	for (const files of [ordinary.files, rls.files]) {
-		const routes = files.get('routes.ts') ?? '';
-
-		expect(routes).toContain('resource("/tickets", TicketController, {');
-		expect(routes).toContain('model: Ticket,');
-		// Token abilities are derived from the resource, as in make:resource.
-		expect(routes).not.toContain('ability:');
-	}
-
-	// A tenant's records are not stored for later requests.
-	expect(ordinary.files.get('routes.ts')).toContain('cache: { tags: ["tickets"] }');
-	expect(rls.files.get('routes.ts')).not.toContain('cache:');
+	expect(Object.getOwnPropertyNames(ReportController.prototype)).toEqual(['constructor']);
 });

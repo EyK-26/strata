@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { describeTables } from '#cli/databaseInspection';
-import { columnSpec } from '#cli/syncChecklist';
+import { columnSpec } from '#cli/modelSchema';
 
 import type { CommandBootstrappedApp } from '../../../src/bootstrap/application';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';

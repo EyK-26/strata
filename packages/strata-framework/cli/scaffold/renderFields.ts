@@ -7,6 +7,7 @@ import {
 	FIELD_TYPES,
 	type FieldSpec,
 	isClientSet,
+	isOptional,
 	lookupColumn,
 } from './fields.ts';
 import { escapeUnprintable, tsString } from './literals.ts';
@@ -23,7 +24,7 @@ interface ModelEntry {
 function modelEntry({ name, type, nullable, unique, index }: FieldSpec): ModelEntry {
 	return {
 		name,
-		type: FIELD_TYPES[type],
+		type: FIELD_TYPES[type].field,
 		nullable,
 		...(type === 'encrypted'
 			? { encrypted: unique || index ? { lookup: lookupColumn(name) } : {} }
@@ -204,7 +205,15 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 
 const RANDOM_INTEGER = 'Math.floor(Math.random() * 1_000_000_000)';
 
+const RANDOM_SMALLINT = 'Math.floor(Math.random() * 32_000)';
+
 const RANDOM_DAY = `new Date(${RANDOM_INTEGER} * 1_000).toISOString().slice(0, 10)`;
+
+/** A random string, cut to the characters a shorter column holds. */
+const uuidSample = ({ length = 36 }: FieldSpec) =>
+	length < 36
+		? `crypto.randomUUID().replaceAll("-", "").slice(0, ${length})`
+		: 'crypto.randomUUID()';
 
 /** A valid value for a factory or a seeder; distinct on every call for a unique column. */
 function factoryValue(spec: FieldSpec, className: string): string {
@@ -237,12 +246,12 @@ function factoryValue(spec: FieldSpec, className: string): string {
 		case 'text':
 		case 'encrypted':
 			return unique
-				? 'crypto.randomUUID()'
+				? uuidSample(spec)
 				: JSON.stringify(
 						(name === 'name' ? `${className} example` : `Example ${name}`).slice(0, spec.length),
 					);
 		case 'integer':
-			return unique ? RANDOM_INTEGER : '1';
+			return unique ? (spec.smallint ? RANDOM_SMALLINT : RANDOM_INTEGER) : '1';
 		case 'bigint':
 			return unique ? `String(${RANDOM_INTEGER})` : '"1"';
 		case 'enum':
@@ -268,7 +277,7 @@ function factoryValue(spec: FieldSpec, className: string): string {
 }
 
 /** Values travel as JSON, which has no bytes: binary columns stay out of requests and output. */
-const isExposed = ({ type }: FieldSpec) => type !== 'binary';
+const isExposed = ({ type, hidden }: FieldSpec) => type !== 'binary' && !hidden;
 
 /** A column a request names. */
 const isRequestField = (spec: FieldSpec) => isExposed(spec) && isClientSet(spec);
@@ -290,7 +299,11 @@ function typeRules(spec: FieldSpec): string[] {
 		case 'text':
 			return ['rule.string()'];
 		case 'integer':
-			return ['rule.integer({ minimum: -2_147_483_648, maximum: 2_147_483_647 })'];
+			return [
+				spec.smallint
+					? 'rule.integer({ minimum: -32_768, maximum: 32_767 })'
+					: 'rule.integer({ minimum: -2_147_483_648, maximum: 2_147_483_647 })',
+			];
 		case 'bigint':
 			// A key is positive.
 			return [spec.relation ? 'rule.bigint(1n)' : 'rule.bigint()'];
@@ -384,13 +397,11 @@ function renderRequest(
 	fields: readonly FieldSpec[],
 	{
 		partial = false,
-		named = false,
 		web = false,
 		tenant,
 		model,
 	}: {
 		partial?: boolean;
-		named?: boolean;
 		web?: boolean;
 		tenant: boolean;
 		/** With it, a `:unique` field is checked before the write. */
@@ -400,7 +411,7 @@ function renderRequest(
 	const rules = fields.filter(isRequestField).map((spec) => ({
 		name: spec.name,
 		// A column with a default may be left out of a create.
-		list: requestRules(spec, partial || spec.default !== undefined),
+		list: requestRules(spec, partial || isOptional(spec)),
 	}));
 
 	// An account id alone says nothing about this workspace: the reference must name a member.
@@ -427,19 +438,12 @@ function renderRequest(
 
 	return `import { ${base}, rule${uniques.length ? ', unique' : ''} } from "@getstrata/framework/validation";
 ${imports}
-${named ? 'export ' : ''}class ${className} extends ${base}.rules({
+class ${className} extends ${base}.rules({
 ${rules.map(({ name, list }) => `  ${name}: [${list.join(', ')}],`).join('\n')}
 }) {${method}}
-${
-	named
-		? ''
-		: `
-type ${className}Data = ReturnType<${className}["validatePayload"]>;
 
 export default ${className};
-export type { ${className}Data };
-`
-}`;
+`;
 }
 
 function presenterField(spec: FieldSpec): { entry: string; dates: boolean } {
@@ -517,13 +521,20 @@ function testValue(spec: FieldSpec): { create: string; update: string } {
 				? `new Date(${RANDOM_INTEGER} * 1_000).toISOString()`
 				: factoryValue({ ...spec, nullable: false }, '');
 
+	const integer = spec.smallint ? RANDOM_SMALLINT : RANDOM_INTEGER;
+
 	const [first = '', second = first] = (spec.values ?? []).map(tsString);
 
 	const values = (
 		{
-			string: unique ? ['crypto.randomUUID()', 'crypto.randomUUID()'] : ['"Example"', '"Renamed"'],
+			string: unique
+				? [uuidSample(spec), uuidSample(spec)]
+				: [
+						JSON.stringify('Example'.slice(0, spec.length)),
+						JSON.stringify('Renamed'.slice(0, spec.length)),
+					],
 			text: unique ? ['crypto.randomUUID()', 'crypto.randomUUID()'] : ['"Example"', '"Renamed"'],
-			integer: unique ? [RANDOM_INTEGER, RANDOM_INTEGER] : ['7', '8'],
+			integer: unique ? [integer, integer] : ['7', '8'],
 			bigint: ['"1"', '"2"'],
 			float: unique ? ['Math.random()', 'Math.random()'] : ['1.5', '2.5'],
 			decimal: unique

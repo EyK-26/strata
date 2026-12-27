@@ -11,12 +11,10 @@ import { makeRequestCommand } from '#cli/scaffold/makeRequest';
 import { makeViewCommand } from '#cli/scaffold/makeView';
 import {
 	migrationDirectory,
-	moduleDirectory,
 	timestampForFilename,
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
-	webViewsDirectory,
 } from '#cli/scaffold/utils';
 import type { StrataCommandMap } from '#cli/types';
 
@@ -36,11 +34,9 @@ export {
 	makeRequestCommand,
 	makeViewCommand,
 	migrationDirectory,
-	moduleDirectory,
 	scaffoldCommands,
 	timestampForFilename,
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
-	webViewsDirectory,
 };

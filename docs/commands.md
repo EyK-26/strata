@@ -14,32 +14,37 @@ failed command.
 
 Files are never overwritten, and migrations are never applied for you.
 
-| Command                                                                         | Writes                                                                                             |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `make:resource Product --crud`                                                  | Model, migration, requests, policy, presenter, controller, test and routes.                        |
-| `make:resource Product --crud --web`                                            | The same, plus pages and web routes.                                                               |
-| `make:model Product -a`                                                         | The `--crud` bundle. `-m` adds only a migration, `-f` a factory, `-s` a seeder, `-c` a controller. |
-| `make:module Billing`                                                           | A feature module with model, controller, routes and migration.                                     |
-| `make:controller`                                                               | `--resource --model Product` writes the actions.                                                   |
-| `make:request`, `make:rule`, `make:policy`, `make:middleware`, `make:exception` | One class.                                                                                         |
-| `make:migration`                                                                | A timestamped migration.                                                                           |
-| `make:factory`, `make:seeder`, `make:observer`, `make:resource`                 | Data and output helpers.                                                                           |
-| `make:job`, `make:event`, `make:listener`, `make:task`                          | Background work.                                                                                   |
-| `make:mail`, `make:notification`                                                | Messages.                                                                                          |
-| `make:view orders/index`                                                        | A React page.                                                                                      |
-| `make:language de`                                                              | A [language](language.md) file.                                                                    |
-| `make:command`, `make:provider`                                                 | A command, a service.                                                                              |
-| `make:test ProductTest`                                                         | A feature test; `--unit` for `tests/unit`.                                                         |
+If `src/models/Product.ts` exists, `make:resource Product --crud` reads it and leaves it as it is,
+and writes no model and no migration. Its table must be migrated, and `--fields` is refused. The
+response shows every column except those in `$hidden` (or those outside `$visible`): hide a column
+first, or review the presenter.
+
+| Command                                                                         | Writes                                                                          |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `make:resource Product --crud`                                                  | Model, migration, requests, policy, presenter, controller, test and routes.     |
+| `make:resource Product --crud --web`                                            | The same, plus pages and web routes.                                            |
+| `make:model Product -a`                                                         | The `--crud` bundle. `-m` adds only a migration, `-f` a factory, `-s` a seeder. |
+| `make:module Billing`                                                           | A [module](application.md#modules) with no routes yet.                          |
+| `make:controller`                                                               | An empty class; with `--resource`, empty actions.                               |
+| `make:request`, `make:rule`, `make:policy`, `make:middleware`, `make:exception` | One class.                                                                      |
+| `make:migration`                                                                | A timestamped migration.                                                        |
+| `make:factory`, `make:seeder`, `make:observer`, `make:resource`                 | Data and output helpers.                                                        |
+| `make:job`, `make:event`, `make:listener`, `make:task`                          | Background work.                                                                |
+| `make:mail`, `make:notification`                                                | Messages.                                                                       |
+| `make:view orders/index`                                                        | A React page.                                                                   |
+| `make:language de`                                                              | A [language](language.md) file.                                                 |
+| `make:command`, `make:provider`                                                 | A command, a service.                                                           |
+| `make:test ProductTest`                                                         | A feature test; `--unit` for `tests/unit`.                                      |
 
 A name such as `Shop/Product` groups the files. `--parent=Product` nests a resource.
 
-`--allow` on `make:resource` and `make:module` chooses who the policy lets act: `admins` (the
+`--allow` on `make:resource` chooses who the policy lets act: `admins` (the
 default), `users` (every signed-in user; with workspaces every member) or `owner` (each user their
 own records; needs `user:belongsTo:User` in `--fields`).
 
 ## Declare the fields
 
-`--fields` on `make:model`, `make:resource --crud`, `make:module` and `make:migration` writes the
+`--fields` on `make:model`, `make:resource --crud` and `make:migration` writes the
 columns, the validation and the output in one go:
 
 ```sh
@@ -66,8 +71,8 @@ With `--fields`, the migration name says what to do: `create_products`, `add_sto
 default or `?`.
 
 `make:model Product --from-table products` writes a model for an existing table. After a migration,
-`bun strata model:sync Product` updates the model's fields, and `model:check` reports
-differences; see [models](models.md).
+`bun strata model:sync Product` updates the model's fields and prints the lines that expose a new
+column, and `model:check` reports differences; see [models](models.md).
 
 ## Install a capability
 

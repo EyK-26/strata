@@ -1,18 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
-import {
-	chmodSync,
-	mkdirSync,
-	renameSync,
-	symlinkSync,
-	truncateSync,
-	unlinkSync,
-	writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeModuleCommand } from '#cli/scaffold/makeModule';
+import { makeModelCommand } from '#cli/scaffold/makeModel';
 import { writeScaffoldFiles } from '#cli/scaffold/scaffoldFile';
 import { tableCreationGuard } from '#cli/scaffold/utils';
 
@@ -52,79 +44,6 @@ function collideAfter(change: () => void) {
 	]);
 }
 
-for (const [name, change, expected] of [
-	[
-		'replacement with identical bytes',
-		() => {
-			unlinkSync('new/first.txt');
-			writeFileSync('new/first.txt', 'Generated');
-		},
-		'Generated',
-	],
-	['in-place edit', () => writeFileSync('new/first.txt', 'Editor changes'), 'Editor changes'],
-	['truncation', () => truncateSync('new/first.txt'), ''],
-	['permission change', () => chmodSync('new/first.txt', 0o400), 'Generated'],
-] as const) {
-	test(`rollback preserves a concurrent ${name} and reports incomplete cleanup`, async () => {
-		await setup();
-		const failure = await collideAfter(change).catch((error: unknown) => error);
-
-		expect(failure).toBeInstanceOf(AggregateError);
-
-		if (!(failure instanceof AggregateError)) {
-			throw new Error('Expected incomplete rollback', { cause: failure });
-		}
-
-		expect(failure.cause).toBeInstanceOf(Error);
-		expect(String(failure.cause)).toContain('Late already exists');
-		expect(failure.errors.some((error) => String(error).includes('ownership'))).toBe(true);
-		expect(await readFile('new/first.txt', 'utf8')).toBe(expected);
-		expect(await readdir('new')).toEqual(['first.txt']);
-		expect(await readFile('collision.txt', 'utf8')).toBe('Application-owned collision');
-	});
-}
-
-test('rollback preserves output symlinks and never touches their targets', async () => {
-	await setup();
-	await writeFile('unrelated.txt', 'Application-owned target');
-	await expect(
-		collideAfter(() => {
-			unlinkSync('new/first.txt');
-			symlinkSync('../unrelated.txt', 'new/first.txt');
-		}),
-	).rejects.toThrow('changed files were preserved');
-	expect(await readFile('new/first.txt', 'utf8')).toBe('Application-owned target');
-	expect(await readFile('unrelated.txt', 'utf8')).toBe('Application-owned target');
-});
-
-test('rollback refuses a replaced parent directory and preserves both trees', async () => {
-	await setup();
-	await expect(
-		collideAfter(() => {
-			renameSync('new', 'saved');
-			mkdirSync('new');
-			writeFileSync('new/first.txt', 'Concurrent file');
-		}),
-	).rejects.toThrow('changed files were preserved');
-	expect(await readFile('new/first.txt', 'utf8')).toBe('Concurrent file');
-	expect(await readFile('saved/first.txt', 'utf8')).toBe('Generated');
-	expect(await readFile('saved/clean.txt', 'utf8')).toBe('Owned');
-});
-
-test('rollback does not follow a replaced parent symlink', async () => {
-	await setup();
-	await mkdir('other');
-	await writeFile('other/first.txt', 'Unrelated');
-	await expect(
-		collideAfter(() => {
-			renameSync('new', 'saved');
-			symlinkSync('other', 'new');
-		}),
-	).rejects.toThrow('changed files were preserved');
-	expect(await readFile('other/first.txt', 'utf8')).toBe('Unrelated');
-	expect(await readFile('saved/first.txt', 'utf8')).toBe('Generated');
-});
-
 test('rollback tolerates removed files, preserves concurrent directory additions and allows retry', async () => {
 	await setup();
 	const failure = await collideAfter(() => {
@@ -140,6 +59,39 @@ test('rollback tolerates removed files, preserves concurrent directory additions
 	await collideAfter(() => {});
 	expect(await readFile('new/concurrent.txt', 'utf8')).toBe('Concurrent addition');
 	expect(await readFile('new/first.txt', 'utf8')).toBe('Generated');
+});
+
+test.each([
+	['a parent that is a file', ['new', 'first.txt'], ['collision.txt', 'x.txt'], 'not a directory'],
+	['a path outside the application', ['new', 'first.txt'], ['..', 'x.txt'], 'must stay inside'],
+	['a directory name too long', ['new', 'first.txt'], ['n'.repeat(300), 'x.txt'], 'ENAMETOOLONG'],
+	['a file name too long', ['new', 'first.txt'], ['new', `${'n'.repeat(300)}.txt`], 'ENAMETOOLONG'],
+])('%s is refused and nothing stays', async (_, first, refused, message) => {
+	await setup();
+	await expect(
+		writeScaffoldFiles([
+			{ segments: first, content: 'Generated', label: 'First' },
+			{ segments: refused, content: 'Refused', label: 'Late' },
+		]),
+	).rejects.toThrow(message);
+	expect(await readdir(workspace)).toEqual(['collision.txt']);
+});
+
+test('a cleanup that fails reports its error beside the failure that caused it', async () => {
+	await setup();
+	// A directory where the written file was cannot be removed as a file.
+	const failure = await collideAfter(() => {
+		unlinkSync('new/first.txt');
+		mkdirSync('new/first.txt');
+	}).catch((error: unknown) => error);
+
+	if (!(failure instanceof AggregateError)) {
+		throw failure;
+	}
+
+	expect(String(failure.cause)).toContain('Late already exists');
+	expect(failure.errors).toHaveLength(2);
+	expect(await readdir('new')).toEqual(['first.txt']);
 });
 
 test('a concurrent create migration rolls back only the losing maker and its model', async () => {
@@ -201,20 +153,21 @@ test('RLS migration failure rolls back only new output, reports no success and p
 	const output = captureConsole();
 
 	try {
-		await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('not a directory');
+		await expect(makeModelCommand('Ticket', '-mfs')).rejects.toThrow('not a directory');
 		expect(output.logs).toEqual([]);
 		expect((await readdir('src')).sort()).toEqual(['app.ts', 'config', 'db']);
 		expect(await readFile('src/db/migrations', 'utf8')).toBe('Application-owned file');
 		await rm('src/db/migrations');
 		await mkdir('src/db/migrations');
 		await writeFile('src/db/migrations/29900102030405_existing.ts', '// Existing migration\n');
-		await makeModuleCommand('Ticket', '--rls');
+		await makeModelCommand('Ticket', '-mfs');
 		expect((await readdir('src/db/migrations')).sort()).toEqual([
 			'29900102030405_existing.ts',
-			'29900102030406_create_ticket.ts',
+			'29900102030406_create_tickets.ts',
 		]);
-		expect(await readFile('src/modules/ticket/index.ts', 'utf8')).toContain('TicketPolicy');
-		expect(output.logs).toContain('Created RLS module scaffold in: src/modules/ticket/');
+		expect(await readFile('src/db/migrations/29900102030406_create_tickets.ts', 'utf8')).toContain(
+			'schema.createTenantTable("tickets"',
+		);
 	} finally {
 		output.restore();
 	}
@@ -267,48 +220,29 @@ try {
 	},
 );
 
-test('failed first and partial writes clean only acknowledged bytes and preserve concurrent changes', async () => {
+test('a write that fails leaves no file behind', async () => {
 	await setup();
 	const helper = import.meta.resolve('#cli/scaffold/scaffoldFile');
 
 	const script = `
 import { spyOn } from 'bun:test';
 import * as fs from 'node:fs/promises';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 const actualOpen = fs.open;
-let scenario;
 spyOn(fs, 'open').mockImplementation(async (...args) => {
   const file = await actualOpen(...args);
   const write = file.write.bind(file);
-  let calls = 0;
-  file.write = async (buffer, offset, length, position) => {
-    if (scenario !== 'first' && calls++ === 0) {
-      return write(buffer, offset, 3, position);
-    }
-    if (scenario === 'edited') writeFileSync(args[0], 'App');
-    if (scenario === 'replaced') {
-      unlinkSync(args[0]);
-      writeFileSync(args[0], 'Gen');
-    }
+  file.writeFile = async () => {
+    await write('Gen');
     throw Object.assign(new Error('Injected write failure'), { code: 'EIO' });
   };
   return file;
 });
 const { writeScaffoldFiles } = await import(${JSON.stringify(helper)});
-for (scenario of ['first', 'partial', 'edited', 'replaced']) {
-  const path = scenario + '.txt';
-  try {
-    await writeScaffoldFiles([{ segments: [path], content: 'Generated', label: 'Output' }]);
-    throw new Error('Expected write failure');
-  } catch (error) {
-    const changed = scenario === 'edited' || scenario === 'replaced';
-    if (changed) {
-      if (!(error instanceof AggregateError) || error.cause?.code !== 'EIO') throw error;
-      if (readFileSync(path, 'utf8') !== (scenario === 'edited' ? 'App' : 'Gen')) throw error;
-    } else {
-      if (error.code !== 'EIO' || existsSync(path)) throw error;
-    }
-  }
+try {
+  await writeScaffoldFiles([{ segments: ['new', 'partial.txt'], content: 'Generated', label: 'Output' }]);
+  throw new Error('Expected write failure');
+} catch (error) {
+  if (error.code !== 'EIO') throw error;
 }
 `;
 
@@ -322,9 +256,5 @@ for (scenario of ['first', 'partial', 'edited', 'replaced']) {
 		status: 0,
 		errors: '',
 	});
-	expect((await readdir(workspace)).sort()).toEqual([
-		'collision.txt',
-		'edited.txt',
-		'replaced.txt',
-	]);
+	expect(await readdir(workspace)).toEqual(['collision.txt']);
 });

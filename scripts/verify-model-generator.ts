@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
@@ -182,7 +182,7 @@ console.log('installed inflection contract passed');
 			productFactory,
 			'Module generation preserves the factory made first.',
 		);
-		assert.ok(await Bun.file(join(fixture.app, 'src/modules/gadget/models/Gadget.ts')).exists());
+		assert.ok(await Bun.file(join(fixture.app, 'src/modules/gadget/index.ts')).exists());
 		const filesBeforeHelp = (await readdir(join(fixture.app, 'src'), { recursive: true })).sort();
 
 		for (const command of ['make:factory', 'make:module']) {
@@ -195,24 +195,12 @@ console.log('installed inflection contract passed');
 			filesBeforeHelp,
 			'Help and invalid names create no scaffold files.',
 		);
-		// make:module writes its table's migration; the model and factory generators write none.
 		assert.deepEqual(
-			(await readdir(migrations))
-				.filter((name) => !initialMigrations.includes(name))
-				.map((name) => name.replace(/^\d{14}_/, '')),
-			['create_gadgets.ts'],
+			await readdir(migrations),
+			initialMigrations,
+			'The model, factory and module generators write no migration.',
 		);
-		assert.match(await run([cli, 'make:controller', '--help']), /--model/);
-		assert.match(
-			await run([cli, 'make:controller', 'Missing', '--resource', '--model', 'Unknown'], 1),
-			/Model Unknown was not found/,
-		);
-		assert.equal(
-			await Bun.file(join(fixture.app, 'src/http/controllers/MissingController.ts')).exists(),
-			false,
-		);
-		await run([cli, 'make:controller', 'ContactController', '--resource', '--model', 'Contact']);
-		// A second, namespaced model pair exercises the complete generated catalog.
+		// Two related namespaced models.
 		for (const model of ['Shop/Category', 'Shop/Product']) {
 			await run([cli, 'make:model', model, '-mfs']);
 		}
@@ -257,24 +245,7 @@ console.log('installed inflection contract passed');
 
 		assert.match(declaration, /this\.belongsTo/);
 		await writeFile(product, `import { ShopCategory } from "./Category.ts";\n${declaration}`);
-		await run([
-			cli,
-			'make:controller',
-			'Shop/ProductController',
-			'--resource',
-			'--model=Shop/Product',
-		]);
-		await run([cli, 'make:model', 'Shop/Item', '-m']);
-		await run([cli, 'make:controller', 'Ops/ItemController', '--resource', '--model=Shop/Item']);
-		await run([
-			cli,
-			'make:model',
-			'StockItem',
-			'-mfsc',
-			'--resource',
-			'--key-type=string',
-			'--primary-key=sku',
-		]);
+		await run([cli, 'make:model', 'StockItem', '-mfs', '--key-type=string', '--primary-key=sku']);
 		assert.ok((await readdir(migrations)).some((name) => name.endsWith('_create_stock_items.ts')));
 		const apiRegistry = join(fixture.app, 'src/routes/api.ts');
 
@@ -317,7 +288,7 @@ console.log('installed inflection contract passed');
 		const beforeDuplicate = (await readdir(join(fixture.app, 'src'), { recursive: true })).sort();
 
 		assert.match(
-			await run([cli, 'make:model', 'Duplicate', '--table=native_records', '-mfsc'], 1),
+			await run([cli, 'make:model', 'Duplicate', '--table=native_records', '-mfs'], 1),
 			/create_native_records\.ts/,
 		);
 		assert.match(
@@ -368,79 +339,9 @@ export default migration;
 		assert.match(await run([cli, 'queue:monitor']), /unfinished/);
 		assert.match(await run([cli, 'doctor', '--json']), /"ready": true/);
 
-		const stockModule = join(fixture.app, 'src/modules/stock-items');
-
-		await mkdir(stockModule, { recursive: true });
-		await writeFile(
-			join(stockModule, 'index.ts'),
-			`import type { AppModule } from "#bootstrap/contracts";
-import { defineRoutes, get, post } from "#bootstrap/routes";
-import {
-  SaveStockItemRequest,
-  StockItemController,
-  toStockItemResource,
-} from "../../http/controllers/StockItemController.ts";
-
-export default {
-  name: "stock-items",
-  routes: defineRoutes({
-    list: get("/stock-items", [StockItemController, "index"], {
-      output: toStockItemResource,
-      pagination: true,
-    }),
-    store: post("/stock-items", [StockItemController, "store"], {
-      input: SaveStockItemRequest,
-      output: toStockItemResource,
-      status: 201,
-    }),
-  }),
-} satisfies AppModule;
-`,
-		);
-		const catalogModule = join(fixture.app, 'src/modules/resource-catalog');
-
-		await mkdir(catalogModule, { recursive: true });
-		await writeFile(
-			join(catalogModule, 'index.ts'),
-			`import type { AppModule } from '#bootstrap/contracts';
-import { defineRoutes, del, get, patch, post } from '#bootstrap/routes';
-import { Policy } from '#core/auth/policy';
-import { ContactController, SaveContactRequest, toContactResource } from '../../http/controllers/ContactController.ts';
-import { ItemController, SaveItemRequest, toShopItemResource } from '../../http/controllers/Ops/ItemController.ts';
-import { Contact } from '../../models/Contact.ts';
-import { ShopItem } from '../../models/Shop/Item.ts';
-
-class CatalogPolicy extends Policy {
-  static resource = 'catalog';
-  override viewAny() { return true; }
-  override create() { return true; }
-  override view() { return true; }
-  override update() { return true; }
-  override delete() { return true; }
-}
-
-export default {
-  name: 'resource-catalog',
-  policies: [CatalogPolicy],
-  routes: defineRoutes({
-    contactsList: get('/catalog-contacts', [ContactController, 'index'], { policy: { resource: 'catalog', action: 'viewAny' }, output: toContactResource, pagination: true }),
-    contactsStore: post('/catalog-contacts', [ContactController, 'store'], { policy: { resource: 'catalog', action: 'create' }, input: SaveContactRequest, output: toContactResource, status: 201 }),
-    contactsShow: get('/catalog-contacts/:id', [ContactController, 'show'], { model: Contact, policy: { resource: 'catalog', action: 'view' }, output: toContactResource, etag: true }),
-    contactsUpdate: patch('/catalog-contacts/:id', [ContactController, 'update'], { model: Contact, policy: { resource: 'catalog', action: 'update' }, requireIfMatch: true, input: SaveContactRequest, output: toContactResource }),
-    contactsDestroy: del('/catalog-contacts/:id', [ContactController, 'destroy'], { model: Contact, policy: { resource: 'catalog', action: 'delete' }, requireIfMatch: true, status: 204 }),
-    itemsList: get('/catalog-items', [ItemController, 'index'], { policy: { resource: 'catalog', action: 'viewAny' }, output: toShopItemResource, pagination: true }),
-    itemsStore: post('/catalog-items', [ItemController, 'store'], { policy: { resource: 'catalog', action: 'create' }, input: SaveItemRequest, output: toShopItemResource, status: 201 }),
-    itemsShow: get('/catalog-items/:id', [ItemController, 'show'], { model: ShopItem, policy: { resource: 'catalog', action: 'view' }, output: toShopItemResource, etag: true }),
-    itemsUpdate: patch('/catalog-items/:id', [ItemController, 'update'], { model: ShopItem, policy: { resource: 'catalog', action: 'update' }, requireIfMatch: true, input: SaveItemRequest, output: toShopItemResource }),
-    itemsDestroy: del('/catalog-items/:id', [ItemController, 'destroy'], { model: ShopItem, policy: { resource: 'catalog', action: 'delete' }, requireIfMatch: true, status: 204 }),
-  }),
-} satisfies AppModule;
-`,
-		);
 		await writeFile(
 			join(fixture.app, 'model-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {createInProcessHandler} from '#bootstrap/web/server';
 import type {Application} from '#core/contracts/application';
 import {PersistenceError} from '#core/database/errors';
 import {DB,modelTable} from '#core/database/model';
@@ -450,7 +351,6 @@ import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
 import {StockItem} from './src/models/StockItem.ts';
-import {StockItemController,toStockItemResource} from './src/http/controllers/StockItemController.ts';
 import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
 import StockItemSeeder from './src/db/seeders/StockItemSeeder.ts';
 import {ShopCategory} from './src/models/Shop/Category.ts';
@@ -481,72 +381,6 @@ function nativeDuplicate(error:unknown):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
- const dispatch=createInProcessHandler({routes:app.routes,environment:process.env});
- const stockUrl='http://localhost:3000/api/v1/stock-items';
- const csrfPath='/api/v1/auth/csrf';
- const csrf=await dispatch(new Request('http://localhost:3000'+csrfPath));
- assert.equal(csrf.status,200);
- const cookie=csrf.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
- const {token}=await csrf.json();
- for(const [suffix, kind] of [['contacts', 'string'], ['items', 'number']] as const){
-  const path='/api/v1/catalog-'+suffix;
-  const origin='http://localhost:3000';
-  const send=async(method: 'GET'|'POST'|'PATCH'|'DELETE', id?:string, body?:object, etag?:string)=>{
-   const url=origin+path+(id?'/'+id:method==='GET'?'?page=1&per_page=1':'');
-   const headers={cookie, origin, 'x-csrf-token':token, ...(body?{'content-type':'application/json'}:{}), ...(etag?{[method==='GET'?'if-none-match':'if-match']:etag}:{})};
-   const request=new Request(url,{method,headers,body:body?JSON.stringify(body):undefined});
-   return dispatch(request);
-  };
-  assert.equal((await send('POST',undefined,{name:''})).status,422);
-  const stored=await send('POST',undefined,{name:'Stock',id:'untrusted',tenant_id:999});
-  assert.equal(stored.status,201);
-  const initial=await stored.json();
-  assert.equal(typeof initial.id,kind);
-  assert.deepEqual(initial,{id:initial.id,name:'Stock'});
-  const id=String(initial.id);
-  const listing=await send('GET');
-  assert.equal(listing.status,200);
-  assert.deepEqual(await listing.json(),{data:[initial],meta:{page:1,per_page:1,total:1,last_page:1}});
-  const shown=await send('GET',id);
-  assert.equal(shown.status,200);
-  assert.deepEqual(await shown.json(),initial);
-  const firstTag=shown.headers.get('etag');
-  assert.ok(firstTag && firstTag.startsWith('"') && firstTag.endsWith('"'));
-  assert.equal((await send('GET',id,undefined,firstTag)).status,304);
-  assert.equal((await send('PATCH',id,{name:'missing precondition'})).status,412);
-  const updated=await send('PATCH',id,{name:'Updated',id:'replacement'},firstTag);
-  assert.equal(updated.status,200);
-  assert.deepEqual(await updated.json(),{id:initial.id,name:'Updated'});
-  assert.equal((await send('PATCH',id,{name:'Stale'},firstTag)).status,412);
-  assert.equal((await send('DELETE',id,undefined,firstTag)).status,412);
-  const refreshed=await send('GET',id,undefined,firstTag);
-  assert.equal(refreshed.status,200);
-  const nextTag=refreshed.headers.get('etag');
-  assert.ok(nextTag && nextTag!==firstTag);
-  assert.equal((await send('DELETE',id,undefined,nextTag)).status,204);
-  assert.equal((await send('GET',id)).status,404);
- }
- const send=(name:string)=>dispatch(new Request(stockUrl,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000',cookie,'x-csrf-token':token},body:JSON.stringify({sku:'injected',tenant_id:4,name})}));
- assert.equal((await send('')).status,422);
- assert.equal((await send('widget')).status,201);
- const listed=await dispatch(new Request(stockUrl));
- assert.equal(listed.status,200);
- const listing=await listed.json();
- assert.equal(listing.data[0].name,'widget');
- assert.notEqual(listing.data[0].sku,'injected');
- assert.deepEqual(Object.keys(listing.data[0]).sort(),['name','sku']);
- await app.invoke(envelope,async({database})=>{
-  const items=database.model(StockItem);
-  const record=await items.find(listing.data[0].sku);
-  assert.ok(record);
-  const controller=new StockItemController();
-  assert.equal(controller.show({record} as never),record);
-  const updated=await controller.update({record,input:{name:'renamed'}} as never);
-  assert.deepEqual(toStockItemResource(updated),{sku:listing.data[0].sku,name:'renamed'});
-  assert.equal((await items.find(listing.data[0].sku))?.toObject().name,'renamed');
-  await controller.destroy({record} as never);
-  assert.equal(await items.find(listing.data[0].sku),null);
- });
  const id=crypto.randomUUID();
  // Both generated Product models are compiled, without requesting unregistered definitions.
  assert.equal(Product.name,'Product');
@@ -612,7 +446,7 @@ try{
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Generated model contract complete'});if(!stopped.successful)throw new Error('Generated model owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Generated model contract and cleanup failed.');
-console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedTable:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true,modelAwareResourceRoutes:true}));
+console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedTable:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true}));
 `,
 		);
 		const tsconfigPath = join(fixture.app, 'tsconfig.json');
@@ -622,7 +456,10 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedT
 		tsconfig.include.push('model-contract.ts');
 		await writeFile(tsconfigPath, JSON.stringify(tsconfig));
 		await run(['run', 'check']);
-		assert.match(await run(['model-contract.ts']), /"modelAwareResourceRoutes":true/);
+		assert.match(
+			await run(['model-contract.ts']),
+			/"modelFactoryModuleMigrationViewWorkflow":true/,
+		);
 		// docs/migrations.md: a seeder that writes an application model runs from the demo seed.
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(
@@ -656,7 +493,6 @@ export default async function CatalogSeeder(_context: SeedContext): Promise<void
 			`import assert from 'node:assert/strict';
 import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {StockItem} from './src/models/StockItem.ts';
-import {StockItemController} from './src/http/controllers/StockItemController.ts';
 const app=await bootApplication(definition, {migrate:false,mode:'command'});
 try{
  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.generated-seed'}},async({database})=>{
@@ -782,17 +618,13 @@ console.log('generated resource policy and CRUD passed');
 		assert.match(await run(['resource-contract.ts']), /generated resource policy and CRUD passed/);
 		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),
-			`import type { Context } from '#bootstrap/routes';
-import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
-import { StockItemController } from './http/controllers/StockItemController.ts';
+			`import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
 
 const sku: string = createStockItemFactory().state({ sku: 'blue-001' }).make().sku;
 
 // @ts-expect-error The generated key type must remain a string.
 createStockItemFactory().state({ sku: 123 });
-const show: (context: Context) => Promise<unknown> = new StockItemController().index;
-
-export { sku, show };
+export { sku };
 `,
 		);
 		await run(['run', 'check']);

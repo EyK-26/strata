@@ -200,18 +200,18 @@ try {
 		const migrate = ['bun', '--no-env-file', 'run', 'db:migrate'];
 
 		run(shop, migrate, migrationEnv);
-		const composition = ['src/app.ts', 'src/routes/api.ts'];
+		const composition = ['src/app.ts'];
 
 		const readComposition = () =>
 			Promise.all(composition.map((path) => Bun.file(join(shop, path)).text()));
 
 		const original = await readComposition();
 
-		run(shop, [...strata, 'make:module', 'Promotion', '--rls'], env);
+		run(shop, [...strata, 'make:resource', 'Promotion', '--crud'], env);
 		run(shop, [...strata, 'make:command', 'CatalogStock'], env);
 		await copyFile(
 			join(repo, 'tests/fixtures/commercial/PromotionPolicy.ts.txt'),
-			join(shop, 'src/modules/promotion/policies/PromotionPolicy.ts'),
+			join(shop, 'src/policies/PromotionPolicy.ts'),
 		);
 		await copyFile(
 			join(repo, 'tests/fixtures/commercial/CatalogStockCommand.ts.txt'),

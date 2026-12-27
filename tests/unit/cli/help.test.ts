@@ -147,7 +147,7 @@ describe('list', () => {
 					syntax: '--all',
 					short: 'a',
 					required: false,
-					description: 'Create a registered CRUD feature; takes only --fields.',
+					description: 'The same as make:resource --crud; takes only --fields.',
 				});
 			}),
 		));

@@ -78,7 +78,8 @@ workspace's subdomain, and `app.visiting('acme')` is a guest there; it takes a s
 
 `app.get/post/put/patch/delete` send requests as a guest; a client has the same methods. CSRF is
 handled. A target is a path, a route name, or `['api.products.show', { id }]`. A plain object is
-sent as JSON, `FormData` and `URLSearchParams` as they are: send a web form as one of those.
+sent as JSON, `FormData` and `URLSearchParams` as they are. `{ form: values }` is sent as a browser
+posts a web form: `false`, `null` and `undefined` send nothing.
 `{ match: response }` sends `If-Match` with that response's `ETag`; `headers` sets anything else.
 
 Each client keeps the cookies it is sent, so a guest's cart carries to the next request. A

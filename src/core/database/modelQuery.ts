@@ -1,4 +1,10 @@
-import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
+import {
+	type CursorPaginatedResult,
+	type KeysetCursor,
+	type KeysetOptions,
+	type Page,
+	paginated,
+} from '../pagination/index.ts';
 
 import { RecordNotFoundError } from './errors';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
@@ -607,10 +613,10 @@ class ModelQuery<
 		return this;
 	}
 
-	paginate(options: { page: number; perPage: number }): Promise<{
-		data: ModelQueryResult<TModel, TCounts, Values>[];
-		meta: Awaited<ReturnType<TableQuery<Record<string, unknown>, 'id'>['paginate']>>['meta'];
-	}> {
+	paginate(options: {
+		page: number;
+		perPage: number;
+	}): Promise<Page<ModelQueryResult<TModel, TCounts, Values>>> {
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
@@ -621,7 +627,7 @@ class ModelQuery<
 				captured,
 			);
 
-			return { data: await plan.hydrateRows(data, eager), meta };
+			return paginated(await plan.hydrateRows(data, eager), meta);
 		}, options);
 	}
 

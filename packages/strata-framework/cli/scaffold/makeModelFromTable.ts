@@ -1,9 +1,8 @@
 import { type ColumnDescription, describeTables } from '../databaseInspection.ts';
 /** `make:model --from-table`: the model of a table that already exists. */
-import { columnFieldType, PLAIN_IDENTIFIER } from '../modelSchema.ts';
+import { columnFieldType, isOwnerColumn, PLAIN_IDENTIFIER } from '../modelSchema.ts';
 import { bootCommandContext } from '../projectCommands.ts';
 import { resolveApp } from '../resolveApp.ts';
-import { isOwnerColumn } from '../syncChecklist.ts';
 
 import { escapeUnprintable } from './literals.ts';
 import type { ModelEntry } from './renderFields.ts';
@@ -27,7 +26,9 @@ async function readTable(table: string) {
 		const [description] = await describeTables(application, [table]);
 
 		if (!description) {
-			throw new Error(`Table ${table} does not exist in the public schema.`);
+			throw new Error(
+				`Table ${table} does not exist in the public schema. Run bun strata migrate first.`,
+			);
 		}
 
 		if (!description.readable) {
@@ -112,4 +113,4 @@ async function makeModelFromTable(classParts: readonly string[], table: string):
 	}
 }
 
-export { makeModelFromTable };
+export { makeModelFromTable, readTable };

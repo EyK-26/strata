@@ -32,34 +32,41 @@ Selected extras: ${extras.join(', ') || 'none'}.
   src/observers, src/commands and src/providers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 - src/db/seed.ts: development data; accounts.create adds an account once per email.
-- src/lang/: translations, one file per language (bun strata make:language de); the English text is the key, for t()${decisions.react ? ' and, in pages, useLanguage()' : ''}.
+- src/lang/: translations, one file per language (\`bun strata make:language de\`); the English text is the key, for t()${decisions.react ? ' and, in pages, useLanguage()' : ''}.
 - src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.
 ${decisions.react ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/framework/react.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
 Generated policies allow ${decisions.rls ? 'the owners and admins of the current workspace' : 'administrators'} and refuse everyone else: one
-line per action, which you change to decide who else may act. For grouped CRUD with make:module,
-review the migration and the module policy. The module registers its own model and, in its
-index.ts, grants members the plural resource's API token abilities; the policy decides who may act.
+line per action, which you change to decide who else may act.
 The view policy without a record controls the whole list. Test allowed and denied requests
 with each supported credential and keep token scopes narrow.
 
 ## Add a feature
 
-For coordinated CRUD use bun strata make:resource Product --crud. Review the
-migration and the policy. The routes are added to src/routes; the model and policy are registered
-because of where they are. Test denied access and conditional writes.
-
-The database is the source of truth for columns: change it in a migration, run bun strata model:sync,
-then add the lines it prints.
-
-For individual files, use the local CLI from this directory; inspect each command's help before guessing flags:
+For a new resource run one command; it writes no module:
 
 \`\`\`sh
-bun strata make:model Product -mfs
-bun strata make:controller ProductController --resource --model=Product
-bun strata make:policy ProductPolicy
+bun strata make:resource Product --crud --fields="name:string,price:decimal"
+\`\`\`
+
+It writes the model, its migration, the requests, the policy, the presenter, the controller, a
+factory, a seeder, a feature test and the routes. The model and policy are registered because of
+where they are. Review the migration and the policy, and test denied access and conditional writes.
+If src/models/Product.ts exists, \`make:resource Product --crud\` reads it and its table and
+writes no model and no migration; a request may set the columns in \`static $fillable\`. For a
+table without a model, run \`make:model Product --from-table products\` first. The response shows
+every column except those in \`$hidden\`: hide a column first, or review the presenter.
+
+The database is the source of truth for columns: change it in a migration, run
+\`bun strata model:sync\`, then expose each new column where it belongs.
+
+For single files, inspect each command's help before guessing flags:
+
+\`\`\`sh
+bun strata make:model Category -mfs
+bun strata make:policy ReportPolicy
 \`\`\`
 
 1. Declare model fields once with defineModel and field from
@@ -105,20 +112,20 @@ ${!decisions.smtp ? 'Mail is logged locally; configure an actual mail transport 
   Call a seeder from src/db/seed.ts with its context, or run it alone with
   bun strata db:seed ProductSeeder; both run in one transaction.${decisions.rls ? ' For business data, use the workspace transaction.' : ''}
   Never seed the live database with example data.
-- Use bun strata make:job SendReceipt and dispatch through
+- Use \`bun strata make:job SendReceipt\` and dispatch through
   await services.queue.dispatch(new SendReceiptJob(), { id }) with the services your
   controller was constructed with. Design retry-safe work and verify the job payload type.
-- For durable work, generate bun strata make:event OrderPlaced and
-  bun strata make:listener SendReceipt --event=order.placed --durable and write its
+- For durable work, generate \`bun strata make:event OrderPlaced\` and
+  \`bun strata make:listener SendReceipt --event=order.placed --durable\` and write its
   effect. In the same transaction as the order,
   await publishOrderPlaced(services.outbox, transaction, { id }). Run the outbox worker.
-- Use bun strata make:command and the generated withDatabase helper for commands.${decisions.rls ? ' For tenant data, pass the workspace ID to withWorkspace and use its selected transaction.' : ''}
+- Use \`bun strata make:command RefreshCatalog\` and the generated withDatabase helper for commands.${decisions.rls ? ' For tenant data, pass the workspace ID to withWorkspace and use its selected transaction.' : ''}
 - Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}
-- Start a feature test with bun strata make:test ProductTest. useApplication() boots the
+- Start a feature test with \`bun strata make:test ProductTest\`. useApplication() boots the
   application over its own copy of the test database, reset before every test. Check the status,
   payload and stored state; [Test](README.md#test) in README.md has an example.
 
-${decisions.react ? '- Use bun strata make:resource Product --crud --web for pages with create, edit and delete forms. For one page use bun strata make:view products/summary, import it in src/routes/web.ts, return view(Summary, { title: "Products" }) from the handler and declare the GET there.\n' : ''}
+${decisions.react ? '- Use `bun strata make:resource Supplier --crud --web` for pages with create, edit and delete forms. For one page use `bun strata make:view products/summary`, import it in src/routes/web.ts, return view(Summary, { title: "Products" }) from the handler and declare the GET there.\n' : ''}
 ## Commands and validation
 
 Use the Bun version in .bun-version. README.md has the setup commands and the Docker Compose

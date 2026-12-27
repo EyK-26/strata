@@ -102,31 +102,12 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	fromTemplate('make:exception', 'Create an HTTP exception', 'OutOfStock'),
 	generator({
 		name: 'make:controller',
-		description: 'Create a controller class, optionally with resource actions',
+		description: 'Create a controller class, optionally with empty resource actions',
 		arguments: [GROUPED],
 		options: {
 			resource: { type: 'boolean', description: 'Add the resource actions.' },
-			model: {
-				type: 'string',
-				value: '<Name|Group/Name>',
-				description: 'The model the resource actions read and write; needs --resource.',
-			},
-			field: {
-				type: 'string',
-				value: '<column>',
-				default: 'name',
-				description: 'The model column the actions write; needs --model.',
-			},
-			'key-type': {
-				type: 'string',
-				value: '<number|string>',
-				description: 'The model’s key type; needs --model.',
-			},
 		},
-		examples: [
-			'bun strata make:controller Report',
-			'bun strata make:controller Product --resource --model Product',
-		],
+		examples: ['bun strata make:controller Report'],
 		handler: async () => makeControllerCommand,
 	}),
 	generator({
@@ -137,13 +118,11 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			all: {
 				type: 'boolean',
 				short: 'a',
-				description: 'Create a registered CRUD feature; takes only --fields.',
+				description: 'The same as make:resource --crud; takes only --fields.',
 			},
 			migration: { type: 'boolean', short: 'm', description: 'Also create the migration.' },
 			factory: { type: 'boolean', short: 'f', description: 'Also create a factory.' },
 			seeder: { type: 'boolean', short: 's', description: 'Also create a seeder.' },
-			controller: { type: 'boolean', short: 'c', description: 'Also create a controller.' },
-			resource: { type: 'boolean', description: 'Create a resource controller.' },
 			fields: FIELDS,
 			'from-table': {
 				type: 'string',
@@ -169,7 +148,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			'bun strata make:model Product -a',
 			'bun strata make:model Invoice --from-table invoices',
 		],
-		notes: 'Short flags combine, as in -mfsc. Omit -m when reusing an existing migration.',
+		notes: 'Short flags combine, as in -mfs. Omit -m when reusing an existing migration.',
 		handler: async () => makeModelCommand,
 	}),
 	generator({
@@ -197,15 +176,9 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	}),
 	generator({
 		name: 'make:module',
-		description: 'Create a module with model, controller, routes and migration',
+		description: 'Create a module to declare routes and services in',
 		arguments: [named('Module name')],
-		options: {
-			web: { type: 'boolean', description: 'Also create web routes and pages.' },
-			rls: { type: 'boolean', description: 'Scope the table by workspace.' },
-			fields: FIELDS,
-			allow: ALLOW,
-		},
-		examples: ['bun strata make:module Invoice --web'],
+		examples: ['bun strata make:module Billing'],
 		handler: async () => makeModuleCommand,
 	}),
 	generator({
