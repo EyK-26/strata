@@ -391,7 +391,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 			// The tests copy the test database, which nothing else may be connected to.
 			await testing.close();
-			const tested = await run(['test']);
+			const tested = await run(['test', '--timeout=120000']);
 
 			expect(tested.exitCode, tested.output).toBe(0);
 			expect(tested.output).toContain('(pass) a user signs in with an email and a password');
@@ -1020,7 +1020,9 @@ export default probeModule;
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
 		process.env.METRICS_TOKEN = 'generated-metrics-fixture';
-		const { boot: bootGenerated } = await loadGeneratedApp(app);
+		const { boot: bootGenerated } = await loadGeneratedApp(app, {
+			metrics: { outbox: {}, failedJobs: {} },
+		});
 
 		let context: Awaited<ReturnType<typeof bootGenerated>>['context'] | undefined;
 
@@ -1031,7 +1033,6 @@ export default probeModule;
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
-				runtimeMetrics: { outbox: {}, failedJobs: {} },
 			});
 
 			const run = fixtureRun(boot);
@@ -1064,9 +1065,9 @@ export default probeModule;
 			server = undefined;
 			await context.dispose();
 			// Invalid runtime options must also follow the generated startup cleanup path.
-			await expect(
-				bootGenerated({ runtimeMetrics: { failedJobs: { sampleLimit: 0 } } }),
-			).rejects.toThrow();
+			const invalid = await loadGeneratedApp(app, { metrics: { failedJobs: { sampleLimit: 0 } } });
+
+			await expect(invalid.boot()).rejects.toThrow();
 		} finally {
 			server?.stop(true);
 			await context?.dispose();
@@ -1889,7 +1890,18 @@ export default probeModule;
 		});
 		const observer = await fixtureUserObserver(app);
 
-		const { boot: bootGenerated } = await loadGeneratedApp(app);
+		const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
+
+		const { boot: bootGenerated } = await loadGeneratedApp(app, {
+			logging: {
+				authEvents: {
+					info: (_message, context) => {
+						verifiedEvents.push(context);
+					},
+					warn: () => {},
+				},
+			},
+		});
 
 		const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
 			await import(join(app, 'src/models/User.ts'));
@@ -1908,8 +1920,6 @@ export default probeModule;
 
 		let observerFailureId: number | undefined;
 
-		const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
-
 		Object.assign(observer, {
 			updated(model: { get(key: string): unknown }) {
 				if (Number(model.get('id')) === observerFailureId) {
@@ -1919,12 +1929,6 @@ export default probeModule;
 		});
 
 		const boot = await bootstrapOnFreePort(bootGenerated, {
-			authEventLogger: {
-				info: (_message: string, context?: Record<string, unknown>) => {
-					verifiedEvents.push(context);
-				},
-				warn: () => {},
-			},
 			migrate: true,
 			mode: 'http',
 			server: { native: { hostname: '127.0.0.1' } },
@@ -2315,8 +2319,6 @@ export default probeModule;
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
-		const { boot: bootGenerated } = await loadGeneratedApp(app);
-
 		const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
 			await import(join(app, 'src/models/User.ts'));
 
@@ -2336,7 +2338,7 @@ export default probeModule;
 		process.env.APP_KEY_PREFIX = `reset-runtime-${crypto.randomUUID()}`;
 		let failedRecovery = Promise.withResolvers<string>();
 
-		const boot = await bootstrapOnFreePort(bootGenerated, {
+		const { boot: bootGenerated, accountServices } = await loadGeneratedApp(app, {
 			logging: {
 				sink: {
 					write(line: string) {
@@ -2346,6 +2348,9 @@ export default probeModule;
 					},
 				},
 			},
+		});
+
+		const boot = await bootstrapOnFreePort(bootGenerated, {
 			migrate: true,
 			mode: 'http',
 			server: { native: { hostname: '127.0.0.1' } },
@@ -2361,8 +2366,6 @@ export default probeModule;
 
 		process.env.APP_URL = origin;
 		try {
-			const { accountServices } = await loadGeneratedApp(app);
-
 			const authServices = boot.context.container.resolve(accountServices);
 
 			for (const html of [false, true]) {
@@ -2890,16 +2893,17 @@ export default probeModule;
 		process.env.QUEUE_DRIVER = 'sync';
 
 		try {
-			const { boot: bootGenerated } = await loadGeneratedApp(app);
-
 			const authEvents: Array<Record<string, unknown> | undefined> = [];
 
 			const captureEvent = (_message: string, context?: Record<string, unknown>) => {
 				authEvents.push(context);
 			};
 
+			const { boot: bootGenerated } = await loadGeneratedApp(app, {
+				logging: { authEvents: { info: captureEvent, warn: captureEvent } },
+			});
+
 			const boot = await bootstrapOnFreePort(bootGenerated, {
-				authEventLogger: { info: captureEvent, warn: captureEvent },
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },

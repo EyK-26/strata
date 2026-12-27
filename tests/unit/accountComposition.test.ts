@@ -4,7 +4,6 @@ import {
 	accountProvider,
 	type AccountServicesOptions,
 	createAccountServices,
-	createGuestServices,
 	defineAccountDirectory,
 } from '#bootstrap/auth/accounts';
 import { establishedAuthReader } from '#core/auth/authReader';
@@ -21,11 +20,13 @@ import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaCo
 import type { MailMessage, MailSender } from '#core/mail/mailer';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
+import { NO_AUTH } from '../../src/bootstrap/application/accountServices';
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import type {
 	MetadataFactory,
 	PersistenceInvocation,
 } from '../../src/bootstrap/persistenceContracts';
+import { defined } from '../helpers/defined';
 import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { openingRoute } from '../helpers/openingRoute';
@@ -58,10 +59,8 @@ const options: AccountServicesOptions = {
 };
 
 const config = {
-	users: true,
 	token: true,
 	cookie: false,
-	signedUrls: true,
 	tenantTable: false,
 	serverViews: false,
 	guards: ['api'],
@@ -106,7 +105,7 @@ test('a same-response browser form reads the rotated CSRF token from request met
 		accounts,
 	);
 
-	const old = createCsrfTokenCookie(services.csrf);
+	const old = createCsrfTokenCookie(defined(services.csrf));
 
 	const request = new Request('http://localhost/mfa', {
 		headers: { cookie: old.cookie.split(';')[0] ?? '' },
@@ -124,7 +123,7 @@ test('a same-response browser form reads the rotated CSRF token from request met
 		async () => {
 			const response = await services.workflows.rotateBrowserCsrf(async () => {
 				await Promise.resolve();
-				const token = resolveCsrfTokenForRequest(request, services.csrf);
+				const token = resolveCsrfTokenForRequest(request, defined(services.csrf));
 
 				expect(currentRequestMeta().requestId).toBe('original');
 				expect(currentRequestMeta().csrfToken).toBe(token);
@@ -132,7 +131,7 @@ test('a same-response browser form reads the rotated CSRF token from request met
 				return new Response(new URLSearchParams({ _token: token }));
 			});
 
-			expect(resolveCsrfTokenForRequest(request, services.csrf)).toBe(old.token);
+			expect(resolveCsrfTokenForRequest(request, defined(services.csrf))).toBe(old.token);
 
 			return response;
 		},
@@ -147,8 +146,8 @@ test('a same-response browser form reads the rotated CSRF token from request met
 	expect(cookies).toHaveLength(1);
 	const submit = new Request(request.url, { headers: { cookie: cookies[0]?.split(';')[0] ?? '' } });
 
-	expect(verifyCsrfToken(submit, String(token), services.csrf)).toBe(true);
-	expect(verifyCsrfToken(submit, old.token, services.csrf)).toBe(false);
+	expect(verifyCsrfToken(submit, String(token), defined(services.csrf))).toBe(true);
+	expect(verifyCsrfToken(submit, old.token, defined(services.csrf))).toBe(false);
 });
 
 test('account service selection wires SCIM discovery with the configured application origin', async () => {
@@ -165,15 +164,18 @@ test('account service selection wires SCIM discovery with the configured applica
 		accounts,
 	);
 
-	const response = await services.scim(new Request(`${appUrl}/scim/v2/ServiceProviderConfig`), {
-		...ports,
-		auth: establishedAuthReader,
-		established: {
-			auth: { user: null, credentialSource: null },
-			tenant: { id: 1, slug: 'default' },
-			memberships: [],
+	const response = await defined(services.scim)(
+		new Request(`${appUrl}/scim/v2/ServiceProviderConfig`),
+		{
+			...ports,
+			auth: establishedAuthReader,
+			established: {
+				auth: { user: null, credentialSource: null },
+				tenant: { id: 1, slug: 'default' },
+				memberships: [],
+			},
 		},
-	});
+	);
 
 	expect(response.status).toBe(200);
 	expect(await response.json()).toMatchObject({
@@ -542,9 +544,9 @@ test('cookie assurance reads current account state and uses application-owned SA
 			};
 
 			expect(
-				services.saml(new Request('https://example.test/'), { ...ports, established })?.provider,
+				services.saml?.(new Request('https://example.test/'), { ...ports, established })?.provider,
 			).toBeDefined();
-			const session = services.session(ports);
+			const session = defined(services.session)(ports);
 
 			const { setCookie } = await session.signIn(row);
 
@@ -561,32 +563,22 @@ test('cookie assurance reads current account state and uses application-owned SA
 	);
 });
 
-test('guest and account metadata distinguish a default tenant from database selection', async () => {
+test('account metadata distinguishes a default tenant from database selection', async () => {
 	const { ports, accounts } = fixture(false);
 
-	expect(() => createGuestServices(options, config)).toThrow('empty guard');
 	for (const tenantTable of [true, false]) {
-		const guest = createGuestServices(options, {
-			...config,
-			users: false,
-			serverViews: tenantTable,
-			token: false,
-			guards: [],
-			tenantTable,
-		});
-
 		const app = createAccountServices(options, { ...config, tenantTable }, accounts);
 
-		for (const meta of [guest.metadata(ports), app.metadata(ports)]) {
-			expect((await meta.authenticate(new Request('http://localhost'))).user).toBeNull();
-			expect(
-				await meta.memberships({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
-			).toEqual([]);
-			expect(meta.workspaceAbilities('owner')).toEqual([]);
-			expect(await meta.tenant(7)).toEqual(
-				tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
-			);
-		}
+		const meta = app.metadata(ports);
+
+		expect((await meta.authenticate(new Request('http://localhost'))).user).toBeNull();
+		expect(
+			await meta.memberships({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
+		).toEqual([]);
+		expect(meta.workspaceAbilities('owner')).toEqual([]);
+		expect(await meta.tenant(7)).toEqual(
+			tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
+		);
 	}
 });
 
@@ -622,19 +614,19 @@ test('a configured OIDC provider is shared by requests on its workspace callback
 
 	const services = createAccountServices({ ...options, environment }, cookie, accounts);
 
-	const selected = services.oidc(request, 1);
+	const selected = defined(services.oidc)(request, 1);
 
 	expect(selected?.provider).toBeInstanceOf(OidcProvider);
-	expect(selected?.provider).toBe(services.oidc(request, 1)?.provider);
-	expect(services.oidc(request, 2)).toBeUndefined();
+	expect(selected?.provider).toBe(services.oidc?.(request, 1)?.provider);
+	expect(defined(services.oidc)(request, 2)).toBeUndefined();
 	for (const missing of ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET']) {
-		expect(
-			createAccountServices(
-				{ ...options, environment: { ...environment, [missing]: ' ' } },
-				cookie,
-				accounts,
-			).oidc(request, 1),
-		).toBeUndefined();
+		const unconfigured = createAccountServices(
+			{ ...options, environment: { ...environment, [missing]: ' ' } },
+			cookie,
+			accounts,
+		);
+
+		expect(defined(unconfigured.oidc)(request, 1)).toBeUndefined();
 	}
 
 	expect('oidc' in createAccountServices(options, config, accounts)).toBe(false);
@@ -700,7 +692,7 @@ test('the account store requires the token pepper for every directory it builds'
 	expect(typeof accounts.bindAccounts({}, secret).directory).toBe('function');
 });
 
-test('selected guards shape the account services type: present members need no assertion', () => {
+test('the guards and pages of an application decide which account services exist', () => {
 	const { accounts } = fixture();
 
 	const browser = createAccountServices(
@@ -715,19 +707,23 @@ test('selected guards shape the account services type: present members need no a
 		accounts,
 	);
 
-	// Compile-time contract: these members are typed as present for this configuration.
-	const present: [unknown, unknown, unknown] = [
-		browser.session,
-		browser.flash.cookieName,
-		browser.workspace.credentialCeiling,
-	];
-
-	expect(present.every((member) => member !== undefined)).toBe(true);
+	expect(browser).toMatchObject({
+		session: expect.any(Function),
+		csrf: { secret: expect.any(String) },
+		flash: { cookieName: expect.any(String) },
+		workspace: { credentialCeiling: expect.any(Function) },
+	});
 
 	const api = createAccountServices(options, config, accounts);
 
-	// @ts-expect-error A token-only application has no session capability to call.
-	expect(() => api.session()).toThrow();
+	expect(Object.keys(api)).not.toContainAnyValues([
+		'session',
+		'csrf',
+		'flash',
+		'oidc',
+		'saml',
+		'scim',
+	]);
 	expect(api.workflows).toBe(api.workflows);
 	expect(Object.isFrozen(api.workflows)).toBe(true);
 });
@@ -776,19 +772,19 @@ test("module workspace grants join the configuration's and reach only the roles 
 		accounts,
 	);
 
-	expect(services.workspace.abilities('member')).toEqual(['read']);
-	expect(services.workspace.abilities('admin')).toEqual([
+	expect(services.workspace?.abilities('member')).toEqual(['read']);
+	expect(services.workspace?.abilities('admin')).toEqual([
 		'read',
 		'workspace:manage',
 		'tickets:delete',
 	]);
-	expect(services.workspace.abilities('owner')).toEqual([
+	expect(services.workspace?.abilities('owner')).toEqual([
 		'read',
 		'workspace:manage',
 		'tickets:delete',
 		'tickets:transfer',
 	]);
-	expect(services.workspace.credentialCeiling()).toEqual([
+	expect(services.workspace?.credentialCeiling()).toEqual([
 		'read',
 		'workspace:manage',
 		'tickets:delete',
@@ -812,7 +808,7 @@ test("module workspace grants join the configuration's and reach only the roles 
 			{ ...options, moduleWorkspaceGrants: none },
 			{ ...config, workspaceGrants },
 			accounts,
-		).workspace.abilities('admin'),
+		).workspace?.abilities('admin'),
 	).toEqual(['read', 'workspace:manage']);
 });
 
@@ -832,13 +828,6 @@ test('module workspace grants are refused without workspace roles or when the co
 	]) {
 		expect(() =>
 			createAccountServices({ ...options, moduleWorkspaceGrants }, config, accounts),
-		).toThrow(without);
-		// A guest application has no workspace roles either.
-		expect(() =>
-			createGuestServices(
-				{ ...options, moduleWorkspaceGrants },
-				{ ...config, users: false, token: false, guards: [] },
-			),
 		).toThrow(without);
 	}
 
@@ -893,23 +882,16 @@ test('module platform admin grants are refused with workspace roles and kept wit
 
 	expect(platform.workspace).toBeUndefined();
 
-	// Modules without admin grants, and a guest application, compose as before.
+	// Modules without admin grants compose as before.
 	for (const none of [[], [{ module: 'notes', abilities: [] }]]) {
 		expect(
 			createAccountServices(
 				{ ...options, moduleAdminGrants: none },
 				{ ...config, workspaceGrants },
 				accounts,
-			).workspace.abilities('admin'),
+			).workspace?.abilities('admin'),
 		).toEqual(['read', 'workspace:manage']);
 	}
-
-	expect(() =>
-		createGuestServices(
-			{ ...options, moduleAdminGrants },
-			{ ...config, users: false, token: false, guards: [] },
-		),
-	).not.toThrow();
 });
 
 test('only built-in credential-free single-workspace requests skip the metadata invocation', async () => {
@@ -917,7 +899,8 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 
 	const builtIn = createAccountServices(options, config, accounts);
 
-	const guest = createGuestServices(options, { ...config, users: false, token: false, guards: [] });
+	/** The metadata of an application without accounts. */
+	const guest = NO_AUTH.create(options);
 
 	const phases: string[] = [];
 
@@ -988,7 +971,6 @@ test('account provider preserves the selected credentials and creates fresh app-
 	const provider = accountProvider(accounts, config);
 
 	expect(provider.session).toBe(false);
-	expect(provider.signedUrls).toBe(true);
 	expect(provider.accounts).toBe(accounts);
 	const first = provider.create(options);
 
@@ -1015,9 +997,9 @@ test('caller mutation cannot change the auth provider guard or grant lists', () 
 	const services = provider.create(options);
 
 	expect(provider.session).toBe(false);
-	expect(services.workspace.abilities('member')).toEqual(['read', 'member:read']);
-	expect(services.workspace.abilities('admin')).toContain('admin:read');
-	expect(services.workspace.credentialCeiling()).not.toContain('extra:write');
+	expect(services.workspace?.abilities('member')).toEqual(['read', 'member:read']);
+	expect(services.workspace?.abilities('admin')).toContain('admin:read');
+	expect(services.workspace?.credentialCeiling()).not.toContain('extra:write');
 });
 
 test('mutating the original guard list cannot remove the configured bearer mechanism', async () => {
@@ -1055,14 +1037,13 @@ test('a request with no selected SAML connection gets no provider', () => {
 			cookie: true,
 			guards: ['session', 'api'],
 			saml: true,
-			enterpriseConnection: () => undefined,
 		},
 		accounts,
 	);
 
 	const ports = { established: { tenant: { id: 1 } } } as never;
 
-	expect(services.saml(new Request('http://localhost/auth/saml'), ports)).toBeUndefined();
+	expect(defined(services.saml)(new Request('http://localhost/auth/saml'), ports)).toBeUndefined();
 });
 
 test('an account model with a cast on password is refused at definition', () => {

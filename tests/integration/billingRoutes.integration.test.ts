@@ -1,22 +1,20 @@
 import { expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { composeDefinition } from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import type { ModuleServices } from '../../src/bootstrap/contracts';
 import type { StripeWebhookEvent } from '../../src/bootstrap/integrations/billing';
 import { defineJob } from '../../src/bootstrap/jobs';
-import { createModuleServices } from '../../src/bootstrap/moduleServices';
-import type { BusinessRequestPorts } from '../../src/bootstrap/persistenceContracts';
+import { type Context, defineRoutes, post } from '../../src/bootstrap/routes';
 import { defineModel, field } from '../../src/core/database/modelAuthoring';
-import { jsonResponse } from '../../src/core/http/response';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
-import { declared } from '../helpers/compileRoutes';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	capturePostgresFailure,
@@ -50,6 +48,67 @@ function users(rls: boolean) {
 		static $fillable = ['name'] as const;
 		static $timestamps = false;
 	};
+}
+
+interface Link {
+	customer: string;
+	userId?: number;
+}
+
+const linkIn = async (request: Request): Promise<Link> => (await request.json()) as Link;
+
+/** Answers with what the billing service returns to the caller. */
+function billingRoutes(LinkJob: ReturnType<typeof defineJob<Link>>) {
+	class BillingController {
+		constructor(private readonly services: ModuleServices) {}
+
+		async link({ request }: Context) {
+			await this.services.billing.linkCustomer((await linkIn(request)).customer);
+
+			return { ok: true };
+		}
+
+		async linkJob({ request }: Context) {
+			await this.services.queue.dispatch(new LinkJob(), await linkIn(request), { immediate: true });
+
+			return { ok: true };
+		}
+
+		async linkThenFail({ request }: Context) {
+			await this.services.billing.linkCustomer((await linkIn(request)).customer);
+			throw new Error('the request fails after linking');
+		}
+
+		async subscription() {
+			return Response.json(await this.services.billing.subscription());
+		}
+
+		async customer() {
+			return { customer: await this.services.billing.customer() };
+		}
+	}
+
+	const member = { auth: 'required', tokenAbility: 'billing:read', status: 200 } as const;
+
+	const anyone = { csrf: 'exempt', status: 200 } as const;
+
+	return defineRoutes({
+		link: post('/link', [BillingController, 'link'], member),
+		linkJob: post('/link-job', [BillingController, 'linkJob'], member),
+		linkThenFail: post('/link-then-fail', [BillingController, 'linkThenFail'], member),
+		mine: post('/mine', [BillingController, 'subscription'], member),
+		customer: post('/my-customer', [BillingController, 'customer'], member),
+		// Admits an account that is no member, which may not link.
+		accountLink: post('/account-link', [BillingController, 'link'], {
+			auth: 'account',
+			token: 'identity',
+			status: 200,
+		}),
+		// Nobody has to sign in to these.
+		anonymousLink: post('/anonymous-link', [BillingController, 'link'], anyone),
+		anonymousJob: post('/anonymous-job', [BillingController, 'linkJob'], anyone),
+		anonymousRead: post('/anonymous-read', [BillingController, 'subscription'], anyone),
+	});
 }
 
 const secret = 'whsec_billing_routes_test';
@@ -132,8 +191,8 @@ test.each(['none', 'rls'] as const)(
 			const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_billing_ops_');
 
 			const migration = (file: string, factory: string, from: string) =>
-				writeFile(
-					join(root, `${file}.ts`),
+				Bun.write(
+					join(root, `src/db/migrations/${file}.ts`),
 					`import { ${factory} } from ${framework(from)};\n` +
 						`export default ${factory}('${file}', { rls: ${rls} });\n`,
 				);
@@ -180,82 +239,45 @@ test.each(['none', 'rls'] as const)(
 
 			let failNext = false;
 
-			const LinkJob = defineJob<{ customer: string; userId?: number }>({
+			const LinkJob = defineJob<Link>({
 				name: 'billing.link',
 				handle: ({ customer, userId }, _context, services) =>
 					services.billing.linkCustomer(customer, userId),
 			});
 
-			const app = composeDefinition({
-				root,
-				frontend: 'api',
-				tenancy,
-				database: () => ({ url: environment.APP_DATABASE_URL }),
-				migrations: { directory: '.' },
-				billing: {
-					plans: { price_pro: 'pro', price_team: 'team' },
-					onEvent: async (event: StripeWebhookEvent) => {
-						seen.push(event.id);
+			const app = composeApplication(
+				defineApplication({
+					name: 'test',
+					...(rls ? { tenancy: 'rls' as const } : {}),
+					billing: {
+						plans: { price_pro: 'pro', price_team: 'team' },
+						onEvent: async (event: StripeWebhookEvent) => {
+							seen.push(event.id);
 
-						if (failNext) {
-							failNext = false;
-							throw new Error('entitlement update failed');
-						}
+							if (failNext) {
+								failNext = false;
+								throw new Error('entitlement update failed');
+							}
+						},
 					},
-				},
-				ensureDatabase: async () => {},
-				register: { jobs: [LinkJob] },
-				routes: (dependencies: never) => {
-					const kernel = createHttpKernel(dependencies);
-
-					const services = createModuleServices(dependencies);
-
-					const route = (options: object) => (work: (body: never) => Promise<unknown>) => ({
-						POST: kernel.route(
-							async (request: Request, _ports: BusinessRequestPorts) =>
-								jsonResponse((await work((await request.json()) as never)) ?? { ok: true }),
-							options,
-						),
-					});
-
-					const post = route({ auth: 'required', tokenAbility: 'billing:read' });
-
-					const open = route({ csrf: 'exempt' });
-
-					return declared({
-						'/api/v1/link': post(({ customer }) => services.billing.linkCustomer(customer)),
-						'/api/v1/link-job': post((payload) =>
-							services.queue.dispatch(new LinkJob(), payload, { immediate: true }),
-						),
-						'/api/v1/link-then-fail': post(async ({ customer }) => {
-							await services.billing.linkCustomer(customer);
-							throw new Error('the request fails after linking');
-						}),
-						'/api/v1/mine': post(() => services.billing.subscription()),
-						'/api/v1/my-customer': post(async () => ({
-							customer: await services.billing.customer(),
-						})),
-						// Admits an account that is no member, which may not link.
-						'/api/v1/account-link': route({ auth: 'account', token: 'identity' })(({ customer }) =>
-							services.billing.linkCustomer(customer),
-						),
-						// Nobody has to sign in to these.
-						'/api/v1/anonymous-link': open(({ customer }) =>
-							services.billing.linkCustomer(customer),
-						),
-						'/api/v1/anonymous-job': open((payload) =>
-							services.queue.dispatch(new LinkJob(), payload, { immediate: true }),
-						),
-						'/api/v1/anonymous-read': open(() => services.billing.subscription()),
-					});
-				},
-				auth: defineAuth({
-					model: users(rls),
-					guards: ['api'],
-					registration: true,
-					emailVerification: false,
-				} as never),
-			} as never);
+					register: { jobs: [LinkJob] },
+					logging: {
+						sink: {
+							write: (line) => {
+								logged.push(line);
+							},
+						},
+					},
+					routes: { api: billingRoutes(LinkJob) },
+					auth: defineAuth({
+						model: users(rls),
+						guards: ['api'],
+						registration: true,
+						emailVerification: false,
+					} as never),
+				}),
+				{ root },
+			);
 
 			try {
 				if (rls) {
@@ -278,13 +300,6 @@ test.each(['none', 'rls'] as const)(
 					environment,
 					migrate: false,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },
-					logging: {
-						sink: {
-							write: (line) => {
-								logged.push(line);
-							},
-						},
-					},
 				});
 
 				try {

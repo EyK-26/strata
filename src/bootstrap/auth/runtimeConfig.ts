@@ -25,11 +25,9 @@ interface AuthRuntimeOptions {
 }
 
 export interface AuthRuntimeFeatures {
-	readonly users: boolean;
 	readonly tenantTable?: boolean;
 	readonly cookie: boolean;
 	readonly token: boolean;
-	readonly signedUrls: boolean;
 	readonly github?: boolean;
 	readonly oidc?: boolean;
 	readonly saml?: boolean;
@@ -66,14 +64,15 @@ export function createAuthRuntimeConfig(
 
 	const production = options.production;
 
-	// A key no enabled feature requires is still resolved from its own variables. Production
-	// leaves an unconfigured one blank rather than borrowing another key: every signer refuses
-	// a blank key, so a route that needs it fails instead of signing with a guessable one.
+	// Without cookies no route signs OAuth state. Production then leaves an unconfigured key
+	// blank: the signer refuses it, so a route that needs it fails instead of signing.
 	const productionKeys = production || isProductionEnv(secretsEnv);
 
-	const secretFor = (required: boolean, keys: readonly string[], developmentKind: string) =>
-		required || !productionKeys || keys.some((key) => secretsEnv[key]?.trim())
-			? requireConfiguredSecret([...keys], developmentKind, secretsEnv)
+	const oauthKeys = ['OAUTH_STATE_SECRET', 'SESSION_SECRET'];
+
+	const oauthSecret =
+		features.cookie || !productionKeys || oauthKeys.some((key) => secretsEnv[key]?.trim())
+			? requireConfiguredSecret(oauthKeys, 'oauth-state-secret', secretsEnv)
 			: '';
 
 	const github = features.github && features.cookie ? env : undefined;
@@ -85,9 +84,7 @@ export function createAuthRuntimeConfig(
 	const scim = features.scim === true;
 
 	const oauth = Object.freeze({
-		secret:
-			options.oauthStateSecret ??
-			secretFor(features.cookie, ['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret'),
+		secret: options.oauthStateSecret ?? oauthSecret,
 		production,
 	});
 
@@ -111,10 +108,10 @@ export function createAuthRuntimeConfig(
 	// derived key, so token-only apps confirm with the variables they already set.
 	const signatureSecret =
 		options.signatureSecret ??
-		secretFor(
-			features.signedUrls,
+		requireConfiguredSecret(
 			['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
 			'signed-url-secret',
+			secretsEnv,
 		);
 
 	return Object.freeze({
@@ -122,11 +119,9 @@ export function createAuthRuntimeConfig(
 		sessionEnabled: features.cookie,
 		tokenEnabled: features.token,
 		basicEnabled: features.token && env.AUTH_BASIC_ENABLED === 'true',
-		tokenPepper: features.users
-			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
-			: '',
+		tokenPepper: resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) }),
 		registrationEnabled: features.registration === true,
-		emailVerification: features.users && features.emailVerification !== false,
+		emailVerification: features.emailVerification !== false,
 		/** The provisioning and sign-in providers this boot serves. */
 		providers: Object.freeze({
 			github: features.github === true && features.cookie,

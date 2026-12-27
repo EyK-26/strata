@@ -69,7 +69,7 @@ A recipient is anyone with `id` and `email`, such as a user record or the signed
 | `routeNotificationFor(channel)` | Only for a recipient that routes itself. `null` skips.      |
 | `getNotificationKey()`          | Only for a recipient that routes itself. Its id.            |
 
-`defineApplication({ notifications: { database, channels: { sms } } })` sets up the other channels. `database` is a store with `create(input)` that you write, and needs a positive integer id. `channels` adds your own; a channel's `send(recipient, notification)` gets the recipient as passed.
+`defineApplication({ notifications: { database, channels: { sms } } })` sets up the other channels. `database` is a store with `create(input)` that you write, and needs a positive integer id. `channels` adds your own, each a `NotificationChannel` (from `@getstrata/framework/mail`) whose `send(recipient, notification)` gets the recipient as passed.
 
 If a channel fails, `send` throws and skips the later channels; earlier ones are already sent. A job may repeat, so give each channel its own job if duplicates matter.
 

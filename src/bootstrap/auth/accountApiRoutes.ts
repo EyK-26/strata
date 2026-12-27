@@ -21,7 +21,7 @@ import {
 } from './accountApiController';
 import type { AccountRouteFeatures } from './accountRoutes';
 import { accountRequestContracts } from './accountWorkflows';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 
 type Kernel = ReturnType<typeof createHttpKernel>;
 
@@ -44,7 +44,7 @@ function jsonContent(schema: OpenApiSchema): OpenApiResponse['content'] {
 
 export function accountApiRoutes(
 	kernel: Kernel,
-	services: AccountServices<AccountConfig>,
+	services: AccountServices,
 	features: AccountRouteFeatures,
 ): AppRouteDeclarations {
 	const { cookie, token, htmlAuth, rls, mfa, emailVerification } = features;
@@ -564,7 +564,7 @@ function workspaceRoutes(
 }
 
 /** The SCIM 2.0 mounting points; the framework's SCIM handler owns request processing. */
-export function scimRoutes(kernel: Kernel, services: AccountServices<AccountConfig>): RouteSource {
+export function scimRoutes(kernel: Kernel, services: AccountServices): RouteSource {
 	const { scim: handler } = services;
 
 	if (!handler) {

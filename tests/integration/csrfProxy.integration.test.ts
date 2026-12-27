@@ -328,7 +328,6 @@ async function fixture(
 		close: async () => {
 			await edge.stop(true);
 			await backend.stop(true);
-			kernel?.dispose();
 		},
 	};
 }

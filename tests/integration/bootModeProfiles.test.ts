@@ -14,12 +14,8 @@ import type { Application } from '#core/contracts/application';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 
-import {
-	type ApplicationAuthServices,
-	type BootstrapOptions,
-	type BootstrappedApp,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
+import type { BootstrapOptions, BootstrappedApp } from '../../src/bootstrap/application/boot';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { bootOnFreePort } from '../helpers/freePort';
 import { redisReachable } from '../helpers/infrastructure';
 import {
@@ -27,6 +23,7 @@ import {
 	isolatedConnection,
 	type IsolatedPostgres,
 } from '../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../helpers/migrationPostgres';
 
 type Mode = NonNullable<BootstrapOptions['mode']>;
 
@@ -100,7 +97,7 @@ function resources(record: (name: string) => void, events: string[]) {
  * and returns the events in order. Each event carries the application phase and, once the
  * health probes exist, whether they report the application available.
  */
-async function bootRecorded(mode: Mode, migrate = false) {
+async function bootRecorded(mode: Mode) {
 	const database = await createIsolatedPostgres('boot_mode_profiles');
 
 	databases.push(database);
@@ -110,19 +107,19 @@ async function bootRecorded(mode: Mode, migrate = false) {
 	roots.push(root);
 
 	if (mode !== 'http') {
-		return await bootAttempt(mode, root, database, 0, migrate);
+		return await bootAttempt(mode, root, database, 0);
 	}
 
 	// The server claims a free port itself; a listen conflict retries on the next one.
-	return (await bootOnFreePort((port) => bootAttempt(mode, root, database, port, migrate))).value;
+	return (await bootOnFreePort((port) => bootAttempt(mode, root, database, port))).value;
 }
 
 async function bootAttempt(
 	mode: Mode,
 	root: string,
-	database: IsolatedPostgres,
+	database: IsolatedPostgres & { readonly runtimeUrl?: string },
 	port: number,
-	migrate: boolean,
+	migrate = false,
 ) {
 	const events: string[] = [];
 
@@ -132,37 +129,23 @@ async function bootAttempt(
 
 	const record = (name: string) => events.push(`${name}:${phase()}`);
 
-	const { boot: bootComposed } = composeDefinition<ApplicationAuthServices>({
-		root,
-		database: () => isolatedConnection(database),
+	if (migrate) {
+		Reflect.set(globalThis, 'bootModeMigrated', () => record('migrated'));
+		await Bun.write(
+			join(root, 'src/db/migrations/0001_witness.ts'),
+			"export default { name: '0001_witness', async up() { globalThis.bootModeMigrated(); }, async down() {} };",
+		);
+	}
 
-		ensureDatabase: async ({ provision }) => {
-			record(`database.ensure:provision=${provision}`);
+	const { boot: bootComposed } = composeApplication(
+		{
+			name: 'test',
+			register: { providers: resources(record, events) },
 		},
-		migrate: async () => {
-			record('database.migrate');
+		{
+			root,
 		},
-		tenancy: 'none',
-		frontend: 'api',
-		register: { providers: resources(record, events) },
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('probe.auth'),
-			create: () => ({
-				metadata: () => ({
-					authenticate: async () =>
-						({ status: 'absent', user: null, credentialSource: null }) as const,
-					memberships: async () => [],
-					workspaceAbilities: () => [],
-					tenant: async () => null,
-				}),
-				config: {
-					signatureSecret: 'probe-secret',
-					sessionCookie: { cookieName: 'probe_session', production: false },
-					passwordConfirmation: { secret: 'probe-secret', cookieName: 'probe', ttlSeconds: 60 },
-				},
-			}),
-		},
-	});
+	);
 
 	const app: BootstrappedApp = await bootComposed({
 		mode,
@@ -174,7 +157,8 @@ async function bootAttempt(
 			QUEUE_DRIVER: 'sync',
 			SESSION_SECRET: 'probe-application-secret-of-sufficient-length',
 			SIGNED_URL_SECRET: 'probe-application-signed-secret-of-sufficient-length',
-			DATABASE_URL: database.url,
+			DATABASE_URL: database.runtimeUrl ?? database.url,
+			MIGRATION_DATABASE_URL: database.url,
 			...(mode === 'worker' ? { REDIS_URL: process.env.REDIS_URL } : {}),
 		},
 		server: { port, native: { hostname: '127.0.0.1' } },
@@ -231,7 +215,6 @@ async function bootAttempt(
 }
 
 const STARTUP = [
-	'database.ensure:provision=false:none',
 	'constructed:constructed',
 	'service.open.first:starting',
 	'service.open.second:starting',
@@ -323,12 +306,14 @@ for (const mode of ['http', 'command', 'worker', 'outbox-worker'] as const) {
 	);
 }
 
-test('a boot that migrates provisions and migrates before the application exists', async () => {
-	const { events } = await bootRecorded('command', true);
+test('a boot that migrates does so before the application exists', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-boot-migrates-'));
 
-	expect(events.slice(0, 3)).toEqual([
-		'database.ensure:provision=true:none',
-		'database.migrate:none',
-		'constructed:constructed',
-	]);
+	roots.push(root);
+	await withMigrationPostgres(async (database) => {
+		const { events, owner } = await bootAttempt('command', root, database, 0, true);
+
+		await owner.stop({ reason: 'TEST_DONE' });
+		expect(events.slice(0, 2)).toEqual(['migrated:none', 'constructed:constructed']);
+	}, 'boot_migrates');
 });

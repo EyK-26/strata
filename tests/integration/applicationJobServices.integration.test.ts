@@ -9,7 +9,7 @@ import type { Application } from '#core/contracts/application';
 import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
 import { valueService } from '#core/contracts/services';
 /**
- * A composeDefinition application gives its jobs and durable listeners its own container: discovered
+ * A composeApplication application gives its jobs and durable listeners its own container: discovered
  * job classes and manifest factories are constructed with it, and `context.services` resolves
  * what the application's providers bound. Run on the sync driver (command boot), the Redis
  * Streams worker (worker boot) and the outbox worker (outbox-worker boot).
@@ -18,12 +18,8 @@ import { createServiceToken, type ServiceResolver } from '#core/contracts/token'
 import { Job, type JobContext } from '#core/queue/index';
 import { streamQueueKey } from '#core/queue/redisQueueKeys';
 
-import {
-	type ApplicationAuthServices,
-	type BootMode,
-	type BootOptionsFor,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
+import type { BootMode, BootOptionsFor } from '../../src/bootstrap/application/boot';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { redisReachable } from '../helpers/infrastructure';
 import {
 	createIsolatedPostgres,
@@ -54,7 +50,7 @@ afterEach(async () => {
 /** An application service its providers bind: what jobs and listeners deliver through. */
 const MAILER = createServiceToken<{ readonly sent: string[] }>('fixture.application-mailer');
 
-function definition(root: string, database: IsolatedPostgres) {
+function definition(root: string) {
 	/** Discovered as a class: each attempt constructs it with the application's services. */
 	class WelcomeJob extends Job<{ to: string }> {
 		static override readonly jobName = 'fixture.welcome';
@@ -86,44 +82,25 @@ function definition(root: string, database: IsolatedPostgres) {
 		}
 	}
 
-	const app = composeDefinition<ApplicationAuthServices>({
-		root,
-		database: () => isolatedConnection(database),
-
-		migrate: async () => {},
-		register: {
-			jobs: [WelcomeJob, { name: 'fixture.digest', create: () => new DigestJob() }],
-			listeners: [
-				{
-					name: 'fixture.signup-mail',
-					event: 'fixture.signed-up',
-					async handle(event, { services }) {
-						services.resolve(MAIL_TOKEN);
-						services.resolve(MAILER).sent.push(`listener:${JSON.stringify(event.payload)}`);
+	const app = composeApplication(
+		{
+			name: 'test',
+			register: {
+				jobs: [WelcomeJob, { name: 'fixture.digest', create: () => new DigestJob() }],
+				listeners: [
+					{
+						name: 'fixture.signup-mail',
+						event: 'fixture.signed-up',
+						async handle(event, { services }) {
+							services.resolve(MAIL_TOKEN);
+							services.resolve(MAILER).sent.push(`listener:${JSON.stringify(event.payload)}`);
+						},
 					},
-				},
-			],
+				],
+			},
 		},
-		tenancy: 'none',
-		frontend: 'api',
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('fixture.job-services.auth'),
-			create: () => ({
-				metadata: () => ({
-					authenticate: async () =>
-						({ status: 'absent', user: null, credentialSource: null }) as const,
-					memberships: async () => [],
-					workspaceAbilities: () => [],
-					tenant: async () => null,
-				}),
-				config: {
-					signatureSecret: 'fixture-secret',
-					sessionCookie: { cookieName: 'fixture_session', production: false },
-					passwordConfirmation: { secret: 'fixture-secret', cookieName: 'fixture', ttlSeconds: 60 },
-				},
-			}),
-		},
-	});
+		{ root },
+	);
 
 	return { app, WelcomeJob, DigestJob };
 }
@@ -152,7 +129,7 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 	);
 	const sent: string[] = [];
 
-	const { app, WelcomeJob, DigestJob } = definition(root, database);
+	const { app, WelcomeJob, DigestJob } = definition(root);
 
 	const options = {
 		mode,

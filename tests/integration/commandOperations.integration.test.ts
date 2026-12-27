@@ -5,15 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Application } from '#core/contracts/application';
-import { createServiceToken } from '#core/contracts/token';
 
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	type BootstrapOptions,
-	type BootstrappedApp,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
+import type { BootstrapOptions, BootstrappedApp } from '../../src/bootstrap/application/boot';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { redisTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -59,46 +53,14 @@ async function withCommandFixture(
 
 			privileged.username = operationsRole;
 
-			const definition: AppDefinition<ApplicationAuthServices> = {
-				root,
-				database: () => ({ url: runtime.href, max: 3 }),
-				frontend: 'api',
-				tenancy: 'rls',
-
-				routes: () => [],
-				async migrate() {
-					throw new Error('Fixture schema is prepared explicitly.');
-				},
-				auth: {
-					token: createServiceToken<ApplicationAuthServices>('fixture.command.operations.auth'),
-					create: () => ({
-						metadata: () => ({
-							authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
-							memberships: async () => [],
-							workspaceAbilities: () => [],
-							tenant: async () => null,
-						}),
-						config: {
-							signatureSecret: 'fixture-signature-secret',
-							sessionCookie: { cookieName: 'fixture_session', production: false },
-							passwordConfirmation: {
-								secret: 'fixture-confirmation-secret',
-								cookieName: 'fixture_confirmation',
-								ttlSeconds: 60,
-							},
-						},
-					}),
-				},
-			};
-
 			await work({
 				mainRole: fixture.runtimeRole,
 				operationsRole,
 				boot: (mode, controls = {}) =>
-					composeDefinition({
-						...definition,
-						tenancy: controls.rls === false ? 'none' : 'rls',
-					}).boot({
+					composeApplication(
+						{ name: 'test', ...(controls.rls === false ? {} : { tenancy: 'rls' }) },
+						{ root },
+					).boot({
 						mode,
 						server: { port: 0, native: { hostname: '127.0.0.1' } },
 						environment: {

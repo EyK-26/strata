@@ -6,7 +6,7 @@ const prometheusRegistry = new PrometheusRegistry();
 
 describe('prometheusRegistry.getHttpRequestSummary', () => {
 	test('summarizes request counts by status and path', () => {
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 		prometheusRegistry.incrementHttpRequest({
 			method: 'GET',
 			path: '/api/v1/projects',

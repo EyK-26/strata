@@ -33,8 +33,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: '',
 	},
 	http: {
-		values:
-			'currentRequestMeta defineJsonResource httpClient jsonResponse privateJsonResponse safeFetch serializeDate verifyWebhookSignature',
+		values: 'defineJsonResource httpClient safeFetch serializeDate verifyWebhookSignature',
 		types: 'Middleware',
 	},
 	language: {
@@ -46,7 +45,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: '',
 	},
 	logging: {
-		values: 'appLogger writeAuditEvent',
+		values: 'writeAuditEvent',
 		types: '',
 	},
 	mail: {
@@ -55,7 +54,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	migrations: {
 		values:
-			'createAccountSchemaMigration createAccountStateMigration createBillingSchemaMigration createFrameworkSchemaMigration createScimSchemaMigration createWebhooksSchemaMigration',
+			'createAccountSchemaMigration createBillingSchemaMigration createFrameworkSchemaMigration createScimSchemaMigration createWebhooksSchemaMigration',
 		types: 'PostgresRuntimeGrants',
 	},
 	model: {
@@ -80,7 +79,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	services: {
 		values:
-			'BILLING_TOKEN CACHE_TOKEN createServiceToken ENVIRONMENT_TOKEN EVENTS_TOKEN LOGGER_TOKEN MAIL_TOKEN OUTBOX_TOKEN QUEUE_TOKEN resourceService service STORAGE_TOKEN URL_TOKEN valueService',
+			'BILLING_TOKEN CACHE_TOKEN createServiceToken ENVIRONMENT_TOKEN EVENTS_TOKEN LOGGER_TOKEN MAIL_TOKEN NOTIFICATIONS_TOKEN OUTBOX_TOKEN QUEUE_TOKEN resourceService service STORAGE_TOKEN URL_TOKEN valueService WORKSPACES_TOKEN',
 		types: 'ServiceToken',
 	},
 	storage: {
@@ -88,7 +87,8 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'StorageDriver',
 	},
 	testing: {
-		values: 'signWebhookPayload testEnvironment useApplication webhookSignatureHeaderValue',
+		values:
+			'shareApplication signWebhookPayload testEnvironment useApplication webhookSignatureHeaderValue',
 		types: 'RecordedMail TestHarness TestResponse TestUser UseApplicationOptions',
 	},
 	validation: {

@@ -10,7 +10,7 @@ const prometheusRegistry = new PrometheusRegistry();
 
 describe('prometheusRegistry', () => {
 	test('renders counter metrics', () => {
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 		prometheusRegistry.incrementHttpRequest({
 			method: 'GET',
 			path: '/api/v1/projects',
@@ -24,7 +24,7 @@ describe('prometheusRegistry', () => {
 	});
 
 	test('aggregates durations into a bounded histogram', () => {
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 		const labels = { method: 'POST', path: '/api/v1/orders', status: '500' };
 
 		prometheusRegistry.observeHttpDuration(labels, 3);
@@ -49,7 +49,7 @@ describe('prometheusRegistry', () => {
 			/http_request_duration_ms_count\{method="GET",path="\/health",status="200"\} 100000/,
 		);
 		expect(output).not.toContain('100003');
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 	});
 });
 
@@ -99,7 +99,7 @@ describe('bounded route metrics', () => {
 			expect(registry.renderMetrics().length).toBe(output.length);
 		}
 
-		registry.resetForTests();
+		registry.clear();
 		expect(registry.getStorageStats().series).toBe(0);
 	});
 
@@ -124,7 +124,7 @@ describe('bounded route metrics', () => {
 	});
 
 	test('unknown URLs share one series and thrown errors are observed', async () => {
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 		const handler = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(
 			() => new Response(null, { status: 404 }),
 		);
@@ -144,11 +144,11 @@ describe('bounded route metrics', () => {
 		);
 		expect(prometheusRegistry.renderMetrics()).not.toContain('secret');
 		expect(prometheusRegistry.getHttpRequestSummary().byStatus['500']).toBe(1);
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 	});
 
 	test('real Bun JSON/HTML route maps preserve templates across concurrent requests', async () => {
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 		const measured = composeMiddleware(createMetricsMiddleware(prometheusRegistry));
 
 		const routes = {
@@ -204,7 +204,7 @@ describe('bounded route metrics', () => {
 			expect(prometheusRegistry.renderMetrics()).not.toContain('hidden');
 		} finally {
 			await server.stop(true);
-			prometheusRegistry.resetForTests();
+			prometheusRegistry.clear();
 		}
 	});
 });

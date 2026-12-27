@@ -18,7 +18,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 type RuntimeOptions = Parameters<typeof ensurePostgresDatabaseAndAppRole>[0];
 
-/** Internal orchestration; adapters retain the same native ownership and privilege contracts. */
+/** Create the local database, its runtime role and, with workspaces, its operations role. */
 export async function provisionDatabaseRoles(
 	options: RuntimeOptions,
 	operations?: LocalOperationsRole,
@@ -32,7 +32,7 @@ export async function provisionDatabaseRoles(
 	const admin = await openPostgresAdminConnection({
 		runtimeUrl: options.runtimeUrl,
 		migrationUrl: options.migrationUrl,
-		production: options.production,
+		production: false,
 	});
 
 	try {

@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { resolveApplicationPublicTenancy } from '../../../src/bootstrap/application/config';
+import {
+	resolveApplicationHostname,
+	resolveApplicationPublicTenancy,
+} from '../../../src/bootstrap/application/tenantHosts';
 import { createWorkspaceOrigin } from '../../../src/bootstrap/workspaceOrigin';
 
 const slugs = new Map([
@@ -13,8 +16,7 @@ const bySlug = async (slug: string) => slugs.get(slug) ?? null;
 
 function hosts(appUrl: string, mapped?: Readonly<Record<string, number>>) {
 	const tenancy = resolveApplicationPublicTenancy(
-		appUrl,
-		true,
+		resolveApplicationHostname(appUrl, { production: true, subdomains: true }),
 		mapped && { resolveTenantId: async (host) => mapped[host] ?? null },
 		bySlug,
 	);
@@ -53,12 +55,6 @@ test('a custom domain is asked first, and null falls through to the subdomain', 
 	expect(await resolve('other.test')).toBeNull();
 });
 
-test('subdomains need a domain name', () => {
-	for (const appUrl of ['http://127.0.0.1:3000', 'http://[::1]:3000']) {
-		expect(() => hosts(appUrl)).toThrow('tenants.subdomains needs a domain name in APP_URL');
-	}
-});
-
 test('outside a request, a link leads to a host that resolves to its workspace', async () => {
 	const appUrl = 'https://press.example:8443';
 
@@ -67,7 +63,7 @@ test('outside a request, a link leads to a host that resolves to its workspace',
 	});
 
 	const subdomains = (mapped?: Readonly<Record<string, number>>) =>
-		resolveApplicationPublicTenancy(appUrl, true, mapped && custom(mapped), bySlug);
+		resolveApplicationPublicTenancy('press.example', mapped && custom(mapped), bySlug);
 
 	const origin = async (
 		tenancy: Parameters<typeof createWorkspaceOrigin>[1],

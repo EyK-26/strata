@@ -533,12 +533,11 @@ try {
 	await writeFile(
 		join(fixture.app, 'src/modules/acceptance/index.ts'),
 		`import type {AppModule} from '@getstrata/framework/application';
-import {jsonResponse} from '@getstrata/framework/http';
 import {defineRoutes,get,post,type Context} from '@getstrata/framework/routes';
 import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes:defineRoutes({
-identity:get('/acceptance-identity',({user}:Context)=>jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}}),{auth:'required'}),
-notes:post('/acceptance-notes',async({request,database,tenant}:Context)=>{const input=(await request.json()) as {body:string};const note=await database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});},{auth:'required'})
+identity:get('/acceptance-identity',({user}:Context)=>Response.json({id:user.id,role:user.role},{headers:{etag:'identity-v1'}}),{auth:'required'}),
+notes:post('/acceptance-notes',async({request,database,tenant}:Context)=>{const input=(await request.json()) as {body:string};const note=await database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:tenant.id' : ''}});return Response.json(note.toObject(),{status:201});},{auth:'required'})
 }),webRoutes:defineRoutes({
 cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><title>Cache policy</title>',{
   headers:{'Content-Type':'text/html','Cache-Control':'private, max-age=60','Vary':'Accept-Language'},

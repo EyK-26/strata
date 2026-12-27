@@ -712,6 +712,54 @@ describe('durable SQL outbox', () => {
 			},
 		);
 	});
+	test('a listener that fails while the application stops is in the log', async () => {
+		const logs: string[] = [];
+
+		const logger = new Logger('outbox', { sink: { write: (line) => void logs.push(line) } });
+
+		let stopped: Promise<unknown> | undefined;
+
+		let fixture: OutboxFixture | undefined;
+
+		await withOutboxes(
+			[
+				{
+					listeners: [
+						listener(async () => {
+							stopped = fixture?.application.stop();
+
+							throw new Error('provider-secret');
+						}),
+					],
+				},
+			],
+			async (current) => {
+				fixture = current;
+				const [outbox] = current.outboxes;
+
+				if (!outbox) {
+					throw Error('Missing fixture coordinator');
+				}
+
+				await current.publish(outbox);
+				await bounded(
+					runWithLogger(logger, () => outbox.work({ signal: new AbortController().signal })),
+				);
+				await stopped;
+
+				expect(logs.join('')).not.toContain('provider-secret');
+				expect(logs.map((line) => JSON.parse(line))).toEqual([
+					expect.objectContaining({
+						level: 'warn',
+						message: 'Outbox delivery failed and could not be recorded',
+						listener: 'receipt',
+						attempt: 1,
+						reason: 'listener_failed',
+					}),
+				]);
+			},
+		);
+	});
 	test('retry schedule persists across worker reconstruction', async () => {
 		await withOutboxes(
 			[

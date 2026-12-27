@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { POSTGRES_SERVER_VERSION_SQL } from '../../src/core/database/postgresVersion.ts';
-import { ensurePostgresDatabaseAndAppRole as ensureFromEnableTenantRls } from '../../src/core/tenant/enableTenantRls.ts';
 import {
 	assertPostgresIdentifier,
 	assertPostgresRoleCannotBypassRls,
@@ -15,7 +14,7 @@ import {
 	POSTGRES_SUPERUSER_PASSWORD,
 	postgresAdminCandidates,
 	postgresAppRoleCreateSql,
-	postgresAppRoleSql,
+	postgresAppRoleGrantSql,
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	type PostgresSql,
@@ -350,7 +349,6 @@ describe('postgresAppRole', () => {
 			await expect(
 				ensurePostgresDatabaseAndAppRole({
 					runtimeUrl,
-					production: false,
 					connect() {
 						throw new Error('provisioning must stop before connecting');
 					},
@@ -370,17 +368,16 @@ describe('postgresAppRole', () => {
 		).toBe('postgresql://owner@db.local/Postgres');
 	});
 
-	test('SQL creates the role idempotently and grants existing tables', () => {
-		const sql = postgresAppRoleSql({ database: 'strata_db' });
+	test('SQL creates the role idempotently', () => {
+		const sql = postgresAppRoleCreateSql();
 
+		expect(sql).toContain('CREATE ROLE "strata_app" LOGIN');
 		expect(sql).toContain('NOBYPASSRLS');
-		expect(sql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
 		expect(sql).toMatch(/ALTER ROLE "strata_app" WITH LOGIN\s+NOSUPERUSER/);
-		expect(postgresAppRoleCreateSql()).toContain('CREATE ROLE "strata_app" LOGIN');
 	});
 
 	test('SQL reconciles existing and future runtime object ACLs before explicit DML grants', () => {
-		const sql = postgresAppRoleSql({ database: 'strata_db', role: 'runtime_custom' });
+		const sql = postgresAppRoleGrantSql({ database: 'strata_db', role: 'runtime_custom' });
 
 		for (const [revoke, grant] of [
 			[
@@ -410,28 +407,28 @@ describe('postgresAppRole', () => {
 	});
 
 	test('SQL quotes reserved, uppercase and digit-leading database and role names', () => {
-		const sql = postgresAppRoleSql({ database: 'user', role: 'Order', rls: true });
+		const sql = postgresAppRoleGrantSql({ database: 'user', role: 'Order', rls: true });
 
 		expect(sql).toContain('GRANT CONNECT ON DATABASE "user" TO "Order";');
-		expect(sql).toContain('CREATE ROLE "Order" LOGIN');
 		expect(sql).toContain("WHERE rolname = 'Order'");
+		expect(postgresAppRoleCreateSql({ role: 'Order' })).toContain('CREATE ROLE "Order" LOGIN');
 		expect(sql).toContain("FROM %I', target.relname, 'Order');");
-		expect(postgresAppRoleSql({ database: '123app', role: 'o\'r"x' })).toContain(
+		expect(postgresAppRoleGrantSql({ database: '123app', role: 'o\'r"x' })).toContain(
 			'GRANT CONNECT ON DATABASE "123app" TO "o\'r""x";',
 		);
 		expect(postgresAppRoleCreateSql({ role: "o'r" })).toContain("WHERE rolname = 'o''r'");
 		expect(() => postgresAppRoleCreateSql({ role: 'x$strata_role$' })).toThrow(
 			'cannot contain $strata_role$',
 		);
-		expect(() => postgresAppRoleSql({ database: 'db', role: 'x$strata_runtime_grants$' })).toThrow(
-			'Refusing Postgres role name',
-		);
-		expect(() => postgresAppRoleSql({ database: 'd'.repeat(64) })).toThrow('63 bytes');
+		expect(() =>
+			postgresAppRoleGrantSql({ database: 'db', role: 'x$strata_runtime_grants$' }),
+		).toThrow('Refusing Postgres role name');
+		expect(() => postgresAppRoleGrantSql({ database: 'd'.repeat(64) })).toThrow('63 bytes');
 	});
 
 	test('SQL revokes TEMPORARY on the database from PUBLIC and the runtime role', () => {
 		for (const rls of [false, true]) {
-			const sql = postgresAppRoleSql({ database: 'user', rls });
+			const sql = postgresAppRoleGrantSql({ database: 'user', rls });
 
 			expect(sql).toContain('REVOKE TEMPORARY ON DATABASE "user" FROM PUBLIC;');
 			expect(sql).toContain('REVOKE TEMPORARY ON DATABASE "user" FROM "strata_app";');
@@ -439,9 +436,11 @@ describe('postgresAppRole', () => {
 	});
 
 	test('every RLS grant batch validates managed and manually shared relations', () => {
-		expect(postgresAppRoleSql({ database: 'db', rls: true })).toContain('$strata_tenant_schema$');
+		expect(postgresAppRoleGrantSql({ database: 'db', rls: true })).toContain(
+			'$strata_tenant_schema$',
+		);
 		expect(
-			postgresAppRoleSql({ database: 'db', rls: false, unisolatedTables: { exempt: [] } }),
+			postgresAppRoleGrantSql({ database: 'db', rls: false, unisolatedTables: { exempt: [] } }),
 		).not.toContain('$strata_tenant_schema$');
 
 		const options = {
@@ -449,7 +448,7 @@ describe('postgresAppRole', () => {
 			unisolatedTables: { exempt: ['shared_lookup', "o'r"] },
 		};
 
-		const checked = postgresAppRoleSql({ database: 'db', rls: true, ...options });
+		const checked = postgresAppRoleGrantSql({ database: 'db', rls: true, ...options });
 
 		expect(checked.indexOf('$strata_tenant_schema$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
@@ -467,7 +466,7 @@ describe('postgresAppRole', () => {
 	});
 
 	test('RLS grants manage framework tables and the tables the application declares', () => {
-		const framework = postgresAppRoleSql({ database: 'db', rls: true });
+		const framework = postgresAppRoleGrantSql({ database: 'db', rls: true });
 
 		expect(framework).toContain("WHEN 'framework_migrations' THEN 'SELECT'");
 		expect(framework).toContain("WHEN 'tenant' THEN NULL");
@@ -477,7 +476,7 @@ describe('postgresAppRole', () => {
 			expect(framework).not.toContain(`'${table}'`);
 		}
 
-		const declared = postgresAppRoleSql({
+		const declared = postgresAppRoleGrantSql({
 			database: 'db',
 			rls: true,
 			runtimeGrants: {
@@ -497,7 +496,7 @@ describe('postgresAppRole', () => {
 
 		// Without RLS every table receives DML, so declarations do not apply.
 		expect(
-			postgresAppRoleSql({
+			postgresAppRoleGrantSql({
 				database: 'db',
 				runtimeGrants: { ledger: { privileges: ['SELECT'] } },
 			}),
@@ -506,7 +505,7 @@ describe('postgresAppRole', () => {
 
 	test('RLS grant declarations reject framework tables and malformed grants', () => {
 		const render = (runtimeGrants: unknown) =>
-			postgresAppRoleSql({
+			postgresAppRoleGrantSql({
 				database: 'db',
 				rls: true,
 				runtimeGrants: Object(runtimeGrants),
@@ -673,7 +672,7 @@ describe('postgresAppRole', () => {
 		expect(explicit).toEqual([]);
 	});
 
-	test('creates a missing database on a maintenance DB then GRANTs on the target', async () => {
+	test('creates a missing database on a maintenance DB, then the role on the target', async () => {
 		const cluster = createFakeCluster([]);
 
 		const previous = process.env.STRATA_APP_PASSWORD;
@@ -682,7 +681,6 @@ describe('postgresAppRole', () => {
 		process.env.STRATA_APP_PASSWORD = 'ambient-app-secret';
 		try {
 			await ensurePostgresDatabaseAndAppRole({
-				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/newdb',
 				migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/postgres',
 				connect: cluster.connect,
@@ -696,14 +694,11 @@ describe('postgresAppRole', () => {
 					(line) => line.includes('CREATE DATABASE "newdb"') && line.includes('@/postgres'),
 				),
 			).toBe(true);
-			expect(cluster.calls.some((line) => line.includes('CREATE ROLE'))).toBe(true);
 			expect(
-				cluster.calls.some(
-					(line) =>
-						line.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES') &&
-						line.includes('@/newdb'),
-				),
+				cluster.calls.some((line) => line.includes('CREATE ROLE') && line.includes('@/newdb')),
 			).toBe(true);
+			// Rights on tables come from the migration.
+			expect(cluster.calls.some((line) => line.includes('ON ALL TABLES'))).toBe(false);
 		} finally {
 			restoreEnvVar('STRATA_APP_PASSWORD', previous);
 		}
@@ -713,19 +708,10 @@ describe('postgresAppRole', () => {
 		const cluster = createFakeCluster(['strata_db']);
 
 		await ensurePostgresDatabaseAndAppRole({
-			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: cluster.connect,
 		});
 		expect(cluster.calls.some((line) => line.startsWith('CREATE DATABASE '))).toBe(false);
-		await expect(
-			ensurePostgresDatabaseAndAppRole({
-				production: true,
-				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-				migrationUrl: 'postgresql://postgres:x@localhost/strata_db',
-				connect: cluster.connect,
-			}),
-		).rejects.toThrow('Set an explicit runtime role password for production/staging provisioning.');
 	});
 
 	test('inspects the live role and rejects bypass capabilities', async () => {
@@ -780,28 +766,36 @@ describe('postgresAppRole', () => {
 		expect(calls[0]).toContain('pg_advisory_xact_lock');
 		expect(calls[0]).not.toContain('pg_authid');
 		expect(calls[0]).not.toContain('ALTER ROLE');
-		const full = postgresAppRoleSql({ database: 'strata_db' });
+		const role = postgresAppRoleCreateSql();
 
-		expect(full.indexOf('pg_advisory_xact_lock')).toBeLessThan(
-			full.indexOf('LOCK TABLE pg_catalog.pg_authid'),
+		// The same order wherever both locks are taken, or two of them could wait for each other.
+		expect(role.indexOf('pg_advisory_xact_lock')).toBeGreaterThanOrEqual(0);
+		expect(role.indexOf('pg_advisory_xact_lock')).toBeLessThan(
+			role.indexOf('LOCK TABLE pg_catalog.pg_authid'),
 		);
 	});
 
-	test('reruns GRANT on an already-existing database without CREATE DATABASE', async () => {
-		const cluster = createFakeCluster(['strata_db']);
+	test('a declaration the migration would refuse stops before anything connects or is created', async () => {
+		for (const [declaration, message] of [
+			[
+				{ runtimeGrants: { framework_migrations: { privileges: ['SELECT'] } } },
+				'Table "framework_migrations" is a framework table',
+			],
+			[{ runtimeGrants: { ledger: { privileges: [] } } }, 'The runtime grant for table "ledger"'],
+			[{ unisolatedTables: { exempt: ['t'.repeat(64)] } }, 'Postgres shared relation name'],
+		] as const) {
+			const cluster = createFakeCluster([]);
 
-		await ensurePostgresDatabaseAndAppRole({
-			...LOCAL,
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			connect: cluster.connect,
-		});
-		expect(cluster.calls.some((line) => line.startsWith('CREATE DATABASE '))).toBe(false);
-		expect(
-			cluster.calls.some((line) =>
-				line.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES'),
-			),
-		).toBe(true);
-		expect(ensureFromEnableTenantRls).toBe(ensurePostgresDatabaseAndAppRole);
+			await expect(
+				ensurePostgresDatabaseAndAppRole({
+					runtimeUrl: 'postgresql://strata_app:secret@localhost/newdb',
+					rls: true,
+					connect: cluster.connect,
+					...declaration,
+				}),
+			).rejects.toThrow(message);
+			expect(cluster.tried).toEqual([]);
+		}
 	});
 
 	test('lists only the migration URL when the runtime URL is not Postgres', () => {
@@ -954,7 +948,6 @@ test('invalid administrative usernames and database escape sequences never leak 
 
 		await expect(
 			ensurePostgresDatabaseAndAppRole({
-				...LOCAL,
 				runtimeUrl: 'postgres://app@localhost/shop',
 				migrationUrl,
 				connect: () => {

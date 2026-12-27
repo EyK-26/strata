@@ -14,7 +14,7 @@ import { authenticatedAuth } from '#core/auth/authOutcome';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 import { FormRequest } from '#core/http/formRequest';
@@ -29,6 +29,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 
 const REQUESTS = 100;
 
@@ -62,6 +63,7 @@ const config = runtimeSettings();
 config.appUrl = 'https://probe.example';
 container.set(APPLICATION_SETTINGS, config);
 container.set(LOGGER_TOKEN, logger);
+container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles());
 container.set(HTTP_PERSISTENCE_OPTIONS, {
 	// Only the signed-in workload presents a credential, so only it reaches this.
 	metadata: Object.assign(

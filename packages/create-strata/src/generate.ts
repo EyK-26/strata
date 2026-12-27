@@ -34,7 +34,7 @@ import {
 	renderPrettierIgnore,
 } from './renderProjectMetadata.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
-import { renderHttpTest } from './renderTesting.ts';
+import { renderBunfig, renderHttpTest, renderTestSetup } from './renderTesting.ts';
 import { STARTER_VERSION } from './version.ts';
 
 interface GenerateOptions {
@@ -102,6 +102,8 @@ function writeGeneratedFiles(options: GenerateOptions, decisions: Decisions): vo
 	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, decisions));
 	writeText(join(targetDir, 'README.md'), renderReadme(projectName, decisions));
 	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(decisions));
+	writeText(join(targetDir, 'tests/setup.ts'), renderTestSetup());
+	writeText(join(targetDir, 'bunfig.toml'), renderBunfig());
 
 	if (decisions.ci) {
 		writeText(join(targetDir, CI_WORKFLOW), renderCiWorkflow(projectName, decisions));

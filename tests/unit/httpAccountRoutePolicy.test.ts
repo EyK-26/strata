@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import * as membershipService from '#bootstrap/membershipService';
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
@@ -424,7 +424,6 @@ test.each(['basic', 'guest'] as const)(
 		expect((await route(request())).status).toBe(403);
 		expect((await route(request())).status).toBe(429);
 		expect(handled).toBe(0);
-		routes.dispose();
 	},
 );
 
@@ -488,7 +487,6 @@ test.each(['bearer', 'basic', 'session'] as const)(
 		expect(handled).toBe(0);
 		expect((await route(request({ 'x-valid': '1' }))).status).toBe(200);
 		expect(handled).toBe(1);
-		routes.dispose();
 	},
 );
 
@@ -871,7 +869,6 @@ test('a route with a record policy refuses a token, also behind a limit of its o
 	}
 
 	expect(handled).toBe(0);
-	routes.dispose();
 });
 
 test('OpenAPI says tokens are denied only on the routes that refuse them', () => {

@@ -1,7 +1,8 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
-import { composeDefinition } from '../../../src/bootstrap/application/compose';
+import { composeApplication } from '../../../src/bootstrap/application/compose';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
+import type { AuthDefinition } from '../../../src/bootstrap/auth/definedAccounts';
 import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -11,13 +12,14 @@ const model = class {} as never;
 const refused = (selection: object) => () => defineAuth(selection as never);
 
 function application(auth: object, frontend: 'react' | 'api' = 'react') {
-	return composeDefinition({
-		root: ACCOUNT_PAGES_ROOT,
-		frontend,
-		tenancy: 'none',
-		database: () => ({ url: 'postgresql://runtime:secret@127.0.0.1:1/x' }),
-		auth,
-	} as never);
+	return composeApplication(
+		{
+			name: 'test',
+			...(frontend === 'react' ? { frontend } : {}),
+			auth: auth as AuthDefinition,
+		},
+		{ root: ACCOUNT_PAGES_ROOT },
+	);
 }
 
 let resolver: ReturnType<typeof spyOn> | undefined;
@@ -37,11 +39,10 @@ const environment = {
 };
 
 test('the session guard is the default and capabilities keep their defaults', () => {
-	expect(defineAuth({ model: User as never })).toMatchObject({
+	expect(defineAuth({ model: User })).toMatchObject({
 		guards: ['session'],
 		cookie: true,
 		token: false,
-		users: true,
 	});
 });
 
@@ -65,14 +66,14 @@ test('defineAuth refuses a selection its guards or account model cannot serve', 
 	expect(refused({ guards: [], model })).toThrow('a users "model" and a guard');
 });
 
-test('composeDefinition refuses a configuration without a users model', () => {
+test('composeApplication refuses a configuration without a users model', () => {
 	expect(() => application(defineAuth({ guards: ['session'] }))).toThrow(
 		'accounts need a users "model"',
 	);
 });
 
 test('browser sign-in providers need the page frontend', () => {
-	const auth = defineAuth({ model: User as never, github: true, saml: () => false });
+	const auth = defineAuth({ model: User, github: true, saml: () => false });
 
 	expect(() => application(auth, 'api')).toThrow(
 		'"github", "saml" sign-in runs in the browser and needs a page frontend',
@@ -81,7 +82,7 @@ test('browser sign-in providers need the page frontend', () => {
 
 test('a switch is decided from the environment each boot receives', async () => {
 	const app = application(
-		defineAuth({ model: User as never, scim: (env) => env.PROVISIONING === 'on' }),
+		defineAuth({ model: User, scim: (env) => env.PROVISIONING === 'on' }),
 		'api',
 	);
 
@@ -100,10 +101,7 @@ test('a switch is decided from the environment each boot receives', async () => 
 });
 
 test('a switch must answer true or false', () => {
-	const app = application(
-		defineAuth({ model: User as never, registration: (() => 'yes') as never }),
-		'api',
-	);
+	const app = application(defineAuth({ model: User, registration: (() => 'yes') as never }), 'api');
 
 	expect(() => app.checkEnvironment(environment)).toThrow(
 		'"registration" returned something other than true or false.',
@@ -114,7 +112,7 @@ test.each([
 	['passkeys', '@simplewebauthn/server'],
 	['saml', '@node-saml/node-saml'],
 ])('%s without its package stops HTTP boots and the check', async (capability, name) => {
-	const app = application(defineAuth({ model: User as never, [capability]: true }));
+	const app = application(defineAuth({ model: User, [capability]: true }));
 
 	expect(() => app.checkEnvironment(environment)).not.toThrow();
 

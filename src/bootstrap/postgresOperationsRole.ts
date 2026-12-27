@@ -11,6 +11,7 @@ interface LocalOperationsRole {
 	readonly role: string;
 	readonly password: string;
 	readonly url: string;
+	/** Create the login only; `withMigrationDatabase` grants after the migrations. */
 	readonly beforeMigration?: boolean;
 }
 
@@ -124,8 +125,8 @@ function postgresOperationsRoleSql(options: {
 		throw new TypeError('A dedicated local operations password is required.');
 	}
 
-	// Authenticate the operations login before DDL. Only the resulting schema needs
-	// object grants. Standalone provisioning and Docker initialization still do both.
+	// Before the migrations, provisioning only creates and authenticates the login. The grants
+	// need the schema that the migrations leave.
 	const grants = options.beforeMigration
 		? ''
 		: `REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};

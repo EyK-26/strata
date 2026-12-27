@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { postgresAppRoleSql } from '#core/tenant/postgresAppRole';
+import { postgresAppRoleGrantSql } from '#core/tenant/postgresAppRole';
 
 import {
 	BUN_TYPES_RANGE,
@@ -97,9 +97,7 @@ describe('database names derived from project names', () => {
 			const database = appDatabaseName(project);
 
 			expect(database).toMatch(SAFE_UNQUOTED_IDENTIFIER);
-			expect(() =>
-				postgresAppRoleSql({ database, role: 'strata_app', password: 'change-me' }),
-			).not.toThrow();
+			expect(() => postgresAppRoleGrantSql({ database, role: 'strata_app' })).not.toThrow();
 		}
 	});
 

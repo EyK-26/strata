@@ -128,13 +128,7 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 
 	await seed?.(environment);
 
-	console.log(
-		typeof applied === 'number'
-			? applied === 0
-				? 'No pending migrations.'
-				: `Applied ${applied} migration(s).`
-			: 'Migrations applied.',
-	);
+	console.log(applied === 0 ? 'No pending migrations.' : `Applied ${applied} migration(s).`);
 	await reportModelDrift(app, environment);
 }
 

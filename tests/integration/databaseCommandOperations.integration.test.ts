@@ -67,7 +67,6 @@ postgresAdminTest(
 			await f.admin.unsafe('CREATE TABLE provisioned_items(id SERIAL PRIMARY KEY,value TEXT)');
 
 			const runtimeOptions = {
-				production: false,
 				runtimeUrl: runtime.href,
 				migrationUrl: migration.href,
 				password: f.password,
@@ -107,14 +106,11 @@ postgresAdminTest(
 			// A refused runtime role stops before the privileged connection is opened.
 			opened.mockClear();
 			await expect(
-				provisionDatabaseRoles(
-					{ ...runtimeOptions, production: true, password: undefined },
-					options,
-				),
-			).rejects.toThrow('explicit runtime role password');
+				provisionDatabaseRoles({ ...runtimeOptions, role: 'r'.repeat(64) }, options),
+			).rejects.toThrow('PostgreSQL limits identifiers to 63 bytes');
 			expect(opened).not.toHaveBeenCalled();
 
-			// The same production orchestration closes admin on a real role-validation refusal.
+			// The connection also closes when the existing operations role is refused.
 			await f.admin.unsafe(`ALTER ROLE ${role} NOBYPASSRLS`);
 			await expect(provisionDatabaseRoles(runtimeOptions, options)).rejects.toThrow(
 				'Existing local operations role has unsafe attributes',

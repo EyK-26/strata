@@ -113,9 +113,9 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 		expect(Object.keys(routes)).toEqual(['/live', '/health', '/ready']);
 		expect((await routes['/ready']()).headers.get('cache-control')).toBe('no-store');
 		expect([queries, pings, clients, schemas, extras]).toEqual([1, 1, 1, 1, 1]);
-		const first = routes.close();
+		const first = probes.close();
 
-		expect(routes.close()).toBe(first);
+		expect(probes.close()).toBe(first);
 		await first;
 		expect(closes).toBe(1);
 		expect((await routes['/ready']()).status).toBe(503);

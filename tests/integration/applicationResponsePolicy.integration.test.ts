@@ -109,7 +109,12 @@ test('each application authorizes metrics with the token its own boot captured',
 	const servers: { url: URL; token: string; input: Record<string, string | undefined> }[] = [];
 
 	for (const label of ['metrics_one', 'metrics_two']) {
-		const fixture = await defineTestApplication({ metrics: true }, label);
+		const fixture = await defineTestApplication(
+			{
+				metrics: true,
+			},
+			label,
+		);
 
 		fixtures.push(fixture);
 		const token = crypto.randomUUID();

@@ -1433,33 +1433,34 @@ test(
 				MAIL_SECURE: 'false',
 				MAIL_ALLOW_INSECURE_LOCAL: 'true',
 			});
-			const { boot: bootGenerated } = await loadGeneratedApp(app);
-
 			const logs: string[] = [];
 
 			const delivered = Promise.withResolvers<void>();
 
 			let failuresObserved = 0;
 
+			const { boot: bootGenerated } = await loadGeneratedApp(app, {
+				logging: {
+					sink: {
+						write(line: string) {
+							logs.push(line);
+
+							if (
+								line.includes('Password reset mail delivery failed') &&
+								++failuresObserved === 2
+							) {
+								delivered.resolve();
+							}
+						},
+					},
+				},
+			});
+
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
 				bootGenerated({
 					migrate: false,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
-					logging: {
-						sink: {
-							write(line: string) {
-								logs.push(line);
-
-								if (
-									line.includes('Password reset mail delivery failed') &&
-									++failuresObserved === 2
-								) {
-									delivered.resolve();
-								}
-							},
-						},
-					},
 				}),
 			);
 

@@ -4,7 +4,7 @@ import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
 import {
 	CORE_AUTH_TOKEN,
-	CORE_HTTP_CLEANUP_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
@@ -40,12 +40,14 @@ import {
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 import { createMockDependencies } from '../unit/testHelpers';
 
 /** Most routes here are about the other guards, so email verification is off unless asked for. */
 function createKernelDependencies(
 	config?: RuntimeSettings,
 	emailVerificationRequired = false,
+	throttles = sharedThrottles(),
 ): AppDependencies & { container: ServiceContainer } {
 	const container = new ServiceContainer();
 
@@ -54,6 +56,8 @@ function createKernelDependencies(
 	if (config) {
 		container.set(APPLICATION_SETTINGS, config);
 	}
+
+	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, throttles);
 
 	return createMockDependencies(
 		container,
@@ -173,11 +177,13 @@ describe('HttpKernel', () => {
 		).toBe(200);
 	});
 
-	test('SCIM routes share a per-app quota and stop accepting work on disposal', async () => {
+	test('SCIM routes share a per-app quota and refuse work once the application has stopped', async () => {
 		const config = runtimeSettings();
 
 		config.redisUrl = '';
-		const kernel = createHttpKernel(createKernelDependencies(config));
+		const throttles = sharedThrottles();
+
+		const kernel = createHttpKernel(createKernelDependencies(config, false, throttles));
 
 		const options = { maxAttempts: 1, decaySeconds: 60 };
 
@@ -191,22 +197,21 @@ describe('HttpKernel', () => {
 
 		const next = async () => new Response('ok');
 
-		try {
-			expect((await users(request, next)).status).toBe(200);
-			expect((await groups(request, next)).status).toBe(429);
-		} finally {
-			kernel.dispose();
-		}
+		expect((await users(request, next)).status).toBe(200);
+		expect((await groups(request, next)).status).toBe(429);
+		throttles.close();
 		expect((await users(request, next)).status).toBe(503);
 	});
 
 	test.skipIf(!process.env.REDIS_URL)(
-		'kernel also disposes distributed API admission',
+		'a limit in Redis refuses once the application has stopped',
 		async () => {
 			const config = runtimeSettings();
 
 			config.redisUrl = process.env.REDIS_URL ?? '';
-			const kernel = createHttpKernel(createKernelDependencies(config));
+			const throttles = sharedThrottles();
+
+			const kernel = createHttpKernel(createKernelDependencies(config, false, throttles));
 
 			const handler = kernel.route(async () => new Response('ok'));
 
@@ -216,45 +221,12 @@ describe('HttpKernel', () => {
 
 			try {
 				expect((await handler(request)).status).toBe(200);
-				kernel.dispose();
-				expect((await handler(request)).status).toBe(503);
 			} finally {
-				kernel.dispose();
+				throttles.close();
 			}
+			expect((await handler(request)).status).toBe(503);
 		},
 	);
-
-	test('registered kernel cleanup disposes local route throttles and closes admission', async () => {
-		const config = runtimeSettings();
-
-		config.redisUrl = '';
-		const dependencies = createKernelDependencies(config);
-
-		const cleanups: Array<() => void> = [];
-
-		dependencies.container.set(CORE_HTTP_CLEANUP_TOKEN, (cleanup) => {
-			cleanups.push(cleanup);
-		});
-		const kernel = createHttpKernel(dependencies);
-
-		const handler = kernel.route(async () => new Response('ok'));
-
-		const request = new Request('http://example.test/a', {
-			headers: { accept: 'application/json' },
-		});
-
-		expect((await handler(request)).status).toBe(200);
-		expect(cleanups).toHaveLength(1);
-		for (const cleanup of cleanups) {
-			cleanup();
-		}
-
-		kernel.dispose();
-		expect((await handler(request)).status).toBe(503);
-		expect(() =>
-			kernel.route(async () => new Response('bypass'), { throttle: 'register' }),
-		).toThrow('disposed');
-	});
 
 	test('web routes defer CSRF cookies until a token is used and still guard unsafe requests', async () => {
 		const previous = process.env.FRONTEND_MODE;
@@ -838,26 +810,22 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 			throw new Error('private backend credential');
 		});
 
-		try {
-			const response = await handler(
-				new Request('https://fixture.example/', { headers: { accept: 'text/html' } }),
-			);
+		const response = await handler(
+			new Request('https://fixture.example/', { headers: { accept: 'text/html' } }),
+		);
 
-			expect(response.status).toBe(500);
-			const body = await response.text();
+		expect(response.status).toBe(500);
+		const body = await response.text();
 
-			if (views === 'with explicit views features') {
-				expect(body).toContain('fixture error view');
-			} else {
-				expect(JSON.parse(body)).toEqual({
-					error: 'Internal server error.',
-					code: 'internal_error',
-				});
-			}
-
-			expect(body).not.toContain('private backend credential');
-		} finally {
-			kernel.dispose();
+		if (views === 'with explicit views features') {
+			expect(body).toContain('fixture error view');
+		} else {
+			expect(JSON.parse(body)).toEqual({
+				error: 'Internal server error.',
+				code: 'internal_error',
+			});
 		}
+
+		expect(body).not.toContain('private backend credential');
 	});
 }

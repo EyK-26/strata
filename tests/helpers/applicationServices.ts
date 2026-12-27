@@ -1,8 +1,8 @@
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import type { ServiceResolver } from '#core/contracts/token';
 
-import { resolveApplicationServiceConfig } from '../../src/bootstrap/application/configuration';
-import { createApplicationLogging } from '../../src/bootstrap/application/logging';
+import { resolveApplicationServiceConfig } from '../../src/bootstrap/application/configure';
+import { createApplicationLogging, openLogSink } from '../../src/bootstrap/application/logging';
 import { createApplicationServices } from '../../src/bootstrap/application/services';
 
 type Options = Parameters<typeof createApplicationServices>[2];
@@ -19,12 +19,12 @@ export function applicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
 	root: string,
-	{ tenantScopedCache, ...options }: Partial<Options> & { tenantScopedCache?: boolean } = {},
+	{ tenantScoped, ...options }: Partial<Options> & { tenantScoped?: boolean } = {},
 ) {
 	return createApplicationServices(env, invoke, {
 		services: noServices,
-		config: options.config ?? resolveApplicationServiceConfig(env, root, tenantScopedCache),
-		logging: options.logging ?? createApplicationLogging(env),
+		config: options.config ?? resolveApplicationServiceConfig(env, root, tenantScoped),
+		logging: options.logging ?? createApplicationLogging(env, openLogSink()),
 		...options,
 	});
 }

@@ -386,7 +386,6 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					expect(marker.getStore()).toBeUndefined();
 				} finally {
 					await server.stop(true);
-					kernel.dispose();
 				}
 			},
 			{},

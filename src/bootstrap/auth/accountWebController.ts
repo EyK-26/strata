@@ -26,7 +26,7 @@ import {
 	parseLoginCredentials,
 	parseRegisterCredentials,
 } from './accountWorkflows';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 import { passkeyOrigin } from './passkeyOrigin';
 
 interface AccountWebControllerOptions {
@@ -43,7 +43,7 @@ interface AccountWebControllerOptions {
 }
 
 type AccountWebServices = Required<
-	Pick<AccountServices<AccountConfig>, 'config' | 'workflows' | 'flash' | 'intendedUrl'>
+	Pick<AccountServices, 'config' | 'workflows' | 'flash' | 'intendedUrl'>
 > & {
 	readonly accounts: AccountRecords;
 };

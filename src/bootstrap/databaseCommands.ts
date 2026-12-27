@@ -16,7 +16,7 @@ import {
 	resolvePostgresAdminUrl,
 } from '#core/tenant/enableTenantRls';
 
-import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
+import { bootRefusal } from './bootRefusal';
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
 import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
 
@@ -89,30 +89,21 @@ const databasePoolEnvSchema = defineEnvSchema({
 	},
 });
 
-/** Resolve a configuration snapshot without opening a connection or mutating the environment. */
-export function resolveDatabaseOptions(
-	environment: Environment,
-	defaults: { defaultUrl?: string } = {},
-): DatabaseConnectionOptions {
-	const production = isProductionEnv(environment);
+/** The runtime connection the environment names, resolved without opening it. */
+export function resolveDatabaseOptions(environment: Environment): DatabaseConnectionOptions {
+	const override = environment.APP_DATABASE_URL?.trim();
 
-	const variable = (['APP_DATABASE_URL', 'DATABASE_URL'] as const).find((name) =>
-		environment[name]?.trim(),
-	);
-
-	const url = variable
-		? environment[variable]?.trim()
-		: production
-			? undefined
-			: defaults.defaultUrl?.trim();
+	const url = override || environment.DATABASE_URL?.trim();
 
 	if (!url) {
-		throw new Error('DATABASE_URL or APP_DATABASE_URL is required in production/staging.');
+		throw bootRefusal(
+			'Missing required settings: DATABASE_URL. Set them in .env (see .env.example) or the environment.',
+		);
 	}
 
 	// A URL for another database fails before anything opens. Only a recognised scheme is
 	// reported, so credentials in the URL never reach the message.
-	assertPostgresDatabaseUrl(url, variable ?? "the application's default database URL");
+	assertPostgresDatabaseUrl(url, override ? 'APP_DATABASE_URL' : 'DATABASE_URL');
 
 	const pool = resolveEnv(databasePoolEnvSchema, environment);
 
@@ -129,45 +120,23 @@ export function resolveDatabaseOptions(
 interface ProvisionDatabaseOptions {
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
-	readonly production: boolean;
-	readonly provision?: boolean;
-	/** Defer table and sequence grants until the built-in migration finishes. */
-	readonly beforeMigration?: boolean;
 	readonly rls?: boolean;
 	readonly operationsUrl?: string;
-	/** RLS: the runtime privileges of the application's own tables (see `withMigrationDatabase`). */
+	/** RLS: checked before anything is created; `withMigrationDatabase` grants them. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
 	readonly sharedRelations?: readonly string[];
 }
 
-/** Resolve without provisioning unless the caller explicitly requests it. */
-export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise<string> {
+/**
+ * Create a local database and the roles its URLs name; production never provisions. Rights on
+ * tables come from `withMigrationDatabase`, once the migrations have created them.
+ */
+export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise<void> {
 	assertPostgresDatabaseUrl(options.runtimeUrl, 'The application database configuration');
 
-	if (options.provision !== true) {
-		return options.runtimeUrl;
-	}
-
-	if (options.production) {
-		assertNoPlaceholderSecrets({
-			DATABASE_URL: options.runtimeUrl,
-			MIGRATION_DATABASE_URL: options.migrationUrl,
-			OPERATIONS_DATABASE_URL: options.operationsUrl,
-		});
-
-		if (!options.migrationUrl?.trim()) {
-			throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
-		}
-
-		if (!postgresUrlPassword(options.runtimeUrl)) {
-			throw new Error(
-				'Set the runtime role password in DATABASE_URL for production/staging provisioning.',
-			);
-		}
-	}
-
-	const operations =
-		options.rls && !options.production ? resolveLocalOperationsRole(options) : undefined;
+	const operations = options.rls
+		? resolveLocalOperationsRole({ ...options, beforeMigration: true })
+		: undefined;
 
 	const runtimeRole = postgresUrlUsername(options.runtimeUrl);
 
@@ -181,13 +150,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 
 	const migrationRole = postgresUrlUsername(options.migrationUrl ?? '') ?? 'postgres';
 
-	if (options.production && (runtimeRole === migrationRole || runtimeRole === 'postgres')) {
-		throw new Error(
-			'Production/staging provisioning requires a restricted runtime login distinct from the migration login.',
-		);
-	}
-
-	// Local invocations with the administrator in both slots still prepare the default app role.
+	// With the administrator in both slots, the default app role is still prepared.
 	const role =
 		runtimeRole === migrationRole || runtimeRole === 'postgres' ? undefined : runtimeRole;
 
@@ -195,11 +158,9 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		{
 			runtimeUrl: options.runtimeUrl,
 			migrationUrl: options.migrationUrl,
-			production: options.production,
 			rls: options.rls,
 			runtimeGrants: options.runtimeGrants,
 			unisolatedTables: { exempt: options.sharedRelations ?? [] },
-			beforeMigration: options.beforeMigration,
 			// A missing role is created with the password the application connects with.
 			password: (role && postgresUrlPassword(options.runtimeUrl)) || POSTGRES_APP_ROLE_PASSWORD,
 			role,
@@ -207,8 +168,6 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		},
 		operations,
 	);
-
-	return options.runtimeUrl;
 }
 
 /** A status command needs a login with SELECT on the history, not a provisioning role. */

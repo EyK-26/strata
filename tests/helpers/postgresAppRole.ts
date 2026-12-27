@@ -1,12 +1,18 @@
 import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from '#core/tenant/enableTenantRls';
-import { postgresAppRoleSql, type PostgresSql } from '#core/tenant/postgresAppRole';
+import {
+	grantPostgresAppRolePrivileges,
+	postgresAppRoleCreateSql,
+	type PostgresSql,
+} from '#core/tenant/postgresAppRole';
 
-/** Create the restricted role and its grants on the connection's database, as provisioning does. */
+/** The restricted role and its grants on the connection's database, as `migrate` leaves them. */
 export async function ensurePostgresAppRole(
 	sql: PostgresSql,
-	options: Parameters<typeof postgresAppRoleSql>[0],
+	options: Parameters<typeof postgresAppRoleCreateSql>[0] &
+		Parameters<typeof grantPostgresAppRolePrivileges>[1],
 ): Promise<void> {
-	await sql.unsafe(postgresAppRoleSql(options));
+	await sql.unsafe(postgresAppRoleCreateSql(options));
+	await grantPostgresAppRolePrivileges(sql, options);
 }
 
 /** The row the startup check reads about the connected role. */

@@ -188,7 +188,6 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 		await server?.stop(true);
 		await Promise.allSettled([request]);
 		await app.stop();
-		kernel.dispose();
 	}
 });
 
@@ -331,7 +330,6 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 		await server?.stop(true);
 		await Promise.allSettled([request]);
 		await app.stop();
-		kernel.dispose();
 		restoreEnvVar('CORS_ALLOWED_ORIGINS', previousOrigins);
 	}
 });

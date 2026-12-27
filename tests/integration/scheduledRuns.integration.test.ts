@@ -1,11 +1,7 @@
 import { expect, test } from 'bun:test';
-import { tmpdir } from 'node:os';
 
 import { SQL } from 'bun';
 
-import { composeDefinition } from '../../src/bootstrap/application/compose';
-import { NO_AUTH } from '../../src/bootstrap/application/noAuth';
-import { resolveDatabaseOptions } from '../../src/bootstrap/databaseCommands';
 import { openScheduledRuns } from '../../src/bootstrap/schedule';
 import { SCHEDULED_RUN_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -19,6 +15,7 @@ import {
 } from '../../src/core/scheduler/schedule';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { cancelProxy } from '../helpers/cancelProxy';
+import { defineTestApplication } from '../helpers/definedApplication';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -347,87 +344,69 @@ test('a task that computes for longer than the limit of a claim statement keeps 
 		}
 	}));
 
-test(
-	'a claim statement that gets no answer fails its task, and later tasks run',
-	() =>
-		withClaims(async ({ url }) => {
-			const proxy = cancelProxy(url);
+test('a claim statement that gets no answer fails its task, and later tasks run', () =>
+	withClaims(async ({ url }) => {
+		const proxy = cancelProxy(url);
 
-			const runs = openScheduledRuns({ url: proxy.url });
+		const runs = openScheduledRuns({ url: proxy.url });
 
-			const ran: string[] = [];
+		const ran: string[] = [];
 
-			// The claim of the first task gets no answer, then a renewal of the third one.
-			const schedule = new Schedule()
-				.command('* * * * *', 'unanswered-claim', () => {
-					ran.push('unanswered-claim');
-				})
-				.command('* * * * *', 'next', () => {
-					ran.push('next');
-				})
-				.command('* * * * *', 'unanswered-renewal', async ({ signal }) => {
-					ran.push('unanswered-renewal');
-					proxy.stall();
-					await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
-				})
-				.command('* * * * *', 'last', () => {
-					ran.push('last');
-				});
-
-			try {
-				// The connection is open before it stalls.
-				expect((await runs.now()).getTime()).toBeGreaterThan(0);
+		// The claim of the first task gets no answer, then a renewal of the third one.
+		const schedule = new Schedule()
+			.command('* * * * *', 'unanswered-claim', () => {
+				ran.push('unanswered-claim');
+			})
+			.command('* * * * *', 'next', () => {
+				ran.push('next');
+			})
+			.command('* * * * *', 'unanswered-renewal', async ({ signal }) => {
+				ran.push('unanswered-renewal');
 				proxy.stall();
-				const failure = await runDueScheduledTasks(schedule, now, { runs, leaseMs: 1000 }).catch(
-					(error: unknown) => error,
-				);
+				await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+			})
+			.command('* * * * *', 'last', () => {
+				ran.push('last');
+			});
 
-				expect((failure as SchedulerRunError).failedTasks).toEqual([
-					'unanswered-claim',
-					'unanswered-renewal',
-				]);
-				expect(ran).toEqual(['next', 'unanswered-renewal', 'last']);
-			} finally {
-				await runs.close();
-				proxy.stop();
-			}
-		}),
-	30_000,
-);
+		try {
+			// The connection is open before it stalls.
+			expect((await runs.now()).getTime()).toBeGreaterThan(0);
+			proxy.stall();
+			const failure = await runDueScheduledTasks(schedule, now, { runs, leaseMs: 1000 }).catch(
+				(error: unknown) => error,
+			);
 
-test('a task that holds the only pool connection past its lease keeps it', () =>
-	withIsolatedPostgres(async (database) => {
-		const app = await composeDefinition({
-			root: tmpdir(),
-			tenancy: 'none',
-			frontend: 'api',
-			auth: NO_AUTH,
-			signIn: false,
-			database: (environment) => resolveDatabaseOptions(environment),
-			migrate: async () => {},
-			register: { modules: [], models: [], policies: [], listeners: [], providers: [] },
-		}).boot({
-			environment: {
-				APP_ENV: 'test',
-				DATABASE_URL: database.url,
-				DB_POOL_MAX: '1',
-				CACHE_DRIVER: 'array',
-				OTEL_SDK_DISABLED: 'true',
-			},
-			migrate: false,
+			expect((failure as SchedulerRunError).failedTasks).toEqual([
+				'unanswered-claim',
+				'unanswered-renewal',
+			]);
+			expect(ran).toEqual(['next', 'unanswered-renewal', 'last']);
+		} finally {
+			await runs.close();
+			proxy.stop();
+		}
+	}));
+
+test('a task that holds the only pool connection past its lease keeps it', async () => {
+	const { app: application, cleanup, environment } = await defineTestApplication();
+
+	try {
+		const app = await application.boot({
+			environment: { ...environment, DB_POOL_MAX: '1' },
 			mode: 'command',
 		});
 
 		const runs = app.openScheduledRuns();
 
 		try {
-			await app.invoke({ kind: 'command' }, ({ database: session }) =>
-				session.execute({ text: SCHEDULED_RUN_STATEMENT, params: [] }),
+			await app.invoke({ kind: 'command' }, ({ database }) =>
+				database.execute({ text: SCHEDULED_RUN_STATEMENT, params: [] }),
 			);
 			const schedule = await app.schedule();
 
-			schedule.task('* * * * *', 'long', async ({ database: session, assertOwnership }) => {
-				await session.transaction(async (transaction) => {
+			schedule.task('* * * * *', 'long', async ({ database, assertOwnership }) => {
+				await database.transaction(async (transaction) => {
 					await transaction.execute({ text: 'SELECT pg_sleep(1.5)', params: [] });
 				});
 				await assertOwnership();
@@ -438,7 +417,10 @@ test('a task that holds the only pool connection past its lease keeps it', () =>
 			await runs.close();
 			await app.application.stop();
 		}
-	}, 'scheduled_runs'));
+	} finally {
+		await cleanup();
+	}
+});
 
 postgresAdminTest(
 	'with workspaces only the operations login reads or writes the claims',

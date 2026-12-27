@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { composeDefinition } from '../../../src/bootstrap/application/compose';
+import { composeApplication } from '../../../src/bootstrap/application/compose';
 import { ApiToken, WorkspaceApiToken } from '../../../src/bootstrap/auth/accountModels';
 import {
 	createAccountSchemaMigration,
@@ -100,9 +100,9 @@ test('the schema and the application have to agree on tenancy and SCIM', () => {
 });
 
 test.each([
-	['rls', 'none', {}],
-	['none', 'rls', {}],
-	['none', 'none', { scim: true }],
+	['rls', undefined, {}],
+	[undefined, 'rls', {}],
+	[undefined, undefined, { scim: true }],
 ] as const)(
 	'HTTP boot refuses a %s application over a %s schema',
 	async (tenancy, schema, selection) => {
@@ -110,21 +110,25 @@ test.each([
 
 		const source = resolve(import.meta.dir, '../../../src/bootstrap/auth/accountSchema.ts');
 
-		await writeFile(
-			join(root, '0001_account_schema.ts'),
+		await Bun.write(
+			join(root, 'src/db/migrations/0001_account_schema.ts'),
 			`import { createAccountSchemaMigration } from ${JSON.stringify(source)};\n` +
 				`export default createAccountSchemaMigration('0001_account_schema', { rls: ${schema === 'rls'} });\n`,
 		);
 
-		const app = composeDefinition({
-			root,
-			frontend: 'api',
-			tenancy,
-			database: () => ({ url: 'postgresql://runtime:secret@127.0.0.1:1/x' }),
-			ensureDatabase: async () => {},
-			migrations: { directory: '.' },
-			auth: defineAuth({ model: User as never, guards: ['api'], mfa: false, ...selection }),
-		} as never);
+		const app = composeApplication(
+			{
+				name: 'test',
+				...(tenancy ? { tenancy } : {}),
+				auth: defineAuth({
+					model: User,
+					guards: ['api'],
+					mfa: false,
+					...selection,
+				} as never),
+			},
+			{ root },
+		);
 
 		const environment = {
 			APP_ENV: 'local',

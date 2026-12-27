@@ -12,9 +12,9 @@ import {
  * migrate, and migrate:fresh DROP TABLE. Tables are owned by the role that ran
  * CREATE TABLE, so the NOBYPASSRLS runtime role cannot drop them. Runtime
  * DATABASE_URL / APP_DATABASE_URL must be this NOBYPASSRLS role.
- * Outside production `migrate` calls ensurePostgresDatabaseAndAppRole(), which
- * creates the role and repairs its GRANTs. Production runtime processes only
- * connect through the already-provisioned restricted role.
+ * Outside production `migrate` first calls ensurePostgresDatabaseAndAppRole(), which
+ * creates the database and the role. In every environment it ends with
+ * grantPostgresAppRolePrivileges(), which grants on the schema the migrations left.
  *
  * Admin DDL (table grants, CREATE TABLE, DROP TABLE) must run on the
  * application database. postgres/template1 are only for CREATE DATABASE.
@@ -443,6 +443,12 @@ async function assertRestrictedRuntimeRole(sql: PostgresSql, name: string): Prom
 
 const ROLE_BLOCK_TAG = '$strata_role$';
 
+// Database-wide: ACL tuples can be shared by grants to different roles.
+// Acquire before the role catalog lock so provisioning and delegated grants agree on order.
+const POSTGRES_PRIVILEGE_LOCK_SQL =
+	"SELECT pg_advisory_xact_lock(hashtext('strata:postgres-privileges'), hashtext(current_database()))";
+
+/** Creates a missing role, or restores the restrictions of an existing one. It grants nothing. */
 function postgresAppRoleCreateSql(
 	options: {
 		role?: string;
@@ -470,7 +476,8 @@ function postgresAppRoleCreateSql(
       NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
 `;
 
-	return `DO ${ROLE_BLOCK_TAG}
+	return `${POSTGRES_PRIVILEGE_LOCK_SQL};
+DO ${ROLE_BLOCK_TAG}
 BEGIN
   -- pg_authid is shared across databases. Database-local advisory locks cannot
   -- serialize a cluster-global role. This lock permits readers and lasts until commit.
@@ -483,13 +490,8 @@ BEGIN
     RAISE EXCEPTION 'The configured runtime role must be a restricted PostgreSQL login.';
   END IF;
 END
-${ROLE_BLOCK_TAG}`;
+${ROLE_BLOCK_TAG};`;
 }
-
-// Database-wide: ACL tuples can be shared by grants to different roles.
-// Acquire before the role catalog lock so provisioning and delegated grants agree on order.
-const POSTGRES_PRIVILEGE_LOCK_SQL =
-	"SELECT pg_advisory_xact_lock(hashtext('strata:postgres-privileges'), hashtext(current_database()))";
 
 /** Row privileges a runtime-grant declaration may give the runtime role. */
 export type PostgresRuntimePrivilege = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
@@ -989,23 +991,11 @@ END
 $strata_runtime_effective$;`;
 }
 
-function postgresAppRoleSql(
-	options: PostgresAppRoleGrants & {
-		password?: string;
-		preserveExistingRole?: boolean;
-	},
-): string {
-	const privileges = postgresAppRolePrivilegeSql(options);
-
-	return `-- Application login role. FORCE RLS applies because this role is NOSUPERUSER and NOBYPASSRLS.
--- Superuser remains for CREATE ROLE / CREATE DATABASE / GRANT / migrate / migrate:fresh DROP.
--- Repeatable: outside production, migrate runs it to create the role and repair its grants.
-${POSTGRES_PRIVILEGE_LOCK_SQL};
-${postgresAppRoleCreateSql(options)};
-
-${privileges}
-${postgresRuntimeEffectivePrivilegesSql(options)}
-`;
+/** Grants on the current schema and refuses what the role can reach beyond them. Repeatable. */
+function postgresAppRoleGrantSql(options: PostgresAppRoleGrants): string {
+	return `${POSTGRES_PRIVILEGE_LOCK_SQL};
+${postgresAppRolePrivilegeSql(options)}
+${postgresRuntimeEffectivePrivilegesSql(options)}`;
 }
 
 async function grantPostgresAppRolePrivileges(
@@ -1014,52 +1004,33 @@ async function grantPostgresAppRolePrivileges(
 ): Promise<void> {
 	// A single native SQL batch is atomic, also when composed inside a caller transaction.
 	// Grant-only owners can acquire the advisory lock without role-administration privileges.
-	const privileges = postgresAppRolePrivilegeSql(options);
-
-	await sql.unsafe(
-		`${POSTGRES_PRIVILEGE_LOCK_SQL};\n${privileges}\n${postgresRuntimeEffectivePrivilegesSql(options)}`,
-	);
+	await sql.unsafe(postgresAppRoleGrantSql(options));
 }
 
+/** Create the database and the role a migration needs. The migration grants, on its schema. */
 async function ensurePostgresDatabaseAndAppRole(
-	options: Omit<PostgresAdminOptions, 'superuserPassword'> & {
+	options: Omit<PostgresAdminOptions, 'superuserPassword' | 'production'> & {
 		role?: string;
-		/** The runtime role's password; required in production, the development default otherwise. */
+		/** The runtime role's password; the development default when omitted. */
 		password?: string;
 		/** Create a missing app role and keep an existing restricted login's credentials. */
 		preserveExistingRole?: boolean;
 		rls?: boolean;
 		runtimeGrants?: PostgresRuntimeGrants;
 		unisolatedTables?: PostgresAppRoleGrants['unisolatedTables'];
-		/** A migration will grant table access only after applying and validating its schema. */
-		beforeMigration?: boolean;
 	},
-): Promise<string> {
+): Promise<void> {
 	const name = assertPostgresApplicationDatabase(postgresDatabaseNameFromUrl(options.runtimeUrl));
 
-	if (options.production && !options.password?.trim()) {
-		throw new Error('Set an explicit runtime role password for production/staging provisioning.');
-	}
+	// The migration runs this SQL. Building it here refuses a wrong declaration before
+	// CREATE DATABASE, which cannot roll back.
+	postgresAppRoleGrantSql({ ...options, database: name });
 
-	// Validate the full role/grant declaration before CREATE DATABASE, which cannot roll back
-	// with the later application-database batch.
-	const grantOptions = {
-		database: name,
-		role: options.role,
-		rls: options.rls,
-		runtimeGrants: options.runtimeGrants,
-		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
-		preserveExistingRole: options.preserveExistingRole,
-		unisolatedTables: options.unisolatedTables,
-	};
+	const createRoleSql = postgresAppRoleCreateSql(options);
 
-	const fullProvisionSql = postgresAppRoleSql(grantOptions);
+	const administration = { ...options, production: false };
 
-	const provisionSql = options.beforeMigration
-		? `${POSTGRES_PRIVILEGE_LOCK_SQL};\n${postgresAppRoleCreateSql(grantOptions)};`
-		: fullProvisionSql;
-
-	const maintenance = await openPostgresMaintenanceConnection(options);
+	const maintenance = await openPostgresMaintenanceConnection(administration);
 
 	try {
 		if (options.preserveExistingRole) {
@@ -1078,15 +1049,13 @@ async function ensurePostgresDatabaseAndAppRole(
 		await closePostgres(maintenance);
 	}
 
-	const admin = await openPostgresAdminConnection(options);
+	const admin = await openPostgresAdminConnection(administration);
 
 	try {
-		await admin.unsafe(provisionSql);
+		await admin.unsafe(createRoleSql);
 	} finally {
 		await closePostgres(admin);
 	}
-
-	return options.runtimeUrl;
 }
 
 const POSTGRES_RUNTIME_ROLE_SQL = `SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls,
@@ -1164,7 +1133,7 @@ export {
 	POSTGRES_SUPERUSER_PASSWORD,
 	POSTGRES_SYSTEM_DATABASES,
 	postgresAppRoleCreateSql,
-	postgresAppRoleSql,
+	postgresAppRoleGrantSql,
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	postgresTenantSchemaProblemsSql,

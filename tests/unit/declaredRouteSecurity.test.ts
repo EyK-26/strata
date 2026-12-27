@@ -5,7 +5,7 @@ import {
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 } from '#bootstrap/config';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, group, match, patch, post, resource } from '#bootstrap/routes';
 import { PolicyGate } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/modelAuthoring';

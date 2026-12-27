@@ -20,5 +20,4 @@ export function healthProbeContract(dependencies: AppDependencies): void {
 	const routes = createHealthRoutes(dependencies, { probes, pingOnHealth: true });
 
 	routes['/ready'](new Request('https://app.test/ready'));
-	routes.close();
 }

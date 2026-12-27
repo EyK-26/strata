@@ -8,7 +8,8 @@ import { defineRoutes, post, resource } from '#bootstrap/routes';
 import { Policy } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/modelAuthoring';
 
-import { applicationRoutes, composeDefinition } from '../../../src/bootstrap/application/compose';
+import { composeApplication } from '../../../src/bootstrap/application/compose';
+import type { ApplicationInput } from '../../../src/bootstrap/application/definition';
 import { scimRoutes } from '../../../src/bootstrap/auth/accountApiRoutes';
 import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowserRoutes';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
@@ -35,17 +36,25 @@ const environment = {
 	SCIM_BEARER_TOKEN: 'routes-scim-token',
 };
 
-async function paths(selection: Record<string, unknown>, tenancy: 'none' | 'rls') {
-	const app = composeDefinition({
-		root: ACCOUNT_PAGES_ROOT,
-		frontend: 'react',
-		tenancy,
-		database: (env: Readonly<Record<string, string | undefined>>) => ({
-			url: env.APP_DATABASE_URL ?? '',
-		}),
-		ensureDatabase: async () => {},
-		auth: defineAuth({ model: User, ...selection } as never),
-	} as never);
+/** An application with pages and the accounts of `selection`. */
+function pages(
+	selection: Record<string, unknown>,
+	overrides: Partial<ApplicationInput> = {},
+	root = ACCOUNT_PAGES_ROOT,
+) {
+	return composeApplication(
+		{
+			name: 'test',
+			frontend: 'react',
+			auth: defineAuth({ model: User, ...selection } as never),
+			...overrides,
+		},
+		{ root },
+	);
+}
+
+async function paths(selection: Record<string, unknown>, tenancy?: 'rls') {
+	const app = pages(selection, tenancy ? { tenancy } : {});
 
 	const { inventory } = await app.inspectRoutes({
 		...environment,
@@ -53,8 +62,6 @@ async function paths(selection: Record<string, unknown>, tenancy: 'none' | 'rls'
 			? { OPERATIONS_DATABASE_URL: 'postgresql://operations:secret@127.0.0.1:1/routes' }
 			: {}),
 	});
-
-	expect(app.accounts).toBeDefined();
 
 	return new Set(inventory.map((route: { path: string }) => route.path));
 }
@@ -93,10 +100,7 @@ test('every selected capability contributes its account routes', async () => {
 });
 
 test('a capability that is not selected adds no route', async () => {
-	const minimal = await paths(
-		{ guards: ['session'], mfa: false, emailVerification: false },
-		'none',
-	);
+	const minimal = await paths({ guards: ['session'], mfa: false, emailVerification: false });
 
 	expect(minimal).toContain('/login');
 
@@ -127,10 +131,10 @@ test('turning MFA or email verification off removes each of its routes and no ot
 	};
 
 	for (const guards of [['session', 'api'], ['session'], ['api']]) {
-		const every = await paths({ guards }, 'none');
+		const every = await paths({ guards });
 
 		for (const [option, removed] of Object.entries(optional)) {
-			const without = await paths({ guards, [option]: false }, 'none');
+			const without = await paths({ guards, [option]: false });
 
 			expect([...every].filter((path) => !without.has(path)).sort()).toEqual(
 				removed.filter((path) => guards.includes('session') || path.startsWith('/api/')),
@@ -141,7 +145,7 @@ test('turning MFA or email verification off removes each of its routes and no ot
 });
 
 test('a token-only application serves the account API without browser pages', async () => {
-	const api = await paths({ guards: ['api'] }, 'none');
+	const api = await paths({ guards: ['api'] });
 
 	expect(api).toContain('/api/v1/auth/me');
 	expect(api).not.toContain('/login');
@@ -159,29 +163,20 @@ test('SCIM and browser routes refuse to build without their services', () => {
 });
 
 test('each sign-in provider is selected on its own', async () => {
-	const github = await paths({ guards: ['session'], github: true }, 'none');
+	const github = await paths({ guards: ['session'], github: true });
 
 	expect(github).toContain('/auth/github');
 	expect(github).not.toContain('/auth/saml');
 	expect(github).not.toContain('/auth/oidc');
 
-	const saml = await paths({ guards: ['session'], saml: true }, 'none');
+	const saml = await paths({ guards: ['session'], saml: true });
 
 	expect(saml).toContain('/auth/saml');
 	expect(saml).not.toContain('/auth/github');
 });
 
 test('command boots leave a provider without settings unconnected', async () => {
-	const app = composeDefinition({
-		root: ACCOUNT_PAGES_ROOT,
-		frontend: 'react',
-		tenancy: 'none',
-		database: (env: Readonly<Record<string, string | undefined>>) => ({
-			url: env.APP_DATABASE_URL ?? '',
-		}),
-		ensureDatabase: async () => {},
-		auth: defineAuth({ model: User, guards: ['session'], saml: true, oidc: true } as never),
-	} as never);
+	const app = pages({ guards: ['session'], saml: true, oidc: true });
 
 	const bare = Object.fromEntries(
 		Object.entries(environment).filter(([name]) => !/^(SAML|OIDC)_/.test(name)),
@@ -197,12 +192,13 @@ test('SCIM is refused on a users model without the workspace field', () => {
 	}) {}
 
 	expect(() =>
-		composeDefinition({
-			root: tmpdir(),
-			frontend: 'api',
-			tenancy: 'none',
-			auth: defineAuth({ model: Member, guards: ['api'], scim: true } as never),
-		} as never),
+		composeApplication(
+			{
+				name: 'test',
+				auth: defineAuth({ model: Member, guards: ['api'], scim: true } as never),
+			},
+			{ root: tmpdir() },
+		),
 	).toThrow('"scim" needs "tenant_id: field.number()"');
 });
 
@@ -212,32 +208,26 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 		grants?: readonly string[];
 		guards?: readonly string[];
 	}) =>
-		composeDefinition({
-			root: ACCOUNT_PAGES_ROOT,
-			frontend: 'react',
-			tenancy: 'none',
-			database: () => ({ url: environment.APP_DATABASE_URL }),
-			ensureDatabase: async () => {},
-			auth: defineAuth({
-				model: User,
-				guards: options.guards ?? ['session', 'api'],
-			} as never),
-			register: {
-				modules: [
-					{
-						name: 'products',
-						...(options.grants ? { abilities: { member: options.grants } } : {}),
-						routes: defineRoutes({
-							archive: post(
-								'/products/archive',
-								async () => new Response(),
-								options.ability ?? { tokenAbility: 'products:archive' },
-							),
-						}),
-					},
-				],
+		pages(
+			{ guards: options.guards ?? ['session', 'api'] },
+			{
+				register: {
+					modules: [
+						{
+							name: 'products',
+							...(options.grants ? { abilities: { member: options.grants } } : {}),
+							routes: defineRoutes({
+								archive: post(
+									'/products/archive',
+									async () => new Response(),
+									options.ability ?? { tokenAbility: 'products:archive' },
+								),
+							}),
+						},
+					],
+				},
 			},
-		} as never).inspectRoutes(environment);
+		).inspectRoutes(environment);
 
 	const refused =
 		/"products\.api\.archive" requires the ability "products:archive".*src\/modules\/products\/index\.ts/;
@@ -263,16 +253,10 @@ test('a resource() route of the application grants members its token abilities',
 	}
 
 	const boot = (api: NonNullable<AppModule['routes']>) =>
-		composeDefinition({
-			root: ACCOUNT_PAGES_ROOT,
-			frontend: 'react',
-			tenancy: 'none',
-			database: () => ({ url: environment.APP_DATABASE_URL }),
-			ensureDatabase: async () => {},
-			auth: defineAuth({ model: User, guards: ['session', 'api'] } as never),
-			routes: applicationRoutes({ api, web: defineRoutes({}) }),
-			register: { policies: [ProductPolicy], modules: [] },
-		} as never).inspectRoutes(environment);
+		pages(
+			{ guards: ['session', 'api'] },
+			{ routes: { api }, register: { policies: [ProductPolicy], modules: [] } },
+		).inspectRoutes(environment);
 
 	await boot(
 		defineRoutes({
@@ -300,13 +284,9 @@ test('a boot refusal never quotes the secrets of its environment', async () => {
 			`throw new Error(${JSON.stringify(`bad key ${environment.SESSION_SECRET}`)});`,
 		);
 
-		const boot = composeDefinition({
-			root,
-			tenancy: 'none',
-			database: () => ({ url: environment.APP_DATABASE_URL }),
-			ensureDatabase: async () => {},
-			auth: defineAuth({ model: User, guards: ['session'] } as never),
-		} as never).inspectRoutes(environment);
+		const boot = pages({ guards: ['session'] }, { frontend: undefined }, root).inspectRoutes(
+			environment,
+		);
 
 		await expect(boot).rejects.toThrow('src/policies/A.ts: bad key [redacted]');
 	} finally {
@@ -316,38 +296,36 @@ test('a boot refusal never quotes the secrets of its environment', async () => {
 
 function inspectAbility(
 	options: {
-		tenancy?: 'none' | 'rls';
+		tenancy?: 'rls';
 		tokenAbility: string;
 		selection?: Record<string, unknown>;
-		definition?: Record<string, unknown>;
-		providers?: readonly unknown[];
+		definition?: Partial<ApplicationInput>;
+		providers?: AppModule['providers'];
 	} = { tokenAbility: 'products:archive' },
 ) {
-	const { tenancy = 'none' } = options;
+	const { tenancy } = options;
 
-	return composeDefinition({
-		root: ACCOUNT_PAGES_ROOT,
-		frontend: 'react',
-		tenancy,
-		database: () => ({ url: environment.APP_DATABASE_URL }),
-		ensureDatabase: async () => {},
-		auth: defineAuth({ model: User, guards: ['api'], ...options.selection } as never),
-		register: {
-			listeners: [],
-			modules: [
-				{
-					name: 'products',
-					...(options.providers ? { providers: options.providers } : {}),
-					routes: defineRoutes({
-						archive: post('/products/archive', async () => new Response(), {
-							tokenAbility: options.tokenAbility,
+	return pages(
+		{ guards: ['api'], ...options.selection },
+		{
+			...(tenancy ? { tenancy } : {}),
+			register: {
+				listeners: [],
+				modules: [
+					{
+						name: 'products',
+						...(options.providers ? { providers: options.providers } : {}),
+						routes: defineRoutes({
+							archive: post('/products/archive', async () => new Response(), {
+								tokenAbility: options.tokenAbility,
+							}),
 						}),
-					}),
-				},
-			],
+					},
+				],
+			},
+			...options.definition,
 		},
-		...options.definition,
-	} as never).inspectRoutes({
+	).inspectRoutes({
 		...environment,
 		...(tenancy === 'rls'
 			? { OPERATIONS_DATABASE_URL: 'postgresql://operations:secret@127.0.0.1:1/routes' }

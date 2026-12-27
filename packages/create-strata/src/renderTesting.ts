@@ -1,5 +1,20 @@
 import type { Decisions } from './decisions.ts';
 
+/** What `bun test` loads before the test files. */
+export function renderBunfig(): string {
+	return '[test]\npreload = ["./tests/setup.ts"]\n';
+}
+
+export function renderTestSetup(): string {
+	return [
+		'import { shareApplication } from "@getstrata/framework/testing";',
+		'',
+		'// Test files that ask for the same application share one, which stops after the last of them.',
+		'shareApplication();',
+		'',
+	].join('\n');
+}
+
 /** The generated application's smoke test: a real boot, over a copy of its test database. */
 export function renderHttpTest(decisions: Decisions): string {
 	const { redis, redisQueue, redisCache, react } = decisions;

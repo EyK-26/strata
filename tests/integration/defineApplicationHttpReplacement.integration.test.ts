@@ -5,17 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { defineRoutes, get, post } from '#bootstrap/routes';
-import { absentAuth } from '#core/auth/guard';
 import type { Application } from '#core/contracts/application';
-import { createServiceToken } from '#core/contracts/token';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 
-import {
-	type ApplicationAuthServices,
-	type BootstrappedApp,
-	buildApplicationRoutes,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
+import type { BootstrappedApp } from '../../src/bootstrap/application/boot';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 const assetContents = 'Native static fixture: Žluťoučký kůň.\n';
@@ -23,13 +17,13 @@ const assetContents = 'Native static fixture: Žluťoučký kůň.\n';
 async function fixture(
 	work: (
 		app: BootstrappedApp,
-		counters: { raw: number; module: number; authentication: number },
+		counters: { module: number; authentication: number },
 	) => Promise<void>,
 ): Promise<void> {
 	await withIsolatedPostgres(async (database) => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-http-replacement-'));
 
-		const counters = { raw: 0, module: 0, authentication: 0 };
+		const counters = { module: 0, authentication: 0 };
 
 		let owner: Application | undefined;
 
@@ -41,71 +35,35 @@ async function fixture(
 			return Response.json({ token });
 		};
 
-		const raw = {
-			'/plain-form': {
-				GET: form,
-				POST: () => {
-					counters.raw++;
+		const definition = composeApplication(
+			{
+				name: 'test',
+				frontend: 'react',
+				http: {
+					beforeAuthentication: () => {
+						counters.authentication++;
+					},
+				},
+				register: {
+					jobs: [],
+					listeners: [],
+					modules: [
+						{
+							name: 'plain-web-fixture',
+							webRoutes: defineRoutes({
+								form: get('/module-form', () => form()),
+								submit: post('/module-form', () => {
+									counters.module++;
 
-					return Response.json({ accepted: 'raw' });
+									return Response.json({ accepted: 'module' });
+								}),
+							}),
+						},
+					],
 				},
 			},
-		};
-
-		const definition = composeDefinition({
-			root,
-			frontend: 'react',
-			tenancy: 'none',
-			database: () => ({ url: database.url, max: 2 }),
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>('replacement.auth'),
-				create: (): ApplicationAuthServices => ({
-					metadata: () => ({
-						authenticate: async () => {
-							counters.authentication++;
-
-							return absentAuth;
-						},
-						memberships: async () => [],
-						workspaceAbilities: () => [],
-						tenant: async () => null,
-					}),
-					config: {
-						signatureSecret: 'replacement-signed-url-secret-of-sufficient-length',
-						sessionCookie: { cookieName: 'replacement_session', production: false },
-						passwordConfirmation: {
-							secret: 'replacement-confirmation-secret-of-sufficient-length',
-							cookieName: 'replacement_confirmed',
-							ttlSeconds: 60,
-						},
-					},
-				}),
-			},
-			migrate: async () => {
-				throw new Error('HTTP acceptance must not run implicit migrations.');
-			},
-			register: {
-				jobs: [],
-				listeners: [],
-				modules: [
-					{
-						name: 'plain-web-fixture',
-						webRoutes: defineRoutes({
-							form: get('/module-form', () => form()),
-							submit: post('/module-form', () => {
-								counters.module++;
-
-								return Response.json({ accepted: 'module' });
-							}),
-						}),
-					},
-				],
-			},
-			routes: (dependencies, modules, options) => [
-				{ name: 'raw routes', routes: raw },
-				...buildApplicationRoutes(dependencies, modules, options),
-			],
-		});
+			{ root },
+		);
 
 		try {
 			await mkdir(join(root, 'public/assets'), { recursive: true });
@@ -163,65 +121,63 @@ function assertResponsePolicy(response: Response, requestId: string): void {
 	expect(response.headers.getSetCookie()).toEqual([]);
 }
 
-test('composeDefinition protects plain application and unwrapped web-module POSTs before handler effects', () =>
+test('a web write needs its form token before the handler runs', () =>
 	fixture(async (app, counters) => {
 		ok(app.server);
 
 		const origin = app.server.url.origin;
 
-		for (const [path, counter] of [
-			['/plain-form', 'raw'],
-			['/module-form', 'module'],
-		] as const) {
-			const form = await fetch(new URL(path, origin));
+		const path = '/module-form';
 
-			const body: unknown = await form.json();
+		const form = await fetch(new URL(path, origin));
 
-			expect(form.status).toBe(200);
-			ok(body && typeof body === 'object');
+		const body: unknown = await form.json();
 
-			const token: unknown = Reflect.get(body, 'token');
+		expect(form.status).toBe(200);
+		ok(body && typeof body === 'object');
 
-			ok(typeof token === 'string' && token.length > 0);
+		const token: unknown = Reflect.get(body, 'token');
 
-			const cookies = form.headers.getSetCookie();
+		ok(typeof token === 'string' && token.length > 0);
 
-			expect(cookies).toHaveLength(1);
+		const cookies = form.headers.getSetCookie();
 
-			const cookie = cookies[0]?.split(';')[0];
+		expect(cookies).toHaveLength(1);
 
-			ok(cookie);
-			expect(cookie).toStartWith('replacement_csrf=');
-			expect(decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1))).toBe(token);
+		const cookie = cookies[0]?.split(';')[0];
 
-			const rejectedHeaders: readonly Record<string, string>[] = [
-				{ origin },
-				{ cookie, 'x-csrf-token': token },
-				{ cookie, 'x-csrf-token': token, origin: 'https://other.invalid' },
-				{ cookie, 'x-csrf-token': 'invalid-proof', origin },
-				{ origin, authorization: 'Bearer unverified' },
-			];
+		ok(cookie);
+		expect(cookie).toStartWith('replacement_csrf=');
+		expect(decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1))).toBe(token);
 
-			for (const headers of rejectedHeaders) {
-				const rejected = await fetch(new URL(path, origin), { method: 'POST', headers });
+		const rejectedHeaders: readonly Record<string, string>[] = [
+			{ origin },
+			{ cookie, 'x-csrf-token': token },
+			{ cookie, 'x-csrf-token': token, origin: 'https://other.invalid' },
+			{ cookie, 'x-csrf-token': 'invalid-proof', origin },
+			{ origin, authorization: 'Bearer unverified' },
+		];
 
-				expect(rejected.status).toBe(403);
-				await rejected.text();
-				expect(counters[counter]).toBe(0);
-			}
+		for (const headers of rejectedHeaders) {
+			const rejected = await fetch(new URL(path, origin), { method: 'POST', headers });
 
-			const accepted = await fetch(new URL(path, origin), {
-				method: 'POST',
-				headers: { cookie, 'x-csrf-token': token, origin },
-			});
-
-			expect(accepted.status).toBe(200);
-			expect(await accepted.json()).toEqual({ accepted: counter });
-			expect(counters[counter]).toBe(1);
+			expect(rejected.status).toBe(403);
+			await rejected.text();
+			expect(counters.module).toBe(0);
 		}
+
+		const accepted = await fetch(new URL(path, origin), {
+			method: 'POST',
+			headers: { cookie, 'x-csrf-token': token, origin },
+		});
+
+		expect(accepted.status).toBe(200);
+		expect(await accepted.json()).toEqual({ accepted: 'module' });
+		expect(counters.module).toBe(1);
+		expect(counters.authentication).toBeGreaterThan(0);
 	}));
 
-test('composeDefinition native assets retain security policy and request identity on GET, HEAD and 304', () =>
+test('composeApplication native assets retain security policy and request identity on GET, HEAD and 304', () =>
 	fixture(async (app, counters) => {
 		ok(app.server);
 
@@ -283,6 +239,5 @@ test('composeDefinition native assets retain security policy and request identit
 		assertResponsePolicy(changed, 'static-validator-precedence');
 		expect(await changed.text()).toBe(assetContents);
 		expect(counters.authentication).toBe(0);
-		expect(counters.raw).toBe(0);
 		expect(counters.module).toBe(0);
 	}));

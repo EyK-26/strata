@@ -2,13 +2,10 @@
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import type { SqlOutbox } from '#core/events/outbox/index';
 
-import type { ApplicationAuthServices } from '../application/compose';
+import type { ApplicationAuthServices } from '../application/accountServices';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { AccountServices } from '../auth/accounts';
 import type { DatabaseTenantResolver } from '../tenantResolution';
-
-// biome-ignore lint/suspicious/noExplicitAny: the services of any account model.
-type Services = AccountServices<any>;
 
 export interface TestTools {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -18,7 +15,7 @@ export interface TestTools {
 	readonly resolveTenant: DatabaseTenantResolver;
 	readonly accounts?: AccountDirectoryDefinition;
 	readonly auth: ApplicationAuthServices &
-		Partial<Pick<Services, 'accounts' | 'workflows' | 'session'>>;
+		Partial<Pick<AccountServices, 'accounts' | 'workflows' | 'session'>>;
 	readonly outbox: Pick<SqlOutbox, 'processNext'>;
 	/** Resolves once the account mail that requests left for later is sent. */
 	readonly accountMailSent: () => Promise<void>;

@@ -4,13 +4,15 @@ import { resourceService, type ServiceDeclaration } from '#core/contracts/servic
 import {
 	captureTracingOptions,
 	createTracingRuntime,
+	createUncollectedTracingRuntime,
 	tracingEnvSchema,
 	type TracingOptions,
 } from '#core/tracing/tracingMiddleware';
 
 /**
- * The application's telemetry, with its configuration captured now and the SDK acquired only when
- * the application starts. Nothing is declared while tracing is disabled.
+ * The application's telemetry, with its settings checked and captured now. With an exporter the SDK
+ * starts with the application, without one for the first request. Nothing is declared while tracing
+ * is disabled.
  */
 export function createTracingServices(options: TracingOptions): readonly ServiceDeclaration[] {
 	const captured = captureTracingOptions(options);
@@ -25,7 +27,12 @@ export function createTracingServices(options: TracingOptions): readonly Service
 			dependencies: [LOGGER_TOKEN],
 			create: () => ({
 				name: 'core.tracing',
-				open: () => ({ ok: true, value: createTracingRuntime(captured) }),
+				open: () => ({
+					ok: true,
+					value: captured.exporter
+						? createTracingRuntime(captured)
+						: createUncollectedTracingRuntime(captured),
+				}),
 				flush: (runtime) => runtime.forceFlush(),
 				close: (runtime) => runtime.shutdown(),
 			}),

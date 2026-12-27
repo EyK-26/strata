@@ -37,7 +37,6 @@ export const migrations = {
 for (const [result, summary] of [
 	['0', 'No pending migrations.'],
 	['2', 'Applied 2 migration(s).'],
-	['undefined', 'Migrations applied.'],
 ] as const) {
 	test(`migrations returning ${result} produce an accurate summary after the seed`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-migrate-output-'));

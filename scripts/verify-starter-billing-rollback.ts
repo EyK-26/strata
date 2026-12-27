@@ -80,7 +80,7 @@ const probe = `import assert from 'node:assert/strict';
 import type {Application} from '#core/contracts/application';
 import {defineTable} from '#core/database/table';
 import {PersistenceError} from '#core/database/errors';
-import {getRouteInventory} from '#bootstrap/routePlan';
+import {getRouteInventory} from '#bootstrap/routeCompiler';
 import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const subscriptions=defineTable<{id:number;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','status']});

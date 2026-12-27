@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test';
 
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
-import { compileRoutes, type RouteSource } from '../../src/bootstrap/routeCompiler';
-import { getRouteInventory } from '../../src/bootstrap/routePlan';
+import {
+	compileRoutes,
+	getRouteInventory,
+	type RouteSource,
+} from '../../src/bootstrap/routeCompiler';
 import { convertAppRoutesToBunRoutes, createWebServer } from '../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';

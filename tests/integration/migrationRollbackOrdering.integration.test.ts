@@ -168,8 +168,6 @@ test(
 				export const migrations = composeMigrationCommands({
 					directory: ${JSON.stringify(directory)},
 					tenancy: 'none',
-					defaults: {},
-					database: (env) => ({ url: env.DATABASE_URL }),
 				}).commands;
 			`,
 				);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generator';
 import type { OpenApiOperation } from '#core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '#core/openapi/validate';

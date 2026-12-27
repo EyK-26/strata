@@ -136,7 +136,6 @@ describe('administrative connections', () => {
 			ensurePostgresDatabaseAndAppRole({
 				runtimeUrl: RUNTIME_URL,
 				migrationUrl: MIGRATION_URL,
-				production: false,
 				connect: server.connect,
 				warn: () => undefined,
 			}),

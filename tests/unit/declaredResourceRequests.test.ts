@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import type { RecordPolicyContext } from '#bootstrap/persistenceContracts';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { type Context, defineRoutes, resource } from '#bootstrap/routes';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import type { AuthUser } from '#core/auth/authContext';

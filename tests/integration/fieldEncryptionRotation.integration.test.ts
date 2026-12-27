@@ -433,12 +433,12 @@ test('the documented operations grants are enough to rotate and to start', async
 			const operations = new SQL(restricted.href);
 
 			try {
-				await assertStoredEmailForm(async ({ text }) => await operations.unsafe(text), current, {
-					debug() {},
-					info() {},
-					warn() {},
-					error() {},
-				});
+				await assertStoredEmailForm(
+					async ({ text }) => await operations.unsafe(text),
+					'operations',
+					current,
+					{ debug() {}, info() {}, warn() {}, error() {} },
+				);
 			} finally {
 				await operations.close();
 			}

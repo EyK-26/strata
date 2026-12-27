@@ -53,9 +53,26 @@ export default defineRoutes({
 
 `read` gets the record and returns the value. `schema` describes it in OpenAPI. Add `when: (record) => ...` to send a field only sometimes. The resource works on any object, not only models. `bun strata make:resource Name` writes one. A returned `Response` is sent as it is.
 
+## Errors
+
+Throw an error from `@getstrata/framework/errors`:
+
+| Error                                         | Status | `code`                |
+| --------------------------------------------- | ------ | --------------------- |
+| `BadRequestError`                             | 400    | `bad_request`         |
+| `UnauthorizedError`                           | 401    | `unauthorized`        |
+| `ForbiddenError`                              | 403    | `forbidden`           |
+| `NotFoundError`, `RecordNotFoundError`        | 404    | `not_found`           |
+| `ConflictError`                               | 409    | `conflict`            |
+| `PreconditionFailedError`                     | 412    | `precondition_failed` |
+| `PayloadTooLargeError`                        | 413    | `payload_too_large`   |
+| `ValidationError`, `UnprocessableEntityError` | 422    | `validation_failed`   |
+
+A message, details and a code are optional: `new ConflictError('Already archived.', undefined, 'already_archived')`. The details of a `ValidationError` are messages by field. `HttpError` takes any status first. A failed statement is a `PersistenceError`: a unique value that exists answers 409, no connection 503. Anything else answers 500 with `internal_error`; only the log has its message.
+
 ## Export rows as a file
 
-A request's queries end when the handler returns, so a response body that is still streaming cannot query. Read the rows first, in batches with `lazy()`, and answer with the parts:
+A request's queries end when the handler returns. Read the rows first, in `lazy()` batches, and answer with the parts:
 
 ```ts
 // src/http/controllers/ProductExportController.ts
@@ -77,7 +94,7 @@ export class ProductExportController {
 }
 ```
 
-The file is held in memory until it is sent. For one too large for that, write it to [storage](storage.md) in a job and send a link.
+The file is held in memory. Write a larger one to [storage](storage.md) in a job and send a link.
 
 ## Headers and cookies
 
@@ -124,11 +141,11 @@ export const requireVersion: Middleware = async (request, next) => {
 };
 ```
 
-Add it to a route or a `group` with `middleware: [requireVersion]`. It runs after the access checks of the route.
+Add it to a route or a `group` with `middleware: [requireVersion]`. It runs after the route's access checks.
 
 ## Signed links
 
-A `signed: true` route answers only a link that your app signed and that has not expired. `services.signedUrl()` makes one from the route's name and a lifetime in seconds. Name the route, then ask for its link:
+A `signed: true` route answers only a link your app signed that has not expired. `services.signedUrl()` makes one from the route's name:
 
 ```ts
 // src/routes/api.ts
@@ -165,17 +182,17 @@ export class InvoiceController {
 }
 ```
 
-The name and `params` are those of [`url()`](routing.md). Add `query: { format: 'pdf' }` for a query string; its values are strings or finite numbers, and it cannot set `expires`, `signature` or `_method`. The link starts with `APP_URL`, so it goes into a mail as it is, and jobs, listeners and commands make it the same way from their `services`.
+The name and `params` are those of [`url()`](routing.md). `query: { format: 'pdf' }` adds strings or finite numbers, but not `expires`, `signature` or `_method`. The link starts with `APP_URL`, and jobs, listeners and commands make it the same way.
 
-The method and the path are signed with the query, so a changed `id` is refused, and so is a `DELETE` to the path of a `GET` link. A `HEAD` request counts as `GET`, and a route of several methods takes `GET` if it has it, else the first. To let a form post back to the page its link opened, name that page on the posting route: `signed: ['/invoices/:id']` also takes a `GET` link to that path, where `:id` is the posting route's own. Check the user's rights before you hand out a link: whoever has it can use it. Only a route that declares `signed` gets a link.
+The method, path and query are signed: a changed `id` is refused, and so is a `DELETE` to the path of a `GET` link. `HEAD` counts as `GET`, and a route of several methods takes `GET` if it has it, else the first. A form can post back to the page its link opened: on the posting route, `signed: ['/invoices/:id']` also takes a `GET` link to that path, with the route's own `:id`. Check the user's rights before you hand out a link: whoever has it can use it.
 
-In a [workspace application](workspaces.md#work-outside-a-request), a link is bound to the workspace it was made in and leads to a host that serves it. Make it in a request, in `withWorkspace` or in a job with `tenantScope: "database"`.
+In a [workspace application](workspaces.md#work-outside-a-request), a link is bound to the workspace it was made in and leads to a host that serves it. Make it in a request, `withWorkspace` or a job with `tenantScope: "database"`.
 
-The key is `SIGNED_URL_SECRET`, a long random value. An app with `auth` uses `SESSION_SECRET`, then `OAUTH_STATE_SECRET`, when it is not set.
+The key is `SIGNED_URL_SECRET`, a long random value. Without it, an app with `auth` uses `SESSION_SECRET`, then `OAUTH_STATE_SECRET`.
 
 ## Links in mail
 
-A handler's own `url` gives a path. `services.url()` gives the absolute link a mail needs, from the same `APP_URL` and workspace host as a signed link, and takes `params` and `query` the same way. Here a mail links to `home`, a page of `src/routes/web.ts`:
+A handler's own `url` gives a path. `services.url()` gives the absolute link a mail needs, and takes `params` and `query` as `signedUrl` does. `home` is a page of `src/routes/web.ts`:
 
 ```ts
 // src/jobs/InvoiceReady.ts

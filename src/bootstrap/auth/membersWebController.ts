@@ -14,9 +14,9 @@ import {
 	redirectTo,
 	type Refusal,
 } from './accountPageController';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 
-type MembersServices = Required<Pick<AccountServices<AccountConfig>, 'workflows' | 'flash'>>;
+type MembersServices = Required<Pick<AccountServices, 'workflows' | 'flash'>>;
 
 /** What each change says once it is made. */
 const DONE: Readonly<Record<WorkspaceCommand['action'], FrameworkText>> = {

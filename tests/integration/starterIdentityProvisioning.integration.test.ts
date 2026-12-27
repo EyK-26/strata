@@ -208,11 +208,6 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 		});
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 		admin = new SQL(postgresUrlOptions(adminUrl.href));
-		let { boot: bootGenerated, migrations } = await loadGeneratedApp(app);
-
-		await migrations.migrate({ ...process.env });
-		await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one'), ('two')");
-
 		const events: SecurityEvent[] = [];
 
 		const sink = {
@@ -229,6 +224,11 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			},
 		};
 
+		let { boot: bootGenerated, migrations } = await loadGeneratedApp(app, { logging: { sink } });
+
+		await migrations.migrate({ ...process.env });
+		await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one'), ('two')");
+
 		await work({
 			app,
 			admin,
@@ -240,7 +240,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 					delete require.cache[Bun.resolveSync(`./${file}`, app)];
 				}
 
-				const reloaded = await loadGeneratedApp(app);
+				const reloaded = await loadGeneratedApp(app, { logging: { sink } });
 
 				bootGenerated = reloaded.boot;
 
@@ -275,7 +275,6 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 						migrate: false,
 						mode: 'http',
 						server: { port, native: { hostname: '127.0.0.1' } },
-						logging: { sink },
 					}) as Promise<BootstrappedApp>;
 				});
 

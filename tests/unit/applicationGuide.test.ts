@@ -19,7 +19,7 @@ function firstColumn(header: string): string[] {
 }
 
 /** Exhaustive by type: a new option of defineApplication has to be listed here. */
-const OPTIONS: Record<keyof ApplicationInput<undefined>, true> = {
+const OPTIONS: Record<keyof ApplicationInput, true> = {
 	name: true,
 	language: true,
 	frontend: true,

@@ -1,4 +1,4 @@
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 
 import { compileMap } from '../helpers/compileRoutes';
 

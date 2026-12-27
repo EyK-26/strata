@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { CORE_AUTH_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
@@ -23,11 +23,13 @@ import {
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 import { createMockDependencies } from '../unit/testHelpers';
 
 function dependencies(
 	http?: Partial<HttpPersistenceOptions>,
 	config?: RuntimeSettings,
+	throttles = sharedThrottles(),
 ): AppDependencies {
 	const container = new ServiceContainer();
 
@@ -36,6 +38,8 @@ function dependencies(
 	if (config) {
 		container.set(APPLICATION_SETTINGS, config);
 	}
+
+	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, throttles);
 
 	return createMockDependencies(
 		container,
@@ -114,13 +118,9 @@ describe('HttpKernel explicit configuration guards', () => {
 		container.set(APPLICATION_SETTINGS, config);
 		const kernel = createHttpKernel({ ...base, container });
 
-		try {
-			expect(() => kernel.run(new Request('http://example.test/'), handler)).toThrow(
-				'Explicit HTTP persistence composition is required.',
-			);
-		} finally {
-			kernel.dispose();
-		}
+		expect(() => kernel.run(new Request('http://example.test/'), handler)).toThrow(
+			'Explicit HTTP persistence composition is required.',
+		);
 	});
 
 	test('rejects unknown route surfaces and invalid identity declarations', () => {
@@ -215,7 +215,9 @@ test.skipIf(!process.env.REDIS_URL)(
 		const config = runtimeSettings();
 
 		config.redisUrl = process.env.REDIS_URL ?? '';
-		const kernel = createHttpKernel(dependencies(undefined, config));
+		const throttles = sharedThrottles();
+
+		const kernel = createHttpKernel(dependencies(undefined, config, throttles));
 
 		// This test isolates Redis admission; web registration CSRF has separate coverage.
 		const register = kernel.route(handler, { throttle: 'register', csrf: 'exempt' });
@@ -229,10 +231,9 @@ test.skipIf(!process.env.REDIS_URL)(
 
 		try {
 			expect((await register(request())).status).toBe(200);
-			kernel.dispose();
-			expect((await register(request())).status).toBe(503);
 		} finally {
-			kernel.dispose();
+			throttles.close();
 		}
+		expect((await register(request())).status).toBe(503);
 	},
 );

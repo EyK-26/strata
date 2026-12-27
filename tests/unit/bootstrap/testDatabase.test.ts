@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
 import {
-	assertResolvedTestDatabase,
 	assertSeparateTestRedis,
 	assertTestDatabaseTargets,
+	assertTestMigrationLogin,
 	testEnvironment,
 } from '../../../src/bootstrap/testDatabase';
 
@@ -148,9 +148,9 @@ test('a resolved maintenance path retains the selected test administrative targe
 		MIGRATION_DATABASE_URL: 'postgres://owner@direct/postgres',
 	};
 
-	expect(() => assertResolvedTestDatabase(runtime, runtime, environment)).not.toThrow();
+	expect(() => assertTestMigrationLogin(runtime, environment)).not.toThrow();
 	expect(() =>
-		assertResolvedTestDatabase(runtime, runtime, {
+		assertTestMigrationLogin(runtime, {
 			...environment,
 			MIGRATION_DATABASE_URL: 'postgres://other@direct/postgres',
 		}),

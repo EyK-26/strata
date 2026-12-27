@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { FormRequest } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
 import { generateOpenApiSpec } from '#core/openapi/generator';

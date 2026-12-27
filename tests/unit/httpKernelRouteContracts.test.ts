@@ -251,7 +251,7 @@ test('API admission reports throttling unavailability when its application store
 	const handle = mock(() => new Response('unreachable'));
 
 	container.set(APPLICATION_SETTINGS, runtimeSettings());
-	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve });
+	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { closed: false, resolve, clear() {} });
 	const kernel = createHttpKernel(createMockDependencies(container));
 
 	const response = await kernel.route(handle)(new Request(endpoint));

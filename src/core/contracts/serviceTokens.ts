@@ -20,12 +20,13 @@ export { CACHE_TOKEN } from '../cache/tokens';
 
 const CORE_PUBLIC_TENANCY_TOKEN = createServiceToken<PublicTenancyOptions>('core.publicTenancy');
 
-const CORE_HTTP_CLEANUP_TOKEN =
-	createServiceToken<(cleanup: () => void) => void>('core.httpCleanup');
-
-/** The application's one throttle store, created by the first HTTP kernel that needs it. */
+/** The application's one throttle store, created by the first limit that counts. */
 interface SharedThrottleStore {
+	/** True once the application stops: a count that arrives later admits nobody. */
+	readonly closed: boolean;
 	resolve(create: () => ThrottleStore): ThrottleStore;
+	/** Forget every count this process holds, between two tests. */
+	clear(): void;
 }
 
 const CORE_HTTP_THROTTLE_STORE_TOKEN =
@@ -81,7 +82,6 @@ export {
 	CORE_AUTH_TOKEN,
 	EVENTS_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
-	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,

@@ -51,17 +51,11 @@ test('local pre-migration provisioning preserves a restricted login and rejects 
 
 		const role = new URL(database.runtimeUrl).username;
 
-		const options = {
-			runtimeUrl: database.runtimeUrl,
-			migrationUrl: database.url,
-			production: false,
-			provision: true,
-			beforeMigration: true,
-		};
+		const options = { runtimeUrl: database.runtimeUrl, migrationUrl: database.url };
 
 		try {
 			await admin.unsafe('CREATE TABLE provisional_records (id int)');
-			await expect(ensureDatabase(options)).resolves.toBe(database.runtimeUrl);
+			await ensureDatabase(options);
 			expect(await runtime.unsafe('SELECT current_user::text AS login')).toEqual([{ login: role }]);
 			await expect(runtime.unsafe('SELECT * FROM provisional_records')).rejects.toMatchObject({
 				errno: '42501',
@@ -79,14 +73,10 @@ test('local pre-migration provisioning preserves a restricted login and rejects 
 		}
 	}, 'preserved_runtime_role'));
 
-test('database configuration copies explicit URLs and limits network defaults to development', () => {
-	const defaults = {
-		defaultUrl: 'postgresql://app:secret@localhost/default',
-	};
-
+test('database configuration copies the URL it reads and prefers APP_DATABASE_URL', () => {
 	const env = { APP_ENV: 'local', DATABASE_URL: 'postgresql://runtime:secret@localhost/selected' };
 
-	const resolved = resolveDatabaseOptions(env, defaults);
+	const resolved = resolveDatabaseOptions(env);
 
 	env.DATABASE_URL = 'changed';
 	expect(resolved).toEqual({
@@ -110,63 +100,15 @@ test('database configuration copies explicit URLs and limits network defaults to
 		connectionTimeout: 10,
 		poolTimeout: 3,
 	});
-	expect(resolveDatabaseOptions({ APP_ENV: 'local' }, defaults)).toEqual({
-		url: defaults.defaultUrl,
-		max: 5,
-		idleTimeout: 30,
-		maxLifetime: 3600,
-		connectionTimeout: 10,
-		poolTimeout: 3,
-	});
-	for (const APP_ENV of ['production', 'staging']) {
-		expect(() => resolveDatabaseOptions({ APP_ENV }, defaults)).toThrow('required');
-	}
 });
 
-test('production database resolution performs no provisioning or environment mutation', async () => {
-	const previous = process.env.DATABASE_URL;
-
-	const url = 'postgres://runtime@unreachable/existing';
-
-	expect(await ensureDatabase({ runtimeUrl: url, production: true })).toBe(url);
-	expect(await ensureDatabase({ runtimeUrl: url, production: false, provision: false })).toBe(url);
-
-	expect(process.env.DATABASE_URL).toBe(previous);
-});
-
-test('provisioning validates administrative credentials and identifiers before connecting', async () => {
-	const options = {
-		runtimeUrl: 'postgresql://runtime@localhost/app',
-		production: true,
-		provision: true,
-	};
-
-	await expect(ensureDatabase(options)).rejects.toThrow('MIGRATION_DATABASE_URL');
-	for (const password of ['', ':dev-strata-app-change-me']) {
-		await expect(
-			ensureDatabase({
-				...options,
-				runtimeUrl: `postgresql://runtime${password}@localhost/app`,
-				migrationUrl: 'postgresql://admin@localhost/app',
-			}),
-		).rejects.toThrow(/password in DATABASE_URL|placeholder values for DATABASE_URL/);
-	}
-
+test('provisioning refuses a database URL without a runtime login before connecting', async () => {
 	await expect(
 		ensureDatabase({
-			...options,
-			runtimeUrl: 'postgresql://:explicit-production-secret@localhost/app',
+			runtimeUrl: 'postgresql://:secret@localhost/app',
 			migrationUrl: 'postgresql://admin@localhost/app',
 		}),
 	).rejects.toThrow('requires an explicit runtime login');
-
-	await expect(
-		ensureDatabase({
-			...options,
-			runtimeUrl: 'postgresql://runtime:explicit-production-secret@localhost/app',
-			migrationUrl: 'postgresql://runtime@localhost/app',
-		}),
-	).rejects.toThrow('distinct from the migration login');
 });
 
 test('PostgreSQL migration execution closes its own connection on success and failure', () =>
@@ -260,17 +202,13 @@ test('provisioning rejects malformed and missing database names before native co
 		'postgresql://root@localhost/',
 		`postgresql://root@localhost/${'n'.repeat(64)}`,
 	]) {
-		await expect(
-			ensureDatabase({ runtimeUrl, production: false, provision: true }),
-		).rejects.toThrow();
+		await expect(ensureDatabase({ runtimeUrl })).rejects.toThrow();
 	}
 
 	await expect(
 		ensureDatabase({
-			runtimeUrl: `postgresql://app:explicit-production-secret@localhost/${'n'.repeat(64)}`,
+			runtimeUrl: `postgresql://app:secret@localhost/${'n'.repeat(64)}`,
 			migrationUrl: 'postgresql://admin@localhost/unused',
-			production: true,
-			provision: true,
 		}),
 	).rejects.toThrow('PostgreSQL limits identifiers to 63 bytes');
 });
@@ -296,14 +234,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
 
 		try {
-			expect(
-				await ensureDatabase({
-					runtimeUrl: runtime.href,
-					migrationUrl: migration.href,
-					production: false,
-					provision: true,
-				}),
-			).toBe(runtime.href);
+			await ensureDatabase({ runtimeUrl: runtime.href, migrationUrl: migration.href });
 			expect(
 				await withMigrationDatabase(
 					{ url: runtime.href },
@@ -368,14 +299,6 @@ test('a server URL must be complete', () => {
 
 	expect(() => resolveDatabaseOptions({ DATABASE_URL: 'postgres://user:secret@ host' })).toThrow(
 		expect.not.stringContaining('secret'),
-	);
-});
-
-test("an application's default URL is named as such when it is not a PostgreSQL URL", () => {
-	expect(() =>
-		resolveDatabaseOptions({ APP_ENV: 'local' }, { defaultUrl: 'sqlite::memory:' }),
-	).toThrow(
-		"the application's default database URL is not a database URL. Expected a postgres:// or postgresql:// URL.",
 	);
 });
 

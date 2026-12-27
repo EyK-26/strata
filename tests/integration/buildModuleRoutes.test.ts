@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
 import type { AppModule } from '#bootstrap/contracts';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
 import { registerAppOpenApiRoutes } from '#cli/openapi';
@@ -15,7 +15,7 @@ import { CORE_ABILITY_CHECKER_TOKEN } from '#core/contracts/serviceTokens';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
-import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
+import { buildApplicationRoutes } from '../../src/bootstrap/application/http';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';

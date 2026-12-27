@@ -16,7 +16,7 @@ import { type AccountViews, redirectTo } from './accountPageController';
 import type { AccountRouteFeatures } from './accountRoutes';
 import { AccountSettingsController } from './accountSettingsController';
 import { AccountWebController } from './accountWebController';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 import { SingleSignOnController } from './enterpriseHttp';
 import { MembersWebController } from './membersWebController';
 
@@ -42,7 +42,7 @@ export function accountPages({
 
 export function accountBrowserRoutes(
 	kernel: Kernel,
-	services: AccountServices<AccountConfig>,
+	services: AccountServices,
 	features: AccountRouteFeatures,
 	views: AccountViews,
 ): AppRouteDeclarations {

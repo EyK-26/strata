@@ -457,7 +457,7 @@ INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
 	assert.equal(
 		(await get(port, '/login', { host: unlisted })).status,
 		403,
-		'a guest on a hostname createPublicTenancy does not map',
+		'a guest on a hostname that names no workspace',
 	);
 	assert.equal(
 		(await get(port, '/login', { host: unlisted, 'x-forwarded-host': host })).status,

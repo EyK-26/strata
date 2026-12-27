@@ -15,7 +15,7 @@ import {
 	defineApplication,
 	findApplicationRoot,
 } from '../../../src/bootstrap/application';
-import { NO_AUTH } from '../../../src/bootstrap/application/noAuth';
+import { NO_AUTH } from '../../../src/bootstrap/application/accountServices';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -28,7 +28,7 @@ const environment = {
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 };
 
-const auth = defineAuth({ model: User, guards: ['api'] } as never);
+const auth = defineAuth({ model: User, guards: ['api'] });
 
 const repository = resolve(import.meta.dir, '../../..');
 
@@ -54,7 +54,7 @@ import { defineAuth } from ${JSON.stringify(join(repository, 'src/bootstrap/auth
 import { User } from ${JSON.stringify(join(repository, 'tests/helpers/definedUser.ts'))};
 export default defineApplication({
 	name: 'entry',
-	auth: defineAuth({ model: User, guards: ['api'] } as never),
+	auth: defineAuth({ model: User, guards: ['api'] }),
 });
 `,
 	);

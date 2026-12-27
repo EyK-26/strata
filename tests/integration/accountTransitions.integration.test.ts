@@ -79,10 +79,8 @@ const plainAccounts = defineAccountDirectory({ ...directory, encryptEmail: false
 const keys = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
 const tokenConfig = {
-	users: true,
 	token: true,
 	cookie: false,
-	signedUrls: true,
 	tenantTable: true,
 	serverViews: false,
 	guards: ['api'],

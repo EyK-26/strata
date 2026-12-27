@@ -115,7 +115,7 @@ function fixture(
 				production: false,
 				signatureSecret: verificationSecret,
 			},
-			{ users: true, token: true, cookie: false, signedUrls: true },
+			{ token: true, cookie: false },
 		),
 		registrationEnabled: features.registration ?? true,
 		enterpriseSsoRequired: () => features.required ?? false,

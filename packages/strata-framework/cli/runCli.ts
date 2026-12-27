@@ -288,6 +288,9 @@ async function runCli(
 	argv: readonly string[],
 	{ cwd = process.cwd() }: { readonly cwd?: string } = {},
 ): Promise<number> {
+	// A command that fails sets it, and the next one of this process starts anew.
+	process.exitCode = 0;
+
 	try {
 		return await executeCli(argv, cwd);
 	} catch (error) {

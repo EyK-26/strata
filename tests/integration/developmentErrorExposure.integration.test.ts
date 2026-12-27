@@ -7,8 +7,7 @@ import { SQL } from 'bun';
 
 import type { Application } from '#core/contracts/application';
 
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { declared } from '../helpers/compileRoutes';
+import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 
 const fixtures: DefinedApplication[] = [];
@@ -60,23 +59,18 @@ async function deployableUrl(url: string): Promise<string> {
 async function serve(environment: Record<string, string | undefined>) {
 	let fail: () => Response = () => new Response('not loaded', { status: 599 });
 
-	let connectionUrl = '';
-
 	const fixture = await defineTestApplication(
 		{
 			frontend: 'react',
-			// A web route: a page for a browser, JSON for a client that asks for it.
-			routes: (dependencies) =>
-				declared({
-					'/boom': createHttpKernel(dependencies).route(() => fail(), { surface: 'web' }),
-				}),
-			database: () => ({ url: connectionUrl, max: 2 }),
+			// A page for a browser, JSON for a client that asks for it.
+			routes: { web: defineRoutes({ boom: get('/boom', () => fail()) }) },
 		},
 		'error_exposure',
 	);
 
 	fixtures.push(fixture);
-	connectionUrl = await deployableUrl(fixture.database.url);
+	const databaseUrl = await deployableUrl(fixture.database.url);
+
 	const source = join(fixture.root, 'boom.ts');
 
 	await writeFile(
@@ -87,7 +81,12 @@ async function serve(environment: Record<string, string | undefined>) {
 
 	const booted = await fixture.app.boot({
 		mode: 'http',
-		environment: { ...fixture.environment, FRONTEND_MODE: 'react', ...environment },
+		environment: {
+			...fixture.environment,
+			DATABASE_URL: databaseUrl,
+			FRONTEND_MODE: 'react',
+			...environment,
+		},
 		server: { port: 0 },
 	});
 
@@ -137,7 +136,6 @@ for (const appEnv of ['local', 'development']) {
 /** What an environment treated as production requires before it boots. */
 const DEPLOYABLE = {
 	APP_URL: 'https://app.example.test',
-	DATABASE_URL: 'postgresql://app:Vq7n2kLmZx9rT4sW@db.example.test/app',
 	TOKEN_HASH_PEPPER: 'exposure-test-pepper-Vq7n2kLmZx9rT4sW8bYc',
 	SESSION_SECRET: 'exposure-test-session-Vq7n2kLmZx9rT4sW8bYc',
 	SIGNED_URL_SECRET: 'exposure-test-signed-Vq7n2kLmZx9rT4sW8bYc',

@@ -18,7 +18,7 @@ import { deferAuthEffect } from './accountAccess';
 import type { AccountRecord } from './accountDirectory';
 import type { AccountRouteFeatures } from './accountRoutes';
 import { MISSING_ACCOUNT_LOCK_ID } from './accountWorkflows';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 import { passkeyBrowserScript } from './passkeyBrowserScript';
 import { passkeyOrigin } from './passkeyOrigin';
 import { passkeyAccount, passkeySignInOptions } from './passkeys';
@@ -53,7 +53,7 @@ function deny() {
 
 export function passkeyRoutes(
 	kernel: Kernel,
-	services: AccountServices<AccountConfig>,
+	services: AccountServices,
 	{ cookie, token, rls }: AccountRouteFeatures,
 ): AppRouteDeclarations {
 	const { appUrl } = services.config;

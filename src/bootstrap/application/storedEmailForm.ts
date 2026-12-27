@@ -1,9 +1,6 @@
-import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
-import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { type FieldEncryptionKeyring, normalizeEmail } from '#core/crypto/fieldEncryption';
 import { isSealedValue } from '#core/database/encryptedColumns';
 import { classifyPostgresFailure } from '#core/database/errors';
-import type { DatabaseManager } from '#core/database/manager';
 import type { SqlStatement } from '#core/database/session';
 import type { LogWriter } from '#core/logging/logger';
 
@@ -55,11 +52,12 @@ function assertReadable(
  * Refuse to start over accounts stored the other way than `encryptEmail` says, or under a
  * keyring that cannot read them. It reads the oldest and newest account: a write or a rotation
  * covers the whole table, so those two show which setting wrote it. Without the table there is
- * nothing to check, and only encrypted addresses require the grant to read them. Any other failure
- * to read refuses.
+ * nothing to check, and the operations login needs the grant to read addresses only when they are
+ * encrypted. Any other failure to read refuses.
  */
 async function assertStoredEmailForm(
 	read: (statement: SqlStatement) => Promise<readonly StoredEmail[]>,
+	login: 'operations' | 'runtime',
 	keyring: FieldEncryptionKeyring | undefined,
 	logger: LogWriter,
 ): Promise<void> {
@@ -77,15 +75,16 @@ async function assertStoredEmailForm(
 	} catch (error) {
 		const state = sqlState(error);
 
-		if (encrypted && state === '42501') {
+		const denied = state === '42501';
+
+		if (denied && (encrypted || login === 'runtime')) {
 			throw bootRefusal(
 				`Cannot read accounts at start: GRANT SELECT (id, ${columns}) ON users to its database role (the operations role with workspaces).`,
 				{ cause: error },
 			);
 		}
 
-		// No users table, or no grant to read plaintext addresses.
-		if (state !== '42P01' && state !== '42501') {
+		if (!denied && state !== '42P01') {
 			throw error;
 		}
 
@@ -109,37 +108,4 @@ async function assertStoredEmailForm(
 	}
 }
 
-/** Runs the check before any transport is admitted, over the connection that reads all accounts. */
-function createStoredEmailReadiness(
-	database: ServiceToken<DatabaseManager>,
-	keyring: () => FieldEncryptionKeyring | undefined,
-	logger: LogWriter,
-): ServiceDeclaration {
-	return resourceService(createServiceToken<boolean>('accounts.email-form'), {
-		lifetime: 'application',
-		dependencies: [database] as const,
-		create: (manager) => ({
-			name: 'accounts.email-form',
-			async open(signal) {
-				try {
-					await assertStoredEmailForm(
-						async (statement) =>
-							manager.pool.execute<Record<'email' | 'email_lookup', unknown>>(statement, {
-								signal,
-								cancel: signal,
-							}),
-						keyring(),
-						logger,
-					);
-
-					return { ok: true as const, value: true };
-				} catch (error) {
-					return { ok: false as const, error, disposition: 'not-acquired' as const };
-				}
-			},
-			close: () => undefined,
-		}),
-	});
-}
-
-export { assertStoredEmailForm, createStoredEmailReadiness };
+export { assertStoredEmailForm };

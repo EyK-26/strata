@@ -449,26 +449,32 @@ class OutboxWorker {
 				? null
 				: (lease.diagnostic ?? deliveryFailure('listener_failed'));
 
-		const settled = await this.finish(claim, failure);
+		const fields = failure && {
+			eventId: claim.id,
+			listener: claim.listener_name,
+			attempt: claim.attempts,
+			maxAttempts: Number(claim.max_attempts),
+			reason: failure.code,
+			...failureDiagnostics(outcome.listenerFailure?.error ?? lease.renewalFailure?.error),
+		};
 
-		if (failure && settled) {
-			const terminal = settled.status === 'failed';
-
-			const fields = {
-				eventId: claim.id,
-				listener: claim.listener_name,
-				attempt: claim.attempts,
-				maxAttempts: Number(claim.max_attempts),
-				nextDelayMs: terminal ? null : settled.delay,
-				reason: failure.code,
-				...failureDiagnostics(outcome.listenerFailure?.error ?? lease.renewalFailure?.error),
-			};
-
-			if (terminal) {
-				appLogger.error('Outbox delivery failed', fields);
-			} else {
-				appLogger.warn('Outbox delivery will retry', fields);
+		const settled = await this.finish(claim, failure).catch((error: unknown) => {
+			// The lease runs out and the event is delivered again. Only the log can say why it failed.
+			if (fields) {
+				appLogger.warn('Outbox delivery failed and could not be recorded', fields);
 			}
+
+			throw error;
+		});
+
+		if (!fields || !settled) {
+			return;
+		}
+
+		if (settled.status === 'failed') {
+			appLogger.error('Outbox delivery failed', { ...fields, nextDelayMs: null });
+		} else {
+			appLogger.warn('Outbox delivery will retry', { ...fields, nextDelayMs: settled.delay });
 		}
 	}
 

@@ -22,7 +22,7 @@ afterEach(async () => {
 
 /** A composed application, reduced to the schema commands the CLI calls. */
 const APPLICATION = `export const migrations = {
-  async migrate() { console.log("migrated"); },
+  async migrate() { console.log("migrated"); return 0; },
   async rollback() { return 0; },
   async status() { return []; },
   async fresh() { console.log("fresh"); },
@@ -108,7 +108,20 @@ describe('published strata CLI', () => {
 
 		expect(logs).toContain('migrated');
 		expect(logs).not.toContain('seeded');
-		expect(logs.at(-1)).toBe('Migrations applied.');
+		expect(logs.at(-1)).toBe('No pending migrations.');
+	});
+
+	test('a command that fails does not fail the next one of the same process', async () => {
+		const workspace = await createTempApp();
+
+		await writeFile(join(workspace, 'src/scripts/fails.ts'), 'process.exit(3);\n');
+
+		try {
+			expect(await runCli(['run', 'src/scripts/fails.ts'], { cwd: workspace })).toBe(3);
+			expect(await runCli(['run', 'src/scripts/echo.ts'], { cwd: workspace })).toBe(0);
+		} finally {
+			process.exitCode = 0;
+		}
 	});
 
 	test('rejects unknown commands', async () => {

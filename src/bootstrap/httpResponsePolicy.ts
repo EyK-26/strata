@@ -15,21 +15,24 @@ import {
 	resolveRegisterRateLimit,
 } from './rateLimit';
 
+type ResponsePolicy = NonNullable<HttpPersistenceOptions['responsePolicy']>;
+
 /** Entrypoint adapter: resolve once from the owning application's environment snapshot. */
 export function resolveHttpResponsePolicy(
 	source: Readonly<Record<string, string | undefined>>,
-): NonNullable<HttpPersistenceOptions['responsePolicy']> & {
-	/** Proxies whose forwarded headers the web server believes; applied at transport entry. */
-	readonly proxyTrust: ProxyTrust;
-	/** Streaming upload limit; unset MAX_UPLOAD_BYTES follows MAX_REQUEST_BODY_BYTES. */
-	readonly maxUploadBytes: number;
-	/**
-	 * `APP_ENV` is explicitly local or development: unexpected failures are described in the
-	 * response, and the server listens on loopback unless told otherwise.
-	 */
-	readonly development: boolean;
-	readonly securityHeaders: Readonly<{ frontendMode: FrontendMode; production: boolean }>;
-} {
+): ResponsePolicy &
+	Required<Pick<ResponsePolicy, 'loginRateLimit' | 'namespace'>> & {
+		/** Proxies whose forwarded headers the web server believes; applied at transport entry. */
+		readonly proxyTrust: ProxyTrust;
+		/** Streaming upload limit; unset MAX_UPLOAD_BYTES follows MAX_REQUEST_BODY_BYTES. */
+		readonly maxUploadBytes: number;
+		/**
+		 * `APP_ENV` is explicitly local or development: unexpected failures are described in the
+		 * response, and the server listens on loopback unless told otherwise.
+		 */
+		readonly development: boolean;
+		readonly securityHeaders: Readonly<{ frontendMode: FrontendMode; production: boolean }>;
+	} {
 	const cors: CorsOptions = Object.freeze({
 		allowedOrigins: Object.freeze(
 			(

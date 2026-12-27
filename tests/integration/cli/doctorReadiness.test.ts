@@ -6,9 +6,13 @@ import { SQL } from 'bun';
 
 import { runDiagnostic } from '#cli/commands/diagnostics';
 
-import { composeDefinition } from '../../../src/bootstrap/application/compose';
+import { composeApplication } from '../../../src/bootstrap/application/compose';
+import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
+import { User } from '../../helpers/definedUser';
+import { withMigrationPostgres } from '../../helpers/migrationPostgres';
 import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 import { captureConsole } from '../../unit/cli/helpers';
 
@@ -19,7 +23,12 @@ let entry: string;
 let healthy = true;
 
 beforeAll(async () => {
-	defined = await defineTestApplication({ health: async () => healthy }, 'doctor_readiness');
+	defined = await defineTestApplication(
+		{
+			health: async () => healthy,
+		},
+		'doctor_readiness',
+	);
 	await sql('CREATE TABLE framework_migrations (name text, application_order bigint)');
 	Reflect.set(globalThis, 'doctorApplication', defined.app);
 	await writeFile(
@@ -155,10 +164,14 @@ test('doctor and /ready agree on every readiness condition', async () => {
 });
 
 test('missing provider settings stop HTTP boots only, and doctor fails for them', async () => {
-	const app = composeDefinition({
-		...defined.definition,
-		auth: { ...defined.definition.auth, capabilities: { github: true, scim: true } },
-	});
+	const app = composeApplication(
+		{
+			...defined.definition,
+			frontend: 'react',
+			auth: defineAuth({ model: User, github: true, scim: true, mfa: false }),
+		},
+		{ root: ACCOUNT_PAGES_ROOT },
+	);
 
 	const message = [
 		'Capabilities selected in the auth configuration are missing settings:',
@@ -173,7 +186,15 @@ test('missing provider settings stop HTTP boots only, and doctor fails for them'
 	expect(() => app.checkEnvironment(environment)).toThrow(new Error(message));
 
 	// Migrations, route listings, model tools, operator commands and workers need no provider.
-	await app.migrations.migrate(environment);
+	await withMigrationPostgres(async ({ url, runtimeUrl }) => {
+		expect(
+			await app.migrations.migrate({
+				...environment,
+				DATABASE_URL: runtimeUrl,
+				MIGRATION_DATABASE_URL: url,
+			}),
+		).toBe(0);
+	}, 'doctor_migrates');
 	await app.inspectRoutes(environment);
 	await app.migrations.readModels(environment, async () => {});
 

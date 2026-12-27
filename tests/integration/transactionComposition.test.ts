@@ -280,7 +280,6 @@ describe('transaction composition', () => {
 					expect(await sql(database, 'SELECT * FROM effects')).toEqual([]);
 				} finally {
 					await server.stop(true);
-					kernel.dispose();
 				}
 			}));
 	}

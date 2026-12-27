@@ -257,7 +257,6 @@ describe('trusted public tenancy', () => {
 						).toBe(401);
 					} finally {
 						await server.stop(true);
-						kernel.dispose();
 					}
 				} finally {
 					await persistence.close();

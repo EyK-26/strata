@@ -4,7 +4,11 @@ import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import { AuthManager } from '#core/auth/guard';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '#core/contracts/serviceTokens';
+import {
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	type SharedThrottleStore,
+} from '#core/contracts/serviceTokens';
+import { createDeferredServices } from '#core/contracts/token';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
@@ -12,38 +16,31 @@ import type { ThrottleStore } from '#core/http/throttleMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
+import { applicationCredentialAdmission } from '../../src/bootstrap/httpThrottles';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 
 import { createMockDependencies } from './testHelpers';
 
-function fixture(shared?: { resolve(create: () => ThrottleStore): ThrottleStore }) {
+const POLICY = {
+	namespace: 'credential-regression',
+	loginRateLimit: { maxAttempts: 1, decaySeconds: 37 },
+	memoryThrottle: {},
+};
+
+/** The services of an application whose limits count in `shared`. */
+function services(shared: SharedThrottleStore): ServiceContainer {
 	const container = new ServiceContainer();
 
-	const config = runtimeSettings();
+	container.set(APPLICATION_SETTINGS, { ...runtimeSettings(), redisUrl: '' });
+	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, shared);
 
-	config.redisUrl = '';
-	container.set(APPLICATION_SETTINGS, config);
-
-	if (shared) {
-		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, shared);
-	}
-
-	const dependencies = createMockDependencies(container);
-
-	const http = container.resolve(HTTP_PERSISTENCE_OPTIONS);
-
-	container.set(HTTP_PERSISTENCE_OPTIONS, {
-		...http,
-		responsePolicy: {
-			namespace: 'kernel-credential-regression',
-			loginRateLimit: { maxAttempts: 1, decaySeconds: 37 },
-		},
-	});
-
-	return dependencies;
+	return container;
 }
+
+const admission = (shared: SharedThrottleStore) =>
+	applicationCredentialAdmission(services(shared), POLICY);
 
 const request = () =>
 	new Request('https://api.test/basic', {
@@ -62,128 +59,81 @@ async function expectUnavailable(response: Response | undefined) {
 	});
 }
 
-describe('kernel credential admission ownership', () => {
-	test('normalizes accounts, reuses injected admission and leaves the application store open', async () => {
+describe('the limit of sign-in attempts', () => {
+	test('every way to sign in counts one account in the store of the application', async () => {
 		const store = createMemoryThrottleStore();
 
-		const resolve = mock(() => store);
+		const shared = sharedThrottles(store);
 
-		const dependencies = fixture({ resolve });
+		const form = admission(shared);
 
-		const first = createHttpKernel(dependencies);
+		const basic = admission(shared);
 
-		const second = createHttpKernel(dependencies);
+		expect(
+			await fromAddress('203.0.113.1', () => form(request(), ' Member@Example.Test ')),
+		).toBeUndefined();
 
-		try {
-			expect(
-				await fromAddress('203.0.113.1', () =>
-					first.admitCredential(request(), ' Member@Example.Test '),
-				),
-			).toBeUndefined();
-
+		for (const attempt of [form, basic]) {
 			const denied = await fromAddress('203.0.113.1', () =>
-				first.admitCredential(request(), 'member@example.test'),
+				attempt(request(), 'member@example.test'),
 			);
 
 			expect(denied?.status).toBe(429);
 			expect(denied?.headers.get('retry-after')).toBe('37');
-			expect(
-				await fromAddress('203.0.113.1', () =>
-					second.admitCredential(request(), 'member@example.test'),
-				),
-			).toHaveProperty('status', 429);
-			expect(resolve).toHaveBeenCalledTimes(2);
-
-			first.dispose();
-			await expectUnavailable(await first.admitCredential(request(), 'other@example.test'));
-			expect(resolve).toHaveBeenCalledTimes(2);
-			expect(store.stats().disposed).toBe(false);
-			expect(
-				await fromAddress('203.0.113.4', () =>
-					second.admitCredential(request(), 'other@example.test'),
-				),
-			).toBeUndefined();
-		} finally {
-			first.dispose();
-			second.dispose();
-			store.dispose();
 		}
+
+		expect(
+			await fromAddress('203.0.113.4', () => basic(request(), 'other@example.test')),
+		).toBeUndefined();
+		store.dispose();
 	});
 
 	test('a client past the bucket bound is refused, never given a shared overflow bucket', async () => {
 		const store = createMemoryThrottleStore({ maxBuckets: 1 });
 
-		const kernel = createHttpKernel(fixture({ resolve: () => store }));
+		const attempt = admission(sharedThrottles(store));
 
-		try {
-			expect(
-				await fromAddress('203.0.113.1', () => kernel.admitCredential(request())),
-			).toBeUndefined();
-			expect(
-				await fromAddress('203.0.113.2', () => kernel.admitCredential(request())),
-			).toBeDefined();
-		} finally {
-			kernel.dispose();
-			store.dispose();
-		}
+		expect(await fromAddress('203.0.113.1', () => attempt(request()))).toBeUndefined();
+		expect(await fromAddress('203.0.113.2', () => attempt(request()))).toBeDefined();
+		store.dispose();
 	});
 
-	test('an unresolved application store refuses rather than verifying credentials', async () => {
+	test('an application without its services, or without a store, refuses rather than verifying credentials', async () => {
+		await expectUnavailable(
+			await applicationCredentialAdmission(
+				createDeferredServices('Not started.').services,
+				POLICY,
+			)(request()),
+		);
+
 		const resolve = mock((): ThrottleStore => {
 			throw new Error('Application is closing.');
 		});
 
-		const kernel = createHttpKernel(fixture({ resolve }));
-
-		try {
-			await expectUnavailable(await kernel.admitCredential(request()));
-			expect(resolve).toHaveBeenCalledTimes(1);
-		} finally {
-			kernel.dispose();
-		}
+		await expectUnavailable(await admission({ closed: false, resolve, clear() {} })(request()));
+		expect(resolve).toHaveBeenCalledTimes(1);
 	});
 
-	test('a successful store reply arriving after disposal cannot admit credentials', async () => {
+	test('a successful store reply arriving after the application stopped cannot admit credentials', async () => {
 		const entered = Promise.withResolvers<void>();
 
 		const released = Promise.withResolvers<'allowed'>();
 
-		const store: ThrottleStore = {
+		const shared = sharedThrottles({
 			async attempt() {
 				entered.resolve();
 
 				return await released.promise;
 			},
-			dispose: mock(() => {}),
-		};
+			dispose: () => {},
+		});
 
-		const kernel = createHttpKernel(fixture({ resolve: () => store }));
+		const pending = admission(shared)(request());
 
-		const pending = kernel.admitCredential(request());
-
-		try {
-			await entered.promise;
-			kernel.dispose();
-			released.resolve('allowed');
-			await expectUnavailable(await pending);
-			expect(store.dispose).not.toHaveBeenCalled();
-		} finally {
-			released.resolve('allowed');
-			await pending;
-			kernel.dispose();
-		}
-	});
-
-	test('a kernel without an injected store owns its credential throttle until disposal', async () => {
-		const kernel = createHttpKernel(fixture());
-
-		for (let index = 0; index < 10; index++) {
-			expect(await kernel.admitCredential(request(), null)).toBeUndefined();
-		}
-
-		expect((await kernel.admitCredential(request(), null))?.status).toBe(429);
-		kernel.dispose();
-		await expectUnavailable(await kernel.admitCredential(request(), null));
+		await entered.promise;
+		shared.close();
+		released.resolve('allowed');
+		await expectUnavailable(await pending);
 	});
 });
 
@@ -207,7 +157,7 @@ describe('Basic credential denial through composed API routes', () => {
 				dispose: mock(() => {}),
 			};
 
-			const dependencies = fixture({ resolve: () => store });
+			const dependencies = createMockDependencies(services(sharedThrottles(store)));
 
 			const invoke = dependencies.invoke;
 
@@ -233,7 +183,7 @@ describe('Basic credential denial through composed API routes', () => {
 				credentials: { verifyCredentials },
 				mfaSecrets: createMfaSecretCodec({}, { required: false }),
 				persistRecovery: async () => true,
-				credentialAdmission: (input, account) => kernel.admitCredential(input, account),
+				credentialAdmission: applicationCredentialAdmission(dependencies.container, POLICY),
 			});
 
 			dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(guard));
@@ -241,35 +191,31 @@ describe('Basic credential denial through composed API routes', () => {
 
 			const route = kernel.route(business, { auth: 'required' });
 
-			try {
-				const response = await fromAddress('203.0.113.90', async () =>
-					route(
-						new Request('https://api.test/basic', {
-							headers: {
-								authorization: `Basic ${btoa('member@example.test:password')}`,
-								accept: 'application/json',
-							},
-						}),
-					),
-				);
+			const response = await fromAddress('203.0.113.90', async () =>
+				route(
+					new Request('https://api.test/basic', {
+						headers: {
+							authorization: `Basic ${btoa('member@example.test:password')}`,
+							accept: 'application/json',
+						},
+					}),
+				),
+			);
 
-				expect(response.status).toBe(decision === 'limited' ? 429 : 503);
-				expect(response.headers.get('retry-after')).toBe(decision === 'limited' ? '37' : '1');
-				expect(await response.json()).toEqual({
-					code: decision === 'limited' ? 'too_many_requests' : 'service_unavailable',
-					error:
-						decision === 'limited'
-							? 'Too many attempts. Try again later.'
-							: 'Rate limiting is temporarily unavailable.',
-				});
-				expect(phases).toEqual(['metadata']);
-				expect(attempts).toEqual(['credential-v3-ip']);
-				expect(findByEmail).not.toHaveBeenCalled();
-				expect(verifyCredentials).not.toHaveBeenCalled();
-				expect(business).not.toHaveBeenCalled();
-			} finally {
-				kernel.dispose();
-			}
+			expect(response.status).toBe(decision === 'limited' ? 429 : 503);
+			expect(response.headers.get('retry-after')).toBe(decision === 'limited' ? '37' : '1');
+			expect(await response.json()).toEqual({
+				code: decision === 'limited' ? 'too_many_requests' : 'service_unavailable',
+				error:
+					decision === 'limited'
+						? 'Too many attempts. Try again later.'
+						: 'Rate limiting is temporarily unavailable.',
+			});
+			expect(phases).toEqual(['metadata']);
+			expect(attempts).toEqual(['credential-v3-ip']);
+			expect(findByEmail).not.toHaveBeenCalled();
+			expect(verifyCredentials).not.toHaveBeenCalled();
+			expect(business).not.toHaveBeenCalled();
 			expect(store.dispose).not.toHaveBeenCalled();
 		});
 	}

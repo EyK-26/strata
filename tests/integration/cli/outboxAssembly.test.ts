@@ -4,15 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createOutboxFailedCommands } from '#cli/outboxFailed';
-import { createServiceToken } from '#core/contracts/token';
 
 import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap';
-import {
-	type ApplicationAuthServices,
-	type BootstrappedApp,
-	composeDefinition,
-} from '../../../src/bootstrap/application/compose';
+import type { BootstrappedApp } from '../../../src/bootstrap/application/boot';
+import { composeApplication } from '../../../src/bootstrap/application/compose';
 import { withMigrationDatabase } from '../../../src/bootstrap/databaseCommands';
 import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 import {
@@ -69,7 +65,6 @@ test('packaged outbox keeps its original application transaction and worker shut
 			NODE_ENV: 'test',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
-			DATABASE_URL: databases[0]?.url,
 		});
 		for (let index = 0; index < 2; index++) {
 			const database = databases[index];
@@ -78,55 +73,41 @@ test('packaged outbox keeps its original application transaction and worker shut
 				throw new Error('Missing isolated database.');
 			}
 
-			const connection = isolatedConnection(database);
-
-			const factory = composeDefinition({
-				root: directory,
-				database: () => connection,
-
-				tenancy: 'none',
-				frontend: 'api',
-				register: {
-					listeners: [
-						{ name: 'example-listener', event: 'example.created', handle: async () => {} },
-					],
+			// The ambient database settings are cleared above: name the administrator explicitly.
+			await withMigrationDatabase(
+				isolatedConnection(database),
+				(db) => createOutboxMigration('outbox').up(db),
+				{
+					environment: { MIGRATION_DATABASE_URL: database.url },
+					grantRuntimePrivileges: false,
 				},
-				migrate: () =>
-					// The ambient database settings are cleared above: name the administrator explicitly.
-					withMigrationDatabase(connection, (db) => createOutboxMigration('outbox').up(db), {
-						environment: { MIGRATION_DATABASE_URL: database.url },
-						grantRuntimePrivileges: false,
-					}),
-				auth: {
-					token: createServiceToken<ApplicationAuthServices>(`auth-${index}`),
-					create: () => ({
-						metadata: () => ({
-							authenticate: async () =>
-								({ status: 'absent', user: null, credentialSource: null }) as const,
-							memberships: async () => [],
-							workspaceAbilities: () => [],
-							tenant: async () => null,
-						}),
-						config: {
-							signatureSecret: 'fixture-secret',
-							sessionCookie: { cookieName: 'fixture', production: false },
-							passwordConfirmation: {
-								secret: 'fixture-secret',
-								cookieName: 'confirm',
-								ttlSeconds: 60,
-							},
-						},
-					}),
+			);
+
+			const factory = composeApplication(
+				{
+					name: 'test',
+					register: {
+						listeners: [
+							{ name: 'example-listener', event: 'example.created', handle: async () => {} },
+						],
+					},
 				},
-			});
+				{
+					root: directory,
+				},
+			);
 
 			if (index === 1) {
-				bootCommand = () => factory.boot({ migrate: false, mode: 'command' });
+				bootCommand = () =>
+					factory.boot({
+						mode: 'command',
+						environment: { ...process.env, DATABASE_URL: database.url },
+					});
 			}
 
 			apps.push(
 				await factory.boot({
-					migrate: true,
+					environment: { ...process.env, DATABASE_URL: database.url },
 					...(index === 0 ? { mode: 'outbox-worker' as const } : {}),
 				}),
 			);

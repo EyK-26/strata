@@ -59,6 +59,8 @@ interface ThrottleStore {
 		key: string,
 		attempt: ThrottleAttempt,
 	): Promise<ThrottleRefund | 'limited' | 'unavailable'>;
+	/** Forget every count this process holds. */
+	clear?(): void;
 	dispose(): void;
 }
 

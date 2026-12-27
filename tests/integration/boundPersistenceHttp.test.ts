@@ -391,7 +391,6 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			await nativeServer.stop(true);
 		}
 	} finally {
-		kernel.dispose();
 		await app.stop();
 	}
 });
@@ -579,7 +578,6 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 				),
 			),
 		close: async () => {
-			kernel.dispose();
 			assert.equal((await app.stop()).successful, true);
 			await cache.close();
 		},
@@ -1145,7 +1143,6 @@ test('owned HTTP business admission carries detached principal claims and never 
 			],
 		);
 	} finally {
-		await kernel.dispose();
 		assert.equal((await app.stop()).successful, true);
 	}
 });

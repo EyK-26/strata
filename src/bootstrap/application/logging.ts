@@ -16,17 +16,17 @@ export interface ApplicationLoggingOptions extends Omit<BufferedLogOptions, 'sta
 	readonly sink?: LogSink;
 }
 
-/** Created per boot; the canonical application owns flush/close, including startup failure. */
+/** Holds the lines of one boot until its application writes them, or the failure of the boot does. */
+export function openLogSink(options: ApplicationLoggingOptions = {}): BufferedLogSink {
+	return new BufferedLogSink(options.sink ?? standardLogSink, { ...options, startPaused: true });
+}
+
+/** The logger of one boot, over the sink the boot opened. */
 export function createApplicationLogging(
 	environment: Readonly<Record<string, string | undefined>>,
-	options: ApplicationLoggingOptions = {},
+	sink: BufferedLogSink,
 ) {
 	const { LOG_LEVEL: level } = resolveEnv(loggingEnvSchema, environment);
-
-	const sink = new BufferedLogSink(options.sink ?? standardLogSink, {
-		...options,
-		startPaused: true,
-	});
 
 	const logger = new Logger('app', { level, sink, errorDetails: !isProductionEnv(environment) });
 

@@ -51,9 +51,21 @@ test.each([
 	['plaintext accounts', [plain], undefined],
 	['an address that begins like ciphertext', [{ email: 'enc:v2:a@example.test' }], undefined],
 	['a database without the users table', failure('42P01'), keys],
-	['accounts it has no grant to read', denied, undefined],
 ] as const)('starts over %s with encryptEmail %#', async (_, rows, given) => {
-	await expect(assertStoredEmailForm(reading(rows), given, silent)).resolves.toBeUndefined();
+	for (const login of ['operations', 'runtime'] as const) {
+		await expect(
+			assertStoredEmailForm(reading(rows), login, given, silent),
+		).resolves.toBeUndefined();
+	}
+});
+
+test('the operations login needs no grant to read plaintext accounts; the runtime login does', async () => {
+	await expect(
+		assertStoredEmailForm(reading(denied), 'operations', undefined, silent),
+	).resolves.toBeUndefined();
+	await expect(
+		assertStoredEmailForm(reading(denied), 'runtime', undefined, silent),
+	).rejects.toThrow('GRANT SELECT (id, email) ON users');
 });
 
 test.each([
@@ -63,12 +75,18 @@ test.each([
 	['a changed lookupKey', [sealed], keyring('first', 52), 'lookupKey in KMS_ENCRYPTION_KEYRING'],
 	['a missing grant', denied, keys, 'GRANT SELECT (id, email, email_lookup) ON users'],
 ] as const)('refuses %s', async (_, rows, given, fix) => {
-	await expect(assertStoredEmailForm(reading(rows), given, silent)).rejects.toThrow(fix);
+	for (const login of ['operations', 'runtime'] as const) {
+		await expect(assertStoredEmailForm(reading(rows), login, given, silent)).rejects.toThrow(fix);
+	}
 });
 
 test.each([
 	['a missing column', failure('42703')],
 	['an error that is not from the server', new Error('connection lost')],
 ])('refuses %s', async (_, error) => {
-	await expect(assertStoredEmailForm(reading(error), keys, silent)).rejects.toBe(error);
+	for (const given of [keys, undefined]) {
+		await expect(assertStoredEmailForm(reading(error), 'operations', given, silent)).rejects.toBe(
+			error,
+		);
+	}
 });

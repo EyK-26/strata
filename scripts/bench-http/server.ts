@@ -13,9 +13,10 @@ import { createWebServer } from '#bootstrap/web/server';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { Logger } from '#core/logging/logger';
 import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -37,6 +38,10 @@ container.set(APPLICATION_SETTINGS, {
 	appUrl: 'https://bench.example',
 });
 container.set(LOGGER_TOKEN, logger);
+
+const throttles = createMemoryThrottleStore();
+
+container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { closed: false, resolve: () => throttles });
 const options: HttpPersistenceOptions = {
 	metadata: Object.assign(
 		(): never => {

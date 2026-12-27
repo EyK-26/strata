@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { applicationRoutes } from '../../src/bootstrap/application/compose';
+import { buildApplicationRoutes } from '../../src/bootstrap/application/http';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { compileRoutes } from '../../src/bootstrap/routeCompiler';
@@ -19,18 +19,11 @@ test('guard selection is immutable and drives every credential flag', () => {
 	expect(auth).toEqual({
 		guards: ['api', 'session'],
 		oidc: true,
-		users: true,
-		signedUrls: true,
 		cookie: true,
 		token: true,
 	});
 	expect(Object.isFrozen(auth.guards)).toBe(true);
-	expect(defineAuth({ guards: [] })).toMatchObject({
-		users: false,
-		signedUrls: false,
-		cookie: false,
-		token: false,
-	});
+	expect(() => defineAuth({ guards: [] })).toThrow('a guard in "guards"');
 	expect(() => defineAuth({ guards: ['api', 'api'] })).toThrow('distinct');
 	// @ts-expect-error An unsupported guard must fail at runtime for JavaScript consumers too.
 	expect(() => defineAuth({ guards: ['other'] })).toThrow('distinct');
@@ -39,18 +32,23 @@ test('guard selection is immutable and drives every credential flag', () => {
 test('app and module routes share API prefixes while only React apps mount browser routes', () => {
 	const handler = () => new Response('ok');
 
-	const routes = applicationRoutes({
-		api: defineRoutes({ item: get('/item', handler) }),
-		web: defineRoutes({ home: get('/home', handler) }),
-	});
-
-	const modules = [{ name: 'shop', routes: defineRoutes({ shop: get('/shop', handler) }) }];
+	const modules = [
+		{ name: 'shop', routes: defineRoutes({ shop: get('/shop', handler) }) },
+		{
+			name: 'application',
+			routes: defineRoutes({ item: get('/item', handler) }),
+			webRoutes: defineRoutes({ home: get('/home', handler) }),
+		},
+	];
 
 	for (const frontend of ['api', 'react'] as const) {
 		const dependencies = createMockDependencies(new ServiceContainer());
 
 		const map = compileRoutes(
-			routes(dependencies, modules, { kernel: createHttpKernel(dependencies), frontend }),
+			buildApplicationRoutes(dependencies, modules, {
+				kernel: createHttpKernel(dependencies),
+				frontend,
+			}),
 		);
 
 		expect(Object.keys(map).some((path) => path.endsWith('/item'))).toBe(true);

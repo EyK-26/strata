@@ -33,7 +33,7 @@ const tenantMigration = (transactional = true) => `export default {
 	async down(db) { await db.unsafe('DROP TABLE tenant'); },
 };`;
 
-test('migration at boot respects the apply switch and runs the selected built-in or custom action', () =>
+test('a boot applies migrations only when asked to', () =>
 	withMigrationPostgres(async (database) => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-boot-migration-'));
 
@@ -47,54 +47,21 @@ test('migration at boot respects the apply switch and runs the selected built-in
 			MIGRATION_DATABASE_URL: database.url,
 		};
 
-		const calls: unknown[] = [];
-
-		let customRuns = 0;
-
-		const options = {
+		const commands = composeMigrationCommands({
 			directory,
-			tenancy: 'none' as const,
-			database: () => {
-				throw new Error('Boot already supplied a resolved database.');
-			},
-			ensureDatabase: async (call: unknown) => {
-				calls.push(call);
-			},
-		};
-
-		const builtin = composeMigrationCommands(options);
-
-		const custom = composeMigrationCommands({
-			...options,
-			migrate: async (received) => {
-				expect(received).toBe(environment);
-				customRuns++;
-			},
+			tenancy: 'none',
 		});
 
 		try {
 			await writeFile(join(directory, '001_boot.ts'), migrationSource('001_boot', 'boot_records'));
-			await builtin.migrateFromBoot(environment, connection, false, false);
-			await custom.migrateFromBoot(environment, connection, false, false);
-			expect(customRuns).toBe(0);
+			await commands.migrateFromBoot(environment, connection, false);
 			expect(await admin.unsafe("SELECT to_regclass('public.boot_records') AS relation")).toEqual([
 				{ relation: null },
 			]);
-			await custom.migrateFromBoot(environment, connection, false, true);
-			expect(customRuns).toBe(1);
-			expect(await admin.unsafe("SELECT to_regclass('public.boot_records') AS relation")).toEqual([
-				{ relation: null },
-			]);
-			await builtin.migrateFromBoot(environment, connection, false, true);
+			await commands.migrateFromBoot(environment, connection, true);
 			expect(await admin.unsafe('SELECT id FROM boot_records')).toEqual([]);
 			expect(await admin.unsafe('SELECT name FROM framework_migrations')).toEqual([
 				{ name: '001_boot' },
-			]);
-			expect(calls).toEqual([
-				{ provision: false, environment },
-				{ provision: false, environment },
-				{ provision: true, environment },
-				{ provision: true, beforeMigration: true, environment },
 			]);
 		} finally {
 			await admin.close();
@@ -117,12 +84,11 @@ test('local workspace migration is idempotent and refuses noncanonical default w
 		const migrations = composeMigrationCommands({
 			directory,
 			tenancy: 'rls',
-			initializeLocalWorkspace: true,
-			database: () => ({ url: database.runtimeUrl }),
 			runtimeGrants: { unisolated_notes: { privileges: ['SELECT'] } },
 		}).commands;
 
-		const migrate = () => migrations.migrate(environment, { log: () => undefined });
+		const migrate = () =>
+			migrations.migrate(environment, { log: () => undefined, provision: false });
 
 		try {
 			await writeFile(join(directory, '001_tenant.ts'), tenantMigration());
@@ -191,8 +157,6 @@ test('workspace initialization refuses a connection without transaction capabili
 			const migrations = composeMigrationCommands({
 				directory,
 				tenancy: 'rls',
-				initializeLocalWorkspace: true,
-				database: () => ({ url: database.runtimeUrl }),
 			}).commands;
 
 			await expect(
@@ -202,7 +166,7 @@ test('workspace initialization refuses a connection without transaction capabili
 						DATABASE_URL: database.runtimeUrl,
 						MIGRATION_DATABASE_URL: database.url,
 					},
-					{ log: () => undefined },
+					{ log: () => undefined, provision: false },
 				),
 			).rejects.toThrow('Workspace initialization requires a migration transaction.');
 			expect(await admin.unsafe('SELECT id, slug FROM tenant')).toEqual([]);
@@ -230,7 +194,6 @@ test('an application runs migrate, status, rollback, fresh and schema work on it
 			const migrations = composeMigrationCommands({
 				directory,
 				tenancy: 'none',
-				database: (environment) => ({ url: environment.DATABASE_URL ?? '', max: 1 }),
 			}).commands;
 
 			const environment = {
@@ -313,7 +276,6 @@ test('a failing down reports the migrations already rolled back and keeps the re
 			const migrations = composeMigrationCommands({
 				directory,
 				tenancy: 'none',
-				database: (environment) => ({ url: environment.DATABASE_URL ?? '', max: 1 }),
 			}).commands;
 
 			const environment = {
@@ -344,84 +306,6 @@ test('a failing down reports the migrations already rolled back and keeps the re
 		}
 	}, 'migration_partial'));
 
-test('all public migration operations reject a resolver targeting development without touching its sentinel or cluster roles', () =>
-	withIsolatedPostgres(async (development) => {
-		await withIsolatedPostgres(async (isolated) => {
-			const sql = new SQL(development.url);
-
-			const directory = await mkdtemp(join(tmpdir(), 'strata-migration-safeguards-'));
-
-			let provisions = 0;
-
-			let callbacks = 0;
-
-			try {
-				await sql.unsafe('CREATE SCHEMA development_sentinel');
-				await sql.unsafe(
-					"CREATE TABLE development_sentinel.records (value text); INSERT INTO development_sentinel.records VALUES ('untouched')",
-				);
-				await writeFile(
-					join(directory, '001_marker.ts'),
-					migrationSource('001_marker', 'unexpected_migration'),
-				);
-				const roles = await sql.unsafe(
-					'SELECT rolname, rolsuper, rolcreaterole, rolbypassrls FROM pg_roles ORDER BY rolname',
-				);
-
-				const migrations = composeMigrationCommands({
-					directory,
-					tenancy: 'none',
-					database: () => ({ url: development.url }),
-					ensureDatabase: async () => {
-						provisions++;
-					},
-				}).commands;
-
-				const environment = {
-					APP_ENV: 'test',
-					APP_DATABASE_URL: isolated.url,
-					DATABASE_URL: isolated.url,
-					TEST_DATABASE_URL: isolated.url,
-					MIGRATION_DATABASE_URL: isolated.url,
-					TEST_MIGRATION_DATABASE_URL: isolated.url,
-				};
-
-				for (const operation of [
-					'migrate',
-					'rollback',
-					'status',
-					'fresh',
-					'withDatabase',
-				] as const) {
-					await expect(
-						operation === 'withDatabase'
-							? migrations.withDatabase(environment, async () => {
-									callbacks++;
-								})
-							: migrations[operation](environment),
-					).rejects.toThrow('database resolver must use TEST_DATABASE_URL');
-				}
-
-				expect(provisions).toBe(0);
-				expect(callbacks).toBe(0);
-				expect([...(await sql.unsafe('SELECT value FROM development_sentinel.records'))]).toEqual([
-					{ value: 'untouched' },
-				]);
-				expect([
-					...(await sql.unsafe("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")),
-				]).toEqual([]);
-				expect([
-					...(await sql.unsafe(
-						'SELECT rolname, rolsuper, rolcreaterole, rolbypassrls FROM pg_roles ORDER BY rolname',
-					)),
-				]).toEqual([...roles]);
-			} finally {
-				await sql.close();
-				await rm(directory, { recursive: true, force: true });
-			}
-		}, 'migration_selected');
-	}, 'migration_sentinel'));
-
 test('valid isolated testEnvironment migrations use the selected database and retain development sentinels', () =>
 	withIsolatedPostgres(async (development) => {
 		await withMigrationPostgres(async (isolated) => {
@@ -440,7 +324,6 @@ test('valid isolated testEnvironment migrations use the selected database and re
 				const migrations = composeMigrationCommands({
 					directory,
 					tenancy: 'none',
-					database: (environment) => ({ url: environment.APP_DATABASE_URL ?? '' }),
 				}).commands;
 
 				const environment = testEnvironment(

@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowserRoutes';
 import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 import { createHttpKernel } from '../../../src/bootstrap/httpKernel';
-import { getRouteInventory } from '../../../src/bootstrap/routePlan';
+import { getRouteInventory } from '../../../src/bootstrap/routeCompiler';
 import { createInProcessHandler } from '../../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../../src/core/contracts/container';
 import { compileMap } from '../../helpers/compileRoutes';
@@ -53,6 +53,5 @@ test.each(routes)('%s %s is under the request limit', async (method, path) => {
 		expect((await send()).status).toBe(429);
 	} finally {
 		await handle.drain();
-		kernel.dispose();
 	}
 });

@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { postgresAppRoleSql } from '../../src/core/tenant/postgresAppRole.ts';
+import { postgresAppRoleCreateSql } from '../../src/core/tenant/postgresAppRole.ts';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL ?? '';
@@ -334,36 +334,33 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		await assertLogin(databases[0], config.role, config.password);
 	});
 
-	test('grant failure rolls back role creation and releases the catalog lock', async () => {
-		const config = options(`strata_missing_${suffix}`);
+	test('a refused role is not created and the catalog lock is released', async () => {
+		const config = options(databases[0]);
 
 		const admin = connection(databases[0]);
 
-		const failure = await ensurePostgresAppRole(admin, config).then(
-			() => null,
-			(error: { errno?: string }) => error.errno,
-		);
+		// Every login of this database can create in `public`, so no new one is restricted.
+		await admin.unsafe('GRANT CREATE ON SCHEMA public TO PUBLIC');
 
-		expect(failure).toBe('3D000');
-		expect(
-			await admin.unsafe('SELECT 1 FROM pg_roles WHERE rolname=$1', [config.role]),
-		).toHaveLength(0);
+		try {
+			await expect(admin.unsafe(postgresAppRoleCreateSql(config))).rejects.toThrow(
+				'The configured runtime role must be a restricted PostgreSQL login.',
+			);
+			expect(
+				await admin.unsafe('SELECT 1 FROM pg_roles WHERE rolname=$1', [config.role]),
+			).toHaveLength(0);
+		} finally {
+			await admin.unsafe('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
+		}
+
 		await ensurePostgresAppRole(connection(databases[1]), { ...config, database: databases[1] });
 		await assertLogin(databases[1], config.role, config.password);
 	});
 
-	test('generated SQL shares the same cluster lock and fails closed without admin privileges', async () => {
+	test('provisioning fails closed without admin privileges', async () => {
 		const config = options(databases[0]);
 
-		const results = await Promise.allSettled(
-			databases.map((database) =>
-				connection(database).unsafe(
-					`BEGIN;\n${postgresAppRoleSql({ ...config, database })}COMMIT;\n`,
-				),
-			),
-		);
-
-		expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+		await ensurePostgresAppRole(connection(databases[0]), config);
 		const url = new URL(adminUrl);
 
 		url.pathname = `/${databases[0]}`;

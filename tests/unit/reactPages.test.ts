@@ -554,8 +554,8 @@ describe('the browser build', () => {
 		["import { SQL } from 'bun';", 'SQL', 'runs in the browser'],
 		["import './page.css';", '1', 'put them in public/'],
 		[
-			"import { appLogger } from '@getstrata/framework/logging';",
-			'appLogger',
+			"import { writeAuditEvent } from '@getstrata/framework/logging';",
+			'writeAuditEvent',
 			'imports only @getstrata/framework/react',
 		],
 		[

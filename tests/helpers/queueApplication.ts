@@ -7,7 +7,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineAccountModel, field } from '#core/database/modelAuthoring';
 import { Job, type JobContext } from '#core/queue/index';
 
 import {
@@ -15,7 +14,8 @@ import {
 	defineApplication,
 } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import type { AuthDefinition } from '../../src/bootstrap/auth/definedAccounts';
+
+import { User } from './definedUser';
 
 /** The context of every run of `RecordRunJob` in this process. */
 const recordedRuns: JobContext[] = [];
@@ -42,10 +42,10 @@ class RecordRunJob extends Job<{ id: number; fail?: boolean }> {
 	}
 }
 
-function queueApplication<A extends AuthDefinition | undefined = undefined>(
-	input: Pick<ApplicationInput<A>, 'tenancy' | 'auth' | 'register' | 'logging'> = {},
+function queueApplication(
+	input: Pick<ApplicationInput, 'tenancy' | 'auth' | 'register' | 'logging'> = {},
 ) {
-	return defineApplication<A>({
+	return defineApplication({
 		name: 'queue-application',
 		tenancy: input.tenancy,
 		auth: input.auth,
@@ -65,12 +65,10 @@ function queueApplication<A extends AuthDefinition | undefined = undefined>(
 	});
 }
 
-class Account extends defineAccountModel({ fields: { tenant_id: field.number() } }) {}
-
 /** The same application with workspaces under row-level security, which needs accounts. */
 const rlsQueueApplication = queueApplication({
 	tenancy: 'rls',
-	auth: defineAuth({ model: Account, mfa: false }),
+	auth: defineAuth({ model: User, mfa: false }),
 });
 
 /** A directory whose src/app.ts exports the application, for the `strata` commands. */

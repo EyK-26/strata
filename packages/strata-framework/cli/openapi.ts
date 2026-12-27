@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-import { getRouteInventory, type RegisteredRoute } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import {
 	generateOpenApiSpec,
 	type OpenApiConfig,
@@ -11,7 +11,7 @@ import {
 	renderTypeScriptSdk,
 	resolveOpenApiConfig,
 } from '#core/openapi/generator';
-import type { OpenApiSchema } from '#core/openapi/registeredRoute';
+import type { OpenApiSchema, RegisteredRoute } from '#core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '#core/openapi/validate';
 
 import { withCommandCleanup } from './commandCleanup.ts';

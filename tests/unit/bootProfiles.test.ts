@@ -5,7 +5,7 @@ import { createServiceToken } from '#core/contracts/token';
 import type { SqlOutbox } from '#core/events/outbox/index';
 import type { JobRegistry } from '#core/queue/jobRegistry';
 
-import type { BootMode } from '../../src/bootstrap/application/compose';
+import type { BootMode } from '../../src/bootstrap/application/boot';
 import {
 	BOOT_PROFILES,
 	type BootModeParts,

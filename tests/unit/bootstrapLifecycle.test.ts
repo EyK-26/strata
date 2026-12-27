@@ -37,24 +37,20 @@ test('an already-aborted health waiter cannot expose healthy probe metadata', as
 		pingOnHealth: true,
 	});
 
-	try {
-		const response = await routes['/health'](
-			new Request('https://health.invalid/', {
-				signal: AbortSignal.abort(new Error('caller left')),
-			}),
-		);
+	const response = await routes['/health'](
+		new Request('https://health.invalid/', {
+			signal: AbortSignal.abort(new Error('caller left')),
+		}),
+	);
 
-		expect(response.status).toBe(503);
-		expect(await response.json()).toEqual({
-			status: 'error',
-			checks: { database: 'error', redis: 'error', schema: 'error' },
-		});
-		expect(reads).toBe(1);
-		expect(closed).toBe(0);
-	} finally {
-		await routes.close();
-	}
-	expect(closed).toBe(1);
+	expect(response.status).toBe(503);
+	expect(await response.json()).toEqual({
+		status: 'error',
+		checks: { database: 'error', redis: 'error', schema: 'error' },
+	});
+	expect(reads).toBe(1);
+	// They belong to the application, which closes them.
+	expect(closed).toBe(0);
 });
 
 for (const closeFails of [false, true]) {

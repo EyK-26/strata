@@ -158,6 +158,8 @@ function scaffoldedApp(profile: (typeof PROFILES)[number]) {
 			'--no-env-file',
 			`--tsconfig-override=${app.tsconfig}`,
 			'test',
+			// The limit of this suite: other test files run on the same machine.
+			'--timeout=120000',
 			path,
 		]);
 

@@ -96,7 +96,6 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 			]);
 			expect(appliedTenants).toEqual(['6']);
 		} finally {
-			kernel.dispose();
 			await app.stop();
 		}
 	}, 'kernel_route');

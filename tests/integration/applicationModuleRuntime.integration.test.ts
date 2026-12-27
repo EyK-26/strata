@@ -17,28 +17,14 @@ import { defineModel, field } from '#core/database/modelAuthoring';
 import { Job, type JobContext } from '#core/queue/index';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
-import {
-	createAccountServices,
-	createGuestServices,
-	defineAccountDirectory,
-	defineAuth,
-} from '../../src/bootstrap/auth/accounts';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { testEnvironment } from '../../src/bootstrap/testDatabase';
 import { mailFake } from '../../src/bootstrap/testing/fakes';
 import { runTestSchedule } from '../../src/bootstrap/testing/schedule';
 import { SCHEDULED_RUN_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import {
-	ApiToken,
-	AuthOneTimeToken,
-	createAccountFlowSchema,
-	User,
-} from '../helpers/accountFlowFixture';
+import { createAccountFlowSchema, User } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { UNOPENED_POSTGRES, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -46,27 +32,7 @@ import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
-function guestDefinition(
-	overrides: Partial<AppDefinition<ApplicationAuthServices>> = {},
-): AppDefinition<ApplicationAuthServices> {
-	return {
-		root: tmpdir(),
-		frontend: 'api',
-		tenancy: 'none',
-		database: (environment) => ({ url: environment.APP_DATABASE_URL ?? UNOPENED_POSTGRES.url }),
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('fixture.guest-auth'),
-			session: false,
-			create: (options) =>
-				createGuestServices(options, {
-					...defineAuth({ guards: [] }),
-					tenantTable: false,
-					serverViews: false,
-				}),
-		},
-		...overrides,
-	};
-}
+const root = tmpdir();
 
 test('command boot runs module jobs and due schedules through its owned services', () =>
 	withIsolatedPostgres(async (fixture) => {
@@ -104,13 +70,15 @@ test('command boot runs module jobs and due schedules through its owned services
 			},
 		};
 
-		const app = composeDefinition(
-			guestDefinition({
+		const app = composeApplication(
+			{
+				name: 'test',
 				register: {
 					models: [ModuleReceipt],
 					modules: [module, { name: 'unscheduled' }],
 				},
-			}),
+			},
+			{ root },
 		);
 
 		const environment = testEnvironment(
@@ -181,13 +149,15 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 
 		let defaultMailCreations = 0;
 
-		const app = composeDefinition(
-			guestDefinition({
+		const app = composeApplication(
+			{
+				name: 'test',
 				mail: () => {
 					defaultMailCreations++;
 					throw new Error('Default mail transport was selected.');
 				},
-			}),
+			},
+			{ root },
 		);
 
 		await expect(
@@ -220,14 +190,9 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 test('route inspection compiles the inventory without constructing a declared service', async () => {
 	const trace: string[] = [];
 
-	const app = composeDefinition(
-		guestDefinition({
-			ensureDatabase: async () => {
-				throw new Error('Route inspection must not provision.');
-			},
-			migrate: async () => {
-				throw new Error('Route inspection must not migrate.');
-			},
+	const app = composeApplication(
+		{
+			name: 'test',
 			register: {
 				providers: [
 					resourceService(createServiceToken<boolean>('fixture.inspection'), {
@@ -258,7 +223,8 @@ test('route inspection compiles the inventory without constructing a declared se
 					},
 				],
 			},
-		}),
+		},
+		{ root },
 	);
 
 	const { inventory, details } = await app.inspectRoutes({
@@ -342,19 +308,6 @@ test('RLS account commands and schema health use the isolated operations login',
 				);
 
 				ok(environment);
-				const base = guestDefinition({ tenancy: 'rls' });
-
-				const directory = defineAccountDirectory({
-					model: User,
-					tokenModel: ApiToken,
-					oneTimeTokenModel: AuthOneTimeToken,
-					rls: true,
-					emailLookup: true,
-					tenantColumn: true,
-					mfa: true,
-					passkeys: true,
-				});
-
 				const jobWorkspaces: (number | undefined)[] = [];
 
 				class NoteWorkspace extends Job {
@@ -365,28 +318,15 @@ test('RLS account commands and schema health use the isolated operations login',
 					}
 				}
 
-				const provisioning = composeDefinition({
-					...base,
-					register: {
-						models: [User, ApiToken, AuthOneTimeToken],
-						modules: [{ name: 'notes', jobs: [NoteWorkspace] }],
+				const provisioning = composeApplication(
+					{
+						name: 'test',
+						tenancy: 'rls',
+						auth: defineAuth({ model: User, guards: ['api', 'session'], passkeys: true }),
+						register: { modules: [{ name: 'notes', jobs: [NoteWorkspace] }] },
 					},
-					auth: {
-						...base.auth,
-						session: true,
-						accounts: directory,
-						create: (options) =>
-							createAccountServices(
-								options,
-								{
-									...defineAuth({ guards: ['api', 'session'] }),
-									tenantTable: true,
-									serverViews: false,
-								},
-								directory,
-							),
-					},
-				});
+					{ root },
+				);
 
 				const commands = provisioning.accountCommands;
 

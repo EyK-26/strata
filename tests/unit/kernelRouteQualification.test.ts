@@ -99,7 +99,6 @@ test('nested transports isolate CSRF demand and apply private caching to plain J
 		expect(await response.json()).toEqual({ token: cookies[0]?.split(';')[0]?.split('=')[1] });
 	} finally {
 		await handle.drain();
-		kernel.dispose();
 	}
 });
 
@@ -161,7 +160,6 @@ test('anonymous business routes share only a frozen descriptor for the current t
 		expect(descriptors[2]).not.toBe(descriptors[0]);
 	} finally {
 		await handle.drain();
-		kernel.dispose();
 	}
 });
 
@@ -292,7 +290,6 @@ test('routes retain method, middleware, streaming and telemetry behavior', async
 		expect(names.sort()).toEqual(['GET /api/route', 'GET /api/route', 'HEAD /api/route']);
 	} finally {
 		await handle.drain();
-		kernel.dispose();
 		await tracing.shutdown();
 	}
 });
@@ -315,15 +312,11 @@ test('routes preserve owned scopes for presented credentials and custom identity
 
 		const work = () => Response.json({ user: currentAuthUser()?.id, tenant: currentTenant()?.id });
 
-		try {
-			const response = await kernel.route(work)(new Request(origin, { headers: present }));
+		const response = await kernel.route(work)(new Request(origin, { headers: present }));
 
-			expect(response.status).toBe(200);
-			expect(await response.json()).toMatchObject({ user: 21, tenant: 1 });
-			expect(invocations).toEqual(['metadata', 'business']);
-		} finally {
-			kernel.dispose();
-		}
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ user: 21, tenant: 1 });
+		expect(invocations).toEqual(['metadata', 'business']);
 	}
 });
 
@@ -380,7 +373,6 @@ test('deadline and caller cancellation keep actual route work tracked to settlem
 		} finally {
 			release.resolve();
 			await handle.drain();
-			kernel.dispose();
 		}
 	}
 });
@@ -468,7 +460,6 @@ test.each([false, true])(
 		} finally {
 			release.resolve();
 			await app.stop();
-			kernel.dispose();
 		}
 	},
 );
@@ -490,17 +481,13 @@ test('admission refuses a throttled request before business opens', async () => 
 		return new Response('order');
 	});
 
-	try {
-		expect((await route(new Request(origin))).status).toBe(200);
-		const refused = await route(new Request(origin));
+	expect((await route(new Request(origin))).status).toBe(200);
+	const refused = await route(new Request(origin));
 
-		expect(refused.status).toBe(429);
-		expect(refused.headers.has('retry-after')).toBe(true);
-		expect(calls).toBe(1);
-		expect(invocations).toEqual(['business']);
-	} finally {
-		kernel.dispose();
-	}
+	expect(refused.status).toBe(429);
+	expect(refused.headers.has('retry-after')).toBe(true);
+	expect(calls).toBe(1);
+	expect(invocations).toEqual(['business']);
 });
 
 test('an anonymous route shadows an outer credential without losing browser CSRF protection', async () => {
@@ -519,23 +506,19 @@ test('an anonymous route shadows an outer credential without losing browser CSRF
 
 	const business = kernel.route(work);
 
-	try {
-		await runWithAuthContext(principal, 'bearer', async () => {
-			const result = await business(new Request(origin));
+	await runWithAuthContext(principal, 'bearer', async () => {
+		const result = await business(new Request(origin));
 
-			expect(await result.json()).toEqual({ user: null, source: null });
-			expect(currentAuthUser()).toBe(principal);
-			expect(currentCredentialSource()).toBe('bearer');
+		expect(await result.json()).toEqual({ user: null, source: null });
+		expect(currentAuthUser()).toBe(principal);
+		expect(currentCredentialSource()).toBe('bearer');
 
-			const post = await business(new Request(origin, { method: 'POST' }));
+		const post = await business(new Request(origin, { method: 'POST' }));
 
-			expect(post.status).toBe(403);
-			expect(entered).toBe(1);
-			expect(currentCredentialSource()).toBe('bearer');
-		});
-	} finally {
-		kernel.dispose();
-	}
+		expect(post.status).toBe(403);
+		expect(entered).toBe(1);
+		expect(currentCredentialSource()).toBe('bearer');
+	});
 });
 
 test('nested JSON renderers follow the route and preserve the outer presentation', async () => {
@@ -554,20 +537,15 @@ test('nested JSON renderers follow the route and preserve the outer presentation
 		throw new ValidationError('invalid outer');
 	});
 
-	try {
-		const result = await outside(
-			new Request(origin + '/outer', { headers: { Accept: 'text/html' } }),
-		);
+	const result = await outside(
+		new Request(origin + '/outer', { headers: { Accept: 'text/html' } }),
+	);
 
-		expect(result.status).toBe(422);
-		expect(await result.json()).toEqual({ owner: 'outer' });
-		expect(nested?.status).toBe(422);
-		expect(await nested?.json()).toEqual({ owner: 'inner' });
-		expect(nested?.headers.get('x-request-id')).not.toBe(result.headers.get('x-request-id'));
-	} finally {
-		outer.kernel.dispose();
-		inner.kernel.dispose();
-	}
+	expect(result.status).toBe(422);
+	expect(await result.json()).toEqual({ owner: 'outer' });
+	expect(nested?.status).toBe(422);
+	expect(await nested?.json()).toEqual({ owner: 'inner' });
+	expect(nested?.headers.get('x-request-id')).not.toBe(result.headers.get('x-request-id'));
 });
 
 test('signed-in routes reuse one frozen descriptor per route and credential kind', async () => {
@@ -607,6 +585,5 @@ test('signed-in routes reuse one frozen descriptor per route and credential kind
 		expect(descriptors.every((descriptor) => Object.isFrozen(descriptor))).toBe(true);
 	} finally {
 		await handle.drain();
-		kernel.dispose();
 	}
 });

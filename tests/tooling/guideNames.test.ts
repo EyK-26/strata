@@ -2,6 +2,12 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
+import { servicesOver } from '#bootstrap/moduleServices';
+import { toHttpError } from '#core/errors/http';
+
+import * as errors from '../../packages/strata-framework/src/errors';
+import * as published from '../../packages/strata-framework/src/services';
+
 const root = join(import.meta.dir, '../..');
 
 /** Names a guide may use although the framework package does not export them, and why. */
@@ -103,4 +109,62 @@ test('no guide names an export of core or bootstrap that the framework package l
 	}
 
 	expect([...new Set(found)].sort()).toEqual([]);
+});
+
+/** The names in the first two columns of the table under `heading`, without their backticks. */
+async function table(guide: string, heading: string): Promise<string[][]> {
+	const text = await Bun.file(join(root, 'docs', guide)).text();
+
+	const [, section = ''] = text.split(`\n${heading}\n`);
+
+	const [rows = ''] = /(?:^\|.*\n)+/m.exec(section) ?? [];
+
+	return rows
+		.trim()
+		.split('\n')
+		.slice(2)
+		.map((row) =>
+			row
+				.split('|')
+				.slice(1)
+				.map((cell) =>
+					cell
+						.trim()
+						.replaceAll('`', '')
+						.replace(/^\[(.*)\]\(.*\)$/, '$1'),
+				),
+		);
+}
+
+test('the table of services names every member of services and every published token', async () => {
+	const rows = await table('application.md', '## Services');
+
+	const members = Object.keys(servicesOver(() => undefined as never)).filter(
+		(name) => name !== 'resolve',
+	);
+
+	const tokens = Object.keys(published).filter((name) => name.endsWith('_TOKEN'));
+
+	expect(rows.flatMap(([member]) => member || []).sort()).toEqual(members.sort());
+	expect(rows.flatMap(([, token]) => token?.match(/^\w+/) ?? []).sort()).toEqual(tokens.sort());
+});
+
+test('the table of errors gives the answer of every published one', async () => {
+	const { HttpError: _any, PersistenceError: _database, ...answered } = errors;
+
+	const expected = Object.entries(answered).map(([name, ErrorClass]) => {
+		const { status, code } = toHttpError(new ErrorClass()) ?? {};
+
+		return `${name} ${status} ${code}`;
+	});
+
+	const rows = await table('responses.md', '## Errors');
+
+	expect(
+		rows
+			.flatMap(([names = '', status, code]) =>
+				names.split(', ').map((name) => `${name} ${status} ${code}`),
+			)
+			.sort(),
+	).toEqual(expected.sort());
 });

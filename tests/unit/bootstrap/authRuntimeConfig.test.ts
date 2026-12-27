@@ -12,13 +12,16 @@ import { resolveMaxUploadBytes } from '#core/http/uploads';
 import { createOAuthState } from '#core/security/oauthState';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
-const features = { users: true, cookie: false, token: true, signedUrls: false };
+const features = { cookie: false, token: true };
 
 test('public registration requires explicit opt-in', () => {
 	const config = (registration?: boolean) =>
 		createAuthRuntimeConfig(
 			{
-				environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+				environment: {
+					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+					SIGNED_URL_SECRET: 'fixture-owned-signing-key',
+				},
 				production: false,
 			},
 			{ ...features, registration },
@@ -31,6 +34,7 @@ test('public registration requires explicit opt-in', () => {
 test('auth runtime snapshots feature policy and resolves documented blank defaults', () => {
 	const environment = {
 		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+		SIGNED_URL_SECRET: 'fixture-owned-signing-key',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: ' ',
 	};
 
@@ -72,6 +76,7 @@ test('auth configuration exposes the token expiry only with the token transport'
 			{
 				environment: {
 					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+					SIGNED_URL_SECRET: 'fixture-owned-signing-key',
 					API_TOKEN_DEFAULT_EXPIRY_DAYS: '7',
 				},
 				production: false,
@@ -173,7 +178,6 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		{
 			...features,
 			cookie: true,
-			signedUrls: true,
 			saml: true,
 			oidc: true,
 			github: true,
@@ -225,12 +229,13 @@ test('explicit runtime security options are captured without sharing mutable con
 });
 
 test('an unconfigured production key stays blank', () => {
-	const tokenOnly = { users: true, cookie: false, token: true, signedUrls: false };
+	const tokenOnly = { cookie: false, token: true };
 
 	const unconfigured = createAuthRuntimeConfig(
 		{
 			environment: { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
 			production: true,
+			signatureSecret: '',
 		},
 		tokenOnly,
 	);
@@ -405,17 +410,6 @@ test('enterprise runtime binds login to the configured callback host and workspa
 
 	expect(disabled.enterpriseLoginAllowed(oidc, 1, 'oidc')).toBe(false);
 	expect(disabled.enterpriseLoginAllowed(saml, 1, 'saml')).toBe(false);
-});
-
-test('enterprise-free runtime with no user accounts needs no token pepper', () => {
-	const config = createAuthRuntimeConfig(
-		{ environment: {}, production: true },
-		{ users: false, cookie: false, token: false, signedUrls: false },
-	);
-
-	expect(config.tokenPepper).toBe('');
-	expect(config.oauthEnabled).toBe(false);
-	expect(config.samlEnabled).toBe(false);
 });
 
 const workspaceOidc = {

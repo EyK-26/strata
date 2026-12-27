@@ -4,18 +4,19 @@ import { ServiceContainer } from '#core/contracts/container';
 import {
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
+	type SharedThrottleStore,
 } from '#core/contracts/serviceTokens';
 import {
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
 } from '#core/http/redisThrottleStore';
-import type { ThrottleStore } from '#core/http/throttleMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpThrottles, type HttpThrottles } from '../../src/bootstrap/httpThrottles';
 import { defined } from '../helpers/defined';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { scimOverRedis } from '../helpers/scimThrottle';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 
 /** Runs `action` after `depth` chained microtask hops, so disposal can land between any two awaits. */
 function afterMicrotasks(depth: number, action: () => void): void {
@@ -30,11 +31,11 @@ function afterMicrotasks(depth: number, action: () => void): void {
 
 const MAX_DEPTH = 12;
 
-function kernelThrottles(store: ThrottleStore): HttpThrottles {
+function kernelThrottles(shared: SharedThrottleStore): HttpThrottles {
 	const container = new ServiceContainer();
 
 	container.set(APPLICATION_SETTINGS, runtimeSettings());
-	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, shared);
 	container.set(CORE_HTTP_THROTTLES_TOKEN, { uploads: { maxAttempts: 5, decaySeconds: 60 } });
 
 	return createHttpThrottles(container, {
@@ -162,7 +163,7 @@ describe('throttle disposal racing a successful store reply', () => {
 		['registration', (throttles: HttpThrottles) => throttles.register()],
 		['named', (throttles: HttpThrottles) => throttles.named('uploads')],
 	] as const) {
-		test(`the ${name} limit never admits a request disposed at any await boundary`, async () => {
+		test(`the ${name} limit never admits a request when the application stops at any await boundary`, async () => {
 			const statuses: (number | undefined)[] = [];
 
 			for (let depth = 0; depth <= MAX_DEPTH; depth++) {
@@ -172,7 +173,7 @@ describe('throttle disposal racing a successful store reply', () => {
 					redisClient: {
 						send: async () => {
 							afterMicrotasks(depth, () => {
-								throttles.dispose();
+								shared.close();
 							});
 
 							return 1;
@@ -180,7 +181,9 @@ describe('throttle disposal racing a successful store reply', () => {
 					},
 				});
 
-				const throttles = kernelThrottles(store);
+				const shared = sharedThrottles(store);
+
+				const throttles = kernelThrottles(shared);
 
 				statuses.push((await limit(throttles)(new Request('http://example.test/a')))?.status);
 				store.dispose();

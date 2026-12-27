@@ -100,7 +100,7 @@ export function assertTestDatabaseTargets(
 	}
 }
 
-/** Guard the effective connection after an application-owned database resolver runs. */
+/** The database a test run selected; undefined outside one. */
 export function selectedTestDatabase(environment: Environment): string | undefined {
 	const testUrl = environment.TEST_DATABASE_URL?.trim();
 
@@ -110,19 +110,8 @@ export function selectedTestDatabase(environment: Environment): string | undefin
 		: undefined;
 }
 
-export function assertResolvedTestDatabase(
-	testUrl: string,
-	runtimeUrl: string,
-	environment: Environment = {},
-): void {
-	const expected = connectionIdentity(testUrl, 'TEST_DATABASE_URL');
-
-	const actual = connectionIdentity(runtimeUrl, 'The resolved runtime database');
-
-	if (!sameTarget(actual, expected) || actual.role !== expected.role) {
-		throw new Error('The application database resolver must use TEST_DATABASE_URL during tests.');
-	}
-
+/** A test run migrates through the login its test database names, never another one. */
+export function assertTestMigrationLogin(testUrl: string, environment: Environment): void {
 	const migration = environment.MIGRATION_DATABASE_URL?.trim();
 
 	if (migration) {
@@ -132,7 +121,7 @@ export function assertResolvedTestDatabase(
 		);
 
 		const actualAdmin = connectionIdentity(
-			resolvePostgresAdminUrl(runtimeUrl, migration),
+			resolvePostgresAdminUrl(testUrl, migration),
 			'MIGRATION_DATABASE_URL',
 		);
 

@@ -281,16 +281,12 @@ test('HttpKernel uses explicit config for web and cookie API routes without an a
 	config.csrfTargetOrigin = targetOrigin;
 	const kernel = createHttpKernel(createMockDependencies(container));
 
-	try {
-		const handler = async () => new Response('validation', { status: 422 });
+	const handler = async () => new Response('validation', { status: 422 });
 
-		for (const route of [kernel.route(handler, { surface: 'web' }), kernel.route(handler)]) {
-			const response = await route(submission());
+	for (const route of [kernel.route(handler, { surface: 'web' }), kernel.route(handler)]) {
+		const response = await route(submission());
 
-			expect(response.status).toBe(422);
-		}
-	} finally {
-		kernel.dispose();
+		expect(response.status).toBe(422);
 	}
 });
 

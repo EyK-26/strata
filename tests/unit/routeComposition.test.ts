@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createHttpKernel } from '#bootstrap/httpKernel';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, group, post } from '#bootstrap/routes';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import { absentAuth } from '#core/auth/guard';
@@ -27,6 +27,7 @@ import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -77,7 +78,7 @@ function setUp(phases: string[], { registration, maxBuckets, store, asked }: Lim
 	const container = new ServiceContainer();
 
 	if (store) {
-		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles(store));
 	}
 
 	const settings = runtimeSettings();
@@ -288,7 +289,6 @@ describe('the one limit of a route', () => {
 		expect(phases).toEqual(['metadata', 'identity-operation']);
 		expect(ran).toEqual([]);
 		expect(asked).toEqual([]);
-		kernel.dispose();
 	});
 
 	test('a browser is answered 503, not the refusal page, when the store cannot decide', async () => {
@@ -309,7 +309,6 @@ describe('the one limit of a route', () => {
 
 		expect(response.status).toBe(503);
 		expect(await response.text()).not.toContain('slow down');
-		kernel.dispose();
 	});
 
 	test('only an identity route takes a refusal page', () => {
@@ -320,7 +319,6 @@ describe('the one limit of a route', () => {
 		expect(() => kernel.route(page, { onThrottled: page })).toThrow(
 			'A route with onThrottled must be an identity route.',
 		);
-		kernel.dispose();
 	});
 
 	const required = { auth: 'required' } as const;
@@ -470,7 +468,6 @@ describe('the one limit of a route', () => {
 		}
 
 		expect((await from('198.51.100.1', { 'x-session': '1' })).status).toBe(200);
-		kernel.dispose();
 	});
 
 	test('a request either limit refuses runs only the metadata phase', async () => {

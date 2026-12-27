@@ -331,8 +331,7 @@ describe('production defaults', () => {
 		expect(env).not.toContain('# GITHUB_CLIENT_ID=');
 		expect(env).not.toContain('# STRIPE_WEBHOOK_SECRET=');
 		expect(env).not.toContain('# WEBHOOK_ALLOW_PRIVATE=true');
-		// Only a tenancy app has a host resolver to configure.
-		expect(readme).not.toContain('createPublicTenancy');
+		expect(readme).not.toContain('tenants.publicHost');
 		expect(readme).toContain('TENANT_DEV_HEADERS=false');
 
 		const rls = generateFromArgs(root, ['pr-rls', '--frontend=react', '--tenancy=rls', '--yes']);

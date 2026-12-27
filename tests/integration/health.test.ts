@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
-import { createHealthRoutes as buildHealthRoutes, pingDatabase } from '#bootstrap/health';
+import { pingDatabase } from '#bootstrap/health';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
@@ -11,6 +11,7 @@ import { createApplication } from '#core/runtime/application';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { healthRoutes } from '../helpers/healthRoutes';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -20,21 +21,6 @@ import {
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies as createBaseDependencies } from '../unit/testHelpers';
-
-const healthRoutes = new Set<ReturnType<typeof buildHealthRoutes>>();
-
-function createHealthRoutes(...args: Parameters<typeof buildHealthRoutes>) {
-	const routes = buildHealthRoutes(...args);
-
-	healthRoutes.add(routes);
-
-	return routes;
-}
-
-afterEach(async () => {
-	await Promise.all([...healthRoutes].map((routes) => routes.close()));
-	healthRoutes.clear();
-});
 
 let queryLog: string[] | undefined;
 
@@ -108,7 +94,7 @@ describe('createHealthRoutes', () => {
 		process.env.APP_DEBUG = 'true';
 		process.env.REDIS_URL = 'redis://127.0.0.1:1';
 		try {
-			const routes = createHealthRoutes(createMockDependencies(new ServiceContainer()));
+			const routes = healthRoutes(createMockDependencies(new ServiceContainer()));
 
 			const response = await routes['/ready']();
 
@@ -120,7 +106,7 @@ describe('createHealthRoutes', () => {
 	});
 
 	test('returns ok from /health without touching dependencies', async () => {
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			createMockDependencies(
 				new ServiceContainer(),
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -156,7 +142,7 @@ describe('createHealthRoutes', () => {
 		config.redisUrl = '';
 		container.set(APPLICATION_SETTINGS, config);
 
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			createMockDependencies(
 				container,
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -180,7 +166,7 @@ describe('createHealthRoutes', () => {
 	});
 
 	test('pingOnHealth includes database checks on /health', async () => {
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			createMockDependencies(
 				new ServiceContainer(),
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -199,7 +185,7 @@ describe('createHealthRoutes', () => {
 
 	test('/ready omits check names unless APP_DEBUG is true', async () => {
 		process.env.APP_DEBUG = 'false';
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			createMockDependencies(
 				new ServiceContainer(),
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -224,7 +210,7 @@ describe('createHealthRoutes', () => {
 		config.redisUrl = process.env.REDIS_URL ?? '';
 		container.set(APPLICATION_SETTINGS, config);
 
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			createMockDependencies(
 				container,
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -271,7 +257,7 @@ describe('schema/container health probes', () => {
 	};
 
 	test('text probe reports only readiness, ignores extra data and never caches', async () => {
-		const routes = createHealthRoutes(dependencies(), {
+		const routes = healthRoutes(dependencies(), {
 			pingOnHealth: true,
 			healthFormat: 'text',
 			schemaCheck: async () => true,
@@ -299,7 +285,7 @@ describe('schema/container health probes', () => {
 				throw new Error('private SQL details');
 			},
 		]) {
-			const response = await createHealthRoutes(dependencies(), {
+			const response = await healthRoutes(dependencies(), {
 				pingOnHealth: true,
 				healthFormat: 'text',
 				schemaCheck,
@@ -322,7 +308,7 @@ describe('schema/container health probes', () => {
 			new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
 		);
 
-		const response = await createHealthRoutes(deps, {
+		const response = await healthRoutes(deps, {
 			pingOnHealth: true,
 			healthFormat: 'text',
 			schemaCheck: async () => true,
@@ -333,7 +319,7 @@ describe('schema/container health probes', () => {
 	});
 	test('database failure does not become a successful schema probe', async () => {
 		databaseFailure = new Error('private database error');
-		const response = await createHealthRoutes(dependencies(), {
+		const response = await healthRoutes(dependencies(), {
 			pingOnHealth: true,
 			healthFormat: 'text',
 			schemaCheck: async () => true,
@@ -358,7 +344,7 @@ test("readiness details follow each owner's captured debug config despite confli
 
 		return {
 			config,
-			routes: createHealthRoutes(createMockDependencies(container), {
+			routes: healthRoutes(createMockDependencies(container), {
 				extra: { ownerDetail: 'private' },
 			}),
 		};

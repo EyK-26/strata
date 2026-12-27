@@ -31,6 +31,7 @@ import {
 	createAccountFlowSchema,
 	User,
 } from '../helpers/accountFlowFixture';
+import { defined } from '../helpers/defined';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -156,10 +157,8 @@ function composeAccounts(encryptEmail: boolean) {
 		tokenServices: createAccountServices(
 			options,
 			{
-				users: true,
 				cookie: false,
 				token: true,
-				signedUrls: true,
 				guards: ['api'],
 				tenantTable: true,
 				serverViews: false,
@@ -171,10 +170,8 @@ function composeAccounts(encryptEmail: boolean) {
 		sessionServices: createAccountServices(
 			options,
 			{
-				users: true,
 				cookie: true,
 				token: false,
-				signedUrls: true,
 				guards: ['session'],
 				oidc: true,
 				tenantTable: false,
@@ -186,10 +183,8 @@ function composeAccounts(encryptEmail: boolean) {
 }
 
 const browserConfig = {
-	users: true,
 	cookie: true,
 	token: true,
-	signedUrls: true,
 	guards: ['session', 'api'],
 	tenantTable: true,
 	serverViews: true,
@@ -2195,7 +2190,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			expect(logout.headers.get('location')).toBe('/login');
 			expect(logout.headers.getSetCookie()[0]).toContain('Max-Age=0');
 			expect(
-				await run((ports) => protectedServices.session(ports).authenticate(authenticated)),
+				await run((ports) => defined(protectedServices.session)(ports).authenticate(authenticated)),
 			).toMatchObject({ status: 'invalid' });
 
 			const unverifiedMfa = await run((ports) =>
@@ -2245,11 +2240,11 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			const initialRequest = new Request(first, { headers: { cookie: initialCookies } });
 
 			const initial = await run((ports) =>
-				protectedServices.session(ports).authenticate(initialRequest),
+				defined(protectedServices.session)(ports).authenticate(initialRequest),
 			);
 
 			const initialScope = await run(async (ports) =>
-				protectedServices.session(ports).store.sessionScopeFromRequest(initialRequest),
+				defined(protectedServices.session)(ports).store.sessionScopeFromRequest(initialRequest),
 			);
 
 			if (initial.status !== 'authenticated' || !initialScope) {
@@ -2277,13 +2272,15 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			const replacement = new Request(first, { headers: { cookie: cookieOf(replaced.setCookie) } });
 
 			const replacedScope = await run(async (ports) =>
-				protectedServices.session(ports).store.sessionScopeFromRequest(replacement),
+				defined(protectedServices.session)(ports).store.sessionScopeFromRequest(replacement),
 			);
 
 			expect(replacedScope?.value).toBe(initialScope.value);
 			expect(replacedScope?.expiresAt).toBeLessThanOrEqual(Date.now() + 60_000);
 			expect(
-				await run((ports) => protectedServices.session(ports).authenticate(initialRequest)),
+				await run((ports) =>
+					defined(protectedServices.session)(ports).authenticate(initialRequest),
+				),
 			).toMatchObject({ status: 'invalid' });
 
 			discoveryAvailable = true;

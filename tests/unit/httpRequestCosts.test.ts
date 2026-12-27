@@ -211,7 +211,7 @@ test('metrics reuse only a matching series and keep reset, overflow and escaping
 	registry.recordHttpRequest({ ...labels, path: '/other' }, 6);
 	expect(registry.getHttpRequestSummary().byStatus).toEqual({ 200: 3, 403: 1, '000': 2 });
 	expect(registry.renderMetrics()).toContain('path="/report\\"\\\\"');
-	registry.resetForTests();
+	registry.clear();
 	registry.recordHttpRequest(labels, 1);
 	expect(registry.getStorageStats().series).toBe(1);
 	expect(registry.getHttpRequestSummary().totalRequests).toBe(1);

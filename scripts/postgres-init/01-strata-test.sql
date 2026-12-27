@@ -1,6 +1,5 @@
 -- Application login role for application request traffic.
 -- Superuser remains for volume init, GRANT, and migrate.
--- Repeatable via ensurePostgresDatabaseAndAppRole() on an existing volume.
 BEGIN;
 DO $$
 BEGIN

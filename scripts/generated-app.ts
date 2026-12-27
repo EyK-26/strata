@@ -4,9 +4,14 @@
  */
 import { join, posix } from 'node:path';
 
-import type { ApplicationBootOptions, BootMode, BootstrappedAppFor } from '#bootstrap/application';
+import type {
+	ApplicationBootOptions,
+	ApplicationInput,
+	BootMode,
+	BootstrappedAppFor,
+} from '#bootstrap/application';
 
-import type { BootstrapOptions } from '../src/bootstrap/application/compose.ts';
+import type { BootstrapOptions } from '../src/bootstrap/application/boot.ts';
 
 const APPLICATION_ENTRY = 'src/app.ts';
 
@@ -39,13 +44,18 @@ type GeneratedBootOptions<M extends BootMode> = ApplicationBootOptions<M> &
 /**
  * A generated application composed in this process, with the framework it was installed with, so
  * that both share one instance. `accounts` and `accountServices` exist when it has auth.
+ * `overrides` replaces options of its definition.
  */
-async function loadGeneratedApp(root: string) {
+async function loadGeneratedApp(root: string, overrides?: Partial<ApplicationInput>) {
 	const framework: typeof import('#bootstrap/application') = await import(
 		Bun.resolveSync('#bootstrap/application', root)
 	);
 
-	const { default: definition } = await import(join(root, APPLICATION_ENTRY));
+	const { default: declared } = await import(join(root, APPLICATION_ENTRY));
+
+	const definition = overrides
+		? framework.defineApplication({ ...declared, ...overrides })
+		: declared;
 
 	const application = await framework.buildApplication(definition, { root });
 

@@ -28,7 +28,6 @@ test('public document policies do not require auth, membership or tenant service
 		expect(logs).toHaveLength(1);
 		expect(logs[0]?.requestId).toBe(response.headers.get('x-request-id'));
 	} finally {
-		kernel.dispose();
 		output.mockRestore();
 	}
 });

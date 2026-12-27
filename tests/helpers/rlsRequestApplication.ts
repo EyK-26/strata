@@ -18,7 +18,7 @@ import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
 
 import { createHttpKernel, type HttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
-import { CORE_HTTP_CLEANUP_TOKEN } from '../../src/core/contracts/serviceTokens';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '../../src/core/contracts/serviceTokens';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -27,6 +27,7 @@ import { encryptionKeyring } from './encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from './isolatedPostgres';
 import { ensurePostgresAppRole } from './postgresAppRole';
 import { createPostgresWireCounter } from './postgresWireCounter';
+import { sharedThrottles } from './sharedThrottles';
 
 const secret = 'rls-request-application-secret-0123456789';
 
@@ -74,10 +75,8 @@ function accountServices(settings: Settings) {
 			...settings.services,
 		},
 		{
-			users: true,
 			cookie: true,
 			token: settings.guards?.includes('api') ?? true,
-			signedUrls: true,
 			guards: settings.guards ?? ['session', 'api'],
 			tenantTable: true,
 			serverViews: false,
@@ -106,8 +105,6 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 	let isolated: IsolatedPostgres;
 
 	let app: ReturnType<typeof createApplication>;
-
-	const kernels: HttpKernel[] = [];
 
 	const fixture = {
 		email: 'traffic@example.test',
@@ -240,19 +237,17 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 
 		fixture.kernel = (container = new ServiceContainer(), metadata = services.metadata) => {
 			// The kernels of this application serve every test of the file.
-			container.set(CORE_HTTP_CLEANUP_TOKEN, () => {});
+			if (!container.has(CORE_HTTP_THROTTLE_STORE_TOKEN)) {
+				container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles());
+			}
 
-			const kernel = createHttpKernel(
+			return createHttpKernel(
 				createMockDependencies(container, undefined, undefined, invoke, {
 					tenancy: 'rls',
 					metadata,
 					...settings.http,
 				}),
 			);
-
-			kernels.push(kernel);
-
-			return kernel;
 		};
 		fixture.serve = (metadata) => {
 			const kernel = fixture.kernel(undefined, metadata);
@@ -281,10 +276,6 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 	}, 60_000);
 
 	afterAll(async () => {
-		for (const kernel of kernels) {
-			kernel.dispose();
-		}
-
 		await app?.stop();
 		fixture.counter?.stop();
 		await isolated?.drop();

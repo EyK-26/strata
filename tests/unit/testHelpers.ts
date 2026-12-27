@@ -13,7 +13,7 @@ import {
 import type { Application } from '#core/contracts/application';
 import type { CacheLike } from '#core/contracts/cache';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
@@ -27,6 +27,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import type { ServiceContainer } from '../../src/core/contracts/container';
 import { csrfOptionsFromEnvironment } from '../helpers/csrf';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 
 const defaultTestTenant = {
 	id: 1,
@@ -113,10 +114,11 @@ function createMockDependencies(
 
 	dependencyOwners.push(owner);
 
-	if (!container.has(CORE_HTTP_CLEANUP_TOKEN)) {
-		container.set(CORE_HTTP_CLEANUP_TOKEN, (cleanup) => {
-			owner.cleanups.push(cleanup);
-		});
+	if (!container.has(CORE_HTTP_THROTTLE_STORE_TOKEN)) {
+		const throttles = sharedThrottles();
+
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, throttles);
+		owner.cleanups.push(() => throttles.close());
 	}
 
 	const invoke: PersistenceInvocation =

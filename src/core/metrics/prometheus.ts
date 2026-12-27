@@ -34,6 +34,14 @@ class PrometheusRegistry {
 	private readonly httpRequestsTotal = new Map<string, { labels: MetricLabels; count: number }>();
 	private readonly httpRequestDurationMs = new Map<string, DurationHistogram>();
 
+	/** Forget every count, between two tests. */
+	clear(): void {
+		this.recent = undefined;
+		this.seriesLabels.clear();
+		this.httpRequestsTotal.clear();
+		this.httpRequestDurationMs.clear();
+	}
+
 	/** Count and time one completed request using the same normalized series. */
 	recordHttpRequest(labels: MetricLabels, durationMs: number): void {
 		const series = this.series(labels);
@@ -117,13 +125,6 @@ class PrometheusRegistry {
 		}
 
 		return `${lines.join('\n')}\n`;
-	}
-
-	resetForTests(): void {
-		this.recent = undefined;
-		this.seriesLabels.clear();
-		this.httpRequestsTotal.clear();
-		this.httpRequestDurationMs.clear();
 	}
 
 	getHttpRequestSummary(): {

@@ -60,6 +60,8 @@ export interface TestDatabase {
 	readonly environment: Environment;
 	/** Back to the rows and sequences of a fresh clone. */
 	reset(): Promise<void>;
+	/** Whether a test changed what a reset does not bring back: a table, a column, a grant. */
+	altered(): Promise<boolean>;
 	/** Drop the clone, once every connection of the application is closed. */
 	release(): Promise<void>;
 }
@@ -337,6 +339,30 @@ async function readTables(sql: SQL): Promise<Table[]> {
 	);
 }
 
+/** The objects a migration makes, each with what an ALTER of it changes. */
+async function schemaState(sql: SQL): Promise<string> {
+	const [row] = await sql.unsafe<{ state: string }[]>(
+		`WITH own AS (
+			SELECT oid FROM pg_namespace
+			WHERE nspname NOT LIKE 'pg\\_%' AND nspname NOT IN ('information_schema', '${BASELINE}')
+		)
+		SELECT md5(concat(
+			(SELECT string_agg(concat_ws(' ', c.oid, relname, relrowsecurity, relacl), ',' ORDER BY c.oid)
+				FROM pg_class c JOIN own ON own.oid = relnamespace),
+			(SELECT string_agg(concat_ws(' ', attrelid, attnum, a.xmin), ',' ORDER BY attrelid, attnum)
+				FROM pg_attribute a JOIN pg_class c ON c.oid = attrelid JOIN own ON own.oid = relnamespace),
+			(SELECT string_agg(concat_ws(' ', k.oid, k.xmin), ',' ORDER BY k.oid)
+				FROM pg_constraint k JOIN own ON own.oid = connamespace),
+			(SELECT string_agg(concat_ws(' ', p.oid, p.xmin), ',' ORDER BY p.oid)
+				FROM pg_proc p JOIN own ON own.oid = pronamespace),
+			(SELECT string_agg(concat_ws(' ', oid, xmin), ',' ORDER BY oid) FROM pg_policy),
+			(SELECT string_agg(concat_ws(' ', oid, tgname), ',' ORDER BY oid) FROM pg_trigger)
+		)) AS state`,
+	);
+
+	return row?.state ?? '';
+}
+
 /** A role sees and may end its own sessions, so each of the application's logins looks. */
 async function endOpenTransactions(database: string, urls: readonly string[]): Promise<string[]> {
 	const statements: string[] = [];
@@ -589,9 +615,12 @@ export async function prepareTestDatabase(
 			URL_SETTINGS.flatMap((name) => (settings[name] ? [settings[name]] : [])),
 		);
 
+		const migrated = await schemaState(owner);
+
 		return Object.freeze({
 			environment,
 			reset,
+			altered: async () => (await schemaState(owner)) !== migrated,
 			async release() {
 				await owner.close();
 

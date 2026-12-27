@@ -1,16 +1,17 @@
 /** What a command or script of the application does with `commandScope`, against PostgreSQL. */
 import { expect, spyOn, test } from 'bun:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { DB } from '#core/database/model';
 import { defineModel, field } from '#core/database/modelAuthoring';
 
-import { composeDefinition } from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
+import type { ApplicationInput } from '../../src/bootstrap/application/definition';
 import type { SeedAccounts } from '../../src/bootstrap/auth/accountCreation';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import type { CommandScope } from '../../src/bootstrap/commandScope';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
@@ -107,13 +108,18 @@ function fakeProvider() {
 
 type Fixture = Parameters<Parameters<typeof withPostgresProvisioningFixture>[0]>[0];
 
-async function application(fixture: Fixture, rls: boolean, issuer: string) {
+async function application(
+	fixture: Fixture,
+	rls: boolean,
+	issuer: string,
+	logging?: ApplicationInput['logging'],
+) {
 	const root = await pageRoot(ACCOUNT_PAGE_FILES);
 
 	const schema = resolve(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts');
 
-	await writeFile(
-		join(root, '0001_account_schema.ts'),
+	await Bun.write(
+		join(root, 'src/db/migrations/0001_account_schema.ts'),
 		`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
 			`export default createAccountSchemaMigration('0001_account_schema', { rls: ${rls}, scim: true });\n`,
 	);
@@ -158,20 +164,22 @@ async function application(fixture: Fixture, rls: boolean, issuer: string) {
 			: {}),
 	};
 
-	const app = composeDefinition({
-		root,
-		frontend: 'react',
-		tenancy: rls ? 'rls' : 'none',
-		database: () => ({ url: environment.APP_DATABASE_URL }),
-		migrations: { directory: '.' },
-		publicTenancy: { resolveTenantId: async () => 1 },
-		auth: defineAuth({
-			model: User,
-			guards: ['session', 'api'],
-			scim: true,
-			oidc: true,
-		} as never),
-	} as never);
+	const app = composeApplication(
+		defineApplication({
+			name: 'test',
+			frontend: 'react',
+			...(logging ? { logging } : {}),
+			...(rls ? { tenancy: 'rls' as const } : {}),
+			tenants: { publicHost: async () => 1 },
+			auth: defineAuth({
+				model: User,
+				guards: ['session', 'api'],
+				scim: true,
+				oidc: true,
+			} as never),
+		}),
+		{ root },
+	);
 
 	if (rls) {
 		await fixture.admin.unsafe(
@@ -235,23 +243,22 @@ test(
 				(line: unknown) => void printed.push(String(line)),
 			);
 
-			const { app, environment, root } = await application(fixture, true, provider.issuer);
+			/** What was recorded about links to the provider, by either application. */
+			const events: unknown[] = [];
+
+			const { app, environment, root } = await application(fixture, true, provider.issuer, {
+				authEvents: {
+					info: (_message, context) => {
+						if (context?.event === 'auth.provisioning' && context.mechanism === 'oidc') {
+							events.push(context);
+						}
+					},
+					warn: () => {},
+				},
+			});
 
 			try {
-				const events: unknown[] = [];
-
-				const command = (await app.boot({
-					mode: 'command',
-					environment,
-					migrate: false,
-					authEventLogger: {
-						info: (_message: string, context: unknown) => void events.push(context),
-						warn: () => {},
-					},
-				} as never)) as unknown as {
-					commandScope: CommandScope;
-					application: { stop(): Promise<void> };
-				};
+				const command = await app.boot({ mode: 'command', environment, migrate: false });
 
 				const server = await app.boot({
 					mode: 'http',
@@ -458,14 +465,7 @@ test(
 					"INSERT INTO tenant (id, slug, status) SELECT id, 'w' || id, CASE WHEN id = 50 THEN 'suspended' ELSE 'active' END FROM generate_series(3, 130) id",
 				);
 
-				const command = (await app.boot({
-					mode: 'command',
-					environment,
-					migrate: false,
-				} as never)) as unknown as {
-					commandScope: CommandScope;
-					application: { stop(): Promise<void> };
-				};
+				const command = await app.boot({ mode: 'command', environment, migrate: false });
 
 				try {
 					const { commandScope } = command;
@@ -555,14 +555,7 @@ test(
 			const output = spyOn(console, 'log').mockImplementation(() => {});
 
 			try {
-				const command = (await app.boot({
-					mode: 'command',
-					environment,
-					migrate: false,
-				} as never)) as unknown as {
-					commandScope: CommandScope;
-					application: { stop(): Promise<void> };
-				};
+				const command = await app.boot({ mode: 'command', environment, migrate: false });
 
 				try {
 					const link = (database: 'database' | 'workspace') => {

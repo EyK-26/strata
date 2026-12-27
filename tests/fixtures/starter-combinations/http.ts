@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
-import { bootApplication } from '#bootstrap/application';
+import { bootApplication, defineApplication } from '#bootstrap/application';
 import type { Application } from '#core/contracts/application';
 
 const appDir = process.cwd();
@@ -17,14 +17,15 @@ const sink = {
 	},
 };
 try {
-	// `logging` is the framework's own boot option, not one of the public ones.
 	const options = {
 		mode: 'http' as const,
 		migrate: false,
-		logging: { sink },
 		environment: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
 	};
-	const app = await bootApplication(definition, options);
+	const app = await bootApplication(defineApplication({ ...definition, logging: { sink } }), {
+		...options,
+		root: appDir,
+	});
 	owner = app.application;
 	const server = app.server;
 	assert.ok(server);

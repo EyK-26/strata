@@ -15,7 +15,7 @@ import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { withoutOverlapping } from '#core/queue/jobMiddleware';
 import type { QueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 
-import type { BootMode, BootstrappedApp } from '../../../src/bootstrap/application/compose';
+import type { BootMode, BootstrappedApp } from '../../../src/bootstrap/application/boot';
 import {
 	type ApplicationInput,
 	buildApplication,
@@ -37,7 +37,7 @@ import {
 
 type LiveApplication = BootstrappedApp;
 
-type ApplicationJobs = NonNullable<ApplicationInput<undefined>['register']>['jobs'];
+type ApplicationJobs = NonNullable<ApplicationInput['register']>['jobs'];
 
 type LiveDatabase = 'isolated' | 'unopened';
 

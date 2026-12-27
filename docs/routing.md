@@ -154,7 +154,8 @@ headers or limits.
 ## Limits
 
 A route has one limit: its `throttle`, or on API routes `RATE_LIMIT_PER_MINUTE` (120) per
-caller, method and route. Declare your own in `defineApplication`:
+caller, method and route. Beyond it the answer is 429, `too_many_requests`. Declare your own in
+`defineApplication`:
 
 ```ts
 import { defineApplication } from '@getstrata/framework/application';
@@ -180,11 +181,8 @@ A request body is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES`). For uploads, set
 
 ## Errors
 
-Throw an error from `@getstrata/framework/errors`, such as `NotFoundError` or
-`new ConflictError('Already archived.', undefined, 'already_archived')`. JSON errors look like
-`{ "error": "...", "code": "..." }`. Clients decide by `code`: `unauthorized`,
-`forbidden`, `not_found`, `validation_failed` (with `details`), `conflict`,
-`precondition_failed`, `too_many_requests` or `internal_error`. Browsers get the pages in
+Throw an [error](responses.md#errors) such as `NotFoundError`. An API answers
+`{ "error": "...", "code": "..." }`, and clients decide by `code`; a browser gets the page in
 `resources/js/pages/errors/`.
 
 With `APP_ENV=local`, server errors show their stack in the browser, and the server listens

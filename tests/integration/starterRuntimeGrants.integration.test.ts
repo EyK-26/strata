@@ -122,7 +122,7 @@ postgresAdminTest(
 );
 
 postgresAdminTest(
-	'provisioning and the migration command apply the runtime grants the application declares',
+	'the migration command applies the runtime grants the application declares',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const migration = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
@@ -154,8 +154,6 @@ postgresAdminTest(
 					runtimeUrl: runtime.href,
 					migrationUrl: migration.href,
 					operationsUrl: operations.href,
-					production: false,
-					provision: true,
 					rls: true,
 					runtimeGrants,
 				});
@@ -173,9 +171,12 @@ postgresAdminTest(
 
 			expect((await runtimePrivileges(f.admin, role)).ledger).toBe('SELECT | ledger_id_seq:');
 
-			// Provisioning an existing database applies the same declaration.
+			// Provisioning an existing database grants nothing, not even to the operations login.
 			await provision();
 			expect((await runtimePrivileges(f.admin, role)).ledger).toBe('SELECT | ledger_id_seq:');
+			expect((await runtimePrivileges(f.admin, operations.username)).ledger).toBe(
+				' | ledger_id_seq:',
+			);
 
 			// Undeclared, the table is tenant-owned and receives the default.
 			await withMigrationDatabase({ url: runtime.href }, async () => {}, {

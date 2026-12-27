@@ -1,15 +1,13 @@
-import type { DatabaseDefinition } from '#core/database/bindings';
-import { modelFieldKind } from '#core/database/modelAuthoring';
 /**
  * What `defineApplication` derives from an auth configuration that names its users model: the account
  * directory, the account services, the framework's models and every account route.
  */
+import { modelFieldKind } from '#core/database/modelAuthoring';
 import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 
+import type { ApplicationAccounts } from '../application/accountServices';
+import type { ApplicationInput } from '../application/definition';
 import { bootRefusal } from '../bootRefusal';
-import type { AppDependencies, AppModule } from '../contracts';
-import type { HttpKernel } from '../httpKernel';
-import type { RouteSource } from '../routeCompiler';
 
 import { type AccountModels, defineAccountDirectory } from './accountDirectory';
 import { ApiToken, AuthOneTimeToken, WorkspaceApiToken } from './accountModels';
@@ -23,33 +21,29 @@ export type AuthDefinition = Readonly<
 	Omit<Selection, 'guards'> & {
 		readonly guards: NonNullable<Selection['guards']>;
 		readonly model: AccountModels['model'];
-		readonly users: boolean;
-		readonly signedUrls: boolean;
 		readonly cookie: boolean;
 		readonly token: boolean;
 	}
 >;
 
-/** Untyped callers may pass anything: the application checks report it. */
-export function isAuthDefinition(auth: unknown): auth is AuthDefinition {
+/** A definition without types may pass anything as its `auth`. */
+function namesModel(auth: unknown): boolean {
 	return (
 		typeof auth === 'object' && auth !== null && 'model' in auth && typeof auth.model === 'function'
 	);
 }
 
-type RouteFactory = (
-	dependencies: AppDependencies,
-	modules: readonly AppModule[],
-	options: { kernel: HttpKernel; frontend: FrontendMode; inspecting?: boolean },
-) => readonly RouteSource[];
-
-export function composeDefinedAccounts(
+function composeDefinedAccounts(
 	definition: AuthDefinition,
 	application: {
 		readonly tenancy: 'none' | 'rls';
 		readonly frontend: FrontendMode;
 	},
 ) {
+	if (!namesModel(definition)) {
+		throw bootRefusal('defineAuth: accounts need a users "model" and a guard in "guards".');
+	}
+
 	const { model, apiTokenScheme, ...selection } = definition;
 
 	const { guards } = selection;
@@ -112,40 +106,54 @@ export function composeDefinedAccounts(
 	const frameworkModels = token ? [AuthOneTimeToken, tokenModel] : [AuthOneTimeToken];
 
 	return Object.freeze({
-		auth: {
-			...provider,
-			...(apiTokenScheme ? { apiTokenScheme } : {}),
-			scimSchema: scimSelected && !rls,
-			// Provisioning an administrator needs both forms of assurance to complete it.
-			initialAdmin: mfa && emailVerification,
-		},
-		models: (declared: NonNullable<DatabaseDefinition['models']>) => [
+		...provider,
+		apiTokenScheme,
+		scimSchema: scimSelected && !rls,
+		// Provisioning an administrator needs both forms of assurance to complete it.
+		initialAdmin: mfa && emailVerification,
+		models: (declared) => [
 			...declared,
 			...[model, ...frameworkModels].filter((entry) => !declared.includes(entry)),
 		],
-		routes:
-			(applicationRouteFactory: RouteFactory, root: string): RouteFactory =>
-			(dependencies, modules, options) => {
-				const services = dependencies.container.resolve(provider.token);
+		routes(dependencies, { kernel, frontend, root }) {
+			const services = dependencies.container.resolve(provider.token);
 
-				const account = buildAccountRoutes(
-					dependencies,
-					options.kernel,
-					services,
-					{
-						cookie,
-						token,
-						htmlAuth: cookie && serverViews,
-						rls,
-						mfa,
-						emailVerification,
-						passkeys,
-						...services.config.providers,
-					},
-					{ frontend: options.frontend, root },
-				);
+			return buildAccountRoutes(
+				dependencies,
+				kernel,
+				services,
+				{
+					cookie,
+					token,
+					htmlAuth: cookie && serverViews,
+					rls,
+					mfa,
+					emailVerification,
+					passkeys,
+					...services.config.providers,
+				},
+				{ frontend, root },
+			);
+		},
+	} satisfies ApplicationAccounts);
+}
 
-				return [...account, ...applicationRouteFactory(dependencies, modules, options)];
-			},
-	});
+const ACCOUNTS = new WeakMap<object, ReturnType<typeof composeDefinedAccounts>>();
+
+/**
+ * The accounts of an application with `auth`, composed once per definition: every boot and
+ * `accountsOf` share one account token.
+ */
+export function definedAccounts(app: ApplicationInput) {
+	let accounts = ACCOUNTS.get(app);
+
+	if (!accounts && app.auth !== undefined) {
+		accounts = composeDefinedAccounts(app.auth, {
+			tenancy: app.tenancy ?? 'none',
+			frontend: app.frontend ?? 'api',
+		});
+		ACCOUNTS.set(app, accounts);
+	}
+
+	return accounts;
 }

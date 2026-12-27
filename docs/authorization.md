@@ -103,8 +103,8 @@ export default defineRoutes({
 });
 ```
 
-A record action gets the record and a third argument with the request's `database`, so it can
-query memberships before it decides.
+A record action gets the record and a third argument, a `RecordPolicyContext` with the request's
+`database`, so it can query memberships before it decides.
 
 ## Abilities
 

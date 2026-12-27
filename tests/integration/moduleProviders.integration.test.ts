@@ -28,7 +28,9 @@ const Failing = createServiceToken<string>('failing.probe');
 
 async function fixture(modules: readonly AppModule[]) {
 	const defined = await defineTestApplication(
-		{ register: { modules, jobs: [], listeners: [] } },
+		{
+			register: { modules, jobs: [], listeners: [] },
+		},
 		'module_providers',
 	);
 

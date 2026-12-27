@@ -6,6 +6,5 @@ export {
 	createBillingSchemaMigration,
 	createWebhooksSchemaMigration,
 } from '#bootstrap/integrations/schema';
-export { createAccountStateMigration } from '#core/auth/accountStateMigration';
 export { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
 export type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';

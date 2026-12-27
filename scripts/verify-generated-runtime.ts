@@ -518,7 +518,7 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 		probe,
 		`import assert from 'node:assert/strict';
 import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
-import {getRouteInventory} from '#bootstrap/routePlan';
+import {getRouteInventory} from '#bootstrap/routeCompiler';
 import {CORE_TRACING_RUNTIME_TOKEN} from '#core/contracts/serviceTokens';
 import {createRequire} from 'node:module';
 let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];

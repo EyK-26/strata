@@ -1,4 +1,3 @@
-import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
 import { OidcProvider } from '#core/auth/oauth/oidcProvider';
 import type { PasswordConfirmWriteOptions } from '#core/auth/passwordConfirmCookie';
@@ -91,6 +90,8 @@ export type AccountServicesOptions = Omit<
 	readonly managerAbilities?: readonly string[];
 	/** The modules' platform `admin` grants, refused under row-level security, where they reach no one. */
 	readonly moduleAdminGrants?: ModuleAdminGrants;
+	/** Set on boots that serve no HTTP: a provider with missing settings is left unconnected. */
+	readonly deferProviderSettings?: boolean;
 };
 
 type AccountGuard = 'api' | 'session';
@@ -127,63 +128,40 @@ export type AccountCapabilityFlags = Readonly<{
 	scim?: boolean;
 }>;
 
-type Selects<G extends readonly AccountGuard[], K extends AccountGuard> = [K] extends [G[number]]
-	? true
-	: AccountGuard[] extends G
-		? boolean
-		: false;
-
-/** The selection `defineAuth` returns: each flag is a literal when the guards are. */
-type AuthSelection<G extends readonly AccountGuard[], F extends AuthFeatureSelection> = Readonly<
-	F & {
-		readonly guards: Readonly<G>;
-		readonly users: G extends readonly [] ? false : AccountGuard[] extends G ? boolean : true;
-		readonly signedUrls: G extends readonly [] ? false : AccountGuard[] extends G ? boolean : true;
-		readonly cookie: Selects<G, 'session'>;
-		readonly token: Selects<G, 'api'>;
-	}
->;
-
 /** Refuses a misspelled key, which a generic constraint alone accepts. */
 type KnownKeys<F> = string extends keyof F
 	? unknown
 	: Record<Exclude<keyof F, keyof AuthFeatureSelection>, never>;
 
-/**
- * Select the guards and account capabilities once. `guards` defaults to the session guard;
- * an empty list creates a guest application.
- */
-export function defineAuth<
-	const G extends readonly AccountGuard[] = readonly ['session'],
-	const F extends AuthFeatureSelection = AuthFeatureSelection,
->(config: F & { readonly guards?: G } & KnownKeys<F>): AuthSelection<G, F>;
+/** Select the guards and account capabilities once. `guards` defaults to the session guard. */
+export function defineAuth<const F extends AuthFeatureSelection>(
+	config: F & KnownKeys<F>,
+): Readonly<
+	F & {
+		readonly guards: readonly AccountGuard[];
+		readonly cookie: boolean;
+		readonly token: boolean;
+	}
+>;
 
-export function defineAuth(
-	config: AuthFeatureSelection & { readonly guards?: readonly AccountGuard[] },
-) {
+export function defineAuth(config: AuthFeatureSelection) {
 	const guards = checkAuthSelection(config);
 
-	const users = guards.length > 0;
-
-	const settings: AuthFeatureSelection = config;
-
-	if (settings.passkeys && (settings.mfa === false || settings.emailVerification === false)) {
+	if (config.passkeys && (config.mfa === false || config.emailVerification === false)) {
 		throw bootRefusal('defineAuth: "passkeys" needs "mfa" and "emailVerification".');
 	}
 
-	if ((settings.github || settings.oidc || settings.saml) && !guards.includes('session')) {
+	if ((config.github || config.oidc || config.saml) && !guards.includes('session')) {
 		throw bootRefusal('defineAuth: "github", "oidc" and "saml" sign-in need the "session" guard.');
 	}
 
-	if (settings.model && !users) {
+	if (guards.length === 0) {
 		throw bootRefusal('defineAuth: accounts need a users "model" and a guard in "guards".');
 	}
 
 	return Object.freeze({
 		...config,
 		guards,
-		users,
-		signedUrls: users,
 		cookie: guards.includes('session'),
 		token: guards.includes('api'),
 	});
@@ -203,123 +181,15 @@ export type AccountConfig = AuthRuntimeFeatures & {
 export type SwitchedConfig = Omit<AccountConfig, SwitchableCapability> &
 	Partial<Record<SwitchableCapability, CapabilitySwitch>>;
 
-function runtime(options: Omit<AccountServicesOptions, 'mail'>, authConfig: AccountConfig) {
-	const env = Object.freeze({ ...options.environment });
-
-	const events = options.authEvents ?? new AuthEvents();
-
-	const snapshot = Object.freeze({
-		...options,
-		abilities: Object.freeze({
-			admin: Object.freeze([...options.abilities.admin]),
-			member: Object.freeze([...options.abilities.member]),
-		}),
-	});
-
-	const config: AccountRuntime = createAuthRuntimeConfig(options, authConfig);
-
-	return { env, events, snapshot, config };
-}
-
-export function createGuestServices(
-	options: Omit<AccountServicesOptions, 'mail'>,
-	authConfig: AccountConfig,
-) {
-	if (authConfig.users || authConfig.guards.length) {
-		throw new TypeError('Guest authentication requires an empty guard list.');
-	}
-
-	// A guest application has no workspace roles: module workspace grants are refused.
-	withModuleWorkspaceGrants(undefined, options.moduleWorkspaceGrants);
-
-	const { env, events, snapshot, config } = runtime(options, authConfig);
-
-	const metadata: MetadataFactory = (ports) => {
-		const auth = new AuthManager(new GuestGuard(snapshot), {
-			roleAbilities: snapshot.roleAbilities,
-		});
-
-		return {
-			authenticate: (request) => auth.authenticate(request),
-			workspaceAbilities: () => [],
-			memberships: async () => Object.freeze([]),
-			tenant: authConfig.tenantTable
-				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
-				: async (id) => ({ id, slug: 'default' }),
-		};
-	};
-
-	return Object.freeze({
-		config,
-		events,
-		roleAbilities: snapshot.roleAbilities,
-		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
-		csrf: authConfig.serverViews ? csrfTokenOptionsFromEnvironment(env) : undefined,
-		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
-	});
-}
-
-/** `true` when a configuration value selects a capability, `false` when it cannot, else `boolean`. */
-type Selected<V> = [Extract<V, (...args: never) => unknown>] extends [never] ? Fixed<V> : boolean;
-
-type Fixed<V> = [V] extends [undefined | false]
-	? false
-	: undefined extends V
-		? boolean
-		: false extends V
-			? boolean
-			: true;
-
-/** Present when selected, absent when not, optional when the configuration is not literal. */
-type Capability<V, T> = [Selected<V>] extends [true]
-	? T
-	: [Selected<V>] extends [false]
-		? { readonly [K in keyof T]?: never }
-		: Partial<T>;
-
-/** Present under row-level security too, whether or not the configuration adds abilities. */
-type WorkspaceCapability<V> = [Selected<V>] extends [true]
-	? { readonly workspace: ReturnType<typeof createWorkspacePolicy> }
-	: { readonly workspace?: ReturnType<typeof createWorkspacePolicy> };
-
-type SessionCapability = {
-	/** The cookie session manager of these ports. */
-	readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
-	readonly session: (ports: AccountPersistence) => CookieSessionAuthManager;
-};
-
 type StateOptions = AccountRuntime['oauth'];
 
-type OidcCapability = {
-	readonly oidc: (
-		request: Request,
-		workspaceId: number,
-	) =>
-		| {
-				readonly provider: OidcProvider;
-				readonly stateOptions: StateOptions;
-		  }
-		| undefined;
-};
-
-type SamlCapability = {
-	/** The selected SAML service provider, with the replay and request stores of these ports. */
-	readonly saml: (
-		request: Request,
-		ports: AccountRequestPorts,
-	) =>
-		| {
-				readonly provider: ReturnType<typeof createSamlServiceProvider>;
-				readonly stateOptions: StateOptions;
-		  }
-		| undefined;
-};
-
-type BaseAccountServices = {
+/** The account services of an application; an optional one exists when its capability is on. */
+export interface AccountServices {
 	readonly config: AccountRuntime;
 	readonly events: AuthEvents;
 	readonly roleAbilities: (role: string) => string[];
+	/** Every ability some request can hold. No workspace request carries the platform admin's. */
+	readonly grantedAbilities: readonly string[];
 	readonly metadata: MetadataFactory;
 	readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;
 	readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;
@@ -330,18 +200,30 @@ type BaseAccountServices = {
 	readonly accounts: AccountStore;
 	/** The account workflows the generated controllers map to responses. */
 	readonly workflows: AccountFlows;
-};
-
-/** The account services of an auth configuration: one member per selected capability. */
-export type AccountServices<C extends SwitchedConfig> = Readonly<
-	BaseAccountServices &
-		Capability<C['cookie'], SessionCapability> &
-		Capability<C['serverViews'], { readonly flash: FlashSessionOptions }> &
-		WorkspaceCapability<C['workspaceGrants']> &
-		Capability<C['oidc'], OidcCapability> &
-		Capability<C['saml'], SamlCapability> &
-		Capability<C['scim'], { readonly scim: ReturnType<typeof createScimHandler> }>
->;
+	/** With the session guard. */
+	readonly csrf?: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
+	/** The cookie session manager of these ports, with the session guard. */
+	readonly session?: (ports: AccountPersistence) => CookieSessionAuthManager;
+	/** In an application with pages. */
+	readonly flash?: FlashSessionOptions;
+	/** Under row-level security. */
+	readonly workspace?: ReturnType<typeof createWorkspacePolicy>;
+	readonly oidc?: (
+		request: Request,
+		workspaceId: number,
+	) => { readonly provider: OidcProvider; readonly stateOptions: StateOptions } | undefined;
+	/** The selected SAML service provider, with the replay and request stores of these ports. */
+	readonly saml?: (
+		request: Request,
+		ports: AccountRequestPorts,
+	) =>
+		| {
+				readonly provider: ReturnType<typeof createSamlServiceProvider>;
+				readonly stateOptions: StateOptions;
+		  }
+		| undefined;
+	readonly scim?: ReturnType<typeof createScimHandler>;
+}
 
 function createPendingMfaProof(options: AccountServicesOptions, secret: string): PendingMfaProof {
 	const snapshot = Object.freeze({
@@ -359,17 +241,11 @@ function createPendingMfaProof(options: AccountServicesOptions, secret: string):
 
 const NO_EXTRA_GRANTS: WorkspaceGrants = Object.freeze({ owner: [], admin: [], member: [] });
 
-export function createAccountServices<const C extends SwitchedConfig>(
-	options: AccountServicesOptions,
-	authConfig: C,
-	accounts: AccountDirectoryDefinition,
-): AccountServices<C>;
-
 export function createAccountServices(
 	options: AccountServicesOptions,
 	selection: SwitchedConfig,
 	accounts: AccountDirectoryDefinition,
-): AccountServices<AccountConfig> {
+): AccountServices {
 	const authConfig: AccountConfig = resolveSwitches(selection, options.environment);
 
 	const { withAuthIdentifier, rls } = accounts;
@@ -390,7 +266,7 @@ export function createAccountServices(
 	// The modules' workspace grants join the application's; a shared ability is refused.
 	const workspaceGrants = withModuleWorkspaceGrants(declared, options.moduleWorkspaceGrants);
 
-	if (!authConfig.users || authConfig.token !== accounts.hasTokens) {
+	if (authConfig.token !== accounts.hasTokens) {
 		throw new TypeError('Account models must match the configured guards.');
 	}
 
@@ -408,7 +284,19 @@ export function createAccountServices(
 		throw new TypeError('Account services require a tenant runner.');
 	}
 
-	const { env, events, snapshot, config } = runtime(options, authConfig);
+	const env = Object.freeze({ ...options.environment });
+
+	const events = options.authEvents ?? new AuthEvents();
+
+	const snapshot = Object.freeze({
+		...options,
+		abilities: Object.freeze({
+			admin: Object.freeze([...options.abilities.admin]),
+			member: Object.freeze([...options.abilities.member]),
+		}),
+	});
+
+	const config: AccountRuntime = createAuthRuntimeConfig(options, authConfig);
 
 	const workspace = workspaceGrants
 		? createWorkspacePolicy(
@@ -530,7 +418,7 @@ export function createAccountServices(
 
 	const oidcProviders = new Map<string, OidcProvider>();
 
-	const oidc: OidcCapability['oidc'] = (request, workspaceId) => {
+	const oidc: NonNullable<AccountServices['oidc']> = (request, workspaceId) => {
 		const selected = config.enterpriseConnection(request, workspaceId, 'oidc');
 
 		if (!selected) {
@@ -547,7 +435,7 @@ export function createAccountServices(
 		return { provider, stateOptions: selected.stateOptions };
 	};
 
-	const saml: SamlCapability['saml'] = (request, ports) => {
+	const saml: NonNullable<AccountServices['saml']> = (request, ports) => {
 		const selected = config.enterpriseConnection(request, ports.established.tenant.id, 'saml');
 
 		if (!selected) {
@@ -592,7 +480,23 @@ export function createAccountServices(
 			: {}),
 	});
 
-	const capabilities = {
+	return Object.freeze({
+		config,
+		events,
+		roleAbilities: snapshot.roleAbilities,
+		grantedAbilities: Object.freeze(
+			workspace
+				? workspace.credentialCeiling()
+				: [...snapshot.abilities.admin, ...snapshot.abilities.member],
+		),
+		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
+		intendedUrl,
+		mfaSecrets,
+		credentialAdmission,
+		mail,
+		dispatchAccountMail,
+		accounts: store,
+		workflows,
 		...(csrf ? { session, csrf } : {}),
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 		...(workspace ? { workspace } : {}),
@@ -608,27 +512,6 @@ export function createAccountServices(
 				}
 			: {}),
 		...(authConfig.saml ? { saml } : {}),
-	};
-
-	return Object.freeze({
-		config,
-		events,
-		roleAbilities: snapshot.roleAbilities,
-		/** Every ability some request can hold. No workspace request carries the platform admin's. */
-		grantedAbilities: Object.freeze(
-			workspace
-				? workspace.credentialCeiling()
-				: [...snapshot.abilities.admin, ...snapshot.abilities.member],
-		),
-		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
-		intendedUrl,
-		mfaSecrets,
-		credentialAdmission,
-		mail,
-		dispatchAccountMail,
-		accounts: store,
-		workflows,
-		...capabilities,
 	});
 }
 
@@ -670,18 +553,17 @@ function capabilityFlags(
 }
 
 /** One binding owns both the guard choice and the services used by HTTP and account commands. */
-export function accountProvider<const C extends SwitchedConfig>(
+export function accountProvider(
 	accounts: AccountDirectoryDefinition,
-	configuration: C,
+	configuration: SwitchedConfig,
 ): Readonly<{
 	accounts: AccountDirectoryDefinition;
-	token: ServiceToken<AccountServices<C>>;
+	token: ServiceToken<AccountServices>;
 	session: boolean;
-	signedUrls: boolean;
 	capabilities:
 		| AccountCapabilityFlags
 		| ((environment: Readonly<Record<string, string | undefined>>) => AccountCapabilityFlags);
-	create: (options: AccountServicesOptions) => AccountServices<C>;
+	create: (options: AccountServicesOptions) => AccountServices;
 }> {
 	const grants = configuration.workspaceGrants;
 
@@ -699,14 +581,12 @@ export function accountProvider<const C extends SwitchedConfig>(
 
 	return Object.freeze({
 		accounts,
-		token: createServiceToken<AccountServices<C>>('auth.services'),
+		token: createServiceToken<AccountServices>('auth.services'),
 		session: config.cookie,
-		signedUrls: config.signedUrls,
 		capabilities: SWITCHABLE.some((key) => typeof config[key] === 'function')
 			? (environment: Readonly<Record<string, string | undefined>>) =>
 					capabilityFlags(resolveSwitches(config, environment), accounts)
 			: capabilityFlags(resolveSwitches(config, {}), accounts),
-		create: (options: AccountServicesOptions) =>
-			createAccountServices<C>(options, config, accounts),
+		create: (options) => createAccountServices(options, config, accounts),
 	});
 }

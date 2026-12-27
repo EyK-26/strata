@@ -39,7 +39,8 @@ import { resolveLoginRateLimit, resolveRegisterRateLimit } from '../../src/boots
 import { defineRoutes, del, get, type ModuleServices, post } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import { prepareTestDatabase } from '../../src/bootstrap/testing/database';
-import { errorLine, startTestApplication } from '../../src/bootstrap/testing/harness';
+import { applicationForFile } from '../../src/bootstrap/testing/sharing';
+import { errorLine } from '../../src/bootstrap/testing/start';
 import { createInProcessHandler } from '../../src/bootstrap/web/server';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -1877,7 +1878,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 		};
 
 		await expect(
-			startTestApplication({
+			applicationForFile({
 				...options,
 				app: definition(false),
 				environment: { APP_ENV: 'production' },
@@ -1888,7 +1889,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 
 		process.chdir(tmpdir());
 		try {
-			await expect(startTestApplication({})).rejects.toThrow('No src/app.ts above');
+			await expect(applicationForFile({})).rejects.toThrow('No src/app.ts above');
 		} finally {
 			process.chdir(directory);
 		}
@@ -1919,14 +1920,14 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 			return defineApplication({ ...base, register: { ...base.register, providers: [provider] } });
 		};
 
-		await expect(startTestApplication({ ...options, app: providing(refused) })).rejects.toThrow();
+		await expect(applicationForFile({ ...options, app: providing(refused) })).rejects.toThrow();
 		await expect(
-			(await startTestApplication({ ...options, app: providing(stuck) })).stop(),
+			(await applicationForFile({ ...options, app: providing(stuck) })).stop(),
 		).rejects.toThrow('did not stop cleanly');
 
 		const greeting = createServiceToken<string>('harness.greeting');
 
-		const replaced = await startTestApplication({
+		const replaced = await applicationForFile({
 			...options,
 			app: providing(valueService(greeting, 'declared')),
 			services: [valueService(greeting, 'replaced')],
@@ -1950,7 +1951,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 
 		const real = globalThis.fetch;
 
-		await expect(startTestApplication({ ...options, app: providing(calling) })).rejects.toThrow(
+		await expect(applicationForFile({ ...options, app: providing(calling) })).rejects.toThrow(
 			'Unexpected outbound request GET https://nowhere.invalid/boot',
 		);
 		expect(globalThis.fetch).toBe(real);
@@ -2003,7 +2004,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 		});
 
 		await expect(
-			startTestApplication({
+			applicationForFile({
 				...options,
 				app: defineApplication({
 					...base,
@@ -2019,7 +2020,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 			join(database.root, 'src/app.ts'),
 			'export default Reflect.get(globalThis, "harnessDefinition");\n',
 		);
-		await (await startTestApplication(options)).stop();
+		await (await applicationForFile(options)).stop();
 	});
 
 	test('a file in src/observers observes its model', async () => {
@@ -2040,7 +2041,7 @@ export default defineObserver(Project, {
 		);
 
 		try {
-			const started = await startTestApplication({
+			const started = await applicationForFile({
 				app: definition(false),
 				root: database.root,
 				environment: database.environment,
@@ -2060,7 +2061,7 @@ export default defineObserver(Project, {
 	test('an application without accounts has no users to create or sign in', async () => {
 		const bare = defineApplication({ name: 'bare' });
 
-		const started = await startTestApplication({
+		const started = await applicationForFile({
 			app: bare,
 			root: database.root,
 			// Without a secret there is no CSRF cookie to issue.
@@ -2215,7 +2216,7 @@ export default defineObserver(Project, {
 	});
 
 	test('the jobs and values a test left in Redis are deleted', async () => {
-		const started = await startTestApplication({
+		const started = await applicationForFile({
 			app: definition(false),
 			root: database.root,
 			redis: true,
@@ -2339,7 +2340,7 @@ for (const name of ['first', 'second']) {
 				process.env[name] = `http://127.0.0.1:${collector.port}`;
 			}
 
-			const started = await startTestApplication({
+			const started = await applicationForFile({
 				app: definition(false),
 				root: database.root,
 				environment: { ...database.environment, OTEL_SDK_DISABLED: 'false' },

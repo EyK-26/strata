@@ -2,25 +2,22 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createServiceToken } from '#core/contracts/token';
+import type { SQL } from 'bun';
 
 import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	composeDefinition,
+	composeApplication,
+	type ComposedApplication,
 } from '../../src/bootstrap/application/compose';
+import type { ApplicationInput } from '../../src/bootstrap/application/definition';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 
-import {
-	createIsolatedPostgres,
-	isolatedConnection,
-	type IsolatedPostgres,
-} from './isolatedPostgres';
+import { createIsolatedPostgres, type IsolatedPostgres } from './isolatedPostgres';
 
 export interface DefinedApplication {
 	readonly database: IsolatedPostgres;
 	readonly root: string;
-	readonly definition: AppDefinition<ApplicationAuthServices>;
-	readonly app: ReturnType<typeof composeDefinition<ApplicationAuthServices>>;
+	readonly definition: ApplicationInput;
+	readonly app: ComposedApplication;
 	/** The complete environment each boot receives; pass it as `environment`. */
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	/** Drops the database and the root folder; stop every booted application first. */
@@ -28,11 +25,11 @@ export interface DefinedApplication {
 }
 
 /**
- * A minimal `composeDefinition` application on its own empty PostgreSQL database, with no modules,
- * jobs or listeners unless `overrides.explicit` lists them. Boots read only `environment`.
+ * A minimal application without accounts on its own empty PostgreSQL database, with no modules,
+ * jobs or listeners unless `overrides.register` lists them. Boots read only `environment`.
  */
 export async function defineTestApplication(
-	overrides: Partial<AppDefinition<ApplicationAuthServices>> = {},
+	overrides: Partial<ApplicationInput> = {},
 	label = 'defined_application',
 ): Promise<DefinedApplication> {
 	const database = await createIsolatedPostgres(label);
@@ -46,48 +43,18 @@ export async function defineTestApplication(
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
-		SCHEDULER_DRIVER: 'disabled',
 		REDIS_URL: '',
 		SESSION_SECRET: 'test-application-secret-of-sufficient-length',
 		SIGNED_URL_SECRET: 'test-application-signed-secret-of-sufficient-length',
 	});
 
-	const definition: AppDefinition<ApplicationAuthServices> = {
-		root,
-		database: () => isolatedConnection(database),
-
-		migrate: async () => {},
-		tenancy: 'none',
-		frontend: 'api',
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('test.defined-application.auth'),
-			create: () => ({
-				metadata: () => ({
-					authenticate: async () =>
-						({ status: 'absent', user: null, credentialSource: null }) as const,
-					memberships: async () => [],
-					workspaceAbilities: () => [],
-					tenant: async () => null,
-				}),
-				config: {
-					signatureSecret: 'test-secret',
-					sessionCookie: { cookieName: 'test_session', production: false },
-					passwordConfirmation: {
-						secret: 'test-secret',
-						cookieName: 'test_confirm',
-						ttlSeconds: 60,
-					},
-				},
-			}),
-		},
-		...overrides,
-	};
+	const definition: ApplicationInput = { name: 'test', ...overrides };
 
 	return {
 		database,
 		root,
 		definition,
-		app: composeDefinition(definition),
+		app: composeApplication(definition, { root }),
 		environment,
 		async cleanup() {
 			try {
@@ -97,4 +64,26 @@ export async function defineTestApplication(
 			}
 		},
 	};
+}
+
+/** Create the account tables an application with `auth` reads, and grant its runtime role. */
+export async function createAccountSchema(
+	app: ComposedApplication,
+	environment: Readonly<Record<string, string | undefined>>,
+	options: { readonly rls?: boolean; readonly scim?: boolean } = {},
+): Promise<void> {
+	await app.migrations.withDatabase(environment, (db) =>
+		createAccountSchemaMigration('0001_account_schema', options).up(db),
+	);
+}
+
+/**
+ * The account tables of an application without workspaces, in the database `owner` is connected
+ * to. They have the workspace column SCIM needs, because the shared users model has it.
+ */
+export async function createAccountTables(owner: SQL): Promise<void> {
+	await createAccountSchemaMigration('0001_account_schema', { scim: true }).up({
+		unsafe: async <Row>(text: string, params: readonly unknown[] = []) =>
+			owner.unsafe<Row[]>(text, [...params]),
+	});
 }

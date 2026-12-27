@@ -13,7 +13,7 @@ const prometheusRegistry = new PrometheusRegistry();
 
 describe('createMetricsRoutes', () => {
 	test('returns prometheus metrics with the expected content type', async () => {
-		prometheusRegistry.resetForTests();
+		prometheusRegistry.clear();
 		prometheusRegistry.incrementHttpRequest({
 			method: 'GET',
 			path: '/health',

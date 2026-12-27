@@ -23,6 +23,7 @@ import {
 	EVENTS_TOKEN,
 	LOGGER_TOKEN,
 	MAIL_TOKEN,
+	NOTIFICATIONS_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
@@ -35,11 +36,14 @@ import { JOB_LOCK_TOKEN } from '#core/queue/jobMiddleware';
 import { LocalStorageDriver } from '#core/storage/storage';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import {
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
-import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
+	ENVIRONMENT_TOKEN,
+	OUTBOX_TOKEN,
+	URL_TOKEN,
+	WORKSPACES_TOKEN,
+} from '../../src/bootstrap/applicationTokens';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
 /**
  * Every framework service has one public token, an application service can depend on each, and
  * those tokens and the application's own resolve wherever the application runs code.
@@ -47,6 +51,8 @@ import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { APPLICATION_INVOKE } from '../../src/bootstrap/moduleServices';
 import { deferred } from '../fixtures/applicationOwnershipSupport';
+import { createAccountTables } from '../helpers/definedApplication';
+import { User } from '../helpers/definedUser';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -84,10 +90,25 @@ const TOKENS = {
 	events: EVENTS_TOKEN,
 	logger: LOGGER_TOKEN,
 	outbox: OUTBOX_TOKEN,
+	notifications: NOTIFICATIONS_TOKEN,
+	workspaces: WORKSPACES_TOKEN,
 	invoke: APPLICATION_INVOKE,
 	environment: ENVIRONMENT_TOKEN,
 	own: GREETING,
 };
+
+/** The members of `services` that are the registered ones; `url` and `signedUrl` are made at each read. */
+const MEMBERS = [
+	'cache',
+	'events',
+	'logger',
+	'mail',
+	'notifications',
+	'storage',
+	'queue',
+	'outbox',
+	'workspaces',
+] as const satisfies readonly (keyof ModuleServices & keyof typeof TOKENS)[];
 
 type Resolved = Readonly<Record<string, unknown>>;
 
@@ -106,14 +127,15 @@ function resolveAll(resolve: <T>(token: ServiceToken<T>) => T): Resolved {
 	);
 }
 
+const members = (services: ModuleServices): Resolved =>
+	Object.fromEntries(MEMBERS.map((name) => [name, services[name]]));
+
 const seen = new Map<string, Resolved>();
 
 /** What a handler reads from the `services` it receives, by token and by name. */
 function record(place: string, services: ModuleServices): void {
-	const { cache, events, logger, mail, storage, queue, outbox, url } = services;
-
 	seen.set(place, resolveAll(services.resolve));
-	seen.set(`${place} getters`, { cache, events, logger, mail, storage, queue, outbox, url });
+	seen.set(`${place} getters`, members(services));
 }
 
 const DefinedProbe = defineJob({
@@ -194,8 +216,6 @@ const workspaceListeners = [
 	}),
 ];
 
-const AUTH = createServiceToken<ApplicationAuthServices>('probe.auth');
-
 class ProbeController {
 	constructor(private readonly services: ModuleServices) {
 		seen.set(
@@ -207,9 +227,7 @@ class ProbeController {
 	index(context: Context) {
 		seen.set('controller links', { url: context.url });
 
-		const { cache, events, logger, mail, storage, queue, outbox, url } = this.services;
-
-		seen.set('controller getters', { cache, events, logger, mail, storage, queue, outbox, url });
+		seen.set('controller getters', members(this.services));
 
 		return {};
 	}
@@ -255,7 +273,6 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 	const root = await mkdtemp(join(tmpdir(), 'strata-service-tokens-'));
 
 	roots.push(root);
-	let accountMail: MailSender | undefined;
 
 	let delivered: () => void = () => {};
 
@@ -263,63 +280,39 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 		delivered = resolve;
 	});
 
-	const app = composeDefinition<ApplicationAuthServices>({
-		root,
-		database: () => isolatedConnection(database),
-		tenancy: 'none',
-		frontend: 'api',
-		tenantScopedCache: partitioned,
-		resolveTenant: async (_database, id) => ({ id, slug: `workspace-${id}` }),
-		register: {
-			models: [Note],
-			providers: [
-				everything,
-				service(GREETING, { create: () => ({ text: 'Hello' }) }),
-				...providers,
-			],
-			modules: [probeModule],
-			jobs: [DefinedProbe, ClassProbe, Gated, Held],
-			listeners: [
-				...(partitioned ? workspaceListeners : []),
-				defineEventListener('probe.event', (_payload, _context, services) =>
-					record('event listener', services),
-				),
-				defineDurableListener({
-					name: 'probe.durable',
-					event: 'probe.published',
-					handle: (_event, _context, services) => {
-						record('durable listener', services);
-						delivered();
-					},
-				}),
-			],
-		},
-		auth: {
-			token: AUTH,
-			create: ({ mail }) => {
-				accountMail = mail;
-
-				return {
-					metadata: () => ({
-						authenticate: async () =>
-							({ status: 'absent', user: null, credentialSource: null }) as const,
-						memberships: async () => [],
-						workspaceAbilities: () => [],
-						tenant: async () => null,
-					}),
-					config: {
-						signatureSecret: 'probe-secret',
-						sessionCookie: { cookieName: 'probe_session', production: false },
-						passwordConfirmation: {
-							secret: 'probe-secret',
-							cookieName: 'probe',
-							ttlSeconds: 60,
+	const app = composeApplication(
+		{
+			name: 'test',
+			register: {
+				models: [Note],
+				providers: [
+					everything,
+					service(GREETING, { create: () => ({ text: 'Hello' }) }),
+					...providers,
+				],
+				modules: [probeModule],
+				jobs: [DefinedProbe, ClassProbe, Gated, Held],
+				listeners: [
+					...(partitioned ? workspaceListeners : []),
+					defineEventListener('probe.event', (_payload, _context, services) =>
+						record('event listener', services),
+					),
+					defineDurableListener({
+						name: 'probe.durable',
+						event: 'probe.published',
+						handle: (_event, _context, services) => {
+							record('durable listener', services);
+							delivered();
 						},
-					},
-				};
+					}),
+				],
 			},
+			cache: { tenantScoped: partitioned },
+			tenants: { resolve: async (_database, id) => ({ id, slug: `workspace-${id}` }) },
+			auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		},
-	});
+		{ root },
+	);
 
 	const environment = {
 		APP_ENV: 'development',
@@ -357,14 +350,12 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 		testing,
 		onConstructed,
 		delivery,
-		accountMail: () => accountMail,
 	};
 }
 
 /** The services a controller reads by name are the registered ones. */
 function sameGetters(actual: Resolved | undefined, expected: Resolved) {
-	// `url` and `signedUrl` are made at each read.
-	for (const name of ['cache', 'events', 'logger', 'mail', 'storage', 'queue', 'outbox']) {
+	for (const name of MEMBERS) {
 		expect({ name, same: actual?.[name] === expected[name] }).toEqual({ name, same: true });
 	}
 }
@@ -450,7 +441,13 @@ test('every framework and application token resolves wherever the application ru
 });
 
 test('every listener acts for the workspace of what it listens to', async () => {
-	const { app, testing: environment, onConstructed } = await fixture({ workspaces: true });
+	const {
+		app,
+		testing: environment,
+		onConstructed,
+	} = await fixture({
+		workspaces: true,
+	});
 
 	const acted = (service: string) => {
 		const listener = seenBy.at(-1) ?? '';
@@ -647,13 +644,20 @@ test('QUEUE_COMMAND_TIMEOUT_MS limits the Redis calls of the job lock', async ()
 });
 
 test('a test replaces a service by its token, and an unknown token is refused', async () => {
-	const { app, testing: test, onConstructed, accountMail } = await fixture();
+	const { app, testing: test, onConstructed } = await fixture();
 
-	const sent: string[] = [];
+	const sent = Promise.withResolvers<string>();
 
-	const mail: MailSender = { send: async ({ to }) => void sent.push(to) };
+	const mail: MailSender = { send: async ({ to }) => sent.resolve(to) };
+
+	const owner = new SQL(test.DATABASE_URL);
+
+	await createAccountTables(owner);
+	await owner.close();
 
 	const boot = await app.boot({
+		mode: 'http',
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
 		environment: test,
 		onConstructed,
 		testing: {
@@ -661,12 +665,26 @@ test('a test replaces a service by its token, and an unknown token is refused', 
 		},
 	});
 
-	expect(boot.services.resolve(MAIL_TOKEN)).toBe(mail);
-	expect(boot.services.resolve(EVERYTHING).mail).toBe(mail);
-	expect(boot.services.resolve(EVERYTHING).own).toEqual({ text: 'Hi' });
+	const { container } = boot.context;
+
+	expect(container.resolve(MAIL_TOKEN)).toBe(mail);
+	expect(container.resolve(EVERYTHING).mail).toBe(mail);
+	expect(container.resolve(EVERYTHING).own).toEqual({ text: 'Hi' });
 	// Account mail is sent through the replacement too.
-	await accountMail()?.send({ to: 'account@example.test', subject: 's', body: 't' });
-	expect(sent).toEqual(['account@example.test']);
+	const email = 'account@example.test';
+
+	await boot.invoke({ kind: 'command' }, ({ database }) =>
+		database.execute({
+			text: "INSERT INTO users (name, email, email_lookup, password, email_verified_at, tenant_id) VALUES ('Account', $1, $1, 'unused', NOW(), 1)",
+			params: [email],
+		}),
+	);
+	await fetch(new URL('/api/v1/auth/forgot-password', boot.server.url), {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ email }),
+	});
+	expect(await sent.promise).toBe(email);
 
 	await expect(
 		app.boot({
@@ -804,7 +822,6 @@ test('services cannot be replaced outside a selected test database', async () =>
 });
 
 test.each([
-	['the auth token of the application', AUTH, {}],
 	['CORE_AUTH_TOKEN', CORE_AUTH_TOKEN, {}],
 	['CORE_CONFIG_TOKEN', APPLICATION_SETTINGS, {}],
 	['CORE_POLICY_REGISTRY_TOKEN', CORE_POLICY_REGISTRY_TOKEN, {}],

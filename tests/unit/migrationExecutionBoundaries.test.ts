@@ -34,6 +34,12 @@ test('migration import errors identify the file while preserving the original pr
 	}
 });
 
+test('a migrations directory that cannot be read is an error, not an empty one', async () => {
+	await expect(loadMigrationsFromDirectory(import.meta.path)).rejects.toMatchObject({
+		code: 'ENOTDIR',
+	});
+});
+
 test('migration execution never emulates a transaction on an unpinned unsafe-only adapter', async () => {
 	let statements = 0;
 

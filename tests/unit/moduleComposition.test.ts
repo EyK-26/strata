@@ -175,6 +175,8 @@ describe('module abilities', () => {
 		expect(resolve('member')).toEqual([...MEMBER_ABILITIES, 'a:list', 'b:list']);
 		expect(resolve('admin')).toEqual([...ADMIN_ABILITIES, 'a:list', 'b:list', 'a:delete']);
 		expect(resolve('guest')).toEqual([]);
+		// A caller that changes its list changes nobody else's.
+		expect(resolve('member')).not.toBe(resolve('member'));
 		expect(Object.isFrozen(grants.admin) && Object.isFrozen(grants.member)).toBe(true);
 	});
 });

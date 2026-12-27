@@ -367,16 +367,9 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60000, 20)));
 
-		let kernel: ReturnType<typeof createHttpKernel> | undefined;
-
 		cleanups.push(async () => {
 			const errors: unknown[] = [];
 
-			try {
-				kernel?.dispose();
-			} catch (error) {
-				errors.push(error);
-			}
 			try {
 				await cache.close();
 			} catch (error) {
@@ -475,7 +468,6 @@ test('two actual composed applications retain their own gate, selected tenant an
 			),
 		});
 
-		kernel = selectedKernel;
 		const route = (action: 'view' | 'update') =>
 			selectedKernel.route<RouteRequest<Params>>(
 				async (req, ports) => {

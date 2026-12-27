@@ -17,7 +17,7 @@ import { runWithTenant } from '#core/tenant/tenantContext';
 import { runWithTraceContext } from '#core/tracing/traceContext';
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
-import { createApplicationLogging } from '../../src/bootstrap/application/logging';
+import { createApplicationLogging, openLogSink } from '../../src/bootstrap/application/logging';
 import { createWebServer } from '../../src/bootstrap/web/server';
 import { deferred } from '../fixtures/applicationOwnershipSupport';
 import { applicationServices } from '../helpers/applicationServices';
@@ -290,7 +290,7 @@ test('boot resolves LOG_LEVEL independently and pauses output until resource own
 
 	const env = { LOG_LEVEL: 'warn', APP_ENV: 'production' };
 
-	const logging = createApplicationLogging(env, { sink: captured.sink });
+	const logging = createApplicationLogging(env, openLogSink({ sink: captured.sink }));
 
 	env.LOG_LEVEL = 'debug';
 	logging.logger.info('filtered');
@@ -380,7 +380,10 @@ test('native HTTP requests keep owners isolated, canonical correlation and templ
 test('worker transport carries its logger across asynchronous polling and drains before log flush', async () => {
 	const captured = output();
 
-	const logging = createApplicationLogging({ LOG_LEVEL: 'warn' }, { sink: captured.sink });
+	const logging = createApplicationLogging(
+		{ LOG_LEVEL: 'warn' },
+		openLogSink({ sink: captured.sink }),
+	);
 
 	const entered = deferred<void>();
 
@@ -513,7 +516,7 @@ test('application teardown bounds blocked log output and closes only its explici
 
 	const logging = createApplicationLogging(
 		{},
-		{
+		openLogSink({
 			sink: {
 				async write() {
 					entered.resolve();
@@ -526,7 +529,7 @@ test('application teardown bounds blocked log output and closes only its explici
 			},
 			closeSink: true,
 			flushTimeoutMs: 10,
-		},
+		}),
 	);
 
 	const app = createApplication({
@@ -562,7 +565,7 @@ test('startup failure rolls back the acquired logging resource', async () => {
 
 	const logging = createApplicationLogging(
 		{},
-		{
+		openLogSink({
 			sink: {
 				write() {},
 				close() {
@@ -570,7 +573,7 @@ test('startup failure rolls back the acquired logging resource', async () => {
 				},
 			},
 			closeSink: true,
-		},
+		}),
 	);
 
 	const app = createApplication({

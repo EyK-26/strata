@@ -9,11 +9,10 @@ import { RedisClient, SQL } from 'bun';
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import { HEALTH_PROBES_TOKEN } from '#bootstrap/health';
 import { defineDurableListener, defineModelListener } from '#bootstrap/listeners';
-import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
-import { defineRoutes, get } from '#bootstrap/routes';
+import { defineRoutes, get, view } from '#bootstrap/routes';
 import { queueRetryCommand } from '#cli/queueFailed';
-import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
 import { Policy, type PolicyClass } from '#core/auth/policy';
+import { hashApiToken } from '#core/auth/tokenHash';
 import { EnvValidationError } from '#core/config/envSchema';
 import type { Application } from '#core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
@@ -44,33 +43,22 @@ import {
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices } from '#core/queue/queueServices';
 import type { FailedJobRecord } from '#core/queue/types';
-import { createScimTokenResolver } from '#core/security/scimTenantTokens';
-import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
-import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	type BootstrapOptions,
-	buildApplicationRoutes,
-	composeDefinition,
-	type PublicTenancyFactory,
-} from '../../src/bootstrap/application/compose';
-import type { ApplicationAuthOptions } from '../../src/bootstrap/application/compose';
+import type { BootstrapOptions } from '../../src/bootstrap/application/boot';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import type {
+	ApplicationInput,
+	ApplicationTenants,
+} from '../../src/bootstrap/application/definition';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
-import {
-	createAccountServices,
-	createGuestServices,
-	defineAccountDirectory,
-	defineAuth,
-} from '../../src/bootstrap/auth/accounts';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
-import { declared } from '../helpers/compileRoutes';
 import { defined } from '../helpers/defined';
+import { createAccountSchema, createAccountTables } from '../helpers/definedApplication';
+import { User } from '../helpers/definedUser';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { redisTest } from '../helpers/infrastructure';
@@ -148,6 +136,7 @@ const original = { ...process.env };
 
 /** Values every production boot needs so the checks under test are reached. */
 const PRODUCTION_BASELINE = {
+	API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
 	CACHE_DRIVER: 'array',
@@ -160,6 +149,15 @@ const PRODUCTION_BASELINE = {
 /** A connection string for a database that is never opened: only configuration reads it. */
 function unopenedUrl(name: string): string {
 	return `postgres://strata@127.0.0.1:1/${name}`;
+}
+
+/** Points the application at a server that never answers: a boot that opens it fails otherwise. */
+function unopenDatabases() {
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
+
+	if (process.env.OPERATIONS_DATABASE_URL) {
+		process.env.OPERATIONS_DATABASE_URL = UNOPENED_POSTGRES.url.replace('strata@', 'operations@');
+	}
 }
 
 /** A PostgreSQL database that exists for one test and is dropped after its applications stop. */
@@ -221,12 +219,12 @@ afterEach(async () => {
 	Object.assign(process.env, original);
 });
 /** The application owns `database`, a real and empty PostgreSQL database: boot connects to it. */
-async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>> = {}) {
+async function fixture(overrides: Partial<ApplicationInput> = {}, folder?: string) {
 	const database = await provision();
 
 	const rls = overrides.tenancy === 'rls' ? await rlsConfiguration(database) : undefined;
 
-	const root = await mkdtemp(join(tmpdir(), 'strata-app-definition-'));
+	const root = folder ?? (await mkdtemp(join(tmpdir(), 'strata-app-definition-')));
 
 	roots.push(root);
 	for (const key of [
@@ -252,49 +250,68 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		SIGNED_URL_SECRET: 'test-application-signed-secret-of-sufficient-length',
 		APP_URL: 'http://localhost:3000',
 	});
-	const definition: AppDefinition<ApplicationAuthServices> & {
-		database: NonNullable<AppDefinition<ApplicationAuthServices>['database']>;
-	} = {
-		root,
-		database: () => rls?.connection ?? isolatedConnection(database),
-
-		migrate: async () => {},
-		tenancy: 'none',
-		frontend: 'api',
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('test.auth'),
-			create: ({ environment }) => ({
-				metadata: () => ({
-					authenticate: async () =>
-						({ status: 'absent', user: null, credentialSource: null }) as const,
-					memberships: async () => [],
-					workspaceAbilities: () => [],
-					tenant: async () => null,
-				}),
-				config: {
-					signatureSecret: 'test-secret',
-					scimTenantForToken:
-						environment.FEATURE_SCIM === 'true' ? createScimTokenResolver(environment) : undefined,
-					sessionCookie: { cookieName: 'test_session', production: false },
-					passwordConfirmation: {
-						secret: 'test-secret',
-						cookieName: 'test_confirm',
-						ttlSeconds: 60,
-					},
-				},
-			}),
-		},
-		...overrides,
-	};
+	const definition: ApplicationInput = { name: 'test', ...overrides };
 
 	return {
 		root,
 		definition,
-		app: composeDefinition(definition),
+		app: composeApplication(definition, { root }),
 		database,
 		operationsUrl: rls?.operationsUrl,
 	};
 }
+
+const TOKEN_PEPPER = 'fixture-token-pepper-of-sufficient-length';
+
+/**
+ * Store an account with both forms of assurance and return an API token for `abilities`.
+ * Boots accept it with TOKEN_HASH_PEPPER set to TOKEN_PEPPER.
+ */
+async function issueToken(
+	owner: SQL,
+	account: {
+		readonly abilities: readonly string[];
+		readonly admin?: boolean;
+		readonly workspace?: { readonly id: number; readonly role: string };
+	},
+): Promise<string> {
+	const token = crypto.randomUUID();
+
+	const { workspace } = account;
+
+	const [user] = await owner.unsafe<{ id: number }[]>(
+		`INSERT INTO users (name, email, email_lookup, password, is_admin, mfa_enabled, email_verified_at, tenant_id)
+		VALUES ('Account', $1, $1, 'unused', $2, TRUE, NOW(), $3) RETURNING id`,
+		[`${token}@example.test`, account.admin === true, workspace?.id ?? 1],
+	);
+
+	const id = defined(user).id;
+
+	if (workspace) {
+		await owner.unsafe(
+			"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, $3, 'active')",
+			[workspace.id, id, workspace.role],
+		);
+	}
+
+	await owner.unsafe(
+		`INSERT INTO api_tokens (user_id, name, token_hash, abilities, expires_at${workspace ? ', tenant_id' : ''})
+		VALUES ($1, 'fixture', $2, $3, NOW() + INTERVAL '1 hour'${workspace ? ', $4' : ''})`,
+		[
+			id,
+			hashApiToken(token, TOKEN_PEPPER),
+			JSON.stringify(account.abilities),
+			...(workspace ? [workspace.id] : []),
+		],
+	);
+
+	return token;
+}
+
+/** Answers the workspace a request reached. */
+const TENANT_ROUTE = {
+	api: defineRoutes({ tenant: get('/tenant', ({ tenant }) => ({ tenant })) }),
+};
 
 /** The environment in which a boot may replace services, with `database` as the test database. */
 function testDatabaseEnvironment(database: IsolatedPostgres) {
@@ -305,6 +322,12 @@ function testDatabaseEnvironment(database: IsolatedPostgres) {
 		TEST_DATABASE_URL: database.url,
 	};
 }
+
+/** The environment in which the owner of `database` changes its schema. */
+const migrationEnvironment = (database: IsolatedPostgres) => ({
+	...process.env,
+	MIGRATION_DATABASE_URL: database.url,
+});
 
 /** Creates the outbox tables in the database, through the migration database the CLI uses. */
 async function createOutboxTables(database: IsolatedPostgres, rls = false) {
@@ -320,7 +343,12 @@ async function createOutboxTables(database: IsolatedPostgres, rls = false) {
 }
 
 test('application captures configuration before asynchronous provisioning and discovers its modules', async () => {
-	const { root, definition, database } = await fixture();
+	const { root, app, database } = await fixture({ frontend: 'react' });
+
+	const runtime = (await restrictedRuntime(database)).connection.url;
+
+	process.env.DATABASE_URL = runtime;
+	process.env.MIGRATION_DATABASE_URL = database.url;
 
 	await mkdir(join(root, 'src/modules/probe'), { recursive: true });
 	await writeFile(
@@ -332,38 +360,28 @@ export default {
 	routes: defineRoutes({ probe: get("/probe", () => new Response("probe")) }),
 };`,
 	);
-	let snapshot: Readonly<Record<string, string | undefined>> | undefined;
+	await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+	await writeFile(
+		join(root, 'src/db/migrations/0001_environment.ts'),
+		`export default {
+	name: '0001_environment',
+	async up() {
+		process.env.FRONTEND_MODE = 'api';
+		process.env.DATABASE_URL = 'wrong';
+	},
+	async down() {},
+};`,
+	);
 
-	let selected: Readonly<Record<string, string | undefined>> | undefined;
-
-	const { boot: bootComposed } = composeDefinition({
-		...definition,
-		frontend: 'react',
-		ensureDatabase: async (options) => {
-			snapshot = options.environment;
-			process.env.FRONTEND_MODE = 'api';
-			process.env.DATABASE_URL = 'wrong';
-		},
-		migrate: async (env) => {
-			expect(env).toBe(snapshot);
-		},
-		database: (env) => {
-			selected = env;
-
-			return definition.database(env);
-		},
-	});
-
-	const boot = await bootComposed({
+	const boot = await app.boot({
 		migrate: true,
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
 	});
 
-	expect(selected).toBe(snapshot);
-	expect(Object.isFrozen(snapshot)).toBe(true);
-	expect(boot.config.databaseUrl).toBe(database.url);
+	expect(process.env.DATABASE_URL).toBe('wrong');
+	expect(boot.config.databaseUrl).toBe(runtime);
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual([
 		'/_strata/pages/:file',
@@ -391,8 +409,8 @@ export default {
 
 test.each([
 	['keeps automatic invalidation by default', {}, 'fresh'],
-	['allows application-owned invalidation', { automaticModelCacheInvalidation: false }, 'cached'],
-] as const)('composeDefinition %s', async (_label, choices, expected) => {
+	['allows application-owned invalidation', { cache: { invalidateOnModelWrite: false } }, 'cached'],
+] as const)('composeApplication %s', async (_label, choices, expected) => {
 	class Note extends defineModel({
 		table: 'note',
 		fields: { id: field.number(), body: field.string() },
@@ -407,7 +425,10 @@ test.each([
 		explicitEffects++;
 	});
 
-	const { app, database } = await fixture({ register: { models: [Note] }, ...choices });
+	const { app, database } = await fixture({
+		register: { models: [Note] },
+		...choices,
+	});
 
 	await connect(database).unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
 	const boot = await app.boot({
@@ -435,7 +456,7 @@ const failedJobSchema =
 	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT NOT NULL,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
 
 test.each([false, true])(
-	'composeDefinition inline retry preserves original recovery state (fails: %s)',
+	'composeApplication inline retry preserves original recovery state (fails: %s)',
 	async (fails) => {
 		const received: string[] = [];
 
@@ -453,16 +474,19 @@ test.each([false, true])(
 			}
 		}
 
-		const { app, database } = await fixture({
-			routes: (dependencies) =>
-				declared({
-					'/dispatch': createHttpKernel(dependencies).route(async () => {
-						await dependencies.container.resolve(QUEUE_TOKEN).dispatch(new RetryJob(), {});
+		class DispatchController {
+			constructor(private readonly services: ModuleServices) {}
 
-						return new Response('accepted');
-					}),
-				}),
+			async dispatch(): Promise<Response> {
+				await this.services.queue.dispatch(new RetryJob(), {});
+
+				return new Response('accepted');
+			}
+		}
+
+		const { app, database } = await fixture({
 			register: { jobs: [RetryJob] },
+			routes: { api: defineRoutes({ retry: get('/dispatch', [DispatchController, 'dispatch']) }) },
 		});
 
 		const native = connect(database);
@@ -481,7 +505,7 @@ test.each([false, true])(
 		expect(Object.keys(http.queue)).toEqual(['dispatch']);
 		expect(http.queueCapabilities.driver).toBe('sync');
 		ok(http.server);
-		const response = await fetch(new URL('/dispatch', http.server.url));
+		const response = await fetch(new URL('/api/v1/dispatch', http.server.url));
 
 		expect(response.status).toBe(200);
 		expect(await response.text()).toBe('accepted');
@@ -530,7 +554,7 @@ test.each([false, true])(
 );
 
 test.each(['replay', 'dispatch-only'] as const)(
-	'composeDefinition queue retry uses the effective %s queue',
+	'composeApplication queue retry uses the effective %s queue',
 	async (replacementKind) => {
 		const dispatch = mock(async () => {});
 
@@ -553,7 +577,9 @@ test.each(['replay', 'dispatch-only'] as const)(
 			}
 		}
 
-		const { app, database } = await fixture({ register: { jobs: [RetryJob] } });
+		const { app, database } = await fixture({
+			register: { jobs: [RetryJob] },
+		});
 
 		const native = connect(database);
 
@@ -625,14 +651,10 @@ test.each(['replay', 'dispatch-only'] as const)(
 	},
 );
 
-test('invalid deployment choices fail before provisioning', async () => {
-	let provisions = 0;
+test('invalid deployment choices fail before the database is read', async () => {
+	const { app } = await fixture();
 
-	const { app } = await fixture({
-		ensureDatabase: async () => {
-			provisions++;
-		},
-	});
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 
 	process.env.TENANCY_DRIVER = 'rls';
 	await expect(app.boot()).rejects.toThrow(
@@ -644,7 +666,6 @@ test('invalid deployment choices fail before provisioning', async () => {
 		new TypeError('TENANCY_DRIVER does not match the application\'s schema tenancy "none".'),
 	);
 	delete process.env.TENANCY_DRIVER;
-	expect(provisions).toBe(0);
 });
 
 test('explicit boot environments isolate concurrent apps and discard later input changes', async () => {
@@ -654,32 +675,10 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		second: await provision('b5_boot_second'),
 	};
 
-	const { definition } = await fixture();
-
-	process.env.APP_ENV = 'production';
-	process.env.APP_DATABASE_URL = unopenedUrl('ambient');
-	process.env.MIGRATION_DATABASE_URL = unopenedUrl('ambient_migration');
-	process.env.AUTH_DEV_HEADERS = 'true';
-	const snapshots: Readonly<Record<string, string | undefined>>[] = [];
-
-	const app = composeDefinition({
-		...definition,
-		ensureDatabase({ environment }) {
-			ok(environment);
-			snapshots.push(environment);
-
-			return Promise.resolve();
-		},
-		database: (env) => {
-			const databaseUrl = env.DATABASE_URL ?? '';
-
-			ok(/^postgres(ql)?:\/\//.test(databaseUrl));
-
-			return { url: databaseUrl, max: 2 };
-		},
-		routes: (dependencies) =>
-			declared({
-				'/owner': createHttpKernel(dependencies).route(async (_request, { database }) => {
+	const { app } = await fixture({
+		routes: {
+			api: defineRoutes({
+				owner: get('/owner', async ({ database }) => {
 					const rows = await database.execute<{ name: string }>({
 						text: 'SELECT name FROM boot_owner',
 						params: [],
@@ -688,7 +687,13 @@ test('explicit boot environments isolate concurrent apps and discard later input
 					return Response.json(rows[0]);
 				}),
 			}),
+		},
 	});
+
+	process.env.APP_ENV = 'production';
+	process.env.APP_DATABASE_URL = unopenedUrl('ambient');
+	process.env.MIGRATION_DATABASE_URL = unopenedUrl('ambient_migration');
+	process.env.AUTH_DEV_HEADERS = 'true';
 
 	for (const [name, database] of Object.entries(owned)) {
 		const native = connect(database);
@@ -744,36 +749,27 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	expect(a.context.container.resolve(APPLICATION_SETTINGS).redisUrl).toBe(firstRedis);
 	expect(b.context.container.resolve(APPLICATION_SETTINGS).redisUrl).toBe(secondRedis);
 
-	for (const snapshot of snapshots) {
-		expect(Object.isFrozen(snapshot)).toBe(true);
-		expect(snapshot.APP_DATABASE_URL).toBeUndefined();
-		expect(snapshot.MIGRATION_DATABASE_URL).toBeUndefined();
-		expect(snapshot.AUTH_DEV_HEADERS).toBeUndefined();
+	for (const boot of [a, b]) {
+		const environment = boot.context.container.resolve(ENVIRONMENT_TOKEN);
+
+		expect(Object.isFrozen(environment)).toBe(true);
+		expect(environment.APP_DATABASE_URL).toBeUndefined();
+		expect(environment.MIGRATION_DATABASE_URL).toBeUndefined();
+		expect(environment.AUTH_DEV_HEADERS).toBeUndefined();
 	}
 
-	expect(snapshots).toHaveLength(2);
-	expect(await (await fetch(new URL('/owner', a.server.url))).json()).toEqual({ name: 'first' });
-	expect(await (await fetch(new URL('/owner', b.server.url))).json()).toEqual({ name: 'second' });
+	expect(await (await fetch(new URL('/api/v1/owner', a.server.url))).json()).toEqual({
+		name: 'first',
+	});
+	expect(await (await fetch(new URL('/api/v1/owner', b.server.url))).json()).toEqual({
+		name: 'second',
+	});
 });
 
-test('every invalid variable is reported together before secrets, provisioning or migrations', async () => {
-	const reached: string[] = [];
-
+test('every invalid variable is reported together before secrets or migrations', async () => {
 	const {
 		app: { boot: bootComposed },
-	} = await fixture({
-		createPublicTenancy: () => {
-			reached.push('tenancy');
-
-			return undefined;
-		},
-		ensureDatabase: async () => {
-			reached.push('provision');
-		},
-		migrate: async () => {
-			reached.push('migrate');
-		},
-	});
+	} = await fixture();
 
 	const failure = await bootComposed({
 		environment: {
@@ -798,7 +794,6 @@ test('every invalid variable is reported together before secrets, provisioning o
 		'QUEUE_DRIVER',
 		'RATE_LIMIT_PER_MINUTE',
 	]);
-	expect(reached).toEqual([]);
 	expect(owners).toEqual([]);
 });
 
@@ -810,7 +805,6 @@ test('Redis entries are independent of the array store capacity', async () => {
 	const boot = await bootComposed({
 		environment: {
 			...process.env,
-			DATABASE_URL: UNOPENED_POSTGRES.url,
 			CACHE_DRIVER: 'redis',
 			REDIS_URL: 'redis://127.0.0.1:1',
 			CACHE_MAX_ENTRIES: '10001',
@@ -857,19 +851,10 @@ test.each([
 		{ SIEM_EXPORT_URL: 'ftp://siem.example.test/events' },
 		new BadRequestError('Webhook URL must use HTTPS.'),
 	],
-] as const)('%s fails before provisioning or migrations', async (_case, settings, expected) => {
-	const reached: string[] = [];
-
+] as const)('%s fails before migrations', async (_case, settings, expected) => {
 	const {
 		app: { boot: bootComposed },
-	} = await fixture({
-		ensureDatabase: async () => {
-			reached.push('provision');
-		},
-		migrate: async () => {
-			reached.push('migrate');
-		},
-	});
+	} = await fixture();
 
 	const failure = await bootComposed({
 		environment: { ...process.env, DATABASE_URL: UNOPENED_POSTGRES.url, ...settings },
@@ -880,25 +865,13 @@ test.each([
 	}).catch((error: unknown) => error);
 
 	expect(failure).toEqual(expected);
-	expect(reached).toEqual([]);
 	expect(owners).toEqual([]);
 });
 
-test('a staging boot without a database URL refuses before provisioning', async () => {
-	let provisions = 0;
-
-	let configured: Readonly<Record<string, string | undefined>> | undefined;
-
-	const { definition, database } = await fixture({
-		ensureDatabase: async ({ environment }) => {
-			provisions++;
-			configured = environment;
-		},
-	});
+test('a staging boot names every missing setting and reads only the URLs it is given', async () => {
+	const { app, root, definition, database } = await fixture();
 
 	const runtime = await restrictedRuntime(database);
-
-	const app = composeDefinition({ ...definition, database: () => runtime.connection });
 
 	const environment = {
 		...PRODUCTION_BASELINE,
@@ -915,21 +888,13 @@ test('a staging boot without a database URL refuses before provisioning', async 
 	};
 
 	// One error names every problem: the missing database URL and the missing keyring.
-	const sealing = composeDefinition({
-		...definition,
-		database: () => runtime.connection,
-		auth: {
-			...definition.auth,
-			accounts: defineAccountDirectory({
-				model: class User {} as never,
-				oneTimeTokenModel: class AuthOneTimeToken {} as never,
-				rls: false,
-				emailLookup: true,
-				encryptEmail: true,
-			}),
-			capabilities: { encryptEmail: true },
+	const sealing = composeApplication(
+		{
+			...definition,
+			auth: defineAuth({ model: User, guards: ['api'], mfa: false, encryptEmail: true }),
 		},
-	});
+		{ root },
+	);
 
 	await expect(sealing.boot({ environment, onConstructed })).rejects.toThrow(
 		[
@@ -941,21 +906,17 @@ test('a staging boot without a database URL refuses before provisioning', async 
 	await expect(app.boot({ environment, onConstructed })).rejects.toThrow(
 		'Missing required settings: DATABASE_URL.',
 	);
-	expect(provisions).toBe(0);
-
 	const boot = await app.boot({
 		environment: {
 			...environment,
-			APP_DATABASE_URL: unopenedUrl('explicit_runtime'),
+			APP_DATABASE_URL: runtime.connection.url,
 			MIGRATION_DATABASE_URL: unopenedUrl('explicit_migration'),
 		},
 		onConstructed,
 	});
 
-	expect(boot.config.databaseUrl).toBe(unopenedUrl('explicit_runtime'));
-	expect(configured?.DATABASE_URL).toBeUndefined();
-	expect(configured?.MIGRATION_DATABASE_URL).toBe(unopenedUrl('explicit_migration'));
-	expect(provisions).toBe(1);
+	expect(boot.config.databaseUrl).toBe(runtime.connection.url);
+	expect(boot.context.container.resolve(ENVIRONMENT_TOKEN).DATABASE_URL).toBeUndefined();
 });
 
 test('the application entrypoint gives post-commit observers its configured budget', async () => {
@@ -996,18 +957,29 @@ test('the application entrypoint gives post-commit observers its configured budg
 	}
 });
 
-test('canonical provider boot completes before application route factories', async () => {
+test('every provider has booted before a controller is constructed', async () => {
 	let ready = false;
 
-	const { app } = await fixture({
-		routes() {
-			expect(ready).toBe(true);
+	let constructed = false;
 
-			return [];
-		},
+	class ReadyController {
+		constructor() {
+			expect(ready).toBe(true);
+			constructed = true;
+		}
+
+		show() {
+			return null;
+		}
+	}
+
+	const { app } = await fixture({
+		routes: { api: defineRoutes({ ready: get('/ready', [ReadyController, 'show']) }) },
 	});
 
 	const boot = await app.boot({
+		mode: 'http',
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
 		providers: [
 			{
 				setup() {},
@@ -1022,7 +994,7 @@ test('canonical provider boot completes before application route factories', asy
 		},
 	});
 
-	expect(ready).toBe(true);
+	expect(constructed).toBe(true);
 	await boot.application.stop({ reason: 'TEST_DONE' });
 });
 
@@ -1035,23 +1007,17 @@ test('each boot renders pages and errors of the application with its own setting
 			'export default function NotFound({ message }: { message: string }) { return <main>{message}</main>; }\n',
 	});
 
-	roots.push(root);
-	const { definition } = await fixture({ root });
+	const { default: Home }: { default: () => void } = await import(
+		join(root, 'resources/js/pages/home.tsx')
+	);
 
-	const app = composeDefinition({
-		...definition,
-		frontend: 'react',
-		routes(dependencies) {
-			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
-
-			return declared({
-				'/home': createHttpKernel(dependencies).route(
-					(request) => renderer.render('home', {}, { request }),
-					{ surface: 'web' },
-				),
-			});
+	const { app } = await fixture(
+		{
+			frontend: 'react',
+			routes: { web: defineRoutes({ home: get('/home', () => view(Home, {})) }) },
 		},
-	});
+		root,
+	);
 
 	const start = (name: string) =>
 		app.boot({
@@ -1108,14 +1074,27 @@ test('each boot renders pages and errors of the application with its own setting
 	}
 });
 
-test('declared services are opened per boot from its environment, before native routes', async () => {
+test('declared services are opened per boot from its environment, before its controllers', async () => {
 	const label = createServiceToken<string>('fixture.boot-label');
 
 	const configured: string[] = [];
 
 	const closed: string[] = [];
 
+	class OwnerController {
+		private readonly owner: string;
+
+		constructor(services: ModuleServices) {
+			this.owner = services.resolve(label);
+		}
+
+		show() {
+			return { owner: this.owner };
+		}
+	}
+
 	const { app } = await fixture({
+		routes: { api: defineRoutes({ owner: get('/context-owner', [OwnerController, 'show']) }) },
 		register: {
 			providers: [
 				resourceService(label, {
@@ -1142,15 +1121,6 @@ test('declared services are opened per boot from its environment, before native 
 				}),
 			],
 		},
-		routes(dependencies) {
-			const owner = dependencies.container.resolve(label);
-
-			return declared({
-				'/context-owner': createHttpKernel(dependencies).route(async () =>
-					Response.json({ owner }),
-				),
-			});
-		},
 	});
 
 	const start = (owner: string) =>
@@ -1175,12 +1145,12 @@ test('declared services are opened per boot from its environment, before native 
 	ok(first.server);
 	ok(second.server);
 	expect(configured.toSorted()).toEqual(['first', 'second']);
-	expect(await (await fetch(new URL('/context-owner', first.server.url))).json()).toEqual({
+	expect(await (await fetch(new URL('/api/v1/context-owner', first.server.url))).json()).toEqual({
 		owner: 'ready:first',
 	});
 	await first.context.dispose();
 	expect(closed).toEqual(['first']);
-	expect(await (await fetch(new URL('/context-owner', second.server.url))).json()).toEqual({
+	expect(await (await fetch(new URL('/api/v1/context-owner', second.server.url))).json()).toEqual({
 		owner: 'ready:second',
 	});
 	await second.context.dispose();
@@ -1192,7 +1162,18 @@ test('a declared service that fails to start is cleaned up before route assembly
 
 	const opened = createServiceToken<string>('fixture.opened');
 
+	class UnreachedController {
+		constructor() {
+			events.push('routes');
+		}
+
+		show() {
+			return null;
+		}
+	}
+
 	const { app } = await fixture({
+		routes: { api: defineRoutes({ unreached: get('/unreached', [UnreachedController, 'show']) }) },
 		register: {
 			providers: [
 				resourceService(opened, {
@@ -1211,11 +1192,6 @@ test('a declared service that fails to start is cleaned up before route assembly
 					},
 				}),
 			],
-		},
-		routes() {
-			events.push('routes');
-
-			return [];
 		},
 	});
 
@@ -1251,7 +1227,23 @@ test('a consuming service shares the instance routes read and closes before it',
 
 	const consumed = new Set<Readonly<{ label: string }>>();
 
+	class ResourceController {
+		private readonly resource: Readonly<{ label: string }>;
+
+		constructor(services: ModuleServices) {
+			this.resource = services.resolve(exposed);
+			expect(consumed.has(this.resource)).toBe(true);
+		}
+
+		show() {
+			return this.resource;
+		}
+	}
+
 	const { app } = await fixture({
+		routes: {
+			api: defineRoutes({ resource: get('/context-service', [ResourceController, 'show']) }),
+		},
 		register: {
 			providers: [
 				resourceService(token, {
@@ -1288,17 +1280,6 @@ test('a consuming service shares the instance routes read and closes before it',
 				}),
 			],
 		},
-		routes(dependencies) {
-			const resource = dependencies.container.resolve(exposed);
-
-			expect(consumed.has(resource)).toBe(true);
-
-			return declared({
-				'/context-service': createHttpKernel(dependencies).route(async () =>
-					Response.json(resource),
-				),
-			});
-		},
 	});
 
 	const start = async (label: string) => {
@@ -1319,9 +1300,11 @@ test('a consuming service shares the instance routes read and closes before it',
 		});
 
 		ok(boot.server);
-		expect(await (await fetch(new URL('/context-service', boot.server.url))).json()).toEqual({
-			label,
-		});
+		expect(await (await fetch(new URL('/api/v1/context-service', boot.server.url))).json()).toEqual(
+			{
+				label,
+			},
+		);
 
 		return boot;
 	};
@@ -1337,12 +1320,18 @@ test('a consuming service shares the instance routes read and closes before it',
 });
 
 test('a boot takes only application-lifetime service declarations', async () => {
-	const { definition } = await fixture();
+	const { definition, root } = await fixture();
 
 	const token = createServiceToken<string>('fixture.execution');
 
 	const boot = (providers: readonly ServiceDeclaration[]) =>
-		composeDefinition({ ...definition, register: { providers } }).boot();
+		composeApplication(
+			{
+				...definition,
+				register: { providers },
+			},
+			{ root },
+		).boot();
 
 	await expect(
 		boot([service(token, { lifetime: 'execution', create: () => 'execution' })]),
@@ -1355,8 +1344,8 @@ test('a boot takes only application-lifetime service declarations', async () => 
 test('native HTTP owns health/metrics, public routes and cleanup independently of ambient env', async () => {
 	let healthy = true;
 
-	const { root, definition } = await fixture({
-		metrics: true,
+	const { root, app } = await fixture({
+		metrics: { failedJobs: {}, outbox: {} },
 		health: async () => {
 			if (!healthy) {
 				throw new Error('schema missing');
@@ -1373,12 +1362,9 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 class ProbePolicy extends Policy {}
 export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 	);
-	const app = composeDefinition(definition);
-
 	const boot = await app.boot({
 		mode: 'http',
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
-		runtimeMetrics: { failedJobs: {}, outbox: {} },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -1399,17 +1385,27 @@ export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 	expect(await degraded.text()).toBe('degraded');
 	expect((await fetch(new URL('/ready', url))).status).toBe(503);
 	process.env.METRICS_TOKEN = 'different-after-start';
-	expect((await fetch(new URL('/metrics', url))).status).toBe(200);
+	const metrics = await fetch(new URL('/metrics', url));
+
+	expect(metrics.status).toBe(200);
+	// The collectors the definition names are scraped, whether or not their tables exist.
+	const scraped = await metrics.text();
+
+	expect(scraped).toContain('strata_queue_failed_job_collector_success');
+	expect(scraped).toContain('strata_outbox_collector_success');
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	await expect(fetch(new URL('/health', url))).rejects.toBeDefined();
 });
 
-test.each(['none', 'rls'] as const)(
+test.each([undefined, 'rls'] as const)(
 	'an unready schema names its reason to an operator (%s)',
 	async (tenancy) => {
 		let healthy = true;
 
-		const { app, database, root } = await fixture({ tenancy, health: async () => healthy });
+		const { app, database, root } = await fixture({
+			tenancy,
+			health: async () => healthy,
+		});
 
 		const admin = connect(database);
 
@@ -1497,22 +1493,14 @@ test('outbox worker acquires and releases its polling resource', async () => {
 	await polling;
 });
 
+/** Accounts a directory may provision, which nothing else reaches. */
+const DIRECTORY_AUTH = { model: User, guards: ['api'], mfa: false, scim: true } as const;
+
 test('SCIM in an app without RLS resolves the authenticated directory', async () => {
-	const { app, database } = await fixture({
-		routes: (dependencies) => {
-			const route = createHttpKernel(dependencies).route(
-				async (_request, { established }) => Response.json(established.tenant),
-				{ scim: [] },
-			);
+	const { app, database } = await fixture({ auth: defineAuth(DIRECTORY_AUTH) });
 
-			return declared({ '/directory': { GET: route, POST: route } });
-		},
-	});
-
-	await connect(database).unsafe(`
-		CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active');
-		INSERT INTO tenant VALUES (7, 'directory');
-	`);
+	await createAccountTables(connect(database));
+	await connect(database).unsafe("INSERT INTO tenant (id, slug) VALUES (7, 'directory')");
 
 	const boot = await app.boot({
 		mode: 'http',
@@ -1521,8 +1509,8 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 			APP_ENV: 'development',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
-			FEATURE_SCIM: 'true',
 			SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
+			SIGNED_URL_SECRET: process.env.SIGNED_URL_SECRET,
 		},
 		migrate: false,
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -1531,14 +1519,14 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 		},
 	});
 
-	const url = new URL('/directory', defined(boot.server).url);
+	const url = new URL('/scim/v2/Users', defined(boot.server).url);
 
 	const response = await fetch(url, {
 		headers: { authorization: 'Bearer fixture-directory-token' },
 	});
 
 	expect(response.status).toBe(200);
-	expect(await response.json()).toEqual({ id: 7, slug: 'directory' });
+	expect(await response.json()).toMatchObject({ totalResults: 0, Resources: [] });
 	expect(
 		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
 	).toBe(401);
@@ -1563,18 +1551,13 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
 	const delivered: (TenantContext | null)[] = [];
 
+	const resolved: number[] = [];
+
 	const expected = { id: 7, slug: 'fixture', metadata: { locale: 'fr' } };
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		async resolveTenant(database, id) {
-			const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
-				text: 'SELECT id, slug, locale FROM tenant WHERE id = $1',
-				params: [id],
-			});
-
-			return row ? { id: row.id, slug: row.slug, metadata: { locale: row.locale } } : null;
-		},
+		auth: defineAuth(DIRECTORY_AUTH),
 		register: {
 			listeners: [
 				{
@@ -1586,22 +1569,25 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 				},
 			],
 		},
-		routes: (dependencies) =>
-			declared({
-				'/directory': createHttpKernel(dependencies).route(
-					async (_request, { established }) => Response.json(established.tenant),
-					{ scim: [] },
-				),
-			}),
+		tenants: {
+			async resolve(database, id) {
+				resolved.push(id);
+				const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
+					text: 'SELECT id, slug, locale FROM tenant WHERE id = $1',
+					params: [id],
+				});
+
+				return row ? { id: row.id, slug: row.slug, metadata: { locale: row.locale } } : null;
+			},
+		},
 	});
 
 	await createOutboxTables(database, true);
+	await createAccountSchema(app, migrationEnvironment(database), { rls: true });
 	const seed = connect(database);
 
-	await seed.unsafe(
-		"CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT, status TEXT NOT NULL DEFAULT 'active')",
-	);
-	await seed.unsafe("INSERT INTO tenant VALUES (7, 'fixture', 'fr')");
+	await seed.unsafe('ALTER TABLE tenant ADD locale TEXT');
+	await seed.unsafe("INSERT INTO tenant (id, slug, locale) VALUES (7, 'fixture', 'fr')");
 	const { role } = await rlsConfiguration(database);
 
 	await seed.unsafe(`REVOKE ALL ON tenant FROM ${role}`);
@@ -1612,8 +1598,8 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		APP_ENV: 'development',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
-		FEATURE_SCIM: 'true',
 		SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
+		SIGNED_URL_SECRET: process.env.SIGNED_URL_SECRET,
 	};
 
 	const onConstructed: NonNullable<BootstrapOptions['onConstructed']> = (owner) => {
@@ -1629,18 +1615,19 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	});
 
 	ok(boot.server);
-	const url = new URL('/directory', boot.server.url);
+	const url = new URL('/scim/v2/Users', boot.server.url);
 
 	const response = await fetch(url, {
 		headers: { authorization: 'Bearer fixture-directory-token' },
 	});
 
 	expect(response.status).toBe(200);
-	expect(await response.json()).toEqual(expected);
+	expect(resolved).toEqual([7]);
 	expect((await fetch(url)).status).toBe(401);
 	expect(
 		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
 	).toBe(401);
+	expect(resolved).toEqual([7, 8]);
 	await boot.invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: { id: expected.id } },
 		({ database, policy }) =>
@@ -1809,37 +1796,21 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	).rejects.toThrow();
 });
 
-test('invalid config and missing worker transport reject before schema side effects', async () => {
-	let schemaChanges = 0;
+test('invalid config and a missing worker transport reject before the database is read', async () => {
+	const { app } = await fixture();
 
-	const { app } = await fixture({
-		ensureDatabase: async () => {
-			schemaChanges++;
-		},
-		migrate: async () => {
-			schemaChanges++;
-		},
-	});
-
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 	process.env.PORT = '123garbage';
-	await expect(app.boot()).rejects.toThrow();
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
+	await expect(app.boot({ migrate: true })).rejects.toThrow('PORT');
 	process.env.PORT = '3000';
-	await expect(app.boot({ mode: 'worker' })).rejects.toThrow('REDIS_URL');
-	expect(schemaChanges).toBe(0);
+	await expect(app.boot({ mode: 'worker', migrate: true })).rejects.toThrow('REDIS_URL');
 });
 
-test('a Redis older than the supported minimum refuses every boot mode before schema side effects', async () => {
-	let schemaChanges = 0;
+test('a Redis older than the supported minimum refuses every boot mode before migrations', async () => {
+	const { app } = await fixture();
 
-	const { app } = await fixture({
-		ensureDatabase: async () => {
-			schemaChanges++;
-		},
-		migrate: async () => {
-			schemaChanges++;
-		},
-	});
-
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 	const redis = startFakeRedisServer('8.11.3');
 
 	try {
@@ -1858,68 +1829,47 @@ test('a Redis older than the supported minimum refuses every boot mode before sc
 	} finally {
 		redis.stop();
 	}
-
-	expect(schemaChanges).toBe(0);
 });
 
+/** Belongs to workspace 8. */
+const ACCOUNT = { email: 'member@example.test', password: 'Seeded!Password1' };
+
+const TENANTS = [1, 7, 8].map((id) => ({ tenant: { id, slug: `tenant-${id}` } }));
+
 async function startPublicTenantServer(
-	publicTenancy?: PublicTenancyOptions,
+	publicHost?: ApplicationTenants['publicHost'],
 	appUrl = 'https://app.example.test',
-	createPublicTenancy?: PublicTenancyFactory,
 ) {
-	const { definition, operationsUrl } = await fixture({
+	const { app, database } = await fixture({
 		tenancy: 'rls',
-		routes: (dependencies) =>
-			declared({
-				'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
-					Response.json({ tenant: established.tenant.id }),
-				),
-			}),
+		tenants: { publicHost },
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+		routes: TENANT_ROUTE,
 	});
+
+	await createAccountSchema(app, migrationEnvironment(database), { rls: true });
+	await connect(database).unsafe(
+		"INSERT INTO tenant (id, slug) VALUES (1, 'tenant-1'), (7, 'tenant-7'), (8, 'tenant-8')",
+	);
+	const seeding = await app.boot({ migrate: false });
+
+	await seeding.seed(({ accounts }) => accounts.create({ ...ACCOUNT, verified: true }), {
+		workspaceId: 8,
+	});
+	await seeding.application.stop();
 
 	Object.assign(process.env, {
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
+		AUTH_BASIC_ENABLED: 'true',
 		APP_URL: appUrl,
-		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
-		DATABASE_URL: UNOPENED_POSTGRES.url,
 		POSTGRES_PASSWORD: crypto.randomUUID(),
 		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
 	});
-	process.env.OPERATIONS_DATABASE_URL = defined(operationsUrl);
 	delete process.env.CSRF_TARGET_ORIGIN;
-
-	const app = composeDefinition({
-		...definition,
-		publicTenancy,
-		createPublicTenancy,
-		auth: {
-			...definition.auth,
-			create(options) {
-				const auth = definition.auth.create(options);
-
-				return {
-					...auth,
-					metadata: () => ({
-						authenticate: async (request) =>
-							request.headers.get('authorization') === 'Bearer account-fixture'
-								? {
-										status: 'authenticated',
-										user: { isActive: true, authVersion: 0, id: 10, role: 'member' },
-										credentialSource: 'basic',
-									}
-								: { status: 'absent', user: null, credentialSource: null },
-						memberships: async () => [{ organization_id: 8, role: 'member' }],
-						workspaceAbilities: () => [],
-						tenant: async (id) => ([1, 7, 8].includes(id) ? { id, slug: `tenant-${id}` } : null),
-					}),
-				};
-			},
-		},
-	});
 
 	const { server, context } = await app.boot({
 		mode: 'http',
@@ -1932,7 +1882,7 @@ async function startPublicTenantServer(
 	ok(server, 'Expected a native HTTP listener');
 
 	const request = (host: string, headers?: Record<string, string>, signal?: AbortSignal) =>
-		fetch(new URL('/tenant', server.url), { headers: { host, ...headers }, signal });
+		fetch(new URL('/api/v1/tenant', server.url), { headers: { host, ...headers }, signal });
 
 	return { request, tenancy: context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN) };
 }
@@ -1947,22 +1897,9 @@ test('starter guest metadata resolves the tenant directory through operations', 
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('fixture.guest-auth'),
-			create: (options) =>
-				createGuestServices(options, {
-					...defineAuth({ guards: [] }),
-					serverViews: false,
-					tenantTable: true,
-				}),
-		},
-		publicTenancy: { resolveTenantId: async (host) => domains.get(host) ?? null },
-		routes: (dependencies) =>
-			declared({
-				'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
-					Response.json(established.tenant),
-				),
-			}),
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+		tenants: { publicHost: async (host) => domains.get(host) ?? null },
+		routes: TENANT_ROUTE,
 	});
 
 	const { role } = await rlsConfiguration(database);
@@ -1982,12 +1919,12 @@ test('starter guest metadata resolves the tenant directory through operations', 
 		},
 	});
 
-	const url = new URL('/tenant', defined(boot.server).url);
+	const url = new URL('/api/v1/tenant', defined(boot.server).url);
 
 	const response = await fetch(url, { headers: { host: 'catalog.example.test' } });
 
 	expect(response.status).toBe(200);
-	expect(await response.json()).toEqual(tenant);
+	expect(await response.json()).toEqual({ tenant });
 	expect((await fetch(url, { headers: { host: 'missing.example.test' } })).status).toBe(403);
 });
 
@@ -1995,7 +1932,33 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 	// Provisioned first: the fixture clears the database variables the administrator connection reads.
 	const owned = { one: await provision('b5_domains_one'), two: await provision('b5_domains_two') };
 
-	const { definition } = await fixture();
+	const { app } = await fixture({
+		tenancy: 'rls',
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+		routes: TENANT_ROUTE,
+		tenants: {
+			async publicHost(hostname, { environment, invoke }) {
+				expect(Object.isFrozen(environment)).toBe(true);
+
+				return invoke(
+					{ kind: 'request', actor: { kind: 'system', policy: 'fixture.domain-directory' } },
+					async ({ database }) => {
+						const [row] = await database.execute<{ tenant_id: number }>({
+							text: 'SELECT tenant_id FROM approved_domains WHERE hostname = $1',
+							params: [hostname],
+						});
+
+						return row?.tenant_id ?? null;
+					},
+				);
+			},
+		},
+	});
+
+	const configured = {
+		one: await rlsConfiguration(owned.one),
+		two: await rlsConfiguration(owned.two),
+	};
 
 	for (const [name, id] of [
 		['one', 7],
@@ -2012,63 +1975,16 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			'forwarded.example.test',
 			9,
 		]);
+		await seed.unsafe(
+			"CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active')",
+		);
+		await seed.unsafe('INSERT INTO tenant SELECT id, $1 || id FROM unnest(ARRAY[7, 8, 9]) id', [
+			'tenant-',
+		]);
+		await seed.unsafe(`REVOKE ALL ON tenant FROM ${configured[name].role}`);
 	}
 
-	const configured = {
-		one: await rlsConfiguration(owned.one),
-		two: await rlsConfiguration(owned.two),
-	};
-
-	const app = composeDefinition({
-		...definition,
-		tenancy: 'rls',
-		database: (env) => configured[env.FIXTURE_NAME === 'two' ? 'two' : 'one'].connection,
-		createPublicTenancy({ environment, invoke }) {
-			expect(Object.isFrozen(environment)).toBe(true);
-
-			if (environment.TENANT_DEV_HEADERS === 'true') {
-				return undefined;
-			}
-
-			return {
-				async resolveTenantId(hostname) {
-					return invoke(
-						{ kind: 'request', actor: { kind: 'system', policy: 'fixture.domain-directory' } },
-						async ({ database }) => {
-							const [row] = await database.execute<{ tenant_id: number }>({
-								text: 'SELECT tenant_id FROM approved_domains WHERE hostname = $1',
-								params: [hostname],
-							});
-
-							return row?.tenant_id ?? null;
-						},
-					);
-				},
-			};
-		},
-		auth: {
-			...definition.auth,
-			create(options) {
-				const auth = definition.auth.create(options);
-
-				return {
-					...auth,
-					metadata: (ports) => ({
-						...auth.metadata(ports),
-						tenant: async (id) => ({ id, slug: `tenant-${id}` }),
-					}),
-				};
-			},
-		},
-		routes: (dependencies) =>
-			declared({
-				'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) =>
-					Response.json({ tenant: established.tenant.id }),
-				),
-			}),
-	});
-
-	const start = (name: 'one' | 'two', trustProxy: boolean, devHeaders = false) =>
+	const start = (name: 'one' | 'two', trustProxy: boolean) =>
 		app.boot({
 			mode: 'http',
 			migrate: false,
@@ -2076,12 +1992,12 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				APP_ENV: 'development',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
-				FIXTURE_NAME: name,
 				RLS_UNISOLATED_TABLES: 'approved_domains',
+				SIGNED_URL_SECRET: process.env.SIGNED_URL_SECRET,
 				DATABASE_URL: configured[name].connection.url,
 				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
-				TENANT_DEV_HEADERS: String(devHeaders),
+				TENANT_DEV_HEADERS: 'false',
 			},
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 			onConstructed(owner) {
@@ -2096,7 +2012,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		[second, 8, 8],
 	] as const) {
 		ok(boot.server);
-		const url = new URL('/tenant', boot.server.url);
+		const url = new URL('/api/v1/tenant', boot.server.url);
 
 		const tenancy = boot.context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN);
 
@@ -2104,26 +2020,17 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		const response = await fetch(url, { headers: { host: 'PRIMARY.example.test.:443' } });
 
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ tenant: direct });
+		expect(await response.json()).toEqual({ tenant: { id: direct, slug: `tenant-${direct}` } });
 		const proxy = await fetch(url, {
 			headers: { host: 'primary.example.test', 'x-forwarded-host': 'forwarded.example.test' },
 		});
 
 		expect(proxy.status).toBe(200);
-		expect(await proxy.json()).toEqual({ tenant: forwarded });
+		expect(await proxy.json()).toEqual({
+			tenant: { id: forwarded, slug: `tenant-${forwarded}` },
+		});
 		expect((await fetch(url, { headers: { host: 'unknown.example.test' } })).status).toBe(403);
 	}
-
-	const development = await start('one', false, true);
-
-	ok(development.server);
-	expect(development.context.container.has(CORE_PUBLIC_TENANCY_TOKEN)).toBe(false);
-	const response = await fetch(new URL('/tenant', development.server.url), {
-		headers: { host: 'unconfigured.example.test', 'x-tenant-id': '8' },
-	});
-
-	expect(response.status).toBe(200);
-	expect(await response.json()).toEqual({ tenant: 8 });
 });
 
 test.each(['request', 'request with caller signal', 'caller'] as const)(
@@ -2147,44 +2054,42 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 
 		let lookupError: unknown;
 
-		const { request } = await startPublicTenantServer(undefined, undefined, ({ invoke }) => ({
-			async resolveTenantId() {
-				const signal = currentRequestMeta().request?.signal;
+		const { request } = await startPublicTenantServer(async (_host, { invoke }) => {
+			const signal = currentRequestMeta().request?.signal;
 
-				ok(signal, 'Expected a native request signal');
-				signal.addEventListener('abort', () => disconnected.resolve({ reason: signal.reason }), {
-					once: true,
-				});
+			ok(signal, 'Expected a native request signal');
+			signal.addEventListener('abort', () => disconnected.resolve({ reason: signal.reason }), {
+				once: true,
+			});
 
-				try {
-					return await invoke(
-						{
-							kind: 'request',
-							actor: { kind: 'system', policy: 'fixture.domain-directory' },
-							...(cancelFrom === 'request' ? {} : { signal: caller.signal }),
-						},
-						async ({ database }) => {
-							started.resolve();
-							await resume.promise;
+			try {
+				return await invoke(
+					{
+						kind: 'request',
+						actor: { kind: 'system', policy: 'fixture.domain-directory' },
+						...(cancelFrom === 'request' ? {} : { signal: caller.signal }),
+					},
+					async ({ database }) => {
+						started.resolve();
+						await resume.promise;
 
-							const [row] = await database.execute<{ id: number }>({
-								text: 'SELECT 7 AS id',
-								params: [],
-							});
+						const [row] = await database.execute<{ id: number }>({
+							text: 'SELECT 7 AS id',
+							params: [],
+						});
 
-							queryCompleted = true;
+						queryCompleted = true;
 
-							return row?.id ?? null;
-						},
-					);
-				} catch (error) {
-					lookupError = error;
-					throw error;
-				} finally {
-					finished.resolve();
-				}
-			},
-		}));
+						return row?.id ?? null;
+					},
+				);
+			} catch (error) {
+				lookupError = error;
+				throw error;
+			} finally {
+				finished.resolve();
+			}
+		});
 
 		const response = request('approved.example.test', undefined, client.signal);
 
@@ -2223,55 +2128,13 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 	},
 );
 
-test('starter tenancy factories can configure persistence before startup but cannot use it yet', async () => {
-	let provisioned = false;
-
-	const { app } = await fixture({
-		ensureDatabase: async () => {
-			provisioned = true;
-		},
-		createPublicTenancy({ invoke }) {
-			void invoke({ kind: 'command', actor: { kind: 'system', policy: 'fixture' } }, () => null);
-
-			return undefined;
-		},
-	});
-
-	await expect(app.boot()).rejects.toThrow('Application persistence is not available');
-	expect(provisioned).toBe(false);
-});
-
-test('starter falls back to static public tenancy only when the boot factory returns undefined', async () => {
-	const staticTenancy: PublicTenancyOptions = {
-		resolveTenantId: async (host) => (host === 'static.example.test' ? 7 : null),
-	};
-
-	const fallback = await startPublicTenantServer(staticTenancy, undefined, () => undefined);
-
-	const staticResponse = await fallback.request('static.example.test');
-
-	expect(staticResponse.status).toBe(200);
-	expect(await staticResponse.json()).toEqual({ tenant: 7 });
-	expect(await fallback.tenancy.resolveTenantId('static.example.test')).toBe(7);
-	const active = await startPublicTenantServer(staticTenancy, undefined, () => ({
-		resolveTenantId: async (host) => (host === 'dynamic.example.test' ? 8 : null),
-	}));
-
-	const dynamicResponse = await active.request('dynamic.example.test');
-
-	expect(dynamicResponse.status).toBe(200);
-	expect(await dynamicResponse.json()).toEqual({ tenant: 8 });
-	expect(await active.tenancy.resolveTenantId('static.example.test')).toBeNull();
-	expect((await active.request('static.example.test')).status).toBe(403);
-});
-
 test('starter native HTTP defaults to the APP_URL host and ignores forwarding', async () => {
 	const { request } = await startPublicTenantServer();
 
 	const approved = await request('app.example.test', { 'x-forwarded-host': 'other.example.test' });
 
 	expect(approved.status).toBe(200);
-	expect(await approved.json()).toEqual({ tenant: 1 });
+	expect(await approved.json()).toEqual(TENANTS[0]);
 	expect(
 		(await request('other.example.test', { 'x-forwarded-host': 'app.example.test' })).status,
 	).toBe(403);
@@ -2288,7 +2151,7 @@ test('starter normalizes the configured canonical host in both public tenancy pa
 	const canonical = await request('app.example.test');
 
 	expect(canonical.status).toBe(200);
-	expect(await canonical.json()).toEqual({ tenant: 1 });
+	expect(await canonical.json()).toEqual(TENANTS[0]);
 	expect((await request('APP.example.test.:8443')).status).toBe(200);
 	expect((await request('other.example.test')).status).toBe(403);
 });
@@ -2306,18 +2169,18 @@ for (const trusted of [false, true]) {
 			process.env.TRUST_FORWARDED_HOST = 'true';
 		}
 
-		const { request, tenancy } = await startPublicTenantServer({
-			resolveTenantId: async (host) => domains.get(host) ?? null,
-		});
+		const { request, tenancy } = await startPublicTenantServer(
+			async (host) => domains.get(host) ?? null,
+		);
 
 		const catalog = await request('CATALOG.example.test.:443', { 'x-tenant-id': '8' });
 
 		expect(catalog.status).toBe(200);
-		expect(await catalog.json()).toEqual({ tenant: 7 });
+		expect(await catalog.json()).toEqual(TENANTS[1]);
 		const other = await request('other.example.test');
 
 		expect(other.status).toBe(200);
-		expect(await other.json()).toEqual({ tenant: 8 });
+		expect(await other.json()).toEqual(TENANTS[2]);
 		expect((await request('app.example.test')).status).toBe(403);
 		expect((await request('missing.example.test')).status).toBe(403);
 		const forwarded = await request('catalog.example.test', {
@@ -2326,17 +2189,19 @@ for (const trusted of [false, true]) {
 		});
 
 		expect(forwarded.status).toBe(200);
-		expect(await forwarded.json()).toEqual({ tenant: trusted ? 8 : 7 });
-		const authorization = { authorization: 'Bearer account-fixture' };
+		expect(await forwarded.json()).toEqual(TENANTS[trusted ? 2 : 1]);
+		const authorization = {
+			authorization: `Basic ${btoa(`${ACCOUNT.email}:${ACCOUNT.password}`)}`,
+		};
 
 		const account = await request('other.example.test', authorization);
 
 		expect(account.status).toBe(200);
-		expect(await account.json()).toEqual({ tenant: 8 });
+		expect(await account.json()).toEqual(TENANTS[2]);
 		// The host names the workspace; an account that is no member of it visits as a guest.
 		const visiting = await request('catalog.example.test', authorization);
 
-		expect(await visiting.json()).toEqual({ tenant: 7 });
+		expect(await visiting.json()).toEqual(TENANTS[1]);
 		expect((await request('unknown.example.test', authorization)).status).toBe(403);
 		expect(await tenancy.resolveTenantId('catalog.example.test')).toBe(7);
 		expect(await tenancy.resolveTenantId('app.example.test')).toBeNull();
@@ -2344,17 +2209,15 @@ for (const trusted of [false, true]) {
 }
 
 test('production metrics without a scrape token advertise only the unavailable response', async () => {
-	const { definition, database } = await fixture({ metrics: true });
+	const { app, database } = await fixture({ metrics: true });
 
 	const runtime = await restrictedRuntime(database);
-
-	const app = composeDefinition({ ...definition, database: () => runtime.connection });
 
 	const environment = {
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: 'https://app.example.test',
-		DATABASE_URL: UNOPENED_POSTGRES.url,
+		DATABASE_URL: runtime.connection.url,
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'production-fixture-session-secret-of-sufficient-length',
@@ -2384,18 +2247,15 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 
 	const { HTTP_PERSISTENCE_OPTIONS } = await import('../../src/bootstrap/httpPersistence');
 
-	const { definition, database } = await fixture({ metrics: true });
+	const { app, database } = await fixture({ metrics: true });
 
 	const runtime = await restrictedRuntime(database);
-
-	const app = composeDefinition({ ...definition, database: () => runtime.connection });
 
 	Object.assign(process.env, {
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: 'https://app.example.test',
-		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
-		DATABASE_URL: UNOPENED_POSTGRES.url,
+		DATABASE_URL: runtime.connection.url,
 		POSTGRES_PASSWORD: crypto.randomUUID(),
 		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
@@ -2659,41 +2519,6 @@ test('a server that cannot bind after startup still closes every application res
 	expect((await owner.completion).successful).toBe(true);
 });
 
-test('application auth factories receive no ambient session reader and role-scoped abilities', async () => {
-	const { definition } = await fixture();
-
-	let captured: ApplicationAuthOptions | undefined;
-
-	const app = composeDefinition({
-		...definition,
-		auth: {
-			...definition.auth,
-			create: (options) => {
-				captured = options;
-
-				return definition.auth.create(options);
-			},
-		},
-	});
-
-	const boot = await app.boot({
-		onConstructed: (owner) => {
-			owners.push(owner);
-		},
-	});
-
-	ok(captured);
-	expect(captured.sessionSecret).toBeTruthy();
-	const admin = captured.roleAbilities('admin');
-
-	expect(admin).toEqual([...ADMIN_ABILITIES]);
-	admin.push('mutated');
-	expect(captured.roleAbilities('admin')).toEqual([...ADMIN_ABILITIES]);
-	expect(captured.roleAbilities('member')).toEqual([...MEMBER_ABILITIES]);
-	expect(captured.roleAbilities('unknown-role')).toEqual([]);
-	await boot.application.stop({ reason: 'TEST_DONE' });
-});
-
 test("module models and abilities join the application's without central edits", async () => {
 	class Note extends defineModel({
 		table: 'note',
@@ -2703,7 +2528,8 @@ test("module models and abilities join the application's without central edits",
 		static $timestamps = false;
 	}
 
-	const { definition, database } = await fixture({
+	const { app, database } = await fixture({
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		register: {
 			modules: [
 				{
@@ -2712,27 +2538,23 @@ test("module models and abilities join the application's without central edits",
 					cacheTags: ['notes'],
 					models: [Note],
 					abilities: { member: ['notes:list'], admin: ['notes:delete'] },
+					routes: defineRoutes({
+						list: get('/notes', () => null, { auth: 'required', ability: 'notes:list' }),
+						remove: get('/notes/remove', () => null, { auth: 'required', ability: 'notes:delete' }),
+					}),
 				},
 			],
 		},
 	});
 
-	let captured: ApplicationAuthOptions | undefined;
+	process.env.TOKEN_HASH_PEPPER = TOKEN_PEPPER;
+	await createAccountTables(connect(database));
+	const native = connect(database);
 
-	const app = composeDefinition({
-		...definition,
-		auth: {
-			...definition.auth,
-			create: (options) => {
-				captured = options;
-
-				return definition.auth.create(options);
-			},
-		},
-	});
-
-	await connect(database).unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
+	await native.unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
 	const boot = await app.boot({
+		mode: 'http',
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -2750,16 +2572,20 @@ test("module models and abilities join the application's without central edits",
 	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe('fresh');
 
 	// Member grants reach members and administrators; admin grants administrators only.
-	ok(captured);
-	expect(captured.roleAbilities('member')).toEqual([...MEMBER_ABILITIES, 'notes:list']);
-	expect(captured.roleAbilities('admin')).toEqual([
-		...ADMIN_ABILITIES,
-		'notes:list',
-		'notes:delete',
-	]);
-	expect(captured.roleAbilities('unknown-role')).toEqual([]);
-	expect(captured.abilities.member).toEqual([...MEMBER_ABILITIES, 'notes:list']);
-	expect(captured.abilities.admin).toEqual([...ADMIN_ABILITIES, 'notes:list', 'notes:delete']);
+	const abilities = ['notes:list', 'notes:delete'];
+
+	for (const [admin, removal] of [
+		[false, 403],
+		[true, 200],
+	] as const) {
+		const headers = { authorization: `Bearer ${await issueToken(native, { abilities, admin })}` };
+
+		const visit = async (path: string) =>
+			(await fetch(new URL(path, defined(boot.server).url), { headers })).status;
+
+		expect(await visit('/api/v1/notes')).toBe(200);
+		expect(await visit('/api/v1/notes/remove')).toBe(removal);
+	}
 });
 
 test.each([
@@ -2786,8 +2612,6 @@ test.each([
 ] as const)('a boot refuses %s before any migration', async (_label, conflict, message) => {
 	class Shared extends defineModel({ table: 'shared', fields: { id: field.number() } }) {}
 
-	const migrate = mock(async () => {});
-
 	const modules: AppModule[] = [
 		{
 			name: 'first',
@@ -2803,47 +2627,14 @@ test.each([
 	];
 
 	const { app } = await fixture({
-		migrate,
 		register: { models: conflict === 'app-model' ? [Shared] : [], modules },
 	});
 
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 	await expect(app.boot({ migrate: true })).rejects.toThrow(message);
-	expect(migrate).not.toHaveBeenCalled();
 });
 
-/** Account services over the framework's composition, with API tokens and workspace accounts. */
-function workspaceAccounts(
-	workspaceGrants?: {
-		readonly owner: readonly string[];
-		readonly admin: readonly string[];
-		readonly member: readonly string[];
-	},
-	rls = true,
-) {
-	const accounts = defineAccountDirectory({
-		model: class User {} as never,
-		tokenModel: class ApiToken {} as never,
-		oneTimeTokenModel: class AuthOneTimeToken {} as never,
-		rls,
-		emailLookup: false,
-	});
-
-	return (options: ApplicationAuthOptions) =>
-		createAccountServices(
-			options,
-			{
-				...defineAuth({ guards: ['api'] }),
-				serverViews: false,
-				tenantTable: true,
-				...(workspaceGrants ? { workspaceGrants } : {}),
-			},
-			accounts,
-		);
-}
-
 test("an RLS module's workspace grants reach the workspace roles they name, through route authorization", async () => {
-	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
-
 	const tickets: AppModule = {
 		name: 'tickets',
 		abilities: { member: ['tickets:list'], workspace: { admin: ['tickets:audit'] } },
@@ -2859,67 +2650,23 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 		}),
 	};
 
-	const { definition } = await fixture({ tenancy: 'rls', register: { modules: [tickets] } });
-
-	const create = workspaceAccounts({
-		owner: ['workspace:manage'],
-		admin: ['workspace:manage'],
-		member: [],
+	const { app, database } = await fixture({
+		tenancy: 'rls',
+		tenants: { publicHost: async () => 7 },
+		register: { modules: [tickets] },
+		auth: defineAuth({
+			model: User,
+			guards: ['api'],
+			mfa: false,
+			workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
+		}),
 	});
 
-	// The bearer credential names the account; each account holds one workspace role.
-	const roles = new Map([
-		['member', 1],
-		['admin', 2],
-		['owner', 3],
-	] as const);
+	process.env.TOKEN_HASH_PEPPER = TOKEN_PEPPER;
+	await createAccountSchema(app, migrationEnvironment(database), { rls: true });
+	const native = connect(database);
 
-	const app = composeDefinition({
-		...definition,
-		publicTenancy: { resolveTenantId: async () => 7 },
-		auth: {
-			...definition.auth,
-			create(options) {
-				const services = create(options);
-
-				return {
-					...services,
-					metadata: (ports) => ({
-						...services.metadata(ports),
-						authenticate: async (request) => {
-							const role = request.headers.get('authorization')?.slice('Bearer '.length) ?? '';
-
-							const id = roles.get(role as never);
-
-							return id === undefined
-								? { status: 'absent', user: null, credentialSource: null }
-								: {
-										status: 'authenticated',
-										user: {
-											authVersion: 0,
-											id,
-											role: 'member',
-											isActive: true,
-											mfaEnabled: true,
-											emailVerifiedAt: new Date(),
-											abilities: ['tickets:list', 'tickets:audit'],
-										},
-										credentialSource: 'bearer',
-									};
-						},
-						memberships: async (user) => [
-							{
-								organization_id: 7,
-								role: [...roles].find(([, id]) => id === user.id)?.[0] ?? 'member',
-							},
-						],
-						tenant: async (id) => ({ id, slug: `tenant-${id}` }),
-					}),
-				};
-			},
-		},
-	});
-
+	await native.unsafe("INSERT INTO tenant (id, slug) VALUES (7, 'tenant')");
 	const boot = await app.boot({
 		mode: 'http',
 		migrate: false,
@@ -2929,28 +2676,34 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 		},
 	});
 
-	const visit = async (path: string, role: string) =>
-		(
-			await fetch(new URL(path, defined(boot.server).url), {
-				headers: { host: 'tenant.example.test', authorization: `Bearer ${role}` },
-			})
-		).status;
-
 	// The module's member grant reaches every workspace role; its workspace admin grant reaches
 	// workspace administrators and owners, and is denied to a workspace member.
-	for (const role of ['member', 'admin', 'owner']) {
-		expect(await visit('/api/v1/tickets', role)).toBe(200);
-	}
+	for (const [role, audit] of [
+		['member', 403],
+		['admin', 200],
+		['owner', 200],
+	] as const) {
+		const token = await issueToken(native, {
+			abilities: ['tickets:list', 'tickets:audit'],
+			workspace: { id: 7, role },
+		});
 
-	expect(await visit('/api/v1/tickets/audit', 'member')).toBe(403);
-	expect(await visit('/api/v1/tickets/audit', 'admin')).toBe(200);
-	expect(await visit('/api/v1/tickets/audit', 'owner')).toBe(200);
+		const visit = async (path: string) =>
+			(
+				await fetch(new URL(path, defined(boot.server).url), {
+					headers: { host: 'tenant.example.test', authorization: `Bearer ${token}` },
+				})
+			).status;
+
+		expect(await visit('/api/v1/tickets')).toBe(200);
+		expect(await visit('/api/v1/tickets/audit')).toBe(audit);
+	}
 });
 
 test.each([
 	[
 		'workspace abilities in an application without workspaces',
-		'none',
+		undefined,
 		{ workspace: { admin: ['tickets:audit'] } },
 		undefined,
 		'Module "tickets" grants workspace abilities, but the application\'s tenancy is none; workspace roles exist only in RLS applications.',
@@ -2981,45 +2734,37 @@ test.each([
 	async (_label, tenancy, abilities, workspaceGrants, message) => {
 		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
-		const migrate = mock(async () => {});
-
 		const { app } = await fixture({
-			migrate,
-			tenancy,
-			register: { modules: [{ name: 'tickets', abilities: abilities as never }] },
-			...(tenancy === 'rls'
+			...(tenancy
 				? {
-						auth: {
-							token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
-							create: workspaceAccounts(workspaceGrants),
-						},
+						tenancy,
+						auth: defineAuth({ model: User, guards: ['api'], mfa: false, workspaceGrants }),
 					}
 				: {}),
+			register: { modules: [{ name: 'tickets', abilities: abilities as never }] },
 		});
 
+		unopenDatabases();
 		await expect(app.boot({ migrate: true })).rejects.toThrow(message);
-		expect(migrate).not.toHaveBeenCalled();
 	},
 );
 
 test('a boot refuses workspaceGrants without tenancy before any migration', async () => {
 	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
-	const migrate = mock(async () => {});
-
 	const { app } = await fixture({
-		migrate,
-		tenancy: 'none',
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('fixture.single-auth'),
-			create: workspaceAccounts({ owner: [], admin: [], member: [] }, false),
-		},
+		auth: defineAuth({
+			model: User,
+			guards: ['api'],
+			mfa: false,
+			workspaceGrants: { owner: [], admin: [], member: [] },
+		}),
 	});
 
+	unopenDatabases();
 	await expect(app.boot({ migrate: true })).rejects.toThrow(
 		'`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has.',
 	);
-	expect(migrate).not.toHaveBeenCalled();
 });
 
 const BOOT_MODES = ['http', 'command', 'worker', 'outbox-worker'] as const;
@@ -3037,105 +2782,25 @@ test.each(
 	async (mode, _label, workspaceGrants) => {
 		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
-		const migrate = mock(async () => {});
-
 		const { app } = await fixture({
-			migrate,
 			tenancy: 'rls',
+			auth: defineAuth({ model: User, guards: ['api'], mfa: false, workspaceGrants }),
 			register: {
 				modules: [
 					{ name: 'notes', abilities: { member: ['notes:list'] } },
 					{ name: 'tickets', abilities: { admin: ['tickets:purge'], member: ['tickets:list'] } },
 				],
 			},
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
-				create: workspaceAccounts(workspaceGrants),
-			},
 		});
 
 		// A worker boot needs Redis configured before it composes anything.
 		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
+		unopenDatabases();
 		await expect(app.boot({ mode, migrate: true })).rejects.toThrow(
 			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
 		);
-		expect(migrate).not.toHaveBeenCalled();
 	},
 );
-
-test.each(BOOT_MODES)(
-	"a boot in %s mode keeps a module's platform admin grant in an application without tenancy, where the admin role receives it",
-	async (mode) => {
-		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
-
-		const migrate = mock(async () => {});
-
-		let accepted: ApplicationAuthOptions | undefined;
-
-		// The account services compose (and so accept the grant); the boot then stops before any
-		// connection, so each mode is checked without its transport.
-		const { app } = await fixture({
-			migrate,
-			tenancy: 'none',
-			register: {
-				modules: [{ name: 'tickets', abilities: { admin: ['tickets:purge'] } }],
-			},
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>('fixture.platform-auth'),
-				create(options) {
-					workspaceAccounts(undefined, false)(options);
-					accepted = options;
-
-					throw new Error('Composed: stop the boot here.');
-				},
-			},
-		});
-
-		// A worker boot needs Redis configured before it composes anything.
-		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
-		await expect(app.boot({ mode, migrate: true })).rejects.toThrow(
-			'Composed: stop the boot here.',
-		);
-		expect(accepted?.moduleAdminGrants).toEqual([
-			{ module: 'tickets', abilities: ['tickets:purge'] },
-		]);
-		expect(accepted?.roleAbilities('admin')).toContain('tickets:purge');
-		expect(accepted?.roleAbilities('member')).not.toContain('tickets:purge');
-		expect(migrate).not.toHaveBeenCalled();
-	},
-);
-
-test('plain application route handlers run inside the HTTP kernel with request ports', async () => {
-	let received: BusinessRequestPorts | undefined;
-
-	const { app } = await fixture({
-		routes: () =>
-			declared({
-				'/plain': (_request: Request, ports?: BusinessRequestPorts) => {
-					received = ports;
-
-					return new Response('plain');
-				},
-			}),
-	});
-
-	const boot = await app.boot({
-		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
-		onConstructed: (owner) => {
-			owners.push(owner);
-		},
-	});
-
-	ok(boot.server);
-	const response = await fetch(new URL('/plain', boot.server.url));
-
-	expect(response.status).toBe(200);
-	expect(await response.text()).toBe('plain');
-	expect(received).toBeDefined();
-	expect(response.headers.get('x-request-id')).toBeTruthy();
-	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
-});
 
 redisTest('worker mode runs Redis jobs through the application queue services', async () => {
 	const handled: unknown[] = [];
@@ -3345,9 +3010,7 @@ test.each(['default', 'replacement'] as const)(
 
 		const { app, database } = await fixture({
 			frontend: 'react',
-			routes: (dependencies, _modules, { kernel }) =>
-				buildApplicationRoutes(dependencies, [module], { kernel, frontend: 'react' }),
-			register: { jobs: [ControllerJob] },
+			register: { jobs: [ControllerJob], modules: [module] },
 		});
 
 		const boot = await app.boot({
@@ -3524,26 +3187,21 @@ test('application policy registration snapshots its map and shares authorization
 
 	const policies: PolicyClass[] = [NotePolicy];
 
+	const guarded = (path: `/${string}`, resource: string, action: string) =>
+		get(path, () => new Response('visible'), { policy: { resource, action } });
+
 	const { root, app } = await fixture({
 		register: { policies },
-		routes: (dependencies) => {
-			const kernel = createHttpKernel(dependencies);
-
-			return declared({
-				'/notes': kernel.route(async () => new Response('visible'), {
-					policy: { resource: 'notes', action: 'viewAny' },
-				}),
-				'/denied': kernel.route(async () => new Response('unreachable'), {
-					policy: { resource: 'notes', action: 'create' },
-				}),
-				'/module': kernel.route(async () => new Response('module'), {
-					policy: { resource: 'module', action: 'viewAny' },
-				}),
-			});
+		routes: {
+			api: defineRoutes({
+				notes: guarded('/notes', 'notes', 'viewAny'),
+				denied: guarded('/denied', 'notes', 'create'),
+				module: guarded('/module', 'module', 'viewAny'),
+			}),
 		},
 	});
 
-	// Changing the caller's list after composeDefinition cannot replace a captured authorization decision.
+	// Changing the caller's list after composeApplication cannot replace a captured authorization decision.
 	policies[0] = class NotePolicy extends Policy {};
 	await mkdir(join(root, 'src/modules/policy'), { recursive: true });
 	await writeFile(
@@ -3562,9 +3220,9 @@ export default {name:"module-policy",policies:[ModulePolicy]};`,
 
 	ok(boot.server);
 	for (const [path, status] of [
-		['/notes', 200],
-		['/denied', 403],
-		['/module', 200],
+		['/api/v1/notes', 200],
+		['/api/v1/denied', 403],
+		['/api/v1/module', 200],
 	] as const) {
 		const response = await fetch(new URL(path, boot.server.url));
 
@@ -3658,29 +3316,11 @@ test('a listed kind is not discovered, even when its list is empty', async () =>
 });
 
 test('boot owns filtered HTTP and command logs through flush and explicit sink closure', async () => {
-	const { definition } = await fixture({
-		routes: (dependencies) =>
-			declared({
-				'/log-probe': createHttpKernel(dependencies).route(async () => {
-					await Promise.resolve();
-					appLogger.debug('filtered request');
-					appLogger.warn('request warning');
-
-					return new Response('ok');
-				}),
-			}),
-	});
-
 	const lines: string[] = [];
 
 	let closed = 0;
 
-	const environment = { ...process.env, LOG_LEVEL: 'info' };
-
-	const boot = await composeDefinition(definition).boot({
-		mode: 'http',
-		environment,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+	const { app } = await fixture({
 		logging: {
 			sink: {
 				write(line) {
@@ -3692,6 +3332,25 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 			},
 			closeSink: true,
 		},
+		routes: {
+			api: defineRoutes({
+				probe: get('/log-probe', async () => {
+					await Promise.resolve();
+					appLogger.debug('filtered request');
+					appLogger.warn('request warning');
+
+					return new Response('ok');
+				}),
+			}),
+		},
+	});
+
+	const environment = { ...process.env, LOG_LEVEL: 'info' };
+
+	const boot = await app.boot({
+		mode: 'http',
+		environment,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
 	});
 
 	owners.push(boot.application);
@@ -3701,7 +3360,7 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 
 	expect(
 		(
-			await fetch(new URL(`/log-probe?secret=${querySecret}`, boot.server.url), {
+			await fetch(new URL(`/api/v1/log-probe?secret=${querySecret}`, boot.server.url), {
 				headers: { 'x-request-id': 'boot-log-request' },
 			})
 		).status,
@@ -3719,7 +3378,7 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 	]);
 	expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
 		requestId: 'boot-log-request',
-		route: '/log-probe',
+		route: '/api/v1/log-probe',
 		tenantId: 1,
 	});
 	expect(JSON.parse(lines[1] ?? '{}').tenantId).toBe(1);
@@ -3734,59 +3393,31 @@ test('an application without an account directory has no account commands', asyn
 });
 
 test('account commands provision the first admin and rotate its email through a command boot', async () => {
-	const { definition, database } = await fixture();
+	const { definition, root, database } = await fixture();
 
 	const connection = connect(database);
 
-	await connection.unsafe(`CREATE TABLE users (
-		id SERIAL PRIMARY KEY,
-		name TEXT NOT NULL,
-		email TEXT NOT NULL,
-		email_lookup TEXT UNIQUE,
-		password TEXT NOT NULL,
-		is_admin BOOLEAN NOT NULL DEFAULT FALSE
-	)`);
-	await connection.unsafe(
-		'CREATE TABLE initial_admin_provisioning (id INTEGER PRIMARY KEY, email TEXT)',
-	);
 	const keys = { old: '11'.repeat(32), new: '22'.repeat(32) };
 
 	const keyring = (activeKeyId: 'old' | 'new') =>
 		JSON.stringify({ version: 2, activeKeyId, encryptionKeys: keys, lookupKey: 'f1'.repeat(32) });
 
-	class User extends defineModel({
-		table: 'users',
-		fields: {
-			id: field.number(),
-			name: field.string(),
-			email: field.string(),
-			email_lookup: field.string(),
-			password: field.string(),
-			is_admin: field.boolean(),
-		},
-	}) {}
+	const withAccounts = (selection: { readonly mfa: boolean }) =>
+		composeApplication(
+			{
+				...definition,
+				auth: defineAuth({ model: User, guards: ['api'], encryptEmail: true, ...selection }),
+			},
+			{ root },
+		);
 
-	const accounts = defineAccountDirectory({
-		model: User as never,
-		oneTimeTokenModel: class AuthOneTimeToken {} as never,
-		rls: false,
-		emailLookup: true,
-		encryptEmail: true,
-	});
+	// Provisioning needs both forms of assurance to complete an administrator.
+	expect(withAccounts({ mfa: false }).accountCommands?.provisionInitialAdmin).toBeUndefined();
+	const app = withAccounts({ mfa: true });
 
-	const application = { ...definition, register: { models: [User] } };
+	const { accountCommands, rotateEncryption } = app;
 
-	// Without the claim table the application can rotate but never provisions an admin.
-	const rotationOnly = composeDefinition({
-		...application,
-		auth: { ...definition.auth, accounts },
-	});
-
-	expect(rotationOnly.accountCommands?.provisionInitialAdmin).toBeUndefined();
-	const { accountCommands, rotateEncryption } = composeDefinition({
-		...application,
-		auth: { ...definition.auth, accounts, initialAdmin: true },
-	});
+	await createAccountTables(connect(database));
 
 	ok(accountCommands?.provisionInitialAdmin);
 	expect(accountCommands.tenantRequired).toBe(false);

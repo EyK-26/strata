@@ -8,8 +8,7 @@ import {
 } from '#bootstrap/config';
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import { applicationUrl, createModuleServices } from '#bootstrap/moduleServices';
-import { compileRoutes } from '#bootstrap/routeCompiler';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { compileRoutes, getRouteInventory } from '#bootstrap/routeCompiler';
 import {
 	asset,
 	type Declaration,
@@ -31,7 +30,7 @@ import { EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN } from '#core/contracts/serviceT
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { defineJsonResource } from '#core/http/resources';
 
-import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
+import { buildApplicationRoutes } from '../../src/bootstrap/application/http';
 import { buildModuleRoutes } from '../../src/bootstrap/buildModuleRoutes';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { readDefinition } from '../../src/bootstrap/router/define';

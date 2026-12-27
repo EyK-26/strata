@@ -213,7 +213,7 @@ describe('checkImportRules', () => {
 			'src/pages/Dynamic.tsx':
 				"export default async () => <p>{(await import('#core/http/response')).name}</p>;\n",
 			'src/clean.tsx':
-				"import { jsonResponse } from '@getstrata/framework/http';\nexport default () => <p>{String(jsonResponse)}</p>;\n",
+				"import { safeFetch } from '@getstrata/framework/http';\nexport default () => <p>{String(safeFetch)}</p>;\n",
 			'src/exempt.ts': "export * from '@getstrata/framework';\n",
 			'src/node_modules/ignored.ts': "export * from '@getstrata/framework';\n",
 			'src/dist/ignored.ts': "export * from '@getstrata/framework';\n",

@@ -39,7 +39,9 @@ describe('a session in process', () => {
 
 	beforeAll(async () => {
 		defined = await defineTestApplication(
-			{ register: { models: [Widget, File, Widgets, bare] } },
+			{
+				register: { models: [Widget, File, Widgets, bare] },
+			},
 			'tinker',
 		);
 		const sql = new SQL({ ...postgresUrlOptions(defined.database.url), max: 1 });

@@ -9,9 +9,7 @@ import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
-	LOGGER_TOKEN,
 } from '#core/contracts/serviceTokens';
-import { valueService } from '#core/contracts/services';
 import { throttleAddressIdentity } from '#core/http/clientIp';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import {
@@ -24,9 +22,8 @@ import {
 	type ThrottleStore,
 	validateThrottles,
 } from '#core/http/throttleMiddleware';
-import { appLogger } from '#core/logging/logger';
 
-import { httpOwnershipServices } from '../../src/bootstrap/application/httpOwnership';
+import { throttleStoreService } from '../../src/bootstrap/application/throttleStore';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
@@ -37,6 +34,7 @@ import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { routeHandler } from '../helpers/routeHandler';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 import { startServices } from '../helpers/startServices';
 import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -113,7 +111,7 @@ describe('API throttle composition', () => {
 
 		const store = createMemoryThrottleStore({ maxBuckets: 1, overflowIdentities: 1 });
 
-		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles(store));
 		const kernel = createHttpKernel(throttledDependencies(container));
 
 		try {
@@ -124,7 +122,6 @@ describe('API throttle composition', () => {
 			expect(await statuses(route, 1, '203.0.113.3')).toEqual([429]);
 			expect(await statuses(route, 1, '203.0.113.1')).toEqual([429]);
 		} finally {
-			kernel.dispose();
 			store.dispose();
 		}
 	});
@@ -214,11 +211,15 @@ describe('API throttle composition', () => {
 	test('a store that cannot be resolved or cannot answer refuses with 503', async () => {
 		for (const shared of [
 			{
+				closed: false,
+				clear() {},
 				resolve(): ThrottleStore {
 					throw new Error('application is closing');
 				},
 			},
 			{
+				closed: false,
+				clear() {},
 				resolve: (): ThrottleStore => ({
 					attempt: async () => {
 						throw new Error('custom store failure');
@@ -233,22 +234,18 @@ describe('API throttle composition', () => {
 
 			const kernel = createHttpKernel(throttledDependencies(container));
 
-			try {
-				const route = kernel.route(async () => new Response('ok'));
+			const route = kernel.route(async () => new Response('ok'));
 
-				expect(await statuses(route, 2)).toEqual([503, 503]);
-			} finally {
-				kernel.dispose();
-			}
+			expect(await statuses(route, 2)).toEqual([503, 503]);
 		}
 	});
 
-	test('disposing the kernel stops its registration routes while the shared store stays open', async () => {
+	test('a registration is refused once the application has stopped', async () => {
 		const container = new ServiceContainer();
 
-		const store = createMemoryThrottleStore();
+		const throttles = sharedThrottles();
 
-		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, throttles);
 
 		const kernel = createHttpKernel(throttledDependencies(container));
 
@@ -273,10 +270,8 @@ describe('API throttle composition', () => {
 			);
 
 		expect((await post(register)()).status).toBe(200);
-		kernel.dispose();
+		throttles.close();
 		expect((await post(register)()).status).toBe(503);
-		expect(store.stats().disposed).toBe(false);
-		store.dispose();
 	});
 
 	test('a refused request never opens the business invocation', async () => {
@@ -286,40 +281,25 @@ describe('API throttle composition', () => {
 
 		let handled = 0;
 
-		try {
-			const api = kernel.route(async () => {
-				handled += 1;
+		const api = kernel.route(async () => {
+			handled += 1;
 
-				return new Response('ok');
-			});
+			return new Response('ok');
+		});
 
-			expect(await statuses(api, 2)).toEqual([200, 200]);
-			phases.length = 0;
-			expect(await statuses(api, 1)).toEqual([429]);
-			expect(phases).toEqual(['metadata']);
-			expect(handled).toBe(2);
-		} finally {
-			kernel.dispose();
-		}
+		expect(await statuses(api, 2)).toEqual([200, 200]);
+		phases.length = 0;
+		expect(await statuses(api, 1)).toEqual([429]);
+		expect(phases).toEqual(['metadata']);
+		expect(handled).toBe(2);
 	});
 
 	test('kernels of one application count against the shared store', async () => {
 		const container = new ServiceContainer();
 
-		const created: ThrottleStore[] = [];
+		const shared = sharedThrottles();
 
-		let shared: ThrottleStore | undefined;
-
-		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, {
-			resolve(create) {
-				if (!shared) {
-					shared = create();
-					created.push(shared);
-				}
-
-				return shared;
-			},
-		});
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, shared);
 
 		const dependencies = throttledDependencies(container);
 
@@ -327,29 +307,17 @@ describe('API throttle composition', () => {
 
 		const second = createHttpKernel(dependencies);
 
-		try {
-			const a = first.route(async () => new Response('a'));
+		const a = first.route(async () => new Response('a'));
 
-			const b = second.route(async () => new Response('b'));
+		const b = second.route(async () => new Response('b'));
 
-			expect(await statuses(a, 2)).toEqual([200, 200]);
-			expect(await statuses(b, 1)).toEqual([429]);
-			expect(created).toHaveLength(1);
-		} finally {
-			first.dispose();
-			second.dispose();
-		}
-
-		// The application owns the shared store; a kernel never closes it.
-		expect(await shared?.attempt('after-dispose', api(5))).toBe('allowed');
-		shared?.dispose();
+		expect(await statuses(a, 2)).toEqual([200, 200]);
+		expect(await statuses(b, 1)).toEqual([429]);
+		expect(shared.created).toHaveLength(1);
 	});
 
 	test('the application shares one store and closes it when it stops', async () => {
-		const { application, container } = await startServices([
-			...httpOwnershipServices,
-			valueService(LOGGER_TOKEN, appLogger),
-		]);
+		const { application, container } = await startServices([throttleStoreService]);
 
 		const shared = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
 
@@ -369,16 +337,15 @@ describe('API throttle composition', () => {
 		expect(shared.resolve(create)).toBe(store);
 		expect(creations).toBe(1);
 		expect(dispose).not.toHaveBeenCalled();
+		expect(shared.closed).toBe(false);
 
 		await application.stop();
+		expect(shared.closed).toBe(true);
 		expect(dispose).toHaveBeenCalledTimes(1);
 	});
 
 	test('a stopped application creates no store', async () => {
-		const { application, container } = await startServices([
-			...httpOwnershipServices,
-			valueService(LOGGER_TOKEN, appLogger),
-		]);
+		const { application, container } = await startServices([throttleStoreService]);
 
 		const shared = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
 

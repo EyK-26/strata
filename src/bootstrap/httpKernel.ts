@@ -12,9 +12,8 @@ import {
 	securedBindRouteModel,
 	securedBindRouteModelByKey,
 } from '#core/http/securedRouteModelBinding';
-import type { CredentialAdmission } from '#core/http/throttleMiddleware';
 
-import { CORE_HTTP_CLEANUP_TOKEN, CORE_POLICY_GATE_TOKEN } from './config';
+import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
 import { createHttpPersistence, HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
 import {
@@ -112,10 +111,6 @@ class HttpKernel {
 					dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS),
 				)
 			: undefined;
-
-		if (dependencies.container.has(CORE_HTTP_CLEANUP_TOKEN)) {
-			dependencies.container.resolve(CORE_HTTP_CLEANUP_TOKEN)(() => this.dispose());
-		}
 	}
 
 	routeModelBindingPorts(
@@ -240,10 +235,6 @@ class HttpKernel {
 			requireIfMatch: policy.requireIfMatch,
 			conceal: policy.conceal,
 		});
-	}
-
-	dispose(): void {
-		this.throttles.dispose();
 	}
 
 	scimThrottle(options: Parameters<HttpThrottles['scim']>[0]) {
@@ -426,10 +417,6 @@ class HttpKernel {
 		);
 
 		return ownedPublicHttpRoute(handler, async (request, work) => serve(request, work));
-	}
-
-	admitCredential(...args: Parameters<CredentialAdmission>): Promise<Response | undefined> {
-		return this.throttles.credential(...args);
 	}
 }
 

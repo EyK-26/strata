@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { type Context, defineRoutes, get, resource } from '#bootstrap/routes';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/modelAuthoring';

@@ -123,7 +123,7 @@ describe('create-strata integration extras', () => {
 					production,
 					sessionSecret: 'oidc-fixture-session-secret-of-sufficient-length',
 				},
-				{ users: true, cookie: true, token: false, signedUrls: true, oidc: true },
+				{ cookie: true, token: false, oidc: true },
 			);
 
 			expect(config.oidc.networkPolicy).toEqual({ production, allowPrivate: true });

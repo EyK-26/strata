@@ -66,15 +66,17 @@ import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../
 import { createViewServices } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
 
-import type { AppDefinition, ApplicationAuthServices } from './compose';
-import { type ApplicationServiceConfig, selectedCapabilities } from './configuration';
+import type { ApplicationAuthServices } from './accountServices';
+import { selectedCapabilities } from './capabilities';
+import type { ApplicationServiceConfig } from './configure';
 
 export { APPLICATION_WEBHOOKS } from '../webhooks';
 
 import type { loadApplicationConfig } from './config';
-import { httpOwnershipServices } from './httpOwnership';
 import { type createApplicationLogging, loggingEnvSchema } from './logging';
 import { createPolicyServices } from './policy';
+import type { BootDefinition } from './resolvedDefinition';
+import { throttleStoreService } from './throttleStore';
 import { createTracingServices } from './tracing';
 
 const frameworkAbilityChecker = createTokenAbilityChecker();
@@ -351,13 +353,13 @@ function jobRegistry({
 	return registry;
 }
 
-interface FrameworkServiceOptions<A extends ApplicationAuthServices> {
-	readonly definition: AppDefinition<A>;
+interface FrameworkServiceOptions {
+	readonly definition: BootDefinition;
 	/** Whether this boot answers HTTP. */
 	readonly serving: boolean;
 	readonly env: Readonly<Record<string, string | undefined>>;
 	readonly frontend: FrontendMode;
-	readonly auth: A;
+	readonly auth: ApplicationAuthServices;
 	readonly appConfig: ReturnType<typeof loadApplicationConfig>;
 	readonly publicTenancy: PublicTenancyOptions | undefined;
 	readonly http: HttpPersistenceOptions;
@@ -368,7 +370,7 @@ interface FrameworkServiceOptions<A extends ApplicationAuthServices> {
 }
 
 /** What the HTTP kernel, the pages and the policies of one application are made from. */
-export function createFrameworkServices<A extends ApplicationAuthServices>({
+export function createFrameworkServices({
 	definition,
 	serving,
 	env,
@@ -380,7 +382,7 @@ export function createFrameworkServices<A extends ApplicationAuthServices>({
 	responsePolicy,
 	policies,
 	services,
-}: FrameworkServiceOptions<A>): readonly ServiceDeclaration[] {
+}: FrameworkServiceOptions): readonly ServiceDeclaration[] {
 	return [
 		valueService(HTTP_PERSISTENCE_OPTIONS, http),
 		valueService(APPLICATION_SETTINGS, createApplicationSettings(appConfig.appUrl, env)),
@@ -393,7 +395,7 @@ export function createFrameworkServices<A extends ApplicationAuthServices>({
 		...(definition.throttles
 			? [valueService(CORE_HTTP_THROTTLES_TOKEN, definition.throttles)]
 			: []),
-		service(eraseServiceToken(definition.auth.token), { create: () => auth }),
+		service(eraseServiceToken(definition.accounts.token), { create: () => auth }),
 		valueService(CORE_AUTH_TOKEN, establishedAuthReader),
 		valueService(CORE_ABILITY_CHECKER_TOKEN, frameworkAbilityChecker),
 		aliasService(FAILED_JOB_SERVICE_TOKEN, APPLICATION_QUEUE_SERVICES),
@@ -401,7 +403,7 @@ export function createFrameworkServices<A extends ApplicationAuthServices>({
 			dependencies: [APPLICATION_QUEUE],
 			create: (queue) => queue.capabilities.failedJobs,
 		}),
-		...httpOwnershipServices,
+		throttleStoreService,
 		service(JOB_THROTTLE_TOKEN, {
 			dependencies: [CORE_HTTP_THROTTLE_STORE_TOKEN],
 			create: (store) => jobThrottle(store, services, responsePolicy),
@@ -414,7 +416,7 @@ export function createFrameworkServices<A extends ApplicationAuthServices>({
 					root: definition.root,
 					serving,
 					routes: services,
-					shared: accountPageData(selectedCapabilities(env, definition.auth.capabilities)),
+					shared: accountPageData(selectedCapabilities(env, definition.accounts.capabilities)),
 				})
 			: []),
 	];

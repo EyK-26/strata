@@ -7,52 +7,43 @@ import { applicationCommands } from '#cli/applicationCommands';
 import { secretsCheckCommand } from '#cli/commands/secretsCheck';
 import * as loader from '#cli/loadApplication';
 import { EnvValidationError } from '#core/config/envSchema';
-import { createServiceToken } from '#core/contracts/token';
 import { defineModel, encrypted, field } from '#core/database/modelAuthoring';
 
-import type { ComposedApplication } from '../../../src/bootstrap/application';
-import type {
-	AppDefinition,
-	ApplicationAuthServices,
+import {
+	composeApplication,
+	type ComposedApplication,
 } from '../../../src/bootstrap/application/compose';
-import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import { loadApplicationConfig } from '../../../src/bootstrap/application/config';
-import { createGuestServices, defineAuth } from '../../../src/bootstrap/auth/accounts';
+import type { ApplicationInput } from '../../../src/bootstrap/application/definition';
+import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { redacted } from '../../../src/bootstrap/bootRefusal';
-import { resolveDatabaseOptions } from '../../../src/bootstrap/databaseCommands.ts';
+import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const runtimeUrl =
 	'postgresql://runtime:check-environment-secret-of-sufficient-length@127.0.0.1:1/check';
 
-function definition(
-	overrides: Partial<AppDefinition<ApplicationAuthServices>> = {},
-): AppDefinition<ApplicationAuthServices> {
-	return {
-		root: tmpdir(),
-		frontend: 'api',
-		tenancy: 'none',
+const accounts = { model: User, guards: ['api'], mfa: false } as const;
 
-		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
-		ensureDatabase: async () => {
-			throw new Error('checkEnvironment must not provision.');
-		},
-		migrate: async () => {
-			throw new Error('checkEnvironment must not migrate.');
-		},
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('check.environment'),
-			create: () => {
-				throw new Error('checkEnvironment must not create auth services.');
+/** An application with accounts, and a mail driver only a boot past every check may create. */
+function compose(overrides: Partial<ApplicationInput> = {}): ComposedApplication {
+	return composeApplication(
+		{
+			name: 'test',
+			auth: defineAuth(accounts),
+			mail: () => {
+				throw new Error('checkEnvironment must not create a driver.');
 			},
+			...overrides,
 		},
-		...overrides,
-	};
+		{ root: tmpdir() },
+	);
 }
 
 /** A production environment that passes every rule, without the settings under test. */
 const PRODUCTION = Object.freeze({
 	APP_ENV: 'production',
+	API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
 	APP_URL: 'https://check.example.test',
 	APP_DATABASE_URL: runtimeUrl,
 	STORAGE_DRIVER: 's3',
@@ -97,7 +88,7 @@ test('declared secrets reject placeholders at preflight and boot without disclos
 		BANNER: {},
 	};
 
-	const app = composeDefinition(definition({ environmentSchema: settings }));
+	const app = compose({ environmentSchema: settings });
 
 	settings.PAYMENTS.secret = false;
 	const unsafe = {
@@ -124,7 +115,7 @@ test('declared secrets reject placeholders at preflight and boot without disclos
 });
 
 test('RLS preflight checks the operations database before opening connections', () => {
-	const { checkEnvironment } = composeDefinition(definition({ tenancy: 'rls' }));
+	const { checkEnvironment } = compose({ tenancy: 'rls' });
 
 	expect(() => checkEnvironment(DEPLOYED)).toThrow(
 		'Missing required settings: OPERATIONS_DATABASE_URL',
@@ -149,14 +140,14 @@ test('production and staging preflight and boot reject the same deterministic co
 			],
 			['rls', { OPERATIONS_DATABASE_URL: `${operations}_other` }, 'same PostgreSQL host'],
 			['rls', { OPERATIONS_DATABASE_URL: runtimeUrl }, 'distinct PostgreSQL login role'],
-			['none', { OPERATIONS_DATABASE_URL: operations }, 'only supported by RLS'],
-			['none', { DB_POOL_MAX: '0' }, 'DB_POOL_MAX'],
-			['none', { QUEUE_DRIVER: 'invalid' }, 'QUEUE_DRIVER'],
-			['none', { TENANCY_DRIVER: 'rls' }, 'schema tenancy'],
+			[undefined, { OPERATIONS_DATABASE_URL: operations }, 'only supported by RLS'],
+			[undefined, { DB_POOL_MAX: '0' }, 'DB_POOL_MAX'],
+			[undefined, { QUEUE_DRIVER: 'invalid' }, 'QUEUE_DRIVER'],
+			[undefined, { TENANCY_DRIVER: 'rls' }, 'schema tenancy'],
 		] as const) {
 			const environment = { ...DEPLOYED, APP_ENV, ...supplied };
 
-			const app = composeDefinition(definition({ tenancy, database: resolveDatabaseOptions }));
+			const app = compose(tenancy ? { tenancy } : {});
 
 			expect(() => app.checkEnvironment(environment)).toThrow(message);
 			await expect(app.boot({ environment })).rejects.toThrow(message);
@@ -165,23 +156,12 @@ test('production and staging preflight and boot reject the same deterministic co
 });
 
 test('preflight and boot report independent configuration failures together before resolving the database', async () => {
-	const base = definition();
-
-	let databaseResolutions = 0;
-
-	const app = composeDefinition({
-		...base,
-		tenancy: 'rls',
-		auth: { ...base.auth, session: false, signedUrls: true },
-		database: (env) => {
-			databaseResolutions++;
-
-			return { url: env.APP_DATABASE_URL ?? runtimeUrl };
-		},
-	});
+	const app = compose({ tenancy: 'rls', mail: undefined });
 
 	const environment = {
 		...DEPLOYED,
+		// Resolving it would fail on its own.
+		APP_DATABASE_URL: 'mysql://hidden:secret@localhost/app',
 		REDIS_URL: undefined,
 		MAIL_HOST: undefined,
 		MAIL_FROM: undefined,
@@ -225,72 +205,87 @@ test('preflight and boot report independent configuration failures together befo
 			expect.objectContaining({ name: 'RATE_LIMIT_PER_MINUTE' }),
 		],
 	});
-	expect(databaseResolutions).toBe(0);
 });
 
-test('preflight resolves the database and boot shares its frozen environment with driver factories', async () => {
+test('driver factories share the frozen environment of a boot, and a check calls none', async () => {
 	const read: Readonly<Record<string, string | undefined>>[] = [];
 
-	const stopBeforeAcquisition = new Error(
-		'Public tenancy is composed with live invocation at boot.',
-	);
+	const stopBeforeAcquisition = new Error('The storage driver is created before any connection.');
 
-	let publicTenancyCalls = 0;
+	const app = compose({
+		tenancy: 'rls',
+		mail: (env) => {
+			read.push(env);
 
-	const app = composeDefinition(
-		definition({
-			tenancy: 'rls',
-			createPublicTenancy: () => {
-				publicTenancyCalls++;
-				throw stopBeforeAcquisition;
-			},
-			database: (env) => {
-				read.push(env);
-
-				return { url: env.CUSTOM_DATABASE_URL ?? '' };
-			},
-			mail: (env) => {
-				read.push(env);
-
-				return { send: async () => {} };
-			},
-		}),
-	);
+			return { send: async () => {} };
+		},
+		storage: (env) => {
+			read.push(env);
+			throw stopBeforeAcquisition;
+		},
+	});
 
 	const environment = {
 		...PRODUCTION,
-		MAIL_DRIVER: 'smtp',
 		CACHE_DRIVER: 'redis',
-		CUSTOM_DATABASE_URL: runtimeUrl.replace('/check', '/custom_check'),
-		OPERATIONS_DATABASE_URL: runtimeUrl
-			.replace('runtime:', 'operations:')
-			.replace('/check', '/custom_check'),
+		OPERATIONS_DATABASE_URL: runtimeUrl.replace('runtime:', 'operations:'),
 	};
 
 	app.checkEnvironment(environment);
-	expect(read).toHaveLength(1);
-	expect(publicTenancyCalls).toBe(0);
-	expect(Object.isFrozen(read[0])).toBe(true);
-	expect(read[0]).toMatchObject({
-		CACHE_DRIVER: 'redis',
-		CUSTOM_DATABASE_URL: environment.CUSTOM_DATABASE_URL,
-		TENANCY_DRIVER: 'rls',
-	});
-	expect(read[0]?.DATABASE_URL).toBeUndefined();
+	expect(read).toEqual([]);
 	await expect(app.boot({ environment })).rejects.toBe(stopBeforeAcquisition);
-	expect(read).toHaveLength(3);
-	expect(read[1]).toEqual(read[0]);
-	expect(read[1]).toBe(read[2]);
-	expect(Object.isFrozen(read[1])).toBe(true);
-	expect(publicTenancyCalls).toBe(1);
-	await expect(
-		app.boot({
-			environment: { ...environment, CUSTOM_DATABASE_URL: 'mysql://hidden:secret@localhost/app' },
-		}),
-	).rejects.toThrow('Expected a postgres://');
+	expect(read).toHaveLength(2);
+	expect(read[0]).toBe(read[1]);
+	expect(Object.isFrozen(read[0])).toBe(true);
+	expect(read[0]).toMatchObject({ CACHE_DRIVER: 'redis', TENANCY_DRIVER: 'rls' });
+	expect(read[0]?.DATABASE_URL).toBeUndefined();
 });
 
-test('a test boot rejects a custom resolver that ignores the test role', async () => {
+test('a mode that cannot run refuses before the application creates a driver', async () => {
+	const environment = { ...PRODUCTION, APP_ENV: 'local', REDIS_URL: undefined };
+
+	await expect(compose().boot({ mode: 'worker', environment })).rejects.toThrow(
+		'queue:work requires REDIS_URL.',
+	);
+});
+
+test.each([
+	['mysql://hidden:secret@localhost/app', 'Expected a postgres://'],
+	['postgres://runtime:private@localhost:invalid/check', 'incomplete postgres: URL'],
+])('preflight and boot refuse the connection string %s', async (APP_DATABASE_URL, message) => {
+	const app = compose();
+
+	const environment = { ...PRODUCTION, APP_DATABASE_URL };
+
+	expect(() => app.checkEnvironment(environment)).toThrow(message);
+	await expect(app.boot({ environment })).rejects.toThrow(message);
+});
+
+test.each([
+	['http://127.0.0.1:3000', 'local', true, 'tenants.subdomains needs a domain name in APP_URL'],
+	['http://[::1]:3000', 'local', true, 'tenants.subdomains needs a domain name in APP_URL'],
+	['https://bad_host.example', 'production', false, 'Invalid tenant hostname'],
+] as const)(
+	'preflight and boot refuse an APP_URL of %s that names no workspace host',
+	async (APP_URL, APP_ENV, subdomains, message) => {
+		const app = compose({ tenancy: 'rls', tenants: { subdomains }, mail: undefined });
+
+		const environment = {
+			...PRODUCTION,
+			APP_ENV,
+			APP_URL,
+			OPERATIONS_DATABASE_URL: runtimeUrl.replace('runtime:', 'operations:'),
+		};
+
+		expect(() => app.checkEnvironment(environment)).toThrow(message);
+		await expect(app.boot({ environment })).rejects.toThrow(message);
+		expect(() =>
+			app.checkEnvironment({ ...environment, APP_URL: 'https://shop.example' }),
+		).not.toThrow();
+	},
+);
+
+test('a test boot refuses migrations by another login than the test database has', async () => {
 	const selected = 'postgresql://test@localhost:5432/selected';
 
 	const environment = {
@@ -298,34 +293,13 @@ test('a test boot rejects a custom resolver that ignores the test role', async (
 		NODE_ENV: 'test',
 		APP_DATABASE_URL: selected,
 		TEST_DATABASE_URL: selected,
+		MIGRATION_DATABASE_URL: 'postgresql://development@localhost:5432/selected',
+		TEST_MIGRATION_DATABASE_URL: 'postgresql://owner@localhost:5432/selected',
 	};
 
-	const ignoredRole = composeDefinition(
-		definition({
-			database: () => ({ url: 'postgres://development@localhost/selected' }),
-		}),
+	await expect(compose().boot({ environment })).rejects.toThrow(
+		'Test migrations must use TEST_MIGRATION_DATABASE_URL.',
 	);
-
-	await expect(ignoredRole.boot({ environment })).rejects.toThrow(
-		'database resolver must use TEST_DATABASE_URL',
-	);
-});
-
-test('preflight validates pool options returned by custom database resolvers', async () => {
-	for (const [options, message] of [
-		[{ max: 0 }, 'pool max'],
-		[{ poolTimeout: 0 }, 'poolTimeout'],
-		[{ url: 'postgres://runtime:private@localhost:invalid/check' }, 'incomplete postgres: URL'],
-	] as const) {
-		const app = composeDefinition(
-			definition({
-				database: () => ({ url: runtimeUrl, ...options }),
-			}),
-		);
-
-		expect(() => app.checkEnvironment(PRODUCTION)).toThrow(message);
-		await expect(app.boot({ environment: PRODUCTION })).rejects.toThrow(message);
-	}
 });
 
 test('resolved runtime credentials fail before factories, provisioning, migrations or acquisition', async () => {
@@ -333,7 +307,7 @@ test('resolved runtime credentials fail before factories, provisioning, migratio
 
 	const application = join(root, 'src/app.ts');
 
-	let current: ReturnType<typeof composeDefinition> | undefined;
+	let current: ComposedApplication | undefined;
 
 	let booting: Readonly<Record<string, string | undefined>> = {};
 
@@ -370,38 +344,21 @@ test('resolved runtime credentials fail before factories, provisioning, migratio
 					'placeholder',
 				],
 			] as const) {
-				let resolutions = 0;
-
 				const effects: string[] = [];
 
-				const app = composeDefinition(
-					definition({
-						root,
-						tenancy: 'rls',
-						database: () => {
-							resolutions++;
+				const app = compose({
+					tenancy: 'rls',
+					mail: () => {
+						effects.push('mail');
 
-							return { url };
-						},
-						mail: () => {
-							effects.push('mail');
-
-							return { send: async () => {} };
-						},
-						ensureDatabase: async () => {
-							effects.push('provision');
-
-							return url;
-						},
-						migrate: async () => {
-							effects.push('migrate');
-						},
-					}),
-				);
+						return { send: async () => {} };
+					},
+				});
 
 				const environment = {
 					...DEPLOYED,
 					APP_ENV,
+					APP_DATABASE_URL: url,
 					OPERATIONS_DATABASE_URL: runtimeUrl.replace('runtime:', 'operations:'),
 				};
 
@@ -421,7 +378,6 @@ test('resolved runtime credentials fail before factories, provisioning, migratio
 				}
 
 				await expect(Promise.resolve(failed())).rejects.toThrow(message);
-				expect(resolutions).toBe(4);
 				expect(effects).toEqual([]);
 			}
 		}
@@ -431,59 +387,29 @@ test('resolved runtime credentials fail before factories, provisioning, migratio
 	}
 });
 
-test('composeDefinition rejects non-callable HTTP extension values before resolving services', () => {
-	const base = definition({
-		database: () => {
-			throw new Error('must not resolve');
-		},
-	});
-
+test('composeApplication rejects non-callable HTTP extension values before resolving services', () => {
 	for (const hook of ['beforeAuthentication', 'renderError'] as const) {
-		expect(() =>
-			Reflect.apply(composeDefinition, undefined, [{ ...base, http: { [hook]: true } }]),
-		).toThrow(`The HTTP ${hook} extension must be a function.`);
+		expect(() => compose({ http: { [hook]: true } as never })).toThrow(
+			`The HTTP ${hook} extension must be a function.`,
+		);
 	}
 });
 
-test('a stateless application refuses an auth factory that enables a session guard', async () => {
-	const base = definition({ tenancy: 'none' });
-
-	const app = composeDefinition({
-		...base,
-		auth: {
-			...base.auth,
-			session: false,
-			create: (options) =>
-				createGuestServices(options, {
-					...defineAuth({ guards: [] }),
-					tenantTable: false,
-					serverViews: false,
-					cookie: true,
-				}),
-		},
-	});
-
-	await expect(
-		app.boot({
-			environment: {
-				APP_ENV: 'test',
-				APP_DATABASE_URL: runtimeUrl,
-				SESSION_SECRET: 'session-secret-for-auth-fixture-long-enough',
-			},
-		}),
-	).rejects.toThrow('Expected auth services without a session guard.');
-});
+/** Every sign-in and provisioning capability; browser sign-in needs a page frontend. */
+const ENTERPRISE: Partial<ApplicationInput> = {
+	frontend: 'react',
+	auth: defineAuth({
+		...accounts,
+		guards: ['session', 'api'],
+		github: true,
+		oidc: true,
+		saml: true,
+		scim: true,
+	}),
+};
 
 test('a selected capability with missing settings stops HTTP boots and the check in every environment', async () => {
-	const capable = definition();
-
-	const app = composeDefinition({
-		...capable,
-		auth: {
-			...capable.auth,
-			capabilities: { github: true, oidc: true, saml: true, scim: true },
-		},
-	});
+	const app = compose(ENTERPRISE);
 
 	const bare = { ...PRODUCTION, APP_ENV: 'local' };
 
@@ -531,17 +457,10 @@ test('a selected capability with missing settings stops HTTP boots and the check
 test('only a boot that serves HTTP needs provider settings in production; what is present is checked', async () => {
 	const stopBeforeAcquisition = new Error('Past the production checks.');
 
-	const capable = definition({
-		createPublicTenancy: () => {
+	const app = compose({
+		...ENTERPRISE,
+		mail: () => {
 			throw stopBeforeAcquisition;
-		},
-	});
-
-	const app = composeDefinition({
-		...capable,
-		auth: {
-			...capable.auth,
-			capabilities: { github: true, oidc: true, saml: true, scim: true },
 		},
 	});
 
@@ -572,13 +491,6 @@ test('only a boot that serves HTTP needs provider settings in production; what i
 	}
 });
 
-test('a definition that cannot be booted is refused where it is declared', () => {
-	const refused = (overrides: Record<string, unknown>) => () =>
-		composeDefinition(definition(overrides as Partial<AppDefinition<ApplicationAuthServices>>));
-
-	expect(refused({ tenancy: 'schema' })).toThrow('Application tenancy must be none or rls.');
-});
-
 test.each(['not a url', 'ftp://example.test', 'https://user:pass@example.test'])(
 	'APP_URL %s is refused by name',
 	(APP_URL) => {
@@ -606,7 +518,7 @@ test('a model with encrypted columns asks for the keyring without a boot', async
 		fields: { id: field.number(), passport: encrypted() },
 	}) {}
 
-	const app = composeDefinition(definition({ register: { models: [Guest] } }));
+	const app = compose({ register: { models: [Guest] } });
 
 	const keyring = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
@@ -614,7 +526,5 @@ test('a model with encrypted columns asks for the keyring without a boot', async
 		'Set KMS_ENCRYPTION_KEYRING: the Guest model declares encrypted columns.',
 	);
 	await expect(app.checkModelKeys({ APP_ENV: 'local', ...keyring })).resolves.toBeUndefined();
-	await expect(
-		composeDefinition(definition()).checkModelKeys({ APP_ENV: 'local' }),
-	).resolves.toBeUndefined();
+	await expect(compose().checkModelKeys({ APP_ENV: 'local' })).resolves.toBeUndefined();
 });

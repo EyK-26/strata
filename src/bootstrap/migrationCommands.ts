@@ -21,37 +21,30 @@ import {
 import { LOCAL_WORKSPACE_SLUG } from './auth/accountSchema';
 import { assertAccountSchemaMatches } from './auth/accountSchemaCheck';
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
-import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
+import {
+	resolveDatabaseOptions,
+	withMigrationDatabase,
+	withMigrationStatusDatabase,
+} from './databaseCommands';
 import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
 import { resolveOperationsDatabase } from './operationsDatabase';
-import { assertRuntimeConnection, suppliedEnvironment } from './resolvedDatabase';
-import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
+import {
+	assertRuntimeConnection,
+	provisionEnvironmentDatabase,
+	suppliedEnvironment,
+} from './resolvedDatabase';
+import { assertTestMigrationLogin, selectedTestDatabase } from './testDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
 interface MigrationCommandOptions {
 	/** Absolute path of the directory whose files are the application's migrations. */
 	readonly directory: string;
-	/** The conventional directory is optional when an application has no file migrations. */
-	readonly allowMissingDirectory?: boolean;
 	readonly tenancy: 'none' | 'rls';
 	/** The auth configuration selects SCIM, whose tables the migrations have to write. */
 	readonly scim?: boolean;
-	readonly database: (environment: Environment) => DatabaseConnectionOptions;
-	readonly ensureDatabase?: (options: {
-		provision: boolean;
-		/** A built-in migration will reconcile local operations grants on the resulting schema. */
-		beforeMigration?: boolean;
-		environment?: Environment;
-		/** The declared grants, with those of the integrations that are on. */
-		runtimeGrants?: PostgresRuntimeGrants;
-	}) => Promise<unknown>;
 	/** RLS: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
-	/** Initialize workspace 1 on an empty generated RLS database in local/test environments. */
-	readonly initializeLocalWorkspace?: boolean;
-	/** Replaces the apply step; rollback, status and fresh always read `directory`. */
-	readonly migrate?: (environment?: Environment) => Promise<void> | Promise<number>;
 }
 
 export interface MigrationReport {
@@ -63,7 +56,7 @@ export interface MigrationReport {
 
 interface MigrationCommands {
 	/** Provision the roles, then apply pending migrations; returns how many ran. */
-	migrate(environment: Environment, report?: MigrationReport): Promise<number | undefined>;
+	migrate(environment: Environment, report?: MigrationReport): Promise<number>;
 	/**
 	 * Roll back the latest batch or the specified number of migrations in reverse application
 	 * order. Outside local, development and test environments it runs only with `force`.
@@ -91,14 +84,7 @@ interface MigrationCommands {
  * does, owns one migration connection and closes it. Boot can reuse its resolved configuration.
  */
 function composeMigrationCommands(options: MigrationCommandOptions) {
-	const { directory, tenancy, database, runtimeGrants } = options;
-
-	const provisioning = options.ensureDatabase;
-
-	const ensureDatabase =
-		provisioning &&
-		((selected: Parameters<typeof provisioning>[0]) =>
-			provisioning(runtimeGrants ? { ...selected, runtimeGrants } : selected));
+	const { directory, tenancy, runtimeGrants } = options;
 
 	/** A blank variable is an unset one. */
 	function resolveEnvironment(input: Environment): Environment {
@@ -107,12 +93,12 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 	function resolvedConnection(
 		environment: Environment,
-		connection = database(environment),
+		connection = resolveDatabaseOptions(environment),
 	): DatabaseConnectionOptions {
 		const testUrl = selectedTestDatabase(environment);
 
 		if (testUrl) {
-			assertResolvedTestDatabase(testUrl, connection.url, environment);
+			assertTestMigrationLogin(testUrl, environment);
 		}
 
 		const production = isProductionEnv(environment);
@@ -148,13 +134,9 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	}): Promise<T> {
 		const resolved = resolvedConnection(environment, connection);
 
-		const localProvision = provision && !isProductionEnv(environment);
-
-		await ensureDatabase?.({
-			provision: localProvision,
-			environment,
-			...(localProvision ? { beforeMigration: true } : {}),
-		});
+		if (provision && !isProductionEnv(environment)) {
+			await provisionEnvironmentDatabase(environment, tenancy, runtimeGrants);
+		}
 
 		return withMigrationDatabase(resolved, operation, {
 			environment,
@@ -164,9 +146,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	}
 
 	async function load(): Promise<readonly Migration[]> {
-		const migrations = await loadMigrationsFromDirectory(directory, {
-			allowMissing: options.allowMissingDirectory,
-		});
+		const migrations = await loadMigrationsFromDirectory(directory);
 
 		assertAccountSchemaMatches(migrations, {
 			tenancy,
@@ -178,11 +158,12 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
+	/** Outside production an RLS database without a workspace gets workspace 1. */
 	async function initializeWorkspace(
 		db: MigrationDatabase,
 		environment: Environment,
 	): Promise<void> {
-		if (!options.initializeLocalWorkspace || tenancy !== 'rls' || isProductionEnv(environment)) {
+		if (tenancy !== 'rls' || isProductionEnv(environment)) {
 			return;
 		}
 
@@ -239,7 +220,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	) {
 		const log = print(report);
 
-		const selected = connection ?? database(environment);
+		const selected = connection ?? resolveDatabaseOptions(environment);
 
 		return withDatabase({
 			environment,
@@ -259,24 +240,9 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		});
 	}
 
-	const custom = options.migrate;
-
 	const commands: MigrationCommands = Object.freeze({
 		async migrate(input: Environment, report?: MigrationReport) {
-			const environment = resolveEnvironment(input);
-
-			if (!custom) {
-				return apply(environment, report);
-			}
-
-			// Custom apply steps share the same validation before their first side effect.
-			if (isProductionEnv(environment) || selectedTestDatabase(environment)) {
-				resolvedConnection(environment);
-			}
-
-			const applied = await custom(environment);
-
-			return typeof applied === 'number' ? applied : undefined;
+			return apply(resolveEnvironment(input), report);
 		},
 		async rollback(
 			input: Environment,
@@ -305,11 +271,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		async status(input: Environment) {
 			const environment = resolveEnvironment(input);
 
-			const connection = resolvedConnection(environment);
-
-			await ensureDatabase?.({ provision: false, environment });
-
-			return withMigrationStatusDatabase(connection, environment, async (db) =>
+			return withMigrationStatusDatabase(resolvedConnection(environment), environment, async (db) =>
 				getMigrationStatus(db, await load()),
 			);
 		},
@@ -324,7 +286,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			}
 
 			// Report one completion after rebuilding the application schema.
-			const connection = database(environment);
+			const connection = resolveDatabaseOptions(environment);
 
 			await withDatabase({
 				environment,
@@ -345,7 +307,6 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	async function migrateFromBoot(
 		environment: Environment,
 		connection: DatabaseConnectionOptions,
-		production: boolean,
 		runMigrate: boolean,
 		inspectInventory = false,
 	): Promise<readonly Migration[]> {
@@ -353,17 +314,10 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		const loadInventory = async () => (inventory ??= await load());
 
-		if (!runMigrate || custom) {
-			resolvedConnection(environment, connection);
-			await ensureDatabase?.({ provision: !production && runMigrate, environment });
-		}
-
 		if (runMigrate) {
-			if (custom) {
-				await custom(environment);
-			} else {
-				await apply(environment, undefined, connection, loadInventory);
-			}
+			await apply(environment, undefined, connection, loadInventory);
+		} else {
+			resolvedConnection(environment, connection);
 		}
 
 		return inspectInventory ? loadInventory() : [];

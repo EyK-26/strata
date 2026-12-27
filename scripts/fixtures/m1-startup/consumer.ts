@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { bootApplication, serveApplication } from '#bootstrap/application';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 
 import { type Attempt, attempts, begin, captureOwner } from './state.ts';
 import type { ProbeCase } from './types.ts';

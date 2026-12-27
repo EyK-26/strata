@@ -201,7 +201,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 						const errors = spyOn(appLogger, 'error').mockImplementation(() => {});
 
-						prometheusRegistry.resetForTests();
+						prometheusRegistry.clear();
 						const effect = async ({ database }: Context) => {
 							await database.model(RecordModel).create({ tenant_id: 1, value: 1 });
 

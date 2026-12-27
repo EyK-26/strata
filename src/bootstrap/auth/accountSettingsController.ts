@@ -17,11 +17,9 @@ import {
 	validateFields,
 } from './accountPageController';
 import { parseAccountName, parseChangeEmail, parseChangePassword } from './accountWorkflows';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 
-type AccountSettingsServices = Required<
-	Pick<AccountServices<AccountConfig>, 'workflows' | 'flash'>
-> & {
+type AccountSettingsServices = Required<Pick<AccountServices, 'workflows' | 'flash'>> & {
 	readonly accounts: AccountRecords;
 };
 

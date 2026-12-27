@@ -38,7 +38,7 @@ const environmentReaders = [
 	'src/bootstrap/application/compose.ts',
 	'src/bootstrap/databaseCommands.ts',
 	'src/bootstrap/metricsRoutes.ts',
-	'src/bootstrap/testing/harness.ts',
+	'src/bootstrap/testing/start.ts',
 	'src/core/lifecycle/gracefulShutdown.ts',
 	'src/core/security/safeUrl.ts',
 	'src/core/tracing/otel.ts',

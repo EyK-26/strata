@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createHealthRoutes } from '#bootstrap/health';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { healthRoutes } from '../helpers/healthRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -15,7 +15,7 @@ describe('text liveness probe without dependency pings', () => {
 
 		let invocations = 0;
 
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			{
 				...base,
 				invoke: async () => {
@@ -26,28 +26,24 @@ describe('text liveness probe without dependency pings', () => {
 			{ pingOnHealth: true },
 		);
 
-		try {
-			for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
-				const response = routes['/live'](new Request('http://localhost/live', { method }));
+		for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+			const response = routes['/live'](new Request('http://localhost/live', { method }));
 
-				if (method === 'GET' || method === 'HEAD') {
-					expect(response.status).toBe(200);
-					expect(response.headers.get('cache-control')).toBe('no-store');
-					expect(await response.text()).toBe(method === 'GET' ? 'ok' : '');
-				} else {
-					expect(response.status).toBe(405);
-					expect(response.headers.get('allow')).toBe('GET, HEAD');
-					expect(await response.json()).toEqual({
-						error: 'Method Not Allowed',
-						code: 'method_not_allowed',
-					});
-				}
+			if (method === 'GET' || method === 'HEAD') {
+				expect(response.status).toBe(200);
+				expect(response.headers.get('cache-control')).toBe('no-store');
+				expect(await response.text()).toBe(method === 'GET' ? 'ok' : '');
+			} else {
+				expect(response.status).toBe(405);
+				expect(response.headers.get('allow')).toBe('GET, HEAD');
+				expect(await response.json()).toEqual({
+					error: 'Method Not Allowed',
+					code: 'method_not_allowed',
+				});
 			}
-
-			expect(invocations).toBe(0);
-		} finally {
-			await routes.close();
 		}
+
+		expect(invocations).toBe(0);
 	});
 
 	test('answers plain-text ok without touching dependencies or evaluating extra data', async () => {
@@ -58,7 +54,7 @@ describe('text liveness probe without dependency pings', () => {
 
 		let invoked = false;
 
-		const routes = createHealthRoutes(
+		const routes = healthRoutes(
 			{
 				...base,
 				invoke: (...args) => {

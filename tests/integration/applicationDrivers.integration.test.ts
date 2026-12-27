@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,21 +8,16 @@ import type { BootMode } from '#bootstrap/application';
 import { withMigrationDatabase } from '#bootstrap/databaseCommands';
 import type { Application } from '#core/contracts/application';
 import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
-import { createServiceToken } from '#core/contracts/token';
 import type { MailMessage, MailSender } from '#core/mail/mailer';
 
-import {
-	type AppDefinition,
-	type ApplicationAuthOptions,
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 import { redisTest } from '../helpers/infrastructure';
 import {
 	isolatedConnection,
 	type IsolatedPostgres,
+	UNOPENED_POSTGRES,
 	withIsolatedPostgres,
 } from '../helpers/isolatedPostgres';
 
@@ -38,48 +33,6 @@ const environment = (database: IsolatedPostgres) => ({
 	MAIL_DRIVER: 'smtp',
 	DRIVER_LABEL: 'from-boot-environment',
 });
-
-function definition(
-	database: IsolatedPostgres,
-	root: string,
-	received: { auth?: ApplicationAuthOptions },
-	overrides: Partial<AppDefinition<ApplicationAuthServices>> = {},
-): AppDefinition<ApplicationAuthServices> {
-	return {
-		root,
-		database: () => isolatedConnection(database),
-
-		tenancy: 'none',
-		frontend: 'api',
-		async migrate() {},
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('fixture.drivers.auth'),
-			create(options) {
-				received.auth = options;
-
-				return {
-					metadata: () => ({
-						authenticate: async () =>
-							({ status: 'absent', user: null, credentialSource: null }) as const,
-						memberships: async () => [],
-						workspaceAbilities: () => [],
-						tenant: async () => null,
-					}),
-					config: {
-						signatureSecret: 'fixture-signature-secret',
-						sessionCookie: { cookieName: 'fixture_session', production: false },
-						passwordConfirmation: {
-							secret: 'fixture-confirmation-secret',
-							cookieName: 'fixture_confirm',
-							ttlSeconds: 60,
-						},
-					},
-				};
-			},
-		},
-		...overrides,
-	};
-}
 
 async function withFixture(work: (database: IsolatedPostgres, root: string) => Promise<void>) {
 	await withIsolatedPostgres(async (database) => {
@@ -109,10 +62,9 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 
 		const storage = memoryStorageDriver();
 
-		const received: { auth?: ApplicationAuthOptions } = {};
-
-		const app = composeDefinition(
-			definition(database, root, received, {
+		const app = composeApplication(
+			{
+				name: 'test',
 				mail: (env) => {
 					environments.push(env.DRIVER_LABEL);
 
@@ -127,7 +79,8 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 
 					return storage;
 				},
-			}),
+			},
+			{ root },
 		);
 
 		let application: Application | undefined;
@@ -146,13 +99,9 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 
 			const mail: MailSender = container.resolve(MAIL_TOKEN);
 
-			// Account services and every other sender share the one application sender.
 			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
 
-			const send = spyOn(mail, 'send');
-
-			await received.auth?.mail.send(message);
-			expect(send).toHaveBeenCalledWith(message);
+			await mail.send(message);
 			expect(sent).toEqual([message]);
 
 			const files = container.resolve(STORAGE_TOKEN);
@@ -180,9 +129,7 @@ redisTest("the application's mail and storage drivers back the documented tokens
 
 test('without application drivers the tokens resolve to the configured log mail and storage', async () => {
 	await withFixture(async (database, root) => {
-		const received: { auth?: ApplicationAuthOptions } = {};
-
-		const app = composeDefinition(definition(database, root, received));
+		const app = composeApplication({ name: 'test' }, { root });
 
 		let application: Application | undefined;
 
@@ -196,12 +143,9 @@ test('without application drivers the tokens resolve to the configured log mail 
 		try {
 			const { container, dependencies } = boot.context;
 
-			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
-
-			const send = spyOn(container.resolve(MAIL_TOKEN), 'send');
-
-			await received.auth?.mail.send(message);
-			expect(send).toHaveBeenCalledWith(message);
+			await container
+				.resolve(MAIL_TOKEN)
+				.send({ to: 'member@example.test', subject: 'Reset', body: 'link' });
 			expect(dependencies.storage).toBe(container.resolve(STORAGE_TOKEN));
 		} finally {
 			ok(application);
@@ -219,35 +163,23 @@ for (const [name, overrides, message] of [
 		'writeStream',
 	],
 ] as const) {
-	test(`${name} refuses the boot before any schema side effect`, async () => {
+	test(`${name} refuses the boot before the database is read`, async () => {
 		await withFixture(async (database, root) => {
-			let schemaChanges = 0;
+			const app = composeApplication({ name: 'test', ...overrides }, { root });
 
-			const app = composeDefinition(
-				definition(
-					database,
-					root,
-					{},
-					{
-						...overrides,
-						migrate: async () => {
-							schemaChanges++;
-						},
-					},
-				),
-			);
-
-			await expect(app.boot({ migrate: true, environment: environment(database) })).rejects.toThrow(
-				message,
-			);
-			expect(schemaChanges).toBe(0);
+			await expect(
+				app.boot({
+					migrate: true,
+					environment: { ...environment(database), DATABASE_URL: UNOPENED_POSTGRES.url },
+				}),
+			).rejects.toThrow(message);
 		});
 	});
 }
 
 test('the stock SMTP driver still validates its configuration at boot', async () => {
 	await withFixture(async (database, root) => {
-		const app = composeDefinition(definition(database, root, {}));
+		const app = composeApplication({ name: 'test' }, { root });
 
 		await expect(app.boot({ environment: environment(database) })).rejects.toThrow('MAIL_HOST');
 	});

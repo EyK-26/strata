@@ -13,6 +13,7 @@ import type { RuntimeSettings } from '../../src/bootstrap/config';
 import {
 	APPLICATION_SETTINGS,
 	CORE_ABILITY_CHECKER_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
@@ -37,6 +38,7 @@ import {
 } from '../helpers/isolatedPostgres';
 import { openingRoute } from '../helpers/openingRoute';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 
 const message = 'HTTP route handler must be a function.';
 
@@ -67,6 +69,7 @@ async function fixture() {
 
 	original.set(APPLICATION_SETTINGS, config);
 	original.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
+	original.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles());
 	original.set(CORE_ABILITY_CHECKER_TOKEN, { tokenCan: () => true, requireAbility: () => {} });
 	const http: HttpPersistenceOptions = {
 		tenancy: 'none',
@@ -132,7 +135,6 @@ async function fixture() {
 		kernel,
 		counts,
 		async close() {
-			kernel.dispose();
 			assert.equal((await app.stop()).successful, true);
 		},
 	};

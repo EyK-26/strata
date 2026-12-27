@@ -1,7 +1,6 @@
 import { expect } from 'bun:test';
 import { join } from 'node:path';
 
-import { environmentProvisioning } from '../../src/bootstrap/application/database.ts';
 import { composeMigrationCommands } from '../../src/bootstrap/migrationCommands.ts';
 import { postgresAdminTest } from '../helpers/infrastructure.ts';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture.ts';
@@ -37,13 +36,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 						: {}),
 				};
 
-				const { commands } = composeMigrationCommands({
-					directory: NO_MIGRATIONS,
-					allowMissingDirectory: true,
-					tenancy,
-					ensureDatabase: environmentProvisioning(tenancy),
-					database: (selected) => ({ url: selected.DATABASE_URL ?? '' }),
-				});
+				const { commands } = composeMigrationCommands({ directory: NO_MIGRATIONS, tenancy });
 
 				const roles = () =>
 					f.admin.unsafe(
@@ -56,6 +49,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 					commands.migrate({ ...environment, APP_ENV: 'production' }, { log: () => {} }),
 				).rejects.toThrow(appRole);
 				expect([...(await roles())]).toEqual([]);
+
+				if (tenancy === 'rls') {
+					// Workspace 1 is written into the table an account migration creates.
+					await f.admin.unsafe('CREATE TABLE tenant (id serial PRIMARY KEY, slug text)');
+				}
 
 				await commands.migrate(environment, { log: () => {} });
 

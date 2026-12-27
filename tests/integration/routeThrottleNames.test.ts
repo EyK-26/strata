@@ -7,6 +7,7 @@ import { PolicyGate } from '#core/auth/policy';
 import {
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
+	type SharedThrottleStore,
 } from '#core/contracts/serviceTokens';
 import { throttleAddressIdentity } from '#core/http/clientIp';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
@@ -24,6 +25,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { runtimeSettings } from '../helpers/runtimeSettings';
+import { sharedThrottles } from '../helpers/sharedThrottles';
 import { createMockDependencies } from '../unit/testHelpers';
 
 const ADDRESS = '203.0.113.40';
@@ -49,7 +51,7 @@ function recordingStore() {
 }
 
 function kernelWith(
-	store: ThrottleStore,
+	store: ThrottleStore | SharedThrottleStore,
 	environment: Record<string, string> = {},
 	configure: (container: ServiceContainer) => void = () => {},
 ) {
@@ -63,7 +65,10 @@ function kernelWith(
 	container.set(APPLICATION_SETTINGS, config);
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+	container.set(
+		CORE_HTTP_THROTTLE_STORE_TOKEN,
+		'resolve' in store ? store : sharedThrottles(store),
+	);
 
 	const guest = new AuthManager(new GuestGuard(guestGuardOptions()));
 
@@ -143,7 +148,6 @@ describe('built-in route throttles keep their limits and stored keys', () => {
 				}),
 			);
 		} finally {
-			kernel.dispose();
 			store.dispose();
 		}
 	});
@@ -185,7 +189,6 @@ describe('applications register named route throttles', () => {
 				}),
 			);
 		} finally {
-			kernel.dispose();
 			store.dispose();
 		}
 	});
@@ -222,7 +225,6 @@ describe('applications register named route throttles', () => {
 				expect((await fromClient('/shared', async () => route(post('/shared')))).status).toBe(200);
 			}
 		} finally {
-			kernel.dispose();
 			store.dispose();
 		}
 	});
@@ -258,7 +260,6 @@ describe('applications register named route throttles', () => {
 				expect((await fromClient(template, async () => route(post(template)))).status).toBe(429);
 			}
 		} finally {
-			kernel.dispose();
 			store.dispose();
 		}
 
@@ -266,15 +267,11 @@ describe('applications register named route throttles', () => {
 			owned.set(CORE_HTTP_THROTTLES_TOKEN, { register: { maxAttempts: 1, decaySeconds: 1 } }),
 		);
 
-		try {
-			// Built-ins resolve without the application map; a named route validates it.
-			expect(() => invalid.route(ok, { throttle: 'register' })).not.toThrow();
-			expect(() => invalid.route(ok, { throttle: 'uploads' })).toThrow(
-				'The "register" throttle is built in and cannot be redefined.',
-			);
-		} finally {
-			invalid.dispose();
-		}
+		// Built-ins resolve without the application map; a named route validates it.
+		expect(() => invalid.route(ok, { throttle: 'register' })).not.toThrow();
+		expect(() => invalid.route(ok, { throttle: 'uploads' })).toThrow(
+			'The "register" throttle is built in and cannot be redefined.',
+		);
 	});
 
 	test('route declarations refuse malformed and unknown throttle names', () => {
@@ -301,16 +298,16 @@ describe('applications register named route throttles', () => {
 				'Unknown route throttle "uploads".',
 			);
 		} finally {
-			kernel.dispose();
-			withoutNames.dispose();
 			store.dispose();
 		}
 	});
 
-	test('a disposed kernel refuses requests on its routes and counts none', async () => {
+	test('routes refuse requests once the application has stopped, and count none', async () => {
 		const { store, attempts } = recordingStore();
 
-		const kernel = kernelWith(store, {}, uploads);
+		const throttles = sharedThrottles(store);
+
+		const kernel = kernelWith(throttles, {}, uploads);
 
 		const route = kernel.route(ok, { throttle: 'uploads', csrf: 'exempt' });
 
@@ -320,20 +317,15 @@ describe('applications register named route throttles', () => {
 
 		const provision = () => scim(post('/scim/v2/Users'), ok);
 
-		const signIn = () => fromClient('/login', () => kernel.admitCredential(post('/login')));
-
 		expect((await provision()).status).toBe(200);
-		expect(await signIn()).toBeUndefined();
-		kernel.dispose();
+		throttles.close();
 		attempts.length = 0;
 
 		try {
 			expect((await fromClient('/uploads', async () => route(post('/uploads')))).status).toBe(503);
 			expect((await fromClient('/api', async () => api(post('/api')))).status).toBe(503);
 			expect((await provision()).status).toBe(503);
-			expect((await signIn())?.status).toBe(503);
 			expect(attempts).toEqual([]);
-			expect(() => kernel.route(ok, { throttle: 'uploads' })).toThrow('HTTP kernel is disposed.');
 		} finally {
 			store.dispose();
 		}

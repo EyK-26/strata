@@ -86,4 +86,4 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector (Strata adds `/v1/traces`), 
 | `OTEL_TRACES_SAMPLER_ARG`    | 1                               |
 | `OTEL_SDK_DISABLED`          | `false`                         |
 
-An incoming `traceparent` continues the trace. Responses carry `x-trace-id` and `x-span-id`. Without an endpoint nothing is sent.
+An incoming `traceparent` continues the trace. Responses carry `x-trace-id` and `x-span-id`. Without an endpoint nothing is sent, and only a request loads OpenTelemetry.

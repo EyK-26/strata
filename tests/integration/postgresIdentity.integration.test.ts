@@ -102,11 +102,13 @@ test('provisioning checks the intended target and startup rejects a runtime role
 				'CREATE TABLE protected_table(id int); ALTER TABLE protected_table ENABLE ROW LEVEL SECURITY',
 			);
 			await ensurePostgresDatabaseAndAppRole({
-				production: false,
 				runtimeUrl: runtime.href,
 				migrationUrl: migration.href,
 				role: f.runtimeRole,
 				password: f.password,
+			});
+			await withMigrationDatabase({ url: runtime.href }, async () => {}, {
+				environment: { MIGRATION_DATABASE_URL: migration.href },
 			});
 			expect(await f.runtime.unsafe('SELECT * FROM protected_table')).toEqual([]);
 			assertPostgresRoleCannotBypassRls(await inspectCurrentPostgresRole(f.runtime));

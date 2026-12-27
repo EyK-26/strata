@@ -1,7 +1,6 @@
 # The application
 
-`src/app.ts` defines your application. The files you add under `src/` are picked up from their
-folders.
+`src/app.ts` defines your application. Files under `src/` are picked up from their folders.
 
 ```ts
 // src/app.ts
@@ -28,31 +27,31 @@ declare module '@getstrata/framework/routes' {
 
 The `declare module` block lets `url()`, `route()` and `useForm` check route names.
 
-| Option              | What it does                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `name`              | Required. Lower-case letters, digits and hyphens.                                                          |
-| `frontend`          | `'react'` serves pages. Leave it out for a JSON API.                                                       |
-| `auth`              | Accounts and [sign-in](auth.md). Without it, every visitor is anonymous.                                   |
-| `tenancy`           | `'rls'` separates [workspaces](workspaces.md). Needs `auth`.                                               |
-| `routes`            | `{ api, web }`, see [routing](routing.md).                                                                 |
-| `environmentSchema` | Your own settings, checked at start.                                                                       |
-| `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                                                  |
-| `billing`           | Stripe subscriptions, see [billing](billing.md).                                                           |
-| `webhooks`          | `true` serves outgoing [webhooks](webhooks.md).                                                            |
-| `language`          | One [language](language.md), or a function that chooses it.                                                |
-| `health`            | A function that receives the database and returns `false` when not ready.                                  |
-| `http`              | `beforeAuthentication` and `renderError` hooks.                                                            |
-| `throttles`         | Your own rate limits, see [routing](routing.md#limits).                                                    |
-| `metrics`           | Serve metrics, see [observability](observability.md).                                                      |
-| `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                                                   |
-| `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).                                        |
-| `notifications`     | The `database` store and `channels` of [notifications](notifications.md).                                  |
-| `tenants`           | [Workspace](workspaces.md) lookup.                                                                         |
-| `logging`           | How logs are written, and `authEvents`, see [observability](observability.md).                             |
-| `runtimeGrants`     | Rights on [shared tables](workspaces.md#shared-tables-and-grants).                                         |
-| `register`          | List declarations (`models`, `observers` and so on) instead of reading the folders, for bundles and tests. |
+| Option              | What it does                                                                    |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `name`              | Required. Lower-case letters, digits and hyphens.                               |
+| `frontend`          | `'react'` serves pages. Leave it out for a JSON API.                            |
+| `auth`              | Accounts and [sign-in](auth.md). Without it, every visitor is anonymous.        |
+| `tenancy`           | `'rls'` separates [workspaces](workspaces.md). Needs `auth`.                    |
+| `routes`            | `{ api, web }`, see [routing](routing.md).                                      |
+| `environmentSchema` | Your own settings, checked at start.                                            |
+| `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                       |
+| `billing`           | Stripe [subscriptions](billing.md).                                             |
+| `webhooks`          | `true` serves outgoing [webhooks](webhooks.md).                                 |
+| `language`          | One [language](language.md), or a function that chooses it.                     |
+| `health`            | A function that receives the database and returns `false` when not ready.       |
+| `http`              | `beforeAuthentication` and `renderError` hooks.                                 |
+| `throttles`         | Your own [rate limits](routing.md#limits).                                      |
+| `metrics`           | Serve [metrics](observability.md).                                              |
+| `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                        |
+| `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).             |
+| `notifications`     | The `database` store and `channels` of [notifications](notifications.md).       |
+| `tenants`           | [Workspace](workspaces.md) lookup.                                              |
+| `logging`           | [Log](observability.md) output and `authEvents`.                                |
+| `runtimeGrants`     | Rights on [shared tables](workspaces.md#shared-tables-and-grants).              |
+| `register`          | Declarations (such as `models`) in place of the folders, for bundles and tests. |
 
-The queue is set in the environment, see [workers](jobs.md#workers).
+The environment sets the [queue](jobs.md#workers).
 
 ## Folders
 
@@ -71,8 +70,7 @@ The queue is set in the environment, see [workers](jobs.md#workers).
 | `src/db/seed.ts`              | by default, the seed function                          |
 | `src/db/migrations/`          | [migrations](migrations.md)                            |
 
-A folder exists when you add its first file. Subfolders are read too, except inside `modules/`.
-Test files are skipped. Every start imports these files, so keep work out of the top level.
+Subfolders are read too, except inside `modules/`. Test files are skipped. Every start imports these files, so keep work out of the top level.
 
 ## Services
 
@@ -114,8 +112,23 @@ export class ReceiptController {
 }
 ```
 
-`services` also has `cache`, `events`, `logger`, `mail`, `storage`, `queue`, `outbox` and [`url`](responses.md#links-in-mail).
-Jobs, listeners, commands and seeds receive the same services.
+Jobs, listeners, commands and seeds receive them too. Your own service depends on one by its token:
+
+| In `services`                            | Token                 |
+| ---------------------------------------- | --------------------- |
+| [`cache`](cache.md)                      | `CACHE_TOKEN`         |
+| [`events`](events.md)                    | `EVENTS_TOKEN`        |
+| [`logger`](observability.md)             | `LOGGER_TOKEN`        |
+| [`mail`](mail.md)                        | `MAIL_TOKEN`          |
+| [`notifications`](notifications.md)      | `NOTIFICATIONS_TOKEN` |
+| [`storage`](storage.md)                  | `STORAGE_TOKEN`       |
+| [`queue`](jobs.md)                       | `QUEUE_TOKEN`         |
+| [`outbox`](events.md)                    | `OUTBOX_TOKEN`        |
+| [`workspaces`](workspace-members.md)     | `WORKSPACES_TOKEN`    |
+| [`billing`](billing.md)                  | `BILLING_TOKEN`       |
+| [`url`](responses.md#links-in-mail)      | `URL_TOKEN`, a path   |
+| [`signedUrl`](responses.md#signed-links) |                       |
+|                                          | `ENVIRONMENT_TOKEN`   |
 
 A service that opens a connection is a `resourceService`: `open` returns `{ ok: true, value }`
 and `close` releases it when the application stops.
@@ -159,9 +172,8 @@ Settings come from the environment. Locally, Bun reads them from `.env`.
 | `CACHE_DRIVER`, `QUEUE_DRIVER`, `MAIL_DRIVER`, `STORAGE_DRIVER` | Which driver to use.                                                                                |
 | `SESSION_SECRET`, `TOKEN_HASH_PEPPER`, `KMS_ENCRYPTION_KEYRING` | Secrets. Never commit them.                                                                         |
 
-`.env.example` lists every setting. `bun strata env:init` creates `.env` with fresh secrets, or
-adds missing keys and leaves your values. Keep `.env` out of Git, and do not copy
-`.env.example` over it.
+`.env.example` lists every setting. `bun strata env:init` creates `.env` with fresh secrets, or adds
+missing keys. Keep `.env` out of Git.
 
 Declare your own settings, so that a wrong value stops the start:
 
@@ -175,17 +187,16 @@ export const settings = defineEnvSchema({
 });
 ```
 
-Pass `environmentSchema: settings` to `defineApplication`. Read the typed values in a service
-with `resolveEnv(settings, environment)` from `@getstrata/framework/config`. Read the
-environment through `ENVIRONMENT_TOKEN` (from `@getstrata/framework/services`), not `process.env`, so tests can change it.
+Pass `environmentSchema: settings` to `defineApplication`. A service reads the typed values
+with `resolveEnv(settings, environment)` from `@getstrata/framework/config`, where `environment` is that of
+`ENVIRONMENT_TOKEN` and not `process.env`, so tests can change it.
 
-`bun strata secrets:check` checks the settings. Run it with your production environment before
-you deploy.
+Before you deploy, run `bun strata secrets:check` with your production environment.
 
 ## Modules
 
-Group a larger feature in `src/modules/billing/index.ts`. A module declares its own routes,
-models, policies, abilities, providers, jobs, listeners, commands and schedule:
+Group a larger feature in a module, with its own routes, models, policies, abilities, providers, jobs,
+listeners, commands and schedule:
 
 ```ts
 // src/modules/billing/index.ts
@@ -224,7 +235,7 @@ bun run check
 bun test
 ```
 
-Then deploy as usual: build, `bun strata migrate`, restart the server and workers.
+Then build, run `bun strata migrate`, and restart the server and workers.
 
 ## When something fails
 

@@ -13,7 +13,7 @@ import type {
 	HttpBootstrappedApp,
 	OutboxWorkerBootstrappedApp,
 	WorkerBootstrappedApp,
-} from '../application';
+} from './boot';
 
 /** What a mode adds to the result every boot shares. */
 interface ModeFields {

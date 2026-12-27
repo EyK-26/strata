@@ -1,7 +1,6 @@
 import { RedisClient } from 'bun';
 
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
 import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
@@ -404,14 +403,10 @@ function createHealthProbeBindings(
 }
 
 interface CreateHealthRoutesOptions {
-	pingOnHealth?: boolean;
-	schemaCheck?: HealthProbeOptions['schemaCheck'];
-	healthFormat?: 'json' | 'text';
-	extra?: ExtraFields;
-	/** Borrow an application-owned runtime when routes are composed from bindings. */
-	probes?: HealthProbeRuntime;
-	timeoutMs?: number;
-	intervalMs?: number;
+	/** The checks of the application, shared by every request. */
+	readonly probes: HealthProbeRuntime;
+	readonly pingOnHealth?: boolean;
+	readonly healthFormat?: 'json' | 'text';
 }
 
 /** Cancelling one HTTP waiter never cancels the shared application probe. */
@@ -455,25 +450,8 @@ class HealthRoutes {
 			? dependencies.container.resolve(APPLICATION_SETTINGS)
 			: undefined;
 
-		this.#probes =
-			options.probes ??
-			createHealthProbeRuntime({
-				invoke: dependencies.invoke,
-				redisUrl: settings?.redisUrl.trim() || undefined,
-				schemaCheck: options.schemaCheck,
-				extra: options.extra,
-				timeoutMs: options.timeoutMs,
-				intervalMs: options.intervalMs,
-			});
+		this.#probes = options.probes;
 		this.#debug = settings?.debug === true;
-
-		if (!options.probes && dependencies.container.has(CORE_HTTP_CLEANUP_TOKEN)) {
-			dependencies.container.resolve(CORE_HTTP_CLEANUP_TOKEN)(() => this.close());
-		}
-	}
-
-	close(): Promise<void> {
-		return this.#probes.close();
 	}
 
 	'/live' = (request?: Request) => {
@@ -578,10 +556,7 @@ class HealthRoutes {
 	};
 }
 
-function createHealthRoutes(
-	dependencies: AppDependencies,
-	options: CreateHealthRoutesOptions = {},
-) {
+function createHealthRoutes(dependencies: AppDependencies, options: CreateHealthRoutesOptions) {
 	return new HealthRoutes(dependencies, options);
 }
 

@@ -14,24 +14,22 @@ import { createApplication } from '#core/runtime/application';
 import { runWithTenant } from '#core/tenant/tenantContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
-import type {
-	AppDefinition,
-	ApplicationAuthServices,
-} from '../../src/bootstrap/application/compose';
-import {
-	loadApplicationConfig,
-	resolveApplicationPublicTenancy,
-} from '../../src/bootstrap/application/config';
+import type { ApplicationAuthServices } from '../../src/bootstrap/application/accountServices';
+import { loadApplicationConfig } from '../../src/bootstrap/application/config';
+import type { BootDefinition } from '../../src/bootstrap/application/resolvedDefinition';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	createApplicationSettings,
 	createFrameworkServices,
 } from '../../src/bootstrap/application/services';
+import {
+	resolveApplicationHostname,
+	resolveApplicationPublicTenancy,
+} from '../../src/bootstrap/application/tenantHosts';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { applicationServices } from '../helpers/applicationServices';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { pageRoot } from '../helpers/pageRoot';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 import { startServices } from '../helpers/startServices';
@@ -206,16 +204,15 @@ function unusedService(): never {
 	throw new Error('No service is resolved while these are declared.');
 }
 
-function definition(root: string): AppDefinition<ApplicationAuthServices> {
+function definition(root: string): BootDefinition {
 	return {
+		name: 'fixture',
 		root,
-		database: () => UNOPENED_POSTGRES,
-		auth: { create: () => auth, token: createServiceToken('fixture.auth.services') },
-
-		async migrate() {},
-		routes: () => [],
 		tenancy: 'none',
 		frontend: 'api',
+		cache: {},
+		accounts: { create: () => auth, token: createServiceToken('fixture.auth.services') },
+		signIn: true,
 	};
 }
 
@@ -409,19 +406,15 @@ test('production settings snapshot the public host and explicitly configured CSR
 
 	const settings = createApplicationSettings(appUrl, env);
 
-	const tenancy = resolveApplicationPublicTenancy(appUrl, true);
+	const tenancy = resolveApplicationPublicTenancy(
+		resolveApplicationHostname(appUrl, { production: true, subdomains: false }),
+	);
 
 	env.CSRF_TARGET_ORIGIN = 'https://changed.example';
 
 	expect(await tenancy?.resolveTenantId('fixture.example')).toBe(1);
 	expect(await tenancy?.resolveTenantId('changed.example')).toBeNull();
 	expect(settings).toMatchObject({ csrfTargetOrigin: 'https://captured.example', appUrl });
-});
-
-test('production refuses malformed public tenant hosts', () => {
-	expect(() => resolveApplicationPublicTenancy('https://bad_host.example', true)).toThrow(
-		'Invalid tenant hostname',
-	);
 });
 
 for (const tenancy of ['none', 'rls'] as const) {
@@ -598,7 +591,7 @@ for (const { name, env, options, partitioned } of [
 	{
 		name: 'shares entries across tenants when opted out',
 		env: {},
-		options: { tenantScopedCache: false },
+		options: { tenantScoped: false },
 		partitioned: false,
 	},
 	{
@@ -610,7 +603,7 @@ for (const { name, env, options, partitioned } of [
 	{
 		name: 'can still opt in to partitions for a single-tenant application',
 		env: { TENANCY_DRIVER: 'none' },
-		options: { tenantScopedCache: true },
+		options: { tenantScoped: true },
 		partitioned: true,
 	},
 ] as const) {

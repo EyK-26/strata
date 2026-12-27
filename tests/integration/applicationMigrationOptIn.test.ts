@@ -5,28 +5,26 @@ import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
-import { createServiceToken } from '#core/contracts/token';
-
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
-import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, () =>
-		withPostgresProvisioningFixture((fixture) =>
-			verifyMigration({
+		withPostgresProvisioningFixture((fixture) => {
+			// Only a boot that may provision its roles needs an administrator.
+			const ownerRole =
+				APP_ENV === 'development' || APP_ENV === 'test'
+					? decodeURIComponent(new URL(process.env.MIGRATION_DATABASE_URL ?? '').username)
+					: fixture.ownerRole;
+
+			return verifyMigration({
 				runtimeUrl: fixture.connectionUrl(fixture.runtimeRole),
-				migrationUrl: fixture.connectionUrl(fixture.ownerRole),
-				ownerRole: fixture.ownerRole,
+				migrationUrl: fixture.connectionUrl(ownerRole),
+				ownerRole,
 				admin: fixture.admin,
-			}),
-		));
+			});
+		}));
 
 	async function verifyMigration(database: {
 		runtimeUrl: string;
@@ -36,64 +34,12 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	}) {
 		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
 
-		const provisions: boolean[] = [];
-
-		let migrations = 0;
-
-		let databaseReads = 0;
-
-		const canProvision = APP_ENV === 'development' || APP_ENV === 'test';
-
-		const definition: AppDefinition<ApplicationAuthServices> = {
-			root,
-			frontend: 'api',
-			tenancy: 'none',
-
-			database: () => {
-				databaseReads++;
-
-				return { url: database.runtimeUrl, max: 2 };
-			},
-			ensureDatabase: async ({ provision }) => {
-				provisions.push(provision);
-			},
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>('migration-opt-in.auth'),
-				create: () => ({
-					metadata: () => ({
-						authenticate: async () =>
-							({ status: 'absent', user: null, credentialSource: null }) as const,
-						memberships: async () => [],
-						workspaceAbilities: () => [],
-						tenant: async () => null,
-					}),
-					config: {
-						signatureSecret: 'test-secret',
-						sessionCookie: { cookieName: 'test_session', production: false },
-						passwordConfirmation: {
-							secret: 'test-secret',
-							cookieName: 'test_confirm',
-							ttlSeconds: 60,
-						},
-					},
-				}),
-			},
-		};
-
-		const app = composeDefinition({
-			...definition,
-			migrate: async () => {
-				migrations++;
-			},
-		});
-
-		const builtIn = composeDefinition(definition);
+		const app = composeApplication({ name: 'test' }, { root });
 
 		const environment = {
 			APP_ENV,
 			APP_URL: 'https://migration-opt-in.example.test',
-			// The app receives its isolated connection from database(), independent of defaults.
-			APP_DATABASE_URL: UNOPENED_POSTGRES.url,
+			DATABASE_URL: database.runtimeUrl,
 			MIGRATION_DATABASE_URL: database.migrationUrl,
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -129,22 +75,6 @@ export default {
 				const boot = await app.boot({ ...options, environment });
 
 				try {
-					expect(migrations).toBe(options.migrate ? 1 : 0);
-					expect(provisions.at(-1)).toBe(options.migrate === true && canProvision);
-				} finally {
-					expect((await boot.application.stop()).successful).toBe(true);
-				}
-			}
-
-			expect(provisions).toEqual([false, canProvision]);
-			expect(databaseReads).toBe(2);
-			provisions.length = 0;
-			databaseReads = 0;
-
-			for (const options of [{}, { migrate: true }]) {
-				const boot = await builtIn.boot({ ...options, environment });
-
-				try {
 					expect(
 						await database.admin.unsafe(`SELECT pg_get_userbyid(relowner) AS owner
 						FROM pg_class WHERE oid = to_regclass('public.migration_witness')`),
@@ -153,9 +83,6 @@ export default {
 					expect((await boot.application.stop()).successful).toBe(true);
 				}
 			}
-
-			expect(provisions).toEqual([false, canProvision]);
-			expect(databaseReads).toBe(2);
 
 			if (APP_ENV === 'test') {
 				const shutdownEnvironment = { ...environment, SHUTDOWN_TIMEOUT_MS: '25' };
@@ -209,22 +136,3 @@ export default {
 		}
 	}
 }
-
-test('database resolution never provisions implicitly and explicit production provisioning stays guarded', async () => {
-	for (const production of [false, true]) {
-		expect(
-			await ensureDatabase({
-				runtimeUrl: UNOPENED_POSTGRES.url,
-				production,
-			}),
-		).toBe(UNOPENED_POSTGRES.url);
-	}
-
-	await expect(
-		ensureDatabase({
-			runtimeUrl: UNOPENED_POSTGRES.url,
-			production: true,
-			provision: true,
-		}),
-	).rejects.toThrow('MIGRATION_DATABASE_URL');
-});

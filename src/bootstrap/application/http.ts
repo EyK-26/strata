@@ -5,18 +5,16 @@ import type { Server } from 'bun';
 import type { ProviderScope, TransportDefinition } from '#core/contracts/application';
 import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import type { JsonErrorRenderer } from '#core/http/requestMetaContext';
-import {
-	type CredentialAdmission,
-	throttleUnavailableResponse,
-} from '#core/http/throttleMiddleware';
 import type { LogWriter } from '#core/logging/logger';
 import type { OpenApiOperation, OpenApiResponse } from '#core/openapi/registeredRoute';
+import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 import type { WebErrorView } from '#core/view/webErrorView';
 
-import type { AppDependencies, AppRouteMap } from '../contracts';
+import { buildModuleRoutes } from '../buildModuleRoutes';
+import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';
 import { createHealthRoutes, HEALTH_PROBES_TOKEN } from '../health';
-import { createHttpKernel } from '../httpKernel';
+import { createHttpKernel, type HttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
 import { compileRoutes, type RouteSource } from '../routeCompiler';
@@ -24,7 +22,7 @@ import { recordRouteContract } from '../routeContract';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
 import { webServerResource } from '../web/server';
 
-import type { BootstrapOptions } from './compose';
+import type { BootstrapOptions } from './boot';
 import type { ApplicationConfig } from './config';
 import { maintenanceResource } from './maintenance';
 
@@ -126,9 +124,6 @@ export function createHttpAssembly({
 	assertRoutes,
 }: HttpAssemblyOptions) {
 	let kernel!: ReturnType<typeof createHttpKernel>;
-
-	const credentialAdmission: CredentialAdmission = (...args) =>
-		kernel ? kernel.admitCredential(...args) : Promise.resolve(throttleUnavailableResponse());
 
 	let server: Server<unknown> | undefined;
 
@@ -246,7 +241,6 @@ export function createHttpAssembly({
 	return {
 		assemble,
 		transport,
-		credentialAdmission,
 		get server() {
 			return server;
 		},
@@ -254,4 +248,20 @@ export function createHttpAssembly({
 			return routes;
 		},
 	};
+}
+
+/** The routes of the modules, and of the application as the last of them. */
+export function buildApplicationRoutes(
+	dependencies: AppDependencies,
+	modules: readonly AppModule[],
+	options: { kernel: HttpKernel; frontend: FrontendMode; inspecting?: boolean },
+): RouteSource[] {
+	const views = isViewsMode(options.frontend);
+
+	return buildModuleRoutes(dependencies, {
+		kernel: options.kernel,
+		modules,
+		surfaces: views ? ['web', 'api'] : ['api'],
+		inspecting: options.inspecting,
+	});
 }

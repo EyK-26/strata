@@ -182,3 +182,39 @@ test("a page's script carries the document response policy", async () => {
 	expect(await response.text()).toBe('script');
 	expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
 });
+
+test('a handler without a declared route still runs inside a request of the kernel', async () => {
+	const http = createHttpAssembly({
+		env: { APP_ENV: 'test' },
+		config: { port: 0, hostname: '127.0.0.1' } as never,
+		production: false,
+		root: '/nonexistent-strata-root',
+		logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
+		responsePolicy: resolveHttpResponsePolicy({ APP_ENV: 'test' }),
+		serverOptions: undefined,
+		buildRoutes: () => [
+			{
+				name: 'undeclared',
+				routes: {
+					'/undeclared': (_request: Request, _server: unknown, ports?: object) =>
+						Response.json(Object.keys(ports ?? {})),
+				},
+			},
+		],
+	});
+
+	const container = new ServiceContainer();
+
+	container.set(HEALTH_PROBES_TOKEN, {} as never);
+	await http.assemble(createMockDependencies(container), {} as never);
+	const app = createApplication({ providers: [], transports: [http.transport] });
+
+	await app.start();
+	stops.push(async () => {
+		await app.stop();
+	});
+
+	const response = await fetch(`http://127.0.0.1:${http.server?.port}/undeclared`);
+
+	expect(await response.json()).toContain('database');
+});

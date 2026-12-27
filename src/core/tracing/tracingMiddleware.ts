@@ -22,12 +22,14 @@ const methods = new Set([
 	'TRACE',
 ]);
 
+const telemetryApi = (): typeof import('@opentelemetry/api') =>
+	requireTelemetry('@opentelemetry/api');
+
 function createTracingMiddleware(
 	runtime: TracingRuntime,
 	{ serverTiming = true }: { readonly serverTiming?: boolean } = {},
 ): Middleware {
-	const { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace }: typeof import('@opentelemetry/api') =
-		requireTelemetry('@opentelemetry/api');
+	let api: ReturnType<typeof telemetryApi> | undefined;
 
 	return async (request, next) => {
 		const meta = currentRequestMeta();
@@ -36,6 +38,11 @@ function createTracingMiddleware(
 		if (meta.transport?.status !== undefined) {
 			return next();
 		}
+
+		// With the first request, like the runtime of an application without a collector.
+		api ??= telemetryApi();
+
+		const { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } = api;
 
 		const telemetry = runtime;
 
@@ -127,6 +134,7 @@ export type { TracingOptions, TracingRuntime } from './otel';
 export {
 	captureTracingOptions,
 	createTracingRuntime,
+	createUncollectedTracingRuntime,
 	resolveTracingEndpoint,
 	TRACES_SAMPLERS,
 	tracingEnvSchema,

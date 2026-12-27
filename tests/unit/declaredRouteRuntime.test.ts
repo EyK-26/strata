@@ -8,7 +8,7 @@ import {
 } from '#bootstrap/config';
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import type { RecordPolicyContext } from '#bootstrap/persistenceContracts';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import {
 	type Context,
 	defineRoutes,

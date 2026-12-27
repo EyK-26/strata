@@ -3,17 +3,17 @@ import type {
 	BootstrapOptions,
 	BootstrappedApp,
 	CommandBootstrappedApp,
-	composeDefinition,
 	HttpBootstrappedApp,
 	OutboxWorkerBootstrappedApp,
 	WorkerBootstrappedApp,
-} from '../../src/bootstrap/application/compose';
+} from '../../src/bootstrap/application/boot';
+import type { composeApplication } from '../../src/bootstrap/application/compose';
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 /** Each mode's result carries the fields that mode requires. */
 export async function bootModeResults(
-	app: ReturnType<typeof composeDefinition>,
+	app: ReturnType<typeof composeApplication>,
 	options: BootstrapOptions,
 	mode: 'http' | 'worker',
 ) {

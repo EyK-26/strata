@@ -1,20 +1,21 @@
 import { expect, test } from 'bun:test';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { hasValidSignature } from '#core/http/signedUrl';
 
-import { composeDefinition } from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
+import { ENVIRONMENT_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { createInProcessHandler } from '../../src/bootstrap/web/server';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 } from '../../src/core/http/csrfToken';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
-import { declared } from '../helpers/compileRoutes';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -69,8 +70,8 @@ test(
 
 			const schema = resolve(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts');
 
-			await writeFile(
-				join(root, '0001_account_schema.ts'),
+			await Bun.write(
+				join(root, 'src/db/migrations/0001_account_schema.ts'),
 				`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
 					`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
 			);
@@ -98,25 +99,27 @@ test(
 			const sent: string[] = [];
 
 			const define = (selection: Record<string, unknown>) =>
-				composeDefinition({
-					root,
-					frontend: 'react',
-					tenancy: 'rls',
-					database: () => ({ url: environment.APP_DATABASE_URL }),
-					mail: () => ({ send: async (message: { body: string }) => void sent.push(message.body) }),
-					migrations: { directory: '.' },
-					// SCIM provisions into the second workspace, so its account signs in there.
-					publicTenancy: { resolveTenantId: async () => (selection.registration ? 1 : 2) },
-					routes: (dependencies: Parameters<typeof createHttpKernel>[0]) =>
-						declared({
-							'/verified-only': {
-								GET: createHttpKernel(dependencies).route(async () => new Response('admitted'), {
+				composeApplication(
+					defineApplication({
+						name: 'test',
+						frontend: 'react',
+						tenancy: 'rls',
+						mail: () => ({
+							send: async (message: { body: string }) => void sent.push(message.body),
+						}),
+						// SCIM provisions into the second workspace, so its account signs in there.
+						tenants: { publicHost: async () => (selection.registration ? 1 : 2) },
+						routes: {
+							web: defineRoutes({
+								verified: get('/verified-only', () => new Response('admitted'), {
 									auth: 'verified',
 								}),
-							},
-						}),
-					auth: defineAuth({ model: User, guards: ['session', 'api'], ...selection } as never),
-				} as never);
+							}),
+						},
+						auth: defineAuth({ model: User, guards: ['session', 'api'], ...selection } as never),
+					}),
+					{ root },
+				);
 
 			const open = async (selection: Record<string, unknown>) => {
 				const app = define(selection);
@@ -383,7 +386,9 @@ test(
 					const dispatch = createInProcessHandler({ routes: booted.routes, environment: settled });
 
 					try {
-						const csrf = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(settled));
+						const csrf = createCsrfTokenCookie(
+							csrfTokenOptionsFromEnvironment(booted.context.container.resolve(ENVIRONMENT_TOKEN)),
+						);
 
 						const origin = new URL(settled.APP_URL ?? 'http://localhost:3000').origin;
 

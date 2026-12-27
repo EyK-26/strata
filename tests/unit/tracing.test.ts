@@ -554,6 +554,32 @@ test('invalid operational tracing configuration fails visibly', () => {
 		{ endpoint: 'http://user:password@collector' },
 	]) {
 		expect(() => createTracingRuntime(options)).toThrow();
+		expect(() => createTracingServices({ env: {}, ...options })).toThrow();
+	}
+});
+
+test('without an exporter an application that served no request stops, and one that served some reports its own', async () => {
+	for (const requests of [0, 2]) {
+		const { application, container } = await startTraced(createTracingServices({ env: {} }));
+
+		const runtime = container.resolve(CORE_TRACING_RUNTIME_TOKEN);
+
+		const traced = createTracingMiddleware(runtime);
+
+		const answers: Array<string | null> = [];
+
+		for (let sent = 0; sent < requests; sent++) {
+			const response = await traced(new Request('http://a'), async () =>
+				Response.json({ traceId: currentTraceId() }),
+			);
+
+			answers.push(response.headers.get('x-trace-id'));
+			expect(await response.json()).toEqual({ traceId: answers[sent] });
+		}
+
+		expect(new Set(answers).size).toBe(requests);
+		expect((await application.stop()).successful).toBe(true);
+		expect(runtime.metrics()).toMatchObject({ enabled: true, exporterConfigured: false });
 	}
 });
 

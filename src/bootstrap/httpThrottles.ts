@@ -1,5 +1,7 @@
 /** The request limits of one HTTP kernel. All of them count in the application's store. */
 
+import type { SharedThrottleStore } from '#core/contracts/serviceTokens';
+import type { ServiceResolver } from '#core/contracts/token';
 import {
 	assertMemoryThrottleStoreOptions,
 	createMemoryThrottleStore,
@@ -30,6 +32,7 @@ import {
 } from './config';
 import type { AppDependencies } from './contracts';
 import type { resolveHttpResponseSettings } from './httpResponseComposition';
+import type { resolveHttpResponsePolicy } from './httpResponsePolicy';
 
 type ResponsePolicy = ReturnType<typeof resolveHttpResponseSettings>['responsePolicy'];
 
@@ -56,52 +59,24 @@ export function createHttpThrottles(
 	const apiPolicy = { maxAttempts: policy.rateLimitPerMinute, decaySeconds: 60 };
 
 	// A throttle misconfiguration fails here, at boot, not on the first request.
-	assertThrottlePolicy(policy.loginRateLimit);
-
 	if (configured) {
 		assertThrottlePolicy(apiPolicy);
 		assertMemoryThrottleStoreOptions(policy.memoryThrottle);
 	}
 
-	let disposed = false;
-
-	let opened: ThrottleStore | undefined;
-
-	/** A store of this kernel's own, when it runs outside an application that has one. */
-	let owned: ThrottleStore | undefined;
+	let shared: SharedThrottleStore | undefined;
 
 	let settings: ApplicationThrottles | undefined;
 
 	let apiLimit: ThrottleAdmission | undefined;
 
-	let credentialLimit: CredentialAdmission | undefined;
+	/** The application's store. Once it has closed, every limit refuses. */
+	const applicationStore = () => (shared ??= container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN));
 
-	const assertOpen = () => {
-		if (disposed) {
-			throw new Error('HTTP kernel is disposed.');
-		}
-	};
+	const store = () =>
+		applicationStore().resolve(throttleStoreFactory(container, policy.memoryThrottle));
 
-	const store = (): ThrottleStore => {
-		assertOpen();
-
-		if (opened) {
-			return opened;
-		}
-
-		const create = throttleStoreFactory(container, policy.memoryThrottle);
-
-		if (container.has(CORE_HTTP_THROTTLE_STORE_TOKEN)) {
-			opened = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN).resolve(create);
-		} else {
-			owned = create();
-			opened = owned;
-		}
-
-		return opened;
-	};
-
-	const closed = () => disposed;
+	const closed = () => applicationStore().closed;
 
 	const counted = (limit: ThrottlePolicy) =>
 		createThrottleAdmission(store(), { ...limit, namespace: policy.namespace }, closed);
@@ -167,25 +142,6 @@ export function createHttpThrottles(
 			});
 		},
 
-		async credential(...args: Parameters<CredentialAdmission>): Promise<Response | undefined> {
-			if (disposed) {
-				return throttleUnavailableResponse();
-			}
-
-			try {
-				credentialLimit ??= createCredentialAdmission(store(), {
-					...policy.loginRateLimit,
-					namespace: policy.namespace,
-				});
-
-				const refusal = await credentialLimit(...args);
-
-				return disposed ? throttleUnavailableResponse() : refusal;
-			} catch {
-				return throttleUnavailableResponse();
-			}
-		},
-
 		/** The SCIM routes count before their token is looked up, so this limit is a middleware. */
 		scim(
 			options: Pick<
@@ -195,13 +151,40 @@ export function createHttpThrottles(
 		) {
 			return createScimThrottleMiddleware({ ...options, store: store(), closed });
 		},
-
-		dispose(): void {
-			disposed = true;
-			owned?.dispose();
-			owned = undefined;
-		},
 	});
+}
+
+/**
+ * The limit of password and second-factor attempts, for every way to sign in. Before the
+ * application has started and once it stops, it refuses.
+ */
+export function applicationCredentialAdmission(
+	services: ServiceResolver,
+	policy: Pick<
+		ReturnType<typeof resolveHttpResponsePolicy>,
+		'loginRateLimit' | 'memoryThrottle' | 'namespace'
+	>,
+): CredentialAdmission {
+	assertThrottlePolicy(policy.loginRateLimit);
+
+	let limit: CredentialAdmission | undefined;
+
+	return async (...args) => {
+		try {
+			const shared = services.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN);
+
+			limit ??= createCredentialAdmission(
+				shared.resolve(throttleStoreFactory(services, policy.memoryThrottle)),
+				{ ...policy.loginRateLimit, namespace: policy.namespace },
+			);
+
+			const refusal = await limit(...args);
+
+			return shared.closed ? throttleUnavailableResponse() : refusal;
+		} catch {
+			return throttleUnavailableResponse();
+		}
+	};
 }
 
 export type HttpThrottles = ReturnType<typeof createHttpThrottles>;

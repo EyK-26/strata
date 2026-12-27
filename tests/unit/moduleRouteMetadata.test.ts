@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 
 import { compileMap, compileMaps } from '../helpers/compileRoutes';

@@ -1,33 +1,30 @@
 export { initialAdminRefusalMessage } from './accountCommands';
+export type { ApplicationAuthServices } from './application/accountServices';
 export type {
-	AccountCommands,
-	ApplicationAuthOptions,
-	ApplicationAuthServices,
-	ApplicationInspection,
 	BootMode,
 	BootstrappedApp,
 	BootstrappedAppFields,
 	BootstrappedAppFor,
 	CommandBootstrappedApp,
 	HttpBootstrappedApp,
-	MigrationCommands,
 	OutboxCommandOperations,
 	OutboxWorkerBootstrappedApp,
-	RegisteredModels,
 	WorkerBootstrappedApp,
-} from './application/compose';
+} from './application/boot';
+export type { AccountCommands, RegisteredModels } from './application/commands';
+export type { ComposedApplication } from './application/compose';
+export type { ApplicationInspection } from './application/inspection';
+export type { MigrationCommands } from './migrationCommands';
 export {
 	accountsOf,
 	bootApplication,
 	buildApplication,
 	defineApplication,
 	findApplicationRoot,
-	type ApplicationBoot,
 	type ApplicationBootOptions,
 	type ApplicationDefinition,
 	type ApplicationInput,
 	type ApplicationTenants,
-	type ComposedApplication,
 } from './application/definition';
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
 export { APPLICATION_WEBHOOKS } from './application/services';

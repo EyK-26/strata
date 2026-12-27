@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
-import { getRouteInventory } from '#bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';

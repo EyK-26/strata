@@ -130,9 +130,6 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 				process.env[key] = value;
 			}
 		}
-
-		kernelA.dispose();
-		kernelB.dispose();
 	}
 });
 

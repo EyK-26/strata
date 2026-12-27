@@ -3,16 +3,12 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import { createServiceToken } from '#core/contracts/token';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
 import { generatedRlsBootstrapSql, POSTGRES_APP_ROLE_PASSWORD } from '#core/tenant/enableTenantRls';
 import { isRlsTenancy, isTenancyEnabled, readTenancyDriver } from '#core/tenant/tenancyConfig';
 import { currentTenantId } from '#core/tenant/tenantContext';
 
-import {
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { resolveOperationsDatabase } from '../../src/bootstrap/operationsDatabase';
@@ -36,8 +32,8 @@ test('an unknown tenancy is rejected at environment and programmatic entry point
 		expect(() => read(environment)).toThrow('TENANCY_DRIVER must be one of rls, none');
 	}
 
-	expect(() => composeDefinition({ tenancy: 'shared' } as never)).toThrow(
-		'tenancy must be none or rls',
+	expect(() => defineApplication({ name: 'test', tenancy: 'shared' } as never)).toThrow(
+		'"tenancy" is "rls" or left out',
 	);
 	expect(() => createHttpPersistence(unavailable, { tenancy: 'shared' } as never)).toThrow(
 		'tenancy must be none or rls',
@@ -73,21 +69,6 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 		expect(isTenancyEnabled(environment)).toBe(tenancy === 'rls');
 		expect(isRlsTenancy(environment)).toBe(tenancy === 'rls');
 		expect(cacheStoreOptionsFromEnvironment(environment).tenantScoped).toBe(tenancy === 'rls');
-		const app = composeDefinition({
-			root: '.',
-			database: () => ({ url: 'postgres://app@localhost/test' }),
-			migrate: async () => {},
-			tenancy,
-			frontend: 'api',
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>('tenancy.auth'),
-				create: () => {
-					throw new Error('Configuration inspection must not create auth.');
-				},
-			},
-		});
-
-		expect(typeof app.boot).toBe('function');
 		expect(
 			createSqlOutboxBindings({
 				invoke: unavailable,

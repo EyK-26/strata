@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { composeDefinition } from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createMfaSecretCodec } from '../../src/core/crypto/mfaSecret';
 import { defineModel, field } from '../../src/core/database/modelAuthoring';
@@ -62,8 +63,8 @@ test.each(['none', 'rls'] as const)(
 			const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_tokens_ops_');
 
 			const migration = (file: string, factory: string, from: string) =>
-				writeFile(
-					join(root, `${file}.ts`),
+				Bun.write(
+					join(root, `src/db/migrations/${file}.ts`),
 					`import { ${factory} } from ${framework(from)};\n` +
 						`export default ${factory}('${file}', { rls: ${rls} });\n`,
 				);
@@ -126,32 +127,30 @@ test.each(['none', 'rls'] as const)(
 				}
 
 				const define = (billing: boolean) =>
-					composeDefinition({
-						root,
-						frontend: 'api',
-						tenancy,
-						database: () => ({ url: environment.APP_DATABASE_URL }),
-						migrations: { directory: '.' },
-						billing,
-						webhooks: true,
-						ensureDatabase: async () => {},
-						routes: () => [],
-						auth: defineAuth({
-							model: users(rls),
-							guards: ['api'],
-							registration: true,
-							emailVerification: false,
-							...(rls
-								? {
-										workspaceGrants: {
-											owner: ['workspace:manage'],
-											admin: ['workspace:manage'],
-											member: [],
-										},
-									}
-								: {}),
-						} as never),
-					} as never);
+					composeApplication(
+						defineApplication({
+							name: 'test',
+							...(rls ? { tenancy: 'rls' as const } : {}),
+							billing,
+							webhooks: true,
+							auth: defineAuth({
+								model: users(rls),
+								guards: ['api'],
+								registration: true,
+								emailVerification: false,
+								...(rls
+									? {
+											workspaceGrants: {
+												owner: ['workspace:manage'],
+												admin: ['workspace:manage'],
+												member: [],
+											},
+										}
+									: {}),
+							} as never),
+						}),
+						{ root },
+					);
 
 				const app = define(true);
 

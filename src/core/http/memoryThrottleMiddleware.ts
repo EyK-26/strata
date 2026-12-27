@@ -104,7 +104,13 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 		return partition;
 	};
 
+	const clear = () => {
+		recent = undefined;
+		partitions.clear();
+	};
+
 	return Object.freeze({
+		clear,
 		async reserve(key: string, { scope, maxAttempts, decaySeconds }: ThrottleAttempt) {
 			const reservation = !disposed
 				? partitionFor(scope, decaySeconds)?.buckets.reserve(key, maxAttempts)
@@ -147,8 +153,7 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 		},
 		dispose() {
 			disposed = true;
-			recent = undefined;
-			partitions.clear();
+			clear();
 		},
 		stats(): MemoryThrottleStats {
 			let retainedBuckets = 0;

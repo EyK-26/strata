@@ -16,7 +16,7 @@ import type { RouteSource } from '../routeCompiler';
 import { accountApiRoutes, scimRoutes } from './accountApiRoutes';
 import { accountBrowserRoutes, accountPages } from './accountBrowserRoutes';
 import type { AccountViews } from './accountPageController';
-import type { AccountConfig, AccountServices } from './accounts';
+import type { AccountServices } from './accounts';
 import { passkeyRoutes, passkeyScriptRoutes } from './passkeyRoutes';
 
 /** What the auth configuration turns on, as the route tables read it. */
@@ -59,7 +59,7 @@ function assertAccountPages(root: string, features: AccountRouteFeatures): void 
 export function buildAccountRoutes(
 	dependencies: AppDependencies,
 	kernel: HttpKernel,
-	services: AccountServices<AccountConfig>,
+	services: AccountServices,
 	features: AccountRouteFeatures,
 	{ frontend, root }: AccountRouteOptions,
 ): RouteSource[] {

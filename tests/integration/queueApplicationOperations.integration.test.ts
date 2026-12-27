@@ -11,8 +11,7 @@ import { createScheduleRunCommand } from '#cli/schedule';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { currentTenant } from '#core/tenant/tenantContext';
 
-import { composeDefinition } from '../../src/bootstrap/application/compose';
-import { NO_AUTH } from '../../src/bootstrap/application/noAuth';
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import {
 	createApplicationQueueServices,
 	workspaceQueueIdentity,
@@ -25,16 +24,14 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 /** A command boot of an application with row-level security and no accounts. */
 function bootCommands(root: string, environment: Environment) {
-	return composeDefinition({
-		root,
-		tenancy: environment.TENANCY_DRIVER === 'rls' ? 'rls' : 'none',
-		frontend: 'api',
-		auth: NO_AUTH,
-		signIn: false,
-		database: (env) => ({ url: env.DATABASE_URL ?? '' }),
-		migrate: async () => {},
-		register: { modules: [], models: [], policies: [], listeners: [], providers: [] },
-	}).boot({ environment, migrate: false, mode: 'command' });
+	return composeApplication(
+		{
+			name: 'test',
+			...(environment.TENANCY_DRIVER === 'rls' ? { tenancy: 'rls' } : {}),
+			register: { modules: [], models: [], policies: [], listeners: [], providers: [] },
+		},
+		{ root },
+	).boot({ environment, migrate: false, mode: 'command' });
 }
 
 test('the queue application and scheduler keep operations and tenant job authority', () =>

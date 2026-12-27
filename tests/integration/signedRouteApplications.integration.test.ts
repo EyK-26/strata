@@ -78,7 +78,6 @@ beforeAll(async () => {
 					OPERATIONS_DATABASE_URL: urls?.TEST_OPERATIONS_DATABASE_URL,
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
-					SCHEDULER_DRIVER: 'disabled',
 					SESSION_SECRET: `signed-route-${label}-session-secret-${'s'.repeat(32)}`,
 					SIGNED_URL_SECRET: secret(label),
 					KMS_ENCRYPTION_KEYRING: JSON.stringify({

@@ -571,7 +571,6 @@ test('public module route composition wraps actual native callbacks and static R
 		).toEqual([]);
 	} finally {
 		await server.stop(true);
-		kernel.dispose();
 		await application.stop();
 	}
 });

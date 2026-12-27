@@ -99,6 +99,16 @@ async function withCluster(work: (cluster: Cluster) => Promise<void>): Promise<v
 	}
 }
 
+/** What `migrate` does once provisioning is done, with no migration left to run. */
+function migrateNothing(
+	runtimeUrl: string,
+	environment: { readonly MIGRATION_DATABASE_URL: string; readonly [name: string]: string },
+): Promise<void> {
+	return withMigrationDatabase({ url: runtimeUrl }, async () => {}, {
+		environment: { APP_ENV: 'local', ...environment },
+	});
+}
+
 postgresAdminTest(
 	'provisioning refuses a custom runtime role that can assume an elevated login',
 	() =>
@@ -123,8 +133,6 @@ postgresAdminTest(
 				ensureDatabase({
 					runtimeUrl: cluster.url(runtime, 'test-password', database),
 					migrationUrl: process.env.MIGRATION_DATABASE_URL,
-					production: false,
-					provision: true,
 				}),
 			).rejects.toThrow('configured runtime role must be a restricted PostgreSQL login');
 
@@ -200,7 +208,6 @@ postgresAdminTest(
 					await ensurePostgresDatabaseAndAppRole({
 						runtimeUrl,
 						migrationUrl,
-						production: false,
 						role,
 						password,
 						rls,
@@ -213,7 +220,11 @@ postgresAdminTest(
 				const admin = cluster.admin(database);
 
 				await admin.unsafe('CREATE TABLE plain_items (id INT)');
-				await grantPostgresAppRolePrivileges(admin, { database, role, rls: false });
+
+				for (const rls of [true, false]) {
+					await grantPostgresAppRolePrivileges(admin, { database, role, rls });
+				}
+
 				const runtime = new SQL({ ...postgresUrlOptions(runtimeUrl), max: 1 });
 
 				try {
@@ -223,7 +234,7 @@ postgresAdminTest(
 					expect(await runtime.unsafe('SELECT count(*)::int AS n FROM plain_items')).toEqual([
 						{ n: 0 },
 					]);
-					// TEMPORARY is revoked from PUBLIC and the runtime role during provisioning.
+					// The grants revoke TEMPORARY from PUBLIC and the runtime role.
 					expect((await inspectCurrentPostgresRole(runtime))?.can_create_temp).toBe(false);
 					await expect(runtime.unsafe('CREATE TEMP TABLE plain_items (id INT)')).rejects.toThrow(
 						'permission denied to create temporary tables',
@@ -247,7 +258,6 @@ postgresAdminTest(
 			ensurePostgresDatabaseAndAppRole({
 				runtimeUrl: `postgresql://strata_app:x@localhost/${name}`,
 				migrationUrl: process.env.MIGRATION_DATABASE_URL,
-				production: false,
 				connect: (url) => {
 					tried.push(url);
 
@@ -323,7 +333,6 @@ postgresAdminTest(
 			await ensurePostgresDatabaseAndAppRole({
 				runtimeUrl: cluster.url(role, password, database),
 				migrationUrl: process.env.MIGRATION_DATABASE_URL,
-				production: false,
 				role,
 				password,
 				rls: true,
@@ -461,8 +470,12 @@ postgresAdminTest(
 
 			const ordinary = `restricted_ordinary_${cluster.suffix}`;
 
+			const operations = `restricted_operations_${cluster.suffix}`;
+
 			cluster.ownDatabase(database);
-			for (const role of [runtime, parent, ordinary]) {
+			const operationsUrl = cluster.url(operations, 'operations-password', database);
+
+			for (const role of [runtime, parent, ordinary, operations]) {
 				cluster.ownRole(role);
 			}
 
@@ -476,16 +489,15 @@ postgresAdminTest(
 					[[runtime, parent, ordinary]],
 				);
 
-			const rejectUnchanged = async (production: boolean, rls: boolean) => {
+			const rejectUnchanged = async (rls: boolean) => {
 				const before = await snapshot();
 
 				await expect(
 					ensureDatabase({
 						runtimeUrl: cluster.url(runtime, 'original-password', database),
 						migrationUrl,
-						production,
+						operationsUrl,
 						rls,
-						provision: true,
 					}),
 				).rejects.toThrow('configured runtime role must be a restricted PostgreSQL login');
 				expect(await snapshot()).toEqual(before);
@@ -496,7 +508,7 @@ postgresAdminTest(
 
 			for (const attribute of ['SUPERUSER', 'CREATEDB', 'CREATEROLE', 'REPLICATION', 'BYPASSRLS']) {
 				await control.unsafe(`ALTER ROLE ${runtime} ${attribute}`);
-				await rejectUnchanged(true, true);
+				await rejectUnchanged(true);
 				await control.unsafe(`ALTER ROLE ${runtime} NO${attribute}`);
 			}
 
@@ -518,20 +530,20 @@ postgresAdminTest(
 				'pg_maintain',
 			]) {
 				await control.unsafe(`GRANT ${predefined} TO ${parent}`);
-				await rejectUnchanged(true, true);
-				await rejectUnchanged(false, false);
+				await rejectUnchanged(true);
+				await rejectUnchanged(false);
 				await control.unsafe(`REVOKE ${predefined} FROM ${parent}`);
 			}
 
 			await control.unsafe(`GRANT ${ordinary} TO ${parent} WITH ADMIN OPTION`);
-			await rejectUnchanged(true, false);
+			await rejectUnchanged(false);
 			await control.unsafe(`REVOKE ${ordinary} FROM ${parent}`);
 
 			const otherDatabase = `restricted_other_${cluster.suffix}`;
 
 			cluster.ownDatabase(otherDatabase);
 			await control.unsafe(`CREATE DATABASE ${otherDatabase} OWNER ${parent}`);
-			await rejectUnchanged(true, true);
+			await rejectUnchanged(true);
 		}),
 );
 
@@ -549,9 +561,12 @@ postgresAdminTest(
 
 			const parent = `restricted_objects_group_${cluster.suffix}`;
 
+			const operations = `restricted_objects_operations_${cluster.suffix}`;
+
 			cluster.ownDatabase(database);
 			cluster.ownRole(runtime);
 			cluster.ownRole(parent);
+			cluster.ownRole(operations);
 			await control.unsafe(`CREATE DATABASE ${database}`);
 			await control.unsafe(`CREATE ROLE ${runtime} LOGIN PASSWORD 'original-password'`);
 			await control.unsafe(`CREATE ROLE ${parent}`);
@@ -566,30 +581,50 @@ postgresAdminTest(
 					"SELECT relname, relacl, (SELECT datacl FROM pg_database WHERE datname = current_database()) AS database_acl, (SELECT nspacl FROM pg_namespace WHERE nspname = 'public') AS schema_acl FROM pg_class WHERE relnamespace = 'public'::regnamespace ORDER BY relname",
 				);
 
-			const reject = async (message: string) => {
+			const runtimeUrl = cluster.url(runtime, 'original-password', database);
+
+			const operationsUrl = cluster.url(operations, 'operations-password', database);
+
+			const refused = async (step: () => Promise<void>, message: string) => {
 				const before = await snapshot();
 
-				await expect(
-					ensureDatabase({
-						runtimeUrl: cluster.url(runtime, 'original-password', database),
-						migrationUrl,
-						production: true,
-						rls: true,
-						provision: true,
-					}),
-				).rejects.toThrow(message);
+				await expect(step()).rejects.toThrow(message);
 				expect(await snapshot()).toEqual(before);
 				expect(await admin.unsafe('SELECT id FROM tenant')).toEqual([{ id: 901 }]);
+				expect(
+					await control.unsafe('SELECT 1 FROM pg_roles WHERE rolname = $1', [operations]),
+				).toEqual([]);
+			};
+
+			/** Refused by the grants that end every migration. */
+			const reject = (message: string) =>
+				refused(
+					() =>
+						migrateNothing(runtimeUrl, {
+							TENANCY_DRIVER: 'rls',
+							MIGRATION_DATABASE_URL: migrationUrl,
+							OPERATIONS_DATABASE_URL: operationsUrl,
+						}),
+					message,
+				);
+
+			/** Ownership and `CREATE` are refused before the migrations as well. */
+			const rejectTwice = async (message: string) => {
+				await refused(
+					() => ensureDatabase({ runtimeUrl, migrationUrl, operationsUrl, rls: true }),
+					'restricted PostgreSQL login',
+				);
+				await reject(message);
 			};
 
 			await admin.unsafe(`CREATE SCHEMA owned AUTHORIZATION ${parent}`);
-			await reject('restricted PostgreSQL login');
+			await rejectTwice('incompatible inherited or PUBLIC privileges');
 			await admin.unsafe('DROP SCHEMA owned');
 			await admin.unsafe(`ALTER TABLE allowed OWNER TO ${parent}`);
-			await reject('restricted PostgreSQL login');
+			await rejectTwice('fails tenant isolation validation: allowed');
 			await admin.unsafe('ALTER TABLE allowed OWNER TO postgres');
 			await admin.unsafe(`GRANT CREATE ON SCHEMA public TO ${parent}`);
-			await reject('restricted PostgreSQL login');
+			await rejectTwice('incompatible inherited or PUBLIC privileges');
 			await admin.unsafe(`REVOKE CREATE ON SCHEMA public FROM ${parent}`);
 			await admin.unsafe(`GRANT SELECT ON tenant TO ${parent}`);
 			await reject('fails tenant isolation validation: tenant');
@@ -631,13 +666,21 @@ postgresAdminTest(
 				cluster.ownRole(runtime);
 				const runtimeUrl = cluster.url(runtime, 'original-password', database);
 
-				await ensureDatabase({
-					runtimeUrl,
-					migrationUrl,
-					production: true,
-					provision: true,
-					rls,
-				});
+				const operations = `restricted_safe_operations_${cluster.suffix}`;
+
+				cluster.ownRole(operations);
+				const operationsUrl = cluster.url(operations, 'operations-password', database);
+
+				const migrate = async () => {
+					await ensureDatabase({ runtimeUrl, migrationUrl, operationsUrl, rls });
+					await migrateNothing(runtimeUrl, {
+						TENANCY_DRIVER: rls ? 'rls' : 'none',
+						MIGRATION_DATABASE_URL: migrationUrl,
+						OPERATIONS_DATABASE_URL: operationsUrl,
+					});
+				};
+
+				await migrate();
 				const admin = cluster.admin(database);
 
 				await admin.unsafe(
@@ -659,13 +702,7 @@ postgresAdminTest(
 					[runtime],
 				);
 
-				await ensureDatabase({
-					runtimeUrl,
-					migrationUrl,
-					production: true,
-					provision: true,
-					rls,
-				});
+				await migrate();
 				expect(
 					await control.unsafe('SELECT rolpassword FROM pg_authid WHERE rolname = $1', [runtime]),
 				).toEqual(passwordBefore);

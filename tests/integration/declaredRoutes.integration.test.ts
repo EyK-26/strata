@@ -3,7 +3,7 @@
  * browser sessions and API tokens.
  */
 import { expect, test } from 'bun:test';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { defineJob } from '#bootstrap/jobs';
@@ -13,7 +13,8 @@ import { FormRequest } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
 import { rule } from '#core/validation/rules';
 
-import { applicationRoutes, composeDefinition } from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
 import { URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { type Context, defineRoutes, get, post, resource, view } from '../../src/bootstrap/routes';
@@ -260,16 +261,16 @@ test(
 
 			const schema = resolve(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts');
 
-			await writeFile(
-				join(root, '0001_account_schema.ts'),
+			await Bun.write(
+				join(root, 'src/db/migrations/0001_account_schema.ts'),
 				`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
 					`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
 			);
 
 			const rls = resolve(import.meta.dir, '../../src/core/tenant/tenantRlsPolicy.ts');
 
-			await writeFile(
-				join(root, '0002_projects.ts'),
+			await Bun.write(
+				join(root, 'src/db/migrations/0002_projects.ts'),
 				`import { enableTenantRlsSql } from ${JSON.stringify(rls)};\n` +
 					`const tenant = 'tenant_id INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES tenant(id)';\n` +
 					`export default {\n` +
@@ -317,36 +318,37 @@ test(
 				'tasks:file',
 			];
 
-			const app = composeDefinition({
-				root,
-				frontend: 'react',
-				tenancy: 'rls',
-				database: () => ({ url: environment.APP_DATABASE_URL }),
-				migrations: { directory: '.' },
-				publicTenancy: { resolveTenantId: async () => 1 },
-				register: {
-					models: [User, Project, Task],
-					policies: [ProjectPolicy, TaskPolicy],
-					modules: [
-						{
-							name: 'abilities',
-							// Some role must hold every ability a route asks for.
-							abilities: {
-								member: [...abilities, 'projects:create', 'projects:update', 'projects:delete'],
+			const app = composeApplication(
+				defineApplication({
+					name: 'test',
+					frontend: 'react',
+					tenancy: 'rls',
+					tenants: { publicHost: async () => 1 },
+					register: {
+						models: [User, Project, Task],
+						policies: [ProjectPolicy, TaskPolicy],
+						modules: [
+							{
+								name: 'abilities',
+								// Some role must hold every ability a route asks for.
+								abilities: {
+									member: [...abilities, 'projects:create', 'projects:update', 'projects:delete'],
+								},
 							},
-						},
-					],
-					jobs: [LinkJob],
-					listeners: [],
-				},
-				routes: applicationRoutes({ api, web }),
-				auth: defineAuth({
-					model: User,
-					guards: ['session', 'api'],
-					registration: true,
-					emailVerification: false,
-				} as never),
-			} as never);
+						],
+						jobs: [LinkJob],
+						listeners: [],
+					},
+					routes: { api, web },
+					auth: defineAuth({
+						model: User,
+						guards: ['session', 'api'],
+						registration: true,
+						emailVerification: false,
+					} as never),
+				}),
+				{ root },
+			);
 
 			try {
 				await fixture.admin.unsafe(

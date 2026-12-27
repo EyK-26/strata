@@ -1,7 +1,7 @@
 # Testing
 
-`useApplication()` boots your application once for a test file, with its real routes,
-middleware and database.
+`useApplication()` gives a test file your application, with its real routes, middleware and
+database.
 
 ```ts
 // tests/feature/Products.test.ts
@@ -34,7 +34,7 @@ bun test
 
 Tests use only `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` (with workspaces also
 `TEST_OPERATIONS_DATABASE_URL`). The database name must contain `test`, and the migration role
-needs `CREATEDB` and must own it. Each file works on its own copy, so `bun test --parallel`
+needs `CREATEDB` and must own it. Tests work on a copy, so `bun test --parallel`
 works, and every test starts from the migrated rows. Tests refuse a production or staging
 `APP_ENV`. `bun run db:fresh:test` rebuilds it, which an edit to an applied
 migration needs.
@@ -61,6 +61,15 @@ const app = useApplication({
 service of Compose.
 
 `services: [valueService(TOKEN, fake)]` replaces a service. Without `redis`, the cache is in memory and jobs run inline.
+
+### One application for all files
+
+`bunfig.toml` preloads `tests/setup.ts`, whose `shareApplication()` lets files that ask for the same
+application use one, until the last test. A file with other options or `services` boots its own, as
+every file does with `--parallel` or `--isolate`, or without the call. After a file that changes a
+table, the next boots a new one.
+Each test still starts with the migrated rows and empty fakes, cache, queue and limits. What your
+own services hold in memory stays.
 
 ## Users and requests
 

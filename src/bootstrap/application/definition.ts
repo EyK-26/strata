@@ -1,32 +1,31 @@
 import { join, resolve } from 'node:path';
 
+import type { EnvSchema } from '#core/config/envSchema';
 import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
 import type { ServiceDeclaration } from '#core/contracts/services';
+import type { DatabaseSession } from '#core/database/session';
 import { type ApplicationThrottles, validateThrottles } from '#core/http/throttleMiddleware';
 import type { MailDriver } from '#core/mail/mailer';
+import type { DatabaseNotificationStore, NotificationChannels } from '#core/notifications/types';
 import { findApplicationRoot } from '#core/runtime/appEnv';
 import type { AuthEventLogger } from '#core/security/securityEvents';
 import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
 import type { TenantContext } from '#core/tenant/tenantContext';
 
-import { type AuthDefinition, composeDefinedAccounts } from '../auth/definedAccounts';
+import { type AuthDefinition, definedAccounts } from '../auth/definedAccounts';
 import { bootRefusal } from '../bootRefusal';
 import type { AppModule } from '../contracts';
 import { importApplicationFile, type RegisteredDeclarations } from '../discovery';
-import { defineRoutes, readDefinition } from '../router/define';
+import type { IntegrationSelection } from '../integrations/compose';
+import type { LanguageSetting } from '../language';
+import type { MetricsRuntimeOptions } from '../metricsRuntime';
+import type { ApplicationHttpExtensions } from '../persistenceContracts';
+import { readDefinition } from '../router/define';
 
-import {
-	applicationRoutes,
-	type ApplicationSettings,
-	type BootMode,
-	type BootstrapOptions,
-	type BootstrappedApp,
-	type BootstrappedAppFor,
-	composeDefinition,
-	type PublicTenancyFactory,
-} from './compose';
+import type { BootMode, BootstrappedApp, BootstrappedAppFor } from './boot';
+import { composeApplication, type ComposedApplication } from './compose';
+import type { ApplicationDriverFactories } from './drivers';
 import type { ApplicationLoggingOptions } from './logging';
-import { NO_AUTH } from './noAuth';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -52,9 +51,13 @@ export interface ApplicationTenants {
 	readonly resolve?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 }
 
-export interface ApplicationInput<
-	A extends AuthDefinition | undefined,
-> extends ApplicationSettings {
+/** The collectors of a metrics runtime; the application supplies the read-only connection. */
+type ApplicationMetrics = Omit<MetricsRuntimeOptions, 'failedJobs' | 'outbox'> & {
+	readonly failedJobs?: Omit<NonNullable<MetricsRuntimeOptions['failedJobs']>, 'observeReadOnly'>;
+	readonly outbox?: Omit<NonNullable<MetricsRuntimeOptions['outbox']>, 'observeReadOnly'>;
+};
+
+export interface ApplicationInput extends ApplicationDriverFactories, IntegrationSelection {
 	/** The default of APP_NAME and APP_KEY_PREFIX: lower-case letters, digits and hyphens. */
 	readonly name: string;
 	/** `react` renders pages on the server; omitted, the application is an API. */
@@ -62,13 +65,14 @@ export interface ApplicationInput<
 	/** `rls` isolates workspaces with row-level security; omitted, there is one workspace. */
 	readonly tenancy?: 'rls';
 	/** Accounts and sign-in; without it no route may ask for a signed-in user. */
-	readonly auth?: A;
+	readonly auth?: AuthDefinition;
 	readonly routes?: {
 		readonly api?: NonNullable<AppModule['routes']>;
 		readonly web?: NonNullable<AppModule['webRoutes']>;
 	};
 	/** True, or the collectors to register, exposes metrics. */
-	readonly metrics?: boolean | NonNullable<BootstrapOptions['runtimeMetrics']>;
+	readonly metrics?: boolean | ApplicationMetrics;
+	/** Where log lines go; an external sink is closed only with `closeSink: true`. */
 	readonly logging?: ApplicationLoggingOptions & { readonly authEvents?: AuthEventLogger };
 	readonly tenants?: ApplicationTenants;
 	readonly outbox?: {
@@ -89,18 +93,33 @@ export interface ApplicationInput<
 	readonly throttles?: ApplicationThrottles;
 	/** RLS: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
+	readonly health?: (database: DatabaseSession) => Promise<boolean>;
+	readonly http?: ApplicationHttpExtensions;
+	/** Additional application settings validated by preflight and by boot. */
+	readonly environmentSchema?: EnvSchema;
+	/**
+	 * What `services.notifications` delivers with besides mail: the store of the `database`
+	 * channel and the application's own channels by name.
+	 */
+	readonly notifications?: Readonly<{
+		database?: DatabaseNotificationStore;
+		channels?: NotificationChannels;
+	}>;
+	/**
+	 * Declarations listed here instead of discovered under the application root, for bundled
+	 * applications and tests. A listed kind is not discovered, even when the list is empty.
+	 */
+	readonly register?: RegisteredDeclarations;
+	/** The language of every request, or what chooses it; see the files of `src/lang`. */
+	readonly language?: LanguageSetting;
 }
 
 /** What `defineApplication` returns, and `src/app.ts` exports by default. */
-export type ApplicationDefinition<
-	A extends AuthDefinition | undefined = AuthDefinition | undefined,
-> = Readonly<ApplicationInput<A>>;
+export type ApplicationDefinition = Readonly<ApplicationInput>;
 
 const DEFINITIONS = new WeakSet<object>();
 
-function defineApplication<const A extends AuthDefinition | undefined = undefined>(
-	input: ApplicationInput<A>,
-): ApplicationDefinition<A> {
+function defineApplication(input: ApplicationInput): ApplicationDefinition {
 	if (typeof input.name !== 'string' || !/^[a-z][a-z0-9-]*$/.test(input.name)) {
 		throw new TypeError(
 			`defineApplication: "name" must be lower-case letters, digits and hyphens, starting with a letter; got ${JSON.stringify(input.name)}.`,
@@ -162,116 +181,6 @@ function assertDefinition(app: unknown): asserts app is ApplicationDefinition {
 		);
 	}
 }
-
-const ACCOUNTS = new WeakMap<object, ReturnType<typeof composeDefinedAccounts>>();
-
-/** Composed once per definition, so that every boot and `accountsOf` share one account token. */
-function definedAccounts(app: ApplicationDefinition, auth: AuthDefinition) {
-	let accounts = ACCOUNTS.get(app);
-
-	if (!accounts) {
-		accounts = composeDefinedAccounts(auth, {
-			tenancy: app.tenancy ?? 'none',
-			frontend: app.frontend ?? 'api',
-		});
-		ACCOUNTS.set(app, accounts);
-	}
-
-	return accounts;
-}
-
-const NO_ROUTES = defineRoutes({});
-
-/** A boot that returns what its mode names. */
-export type ApplicationBoot = <M extends BootMode = 'command'>(
-	options?: ApplicationBootOptions<M>,
-) => Promise<BootstrappedAppFor<NoInfer<M>>>;
-
-function bootOf(start: (options: BootstrapOptions) => Promise<BootstrappedApp>): ApplicationBoot {
-	function boot<M extends BootMode = 'command'>(
-		options?: ApplicationBootOptions<M>,
-	): Promise<BootstrappedAppFor<NoInfer<M>>>;
-	function boot(options: ApplicationBootOptions<BootMode> = {}): Promise<BootstrappedApp> {
-		const { root: _root, ...selected } = options;
-
-		return start(selected);
-	}
-
-	return boot;
-}
-
-/** The internal composition of one definition at one root. */
-function compose(app: ApplicationDefinition, root: string) {
-	const { publicHost, subdomains, resolve: resolveTenant } = app.tenants ?? {};
-
-	const { authEvents, ...logging } = app.logging ?? {};
-
-	const settings = {
-		root,
-		name: app.name,
-		frontend: app.frontend ?? 'api',
-		tenancy: app.tenancy ?? 'none',
-		billing: app.billing,
-		webhooks: app.webhooks,
-		mail: app.mail,
-		storage: app.storage,
-		metrics: Boolean(app.metrics),
-		health: app.health,
-		http: app.http,
-		environmentSchema: app.environmentSchema,
-		notifications: app.notifications,
-		tenantScopedCache: app.cache?.tenantScoped,
-		outbox: app.outbox,
-		throttles: app.throttles,
-		automaticModelCacheInvalidation: app.cache?.invalidateOnModelWrite,
-		register: app.register,
-		language: app.language,
-		resolveTenant,
-		tenantSubdomains: subdomains === true,
-		createPublicTenancy:
-			publicHost &&
-			(({ environment, invoke }: Parameters<PublicTenancyFactory>[0]) => ({
-				resolveTenantId: (host: string) => publicHost(host, { environment, invoke }),
-			})),
-		migrations: {
-			runtimeGrants: app.runtimeGrants,
-			initializeLocalWorkspace: app.tenancy === 'rls',
-		},
-		routes: applicationRoutes({
-			api: app.routes?.api ?? NO_ROUTES,
-			web: app.routes?.web ?? NO_ROUTES,
-		}),
-	} as const;
-
-	const composed =
-		app.auth === undefined
-			? composeDefinition({ ...settings, auth: NO_AUTH, signIn: false })
-			: composeDefinition({ ...settings, auth: app.auth }, definedAccounts(app, app.auth));
-
-	const defaults: BootstrapOptions = {
-		migrate: false,
-		logging: app.logging && logging,
-		authEventLogger: authEvents,
-		runtimeMetrics: typeof app.metrics === 'object' ? app.metrics : undefined,
-	};
-
-	return Object.freeze({
-		root,
-		definition: app,
-		/** `bootApplication` for this root. */
-		boot: bootOf((options) => composed.boot({ ...defaults, ...options })),
-		checkEnvironment: composed.checkEnvironment,
-		checkModelKeys: composed.checkModelKeys,
-		inspectRoutes: composed.inspectRoutes,
-		migrations: composed.migrations,
-		accountCommands: composed.accountCommands,
-		rotateEncryption: composed.rotateEncryption,
-		loadModules: composed.loadModules,
-	});
-}
-
-/** What the CLI, scripts and tools run for one application. */
-export type ComposedApplication = ReturnType<typeof compose>;
 
 export interface ApplicationBootOptions<M extends BootMode = 'command'> {
 	/** What the boot starts; a command boot starts no transport. */
@@ -367,7 +276,7 @@ async function buildApplication(
 	let application = composed.get(root);
 
 	if (!application) {
-		application = compose(app, root);
+		application = composeApplication(app, { root });
 		composed.set(root, application);
 	}
 
@@ -386,15 +295,15 @@ async function bootApplication<M extends BootMode = 'command'>(
 function accountsOf(app: ApplicationDefinition) {
 	assertDefinition(app);
 
-	if (app.auth === undefined) {
+	const accounts = definedAccounts(app);
+
+	if (!accounts) {
 		throw new TypeError('This application has no auth, so it has no accounts.');
 	}
 
-	const accounts = definedAccounts(app, app.auth);
-
 	return Object.freeze({
-		accounts: accounts.auth.accounts,
-		accountServices: accounts.auth.token,
+		accounts: accounts.accounts,
+		accountServices: accounts.token,
 	});
 }
 

@@ -8,10 +8,14 @@ import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
-const features = { users: true, cookie: false, token: true, signedUrls: false };
+const features = { cookie: false, token: true };
 
 test('auth owners capture independent peppers and ignore later environment mutations', () => {
-	const environment = { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'owner-a-pepper' };
+	const environment = {
+		APP_ENV: 'production',
+		TOKEN_HASH_PEPPER: 'owner-a-pepper',
+		SIGNED_URL_SECRET: 'fixture-owned-signing-key',
+	};
 
 	const first = createAuthRuntimeConfig({ environment, production: true }, features);
 
@@ -46,13 +50,12 @@ test('auth owners capture independent peppers and ignore later environment mutat
 	expect(hashApiToken('same-token', first.tokenPepper)).not.toBe(
 		hashApiToken('same-token', second.tokenPepper),
 	);
-	expect(() => createAuthRuntimeConfig({ environment: {}, production: true }, features)).toThrow(
-		'TOKEN_HASH_PEPPER',
-	);
-	expect(
-		createAuthRuntimeConfig({ environment: {}, production: true }, { ...features, users: false })
-			.tokenPepper,
-	).toBe('');
+	expect(() =>
+		createAuthRuntimeConfig(
+			{ environment: {}, production: true, signatureSecret: 'signing-key' },
+			features,
+		),
+	).toThrow('TOKEN_HASH_PEPPER');
 });
 
 test('THROTTLE_MAX_BUCKETS configures the owned memory store and rejects invalid bounds', async () => {

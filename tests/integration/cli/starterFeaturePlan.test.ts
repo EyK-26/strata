@@ -141,10 +141,8 @@ describe('account routes and signing secrets', () => {
 		const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
 
 		const features = {
-			users: true,
 			cookie: false,
 			token: true,
-			signedUrls: true,
 		};
 
 		const options = {

@@ -139,15 +139,14 @@ function tracingEnvironment(options: TracingOptions) {
 	return options.env ?? process.env;
 }
 
-/** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
+/**
+ * Check the settings and keep them, with the transport to their collector, for one runtime. The
+ * exporter is that runtime's own.
+ */
 function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 	const env = Object.freeze({ ...tracingEnvironment(options) });
 
-	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
-
-	const { OTEL_SDK_DISABLED } = tracingEnvSchema;
-
-	const disabled = resolveEnv({ OTEL_SDK_DISABLED }, env).OTEL_SDK_DISABLED;
+	const { disabled, timeout } = tracingRuntimeOptions({ ...options, env });
 
 	const endpoint = resolveTracingEndpoint(env, options.endpoint);
 
@@ -286,5 +285,34 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 	};
 }
 
+/**
+ * A runtime whose traces nobody collects: their ids still name a request in its answer and in the
+ * log. The SDK loads with the first of them, so a process that serves none does without it.
+ */
+function createUncollectedTracingRuntime(options: TracingOptions): TracingRuntime {
+	let loaded: TracingRuntime | undefined;
+
+	const runtime = () => (loaded ??= createTracingRuntime(options));
+
+	return {
+		get tracer() {
+			return runtime().tracer;
+		},
+		get propagator() {
+			return runtime().propagator;
+		},
+		run: (parent, callback) => runtime().run(parent, callback),
+		metrics: () => runtime().metrics(),
+		forceFlush: async () => await loaded?.forceFlush(),
+		shutdown: async () => await loaded?.shutdown(),
+	};
+}
+
 export type { TracingOptions, TracingRuntime };
-export { captureTracingOptions, createTracingRuntime, resolveTracingEndpoint, tracingEnvSchema };
+export {
+	captureTracingOptions,
+	createTracingRuntime,
+	createUncollectedTracingRuntime,
+	resolveTracingEndpoint,
+	tracingEnvSchema,
+};

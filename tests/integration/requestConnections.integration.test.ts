@@ -61,6 +61,7 @@ beforeAll(() => {
 
 	container.set(CORE_HTTP_THROTTLES_TOKEN, { notes: { maxAttempts: 5, decaySeconds: 60 } });
 	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, {
+		closed: false,
 		resolve: () => ({
 			async attempt() {
 				steps.push('throttle');
@@ -70,6 +71,7 @@ beforeAll(() => {
 			},
 			dispose() {},
 		}),
+		clear() {},
 	});
 	container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		tokenCan: () => false,

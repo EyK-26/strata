@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import { createServiceToken } from '#core/contracts/token';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
-import type { ApplicationAuthServices } from '../../../src/bootstrap/application/compose';
-import { composeDefinition } from '../../../src/bootstrap/application/compose';
+import { composeApplication } from '../../../src/bootstrap/application/compose';
 import { workspaceQueueIdentity } from '../../../src/bootstrap/application/services.ts';
+import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { assertRlsLiveDatabaseRole } from '../../../src/bootstrap/secretsGuard.ts';
 import type { PersistenceInvocation } from '../../../src/core/contracts/persistence.ts';
 import { applicationServices } from '../../helpers/applicationServices';
+import { User } from '../../helpers/definedUser';
 
 const runtimeUrl =
 	'postgresql://runtime:runtime-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
@@ -18,29 +18,22 @@ const runtimeUrl =
 const operationsUrl =
 	'postgresql://operations:operations-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
 
-function fixture(tenancy: 'none' | 'rls') {
-	const effects = { auth: 0, provision: 0, migration: 0, construction: 0 };
+function fixture(tenancy?: 'rls') {
+	const effects = { drivers: 0, construction: 0 };
 
-	const app = composeDefinition({
-		root: tmpdir(),
-		frontend: 'api',
-		tenancy,
-
-		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
-		ensureDatabase: async () => {
-			effects.provision++;
-		},
-		migrate: async () => {
-			effects.migration++;
-		},
-		auth: {
-			token: createServiceToken<ApplicationAuthServices>('operations.enforcement'),
-			create: () => {
-				effects.auth++;
-				throw new Error('Rejected configuration must not create auth services.');
+	const app = composeApplication(
+		{
+			name: 'test',
+			...(tenancy
+				? { tenancy, auth: defineAuth({ model: User, guards: ['api'], mfa: false }) }
+				: {}),
+			mail: () => {
+				effects.drivers++;
+				throw new Error('Rejected configuration must not create a driver.');
 			},
 		},
-	});
+		{ root: tmpdir() },
+	);
 
 	return { app, effects };
 }
@@ -88,27 +81,24 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 					? 'Missing required settings: OPERATIONS_DATABASE_URL'
 					: 'require an explicit OPERATIONS_DATABASE_URL',
 			);
-			expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
+			expect(effects).toEqual({ drivers: 0, construction: 0 });
 		}
 	});
 }
 
-for (const tenancy of ['none'] as const) {
-	test(`${tenancy} boot refuses an operations URL before opening any privileged connection`, async () => {
-		const { app, effects } = fixture(tenancy);
+test('a boot without workspaces refuses an operations URL before opening any privileged connection', async () => {
+	const { app, effects } = fixture();
 
-		await expect(
-			app.boot({
-				environment: { ...environment('test'), OPERATIONS_DATABASE_URL: operationsUrl },
-				migrate: true,
-			}),
-		).rejects.toThrow('only supported by RLS');
-		expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
-	});
-}
+	await expect(
+		app.boot({
+			environment: { ...environment('test'), OPERATIONS_DATABASE_URL: operationsUrl },
+			migrate: true,
+		}),
+	).rejects.toThrow('only supported by RLS');
+	expect(effects).toEqual({ drivers: 0, construction: 0 });
+});
 
-test('an unknown tenancy fails before boot construction or delegated service authority', () => {
-	expect(() => fixture('shared' as never)).toThrow('tenancy must be none or rls');
+test('an unknown tenancy fails before delegated service authority', () => {
 	const invoke: PersistenceInvocation = async () => {
 		throw new Error('Rejected tenancy cannot invoke persistence.');
 	};

@@ -27,9 +27,8 @@ describe('configuration for another engine is refused', () => {
 		for (const [environment, source, reason] of [
 			[{ DATABASE_URL: 'sqlite://./app.sqlite' }, 'DATABASE_URL', 'starts with "sqlite:"'],
 			[{ APP_DATABASE_URL: 'sqlite::memory:' }, 'APP_DATABASE_URL', 'is not a database URL'],
-			[{ APP_ENV: 'local' }, "the application's default database URL", 'is not a database URL'],
 		] as const) {
-			expect(() => resolveDatabaseOptions(environment, { defaultUrl: 'sqlite:app.db' })).toThrow(
+			expect(() => resolveDatabaseOptions(environment)).toThrow(
 				`${source} ${reason}. Expected a postgres:// or postgresql:// URL.`,
 			);
 		}

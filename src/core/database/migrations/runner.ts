@@ -102,12 +102,10 @@ async function readAppliedMigrations(db: MigrationDatabase): Promise<OrderedMigr
   `);
 }
 
-async function loadMigrationsFromDirectory(
-	directory: string,
-	options: { readonly allowMissing?: boolean } = {},
-): Promise<Migration[]> {
+/** The migrations of a directory; an application without migrations need not have one. */
+async function loadMigrationsFromDirectory(directory: string): Promise<Migration[]> {
 	const entries = await readdir(directory).catch((error: unknown) => {
-		if (options.allowMissing && error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') {
+		if (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') {
 			return [];
 		}
 

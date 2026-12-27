@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 /**
@@ -14,7 +14,8 @@ import { Policy } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { rule } from '#core/validation/rules';
 
-import { applicationRoutes, composeDefinition } from '../../src/bootstrap/application/compose';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import type { ModuleServices } from '../../src/bootstrap/contracts';
 import {
@@ -205,7 +206,7 @@ type Fixture = Parameters<Parameters<typeof withPostgresProvisioningFixture>[0]>
 function visit(
 	fixture: Fixture,
 	environment: Record<string, string> & { APP_DATABASE_URL: string },
-	app: ReturnType<typeof composeDefinition>,
+	app: ReturnType<typeof composeApplication>,
 	url: URL,
 ) {
 	const call = (path: string, headers: Record<string, string> = {}, init?: RequestInit) =>
@@ -483,16 +484,16 @@ async function boot() {
 
 		const schema = resolve(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts');
 
-		await writeFile(
-			join(root, '0001_account_schema.ts'),
+		await Bun.write(
+			join(root, 'src/db/migrations/0001_account_schema.ts'),
 			`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
 				`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
 		);
 
 		const rls = resolve(import.meta.dir, '../../src/core/tenant/tenantRlsPolicy.ts');
 
-		await writeFile(
-			join(root, '0002_projects.ts'),
+		await Bun.write(
+			join(root, 'src/db/migrations/0002_projects.ts'),
 			`import { enableTenantRlsSql } from ${JSON.stringify(rls)};\n` +
 				`export default {\n` +
 				`  name: '0002_projects',\n` +
@@ -527,29 +528,30 @@ async function boot() {
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		};
 
-		const app = composeDefinition({
-			root,
-			frontend: 'react',
-			tenancy: 'rls',
-			database: () => ({ url: environment.APP_DATABASE_URL }),
-			migrations: { directory: '.' },
-			// Each workspace is served on the subdomain its slug names; `localhost` is workspace 1.
-			tenantSubdomains: true,
-			register: {
-				models: [User, Project, Task],
-				policies: [ProjectPolicy, TaskPolicy],
-				modules: [{ name: 'abilities', abilities: { member: ['projects:list'] } }],
-				jobs: [],
-				listeners: [],
-			},
-			routes: applicationRoutes({ api, web }),
-			auth: defineAuth({
-				model: User,
-				guards: ['session', 'api'],
-				registration: true,
-				emailVerification: false,
-			} as never),
-		} as never);
+		const app = composeApplication(
+			defineApplication({
+				name: 'test',
+				frontend: 'react',
+				tenancy: 'rls',
+				// Each workspace is served on the subdomain its slug names; `localhost` is workspace 1.
+				tenants: { subdomains: true },
+				register: {
+					models: [User, Project, Task],
+					policies: [ProjectPolicy, TaskPolicy],
+					modules: [{ name: 'abilities', abilities: { member: ['projects:list'] } }],
+					jobs: [],
+					listeners: [],
+				},
+				routes: { api, web },
+				auth: defineAuth({
+					model: User,
+					guards: ['session', 'api'],
+					registration: true,
+					emailVerification: false,
+				} as never),
+			}),
+			{ root },
+		);
 
 		try {
 			await fixture.admin.unsafe(

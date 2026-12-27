@@ -8,19 +8,15 @@ import { SQL } from 'bun';
 
 import type { Application } from '#core/contracts/application';
 import type { SelectedSession } from '#core/contracts/persistence';
-import { createServiceToken } from '#core/contracts/token';
+import { CORE_PUBLIC_TENANCY_TOKEN } from '#core/contracts/serviceTokens';
 import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
-import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 
-import {
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
-import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { composeApplication } from '../../src/bootstrap/application/compose';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
-import { declared } from '../helpers/compileRoutes';
+import { User } from '../helpers/definedUser';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -73,30 +69,20 @@ test(
 				]);
 
 				const open = () =>
-					composeDefinition({
-						root,
-						frontend: 'api',
-						tenancy: 'rls',
-						database: () => ({ url: runtimeUrl }),
-						publicTenancy: {
-							resolveTenantId: async (host) => hosts.get(host) ?? null,
-						},
-						routes: (dependencies) =>
-							declared({
-								'/workspace': createHttpKernel(dependencies).route(
-									async (_request, { established }) => Response.json(established.tenant),
-								),
-							}),
-						auth: {
-							token: createServiceToken<ApplicationAuthServices>('operations.readiness.auth'),
-							create: (options) =>
-								createGuestServices(options, {
-									...defineAuth({ guards: [] }),
-									serverViews: false,
-									tenantTable: true,
+					composeApplication(
+						{
+							name: 'test',
+							tenancy: 'rls',
+							auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+							tenants: { publicHost: async (host) => hosts.get(host) ?? null },
+							routes: {
+								api: defineRoutes({
+									workspace: get('/workspace', ({ tenant }) => Response.json(tenant)),
 								}),
+							},
 						},
-					}).boot({
+						{ root },
+					).boot({
 						mode: 'http',
 						migrate: false,
 						environment: {
@@ -118,7 +104,7 @@ test(
 					});
 
 				const workspace = (origin: URL, host: string) =>
-					fetch(new URL('/workspace', origin), { headers: { host } });
+					fetch(new URL('/api/v1/workspace', origin), { headers: { host } });
 
 				await expect(open()).rejects.toThrow(
 					'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
@@ -180,8 +166,6 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 	const roles: string[] = [];
 
 	let owner: Application | undefined;
-
-	let publicTenancy: PublicTenancyOptions | undefined;
 
 	const observations: Array<{ role: string; read_only: string }> = [];
 
@@ -284,23 +268,13 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		await admin.unsafe('INSERT INTO failed_job VALUES (1),(2)');
 		await admin.unsafe(`GRANT SELECT ON failed_job TO ${operationsRole}`);
 
-		const application = composeDefinition({
-			root,
-			frontend: 'api',
-			tenancy: 'rls',
-
-			database: (environment) => {
-				ok(environment.APP_DATABASE_URL);
-
-				return { url: environment.APP_DATABASE_URL, max: 2 };
-			},
-			migrate: async () => {
-				throw new Error('The fixture schema is prepared explicitly');
-			},
-			metrics: true,
-			createPublicTenancy({ invoke }) {
-				publicTenancy = {
-					resolveTenantId: (hostname) =>
+		const application = composeApplication(
+			{
+				name: 'test',
+				tenancy: 'rls',
+				metrics: { failedJobs: {} },
+				tenants: {
+					publicHost: async (hostname, { invoke }) =>
 						invoke(
 							{ kind: 'command', actor: { kind: 'system', policy: 'fixture.hostname' } },
 							({ database }) =>
@@ -317,32 +291,10 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 									return row?.tenant_id ?? null;
 								}),
 						),
-				};
-
-				return publicTenancy;
+				},
 			},
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>('operations.fixture.auth'),
-				create: () => ({
-					metadata: () => ({
-						authenticate: async () =>
-							({ status: 'absent', user: null, credentialSource: null }) as const,
-						memberships: async () => [],
-						workspaceAbilities: () => [],
-						tenant: async () => null,
-					}),
-					config: {
-						signatureSecret: 'fixture-secret',
-						sessionCookie: { cookieName: 'fixture_session', production: false },
-						passwordConfirmation: {
-							secret: 'fixture-secret',
-							cookieName: 'fixture_confirm',
-							ttlSeconds: 60,
-						},
-					},
-				}),
-			},
-		});
+			{ root },
+		);
 
 		let exports = 0;
 
@@ -373,7 +325,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		const environment = {
 			APP_ENV: 'test',
 			APP_URL: 'http://operations.example.test',
-			DATABASE_URL: mainUrl,
+			DATABASE_URL: database.url,
 			APP_DATABASE_URL: mainUrl,
 			OPERATIONS_DATABASE_URL: operationsUrl,
 			CACHE_DRIVER: 'array',
@@ -399,7 +351,6 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 
 		const boot = await application.boot({
 			environment,
-			runtimeMetrics: { failedJobs: {} },
 			onConstructed(application) {
 				owner = application;
 			},
@@ -429,7 +380,8 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			);
 
 		await checkMain();
-		ok(publicTenancy);
+		const publicTenancy = boot.context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN);
+
 		for (const host of ['one.example.test', 'two.example.test', 'missing.example.test']) {
 			for (let attempt = 0; attempt < 2; attempt++) {
 				expect(await publicTenancy.resolveTenantId(host)).toBe(

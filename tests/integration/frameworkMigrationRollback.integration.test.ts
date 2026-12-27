@@ -190,12 +190,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const commands = composeMigrationCommands({
 					directory,
 					tenancy,
-					initializeLocalWorkspace: rls,
-					database: () => ({ url: database.runtimeUrl }),
 					runtimeGrants: {},
 				}).commands;
 
-				const report = { log() {} };
+				const report = { log() {}, provision: false };
 
 				expect(await commands.migrate(environment, report)).toBe(2);
 				expect(await commands.rollback(environment, report)).toBe(2);

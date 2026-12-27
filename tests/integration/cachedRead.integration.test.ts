@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_HTTP_CLEANUP_TOKEN } from '#bootstrap/config';
 import type { AppModule } from '#bootstrap/contracts';
 import { defineRoutes, get } from '#bootstrap/routes';
 import { CacheRepository } from '#core/cache/repository';
@@ -26,11 +25,8 @@ async function withModuleServer(
 
 	process.env.TENANCY_DRIVER = 'none';
 	process.env.FEATURE_ETAG = 'true';
-	const cleanups: Array<() => void | Promise<void>> = [];
-
 	const container = new ServiceContainer();
 
-	container.set(CORE_HTTP_CLEANUP_TOKEN, (cleanup) => cleanups.push(cleanup));
 	const dependencies = createMockDependencies(
 		container,
 		cache,
@@ -58,9 +54,6 @@ async function withModuleServer(
 		await verify(server.url, cache);
 	} finally {
 		await stopServer?.();
-		for (const cleanup of cleanups.reverse()) {
-			await cleanup();
-		}
 
 		await cache.flush();
 		await cache.close();

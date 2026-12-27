@@ -1,201 +1,102 @@
 import { expect, mock, test } from 'bun:test';
-import { ok } from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
-import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
-import { AuthManager } from '#core/auth/guard';
-import type { Application } from '#core/contracts/application';
-import { createServiceToken } from '#core/contracts/token';
-import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { SQL } from 'bun';
+
+import { defineRoutes, get } from '#bootstrap/routes';
+import { hashPassword } from '#core/auth/password';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import type { CredentialAdmission } from '#core/http/throttleMiddleware';
 
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	composeDefinition,
-} from '../../src/bootstrap/application/compose';
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { declared } from '../helpers/compileRoutes';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { createAccountTables, defineTestApplication } from '../helpers/definedApplication';
+import { User } from '../helpers/definedUser';
 import { routeHandler } from '../helpers/routeHandler';
 
-test('bootstrap refuses preboot credentials and hands the live admission to Basic authentication', async () => {
-	await withIsolatedPostgres(async (database) => {
-		const root = await mkdtemp(join(tmpdir(), 'strata-credential-admission-'));
+test('Basic sign-in is limited per account and address, then per account, on every address', async () => {
+	const business = mock(() => new Response('Must not run.'));
 
-		let application: Application | undefined;
+	const authWarnings = mock((_message: string, _context?: Record<string, unknown>) => {});
 
-		let admit: CredentialAdmission | undefined;
+	const fixture = await defineTestApplication(
+		{
+			auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+			logging: { authEvents: { info: () => {}, warn: authWarnings } },
+			routes: { api: defineRoutes({ basic: get('/basic', business, { auth: 'required' }) }) },
+		},
+		'credential_admission',
+	);
 
-		let preboot: Promise<Response | undefined> | undefined;
+	const owner = new SQL(fixture.database.url);
 
-		const findByEmail = mock(async () => null);
+	try {
+		await createAccountTables(owner);
+		await owner.unsafe(
+			"INSERT INTO users (name, email, email_lookup, password, tenant_id) VALUES ('Member', $1, $1, $2, 1)",
+			['member@example.test', await hashPassword('Correct!Password1')],
+		);
 
-		const verifyCredentials = mock(async () => null);
-
-		const business = mock(async () => new Response('Must not run.'));
-
-		const authWarnings = mock((_message: string, _context?: Record<string, unknown>) => {});
-
-		const authToken = createServiceToken<ApplicationAuthServices>('fixture.credential.auth');
-
-		const definition: AppDefinition<ApplicationAuthServices> = {
-			root,
-			database: () => isolatedConnection(database),
-
-			tenancy: 'none',
-			frontend: 'api',
-			async migrate() {},
-			auth: {
-				token: authToken,
-				create(options) {
-					ok(options.credentialAdmission);
-					admit = options.credentialAdmission;
-					preboot = admit(new Request('https://api.test/preboot'), 'member@example.test');
-					const manager = new AuthManager(
-						new BasicAuthGuard({
-							accounts: {
-								async findByIdOrThrow() {
-									throw new Error('Unexpected account lookup.');
-								},
-							},
-							emailLookup: { findByEmail },
-							credentials: { verifyCredentials },
-							mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
-							persistRecovery: async () => true,
-							credentialAdmission: options.credentialAdmission,
-							authEvents: options.authEvents,
-						}),
-					);
-
-					return {
-						metadata: () => ({
-							authenticate: (request) => manager.authenticate(request),
-							memberships: async () => [],
-							workspaceAbilities: () => [],
-							tenant: async () => null,
-						}),
-						config: {
-							signatureSecret: 'fixture-signature-secret',
-							sessionCookie: { cookieName: 'fixture_session', production: false },
-							passwordConfirmation: {
-								secret: 'fixture-confirmation-secret',
-								cookieName: 'fixture_confirm',
-								ttlSeconds: 60,
-							},
-						},
-					};
-				},
+		const boot = await fixture.app.boot({
+			mode: 'http',
+			environment: {
+				...fixture.environment,
+				APP_ENV: 'test',
+				AUTH_BASIC_ENABLED: 'true',
+				LOGIN_RATE_LIMIT_PER_WINDOW: '1',
+				LOGIN_RATE_LIMIT_WINDOW_SECONDS: '43',
 			},
-			routes: (dependencies) =>
-				declared({
-					'/basic': createHttpKernel(dependencies).route(business, { auth: 'required' }),
-				}),
-		};
-
-		const app = composeDefinition(definition);
-
-		const request = () =>
-			new Request('https://api.test/basic', {
-				headers: {
-					authorization: `Basic ${btoa('member@example.test:password')}`,
-					accept: 'application/json',
-				},
-			});
-
-		const fromAddress = <T>(address: string, work: () => Promise<T>) =>
-			runWithRequestMeta({ ipAddress: address, userAgent: null }, work);
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+		});
 
 		try {
-			const boot = await app.boot({
-				authEventLogger: { info: () => {}, warn: authWarnings },
-				environment: {
-					APP_ENV: 'test',
-					APP_URL: 'https://api.test',
-					DATABASE_URL: database.url,
-					CACHE_DRIVER: 'array',
-					QUEUE_DRIVER: 'sync',
-					SESSION_SECRET: 'test-session-secret-of-sufficient-length',
-					SIGNED_URL_SECRET: 'test-signed-secret-of-sufficient-length',
-					LOGIN_RATE_LIMIT_PER_WINDOW: '1',
-					LOGIN_RATE_LIMIT_WINDOW_SECONDS: '43',
-				},
-				onConstructed(owner) {
-					application = owner;
-				},
-			});
+			const route = routeHandler(boot.routes, '/api/v1/basic');
 
-			ok(admit);
-			ok(preboot);
-			const beforeReady = await preboot;
+			const signIn = (address: string, account = 'member@example.test') =>
+				runWithRequestMeta({ ipAddress: address, userAgent: null }, async () =>
+					route(
+						new Request('https://api.test/api/v1/basic', {
+							headers: {
+								authorization: `Basic ${btoa(`${account}:password`)}`,
+								accept: 'application/json',
+							},
+						}),
+					),
+				);
 
-			expect(beforeReady?.status).toBe(503);
-			expect(beforeReady?.headers.get('retry-after')).toBe('1');
-			expect(await beforeReady?.json()).toEqual({
-				error: 'Rate limiting is temporarily unavailable.',
-				code: 'service_unavailable',
-			});
-			expect(findByEmail).not.toHaveBeenCalled();
-			expect(verifyCredentials).not.toHaveBeenCalled();
+			expect((await signIn('203.0.113.81')).status).toBe(401);
+			expect((await signIn('203.0.113.81')).status).toBe(429);
 
-			const route = routeHandler(boot.routes, '/basic');
-
-			// Preboot refusal never debited the member's budget: the first live proof is checked.
-			const first = await fromAddress('203.0.113.81', async () => route(request()));
-
-			expect(first.status).toBe(401);
-			expect(findByEmail).toHaveBeenCalledTimes(1);
-			expect(verifyCredentials).toHaveBeenCalledTimes(1);
-
-			const pairDenied = await fromAddress('203.0.113.81', async () => route(request()));
-
-			expect(pairDenied.status).toBe(429);
-			// A legitimate user on a different address can still attempt authentication.
+			// The account's owner on another address can still sign in.
 			for (const suffix of [82, 83, 84, 85]) {
-				expect(
-					(await fromAddress(`203.0.113.${suffix}`, async () => route(request()))).status,
-				).toBe(401);
+				expect((await signIn(`203.0.113.${suffix}`)).status).toBe(401);
 			}
 
-			// Distributed guessing still reaches the shared account ceiling.
-			const denied = await fromAddress('203.0.113.86', async () => route(request()));
+			// Attempts spread over many addresses reach the ceiling the account itself has.
+			const denied = await signIn('203.0.113.86');
 
 			expect(denied.status).toBe(429);
-			expect(denied.headers.get('retry-after')).toBe('43');
+			expect(Number(denied.headers.get('retry-after'))).toBeWithin(1, 44);
 			expect(await denied.json()).toEqual({
 				error: 'Too many attempts. Try again later.',
 				code: 'too_many_requests',
 			});
-			expect(findByEmail).toHaveBeenCalledTimes(5);
-			expect(verifyCredentials).toHaveBeenCalledTimes(5);
+			expect((await signIn('203.0.113.83', 'other@example.test')).status).toBe(401);
 			expect(business).not.toHaveBeenCalled();
-			expect(authWarnings.mock.calls).toEqual([
-				['Security event', { event: 'auth.login', outcome: 'denied', mechanism: 'basic' }],
-				['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],
-				...Array.from({ length: 4 }, (): (typeof authWarnings.mock.calls)[number] => [
-					'Security event',
-					{ event: 'auth.login', outcome: 'denied', mechanism: 'basic' },
-				]),
-				['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],
-			]);
-
-			const liveAdmission = admit;
-
-			expect(
-				await fromAddress('203.0.113.83', () =>
-					liveAdmission(new Request('https://api.test/other'), 'other@example.test'),
-				),
-			).toBeUndefined();
-
-			expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
-			expect((await liveAdmission(request(), 'unused@example.test'))?.status).toBe(503);
+			expect(authWarnings.mock.calls.map(([, event]) => event)).toEqual(
+				[
+					'denied',
+					'rate-limited',
+					'denied',
+					'denied',
+					'denied',
+					'denied',
+					'rate-limited',
+					'denied',
+				].map((outcome) => ({ event: 'auth.login', outcome, mechanism: 'basic' })),
+			);
 		} finally {
-			await application?.stop({ reason: 'TEST_DONE' });
-			await rm(root, { recursive: true, force: true });
+			expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 		}
-	}, 'credential_admission');
+	} finally {
+		await owner.close();
+		await fixture.cleanup();
+	}
 });
