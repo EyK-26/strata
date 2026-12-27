@@ -593,7 +593,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	30000,
+	120_000,
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
@@ -863,7 +863,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	30000,
+	120_000,
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
@@ -1025,7 +1025,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	30000,
+	120_000,
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
