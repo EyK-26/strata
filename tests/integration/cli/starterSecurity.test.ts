@@ -21,7 +21,6 @@ import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
 import {
-	appTest,
 	installGeneratedAppDependencies,
 	repoRoot,
 	useRepositoryPackages,
@@ -172,7 +171,7 @@ describe('starter security flows', () => {
 		expect(await readFile(join(app, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
 	});
 
-	appTest('cookie+token app enforces account and SCIM policy', async () => {
+	test('cookie+token app enforces account and SCIM policy', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [

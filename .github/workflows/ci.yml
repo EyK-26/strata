@@ -43,7 +43,7 @@ jobs:
         run: bun scripts/ci-change-scope.ts >> "$GITHUB_OUTPUT"
 
   # Everything that needs no services: the lockfile gate, the unit suite, types, format,
-  # lint, ratchets, versions and the monitoring configuration.
+  # lint, ratchets and versions.
   static:
     needs: [changes]
     runs-on: ubuntu-26.04
@@ -72,9 +72,6 @@ jobs:
       - name: Guide samples
         if: needs.changes.outputs.scope == 'docs'
         run: bun run verify:docs-samples
-
-      - name: Monitoring configuration
-        run: bash scripts/validate-monitoring.sh
 
   # The published artifacts: built package surfaces, packed tarballs, generated apps and the
   # npm dry-run with the release toolchain.

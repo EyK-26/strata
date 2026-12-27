@@ -1,4 +1,4 @@
-import { spyOn, test } from 'bun:test';
+import { spyOn } from 'bun:test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -50,12 +50,6 @@ function replaceHandlers(handlers: StrataCommandMap) {
 	}));
 }
 
-// These integration tests install generated apps before booting their runtime.
-// Bound setup separately so a test timeout cannot remove an app during installation.
-function appTest(name: string, run: () => Promise<void>): void {
-	test(name, run);
-}
-
 function installGeneratedAppDependencies(app: string): void {
 	const result = Bun.spawnSync({
 		cmd: ['bun', 'install', '--prefer-offline'],
@@ -84,7 +78,6 @@ async function useRepositoryPackages(
 }
 
 export {
-	appTest,
 	captureConsole,
 	installGeneratedAppDependencies,
 	replaceHandlers,

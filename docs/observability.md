@@ -20,7 +20,7 @@ export default {
 
 Lines carry `requestId`, `traceId`, `spanId`, `tenantId` and `route` when known. Request lines hold method, status and duration, never headers, bodies or addresses. Fields that look like secrets, payloads or email addresses are redacted, but that works on key names only: do not put secrets in messages. Pass errors as `{ error }`. `services.logger` hides their messages and stacks in production. A request answering 500 logs the original error. In development that line carries the same hint as the error page, such as the `bun strata migrate` to run when the schema is behind.
 
-`logging` in `defineApplication` takes `maxEntries` (256), `maxBytes` (256 KiB), `flushTimeoutMs` (1000), and your own `sink` (`write(line, level)`, optional `flush` and `close`; add `closeSink: true` to have it closed). A full buffer drops new lines, errors too. Logs are not an [audit](audit.md) trail.
+`logging` in `defineApplication` takes `maxEntries` (256), `maxBytes` (256 KiB), `flushTimeoutMs` (1000), and your own `sink` (`write(line, level)`, optional `flush` and `close`; add `closeSink: true` to have it closed). A full buffer drops new lines, errors too: raise the limits, or speed up a slow sink. Logs are not an [audit](audit.md) trail.
 
 ## Metrics
 
@@ -61,6 +61,17 @@ export default defineApplication({
 
 A value with `capped` set to 1 is a lower bound. Queue and table numbers are shared: take `max` over your copies, not the sum. The outbox metrics need the outbox tables; on PostgreSQL the failed-job metrics need a `failed_job` table without row-level security.
 
+Two Prometheus alert rules to start from:
+
+```yaml
+- alert: NotReady
+  expr: increase(http_requests_total{path="/ready",status="503"}[5m]) > 0
+  for: 2m
+- alert: ServerErrors
+  expr: sum(increase(http_requests_total{status=~"5.."}[5m])) > 10
+  for: 5m
+```
+
 `queue:work` serves `/metrics` only with `QUEUE_METRICS_PORT`, on `127.0.0.1` unless `QUEUE_METRICS_HOST` says otherwise. Production then requires `METRICS_TOKEN`, and a refused scrape gets 401.
 
 ## Traces
@@ -76,12 +87,3 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector (Strata adds `/v1/traces`), 
 | `OTEL_SDK_DISABLED`          | `false`                         |
 
 An incoming `traceparent` continues the trace. Responses carry `x-trace-id` and `x-span-id`. Without an endpoint nothing is sent.
-
-## What goes wrong
-
-| Message                                   | Fix                                                          |
-| ----------------------------------------- | ------------------------------------------------------------ |
-| `/metrics` answers 404                    | Turn `metrics` on and send the token.                        |
-| `queue:work` will not start in production | Set `METRICS_TOKEN` with `QUEUE_METRICS_PORT`.               |
-| No traces                                 | Check the endpoint, and that the sampler ratio is above 0.   |
-| Lines missing under load                  | Raise `maxEntries` and `maxBytes`, or your sink is too slow. |

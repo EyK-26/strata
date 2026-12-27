@@ -434,7 +434,7 @@ test('native model listeners use exact immutable execution snapshots across over
 			await assert.rejects(async () => visible(context, f.table));
 		}
 	});
-}, 30000);
+});
 
 test('native max-one pool is free during listener HTTP I/O; supplied policy reenters and refuses foreign/stale capabilities', async () => {
 	await fixture(async (f) => {
@@ -658,4 +658,4 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 			throw new AggregateError(failures, 'Listener and HTTP cleanup failed');
 		}
 	});
-}, 30000);
+});

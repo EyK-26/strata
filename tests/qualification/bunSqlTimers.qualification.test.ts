@@ -65,7 +65,7 @@ for (const factory of factories) {
 				} finally {
 					await pool.close({ timeout: 0 });
 				}
-			}, 10_000);
+			});
 
 			test(`${timer} timer preserves an explicitly reserved connection`, async () => {
 				const pool = factory.create(options());
@@ -92,7 +92,7 @@ for (const factory of factories) {
 				} finally {
 					await pool.close({ timeout: 0 });
 				}
-			}, 10_000);
+			});
 
 			test(`${timer} timer does not interrupt an in-flight statement`, async () => {
 				const pool = factory.create(options());
@@ -111,7 +111,7 @@ for (const factory of factories) {
 				} finally {
 					await pool.close({ timeout: 0 });
 				}
-			}, 10_000);
+			});
 
 			test(`${timer} timer still retires an unreserved idle connection`, async () => {
 				const pool = factory.create(options());
@@ -128,7 +128,7 @@ for (const factory of factories) {
 				} finally {
 					await pool.close({ timeout: 0 });
 				}
-			}, 10_000);
+			});
 		}
 	});
 }
@@ -162,4 +162,4 @@ test('public pool defaults preserve a transaction beyond the actual 30-second id
 	} finally {
 		await pool.close({ timeout: 0 });
 	}
-}, 40_000);
+});

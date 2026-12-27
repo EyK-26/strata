@@ -18,47 +18,6 @@ function flowKey(scope: string, id: string): string {
 		.digest('hex');
 }
 
-export function createMemorySamlRequestCache(): SamlRequestCache {
-	const requests = new Map<string, { value: string; createdAt: number }>();
-
-	return (scope) => {
-		function lookup(id: string, remove: boolean) {
-			const key = flowKey(scope, id);
-
-			const item = requests.get(key);
-
-			const expired = item && item.createdAt + SAML_REQUEST_TTL_MS <= Date.now();
-
-			if (remove || expired) {
-				requests.delete(key);
-			}
-
-			return expired ? null : (item?.value ?? null);
-		}
-
-		return {
-			async saveAsync(id, value) {
-				const createdAt = Date.now();
-
-				for (const [key, request] of requests) {
-					if (request.createdAt + SAML_REQUEST_TTL_MS <= createdAt) {
-						requests.delete(key);
-					}
-				}
-
-				const item = { value, createdAt };
-
-				requests.set(flowKey(scope, id), item);
-
-				return item;
-			},
-			getAsync: async (id) => lookup(id, false),
-			removeAsync: async (id) => (id === null ? null : lookup(id, true)),
-			consumeAsync: async (id) => lookup(id, true),
-		};
-	};
-}
-
 export function createSqlSamlRequestCache(
 	database: DatabaseSession | TransactionSession,
 ): SamlRequestCache {

@@ -26,7 +26,7 @@ function normalizeEnvValue(value: string | undefined): string {
  * - `APP_ENV` unset: production unless `NODE_ENV` is `development` or `test` (`bun test`
  *   sets `test`).
  */
-function isProductionEnv(env: EnvRecord = process.env): boolean {
+function isProductionEnv(env: EnvRecord): boolean {
 	const appEnv = normalizeEnvValue(env.APP_ENV);
 
 	const nodeEnv = normalizeEnvValue(env.NODE_ENV);
@@ -74,7 +74,7 @@ function envFlagEnabled(value: string | undefined): boolean {
  * production rule chose (`production`, or the `development`/`test` `NODE_ENV`). Never an
  * implied `local` for a process that runs as production.
  */
-function effectiveAppEnv(env: EnvRecord = process.env): string {
+function effectiveAppEnv(env: EnvRecord): string {
 	const appEnv = env.APP_ENV?.trim();
 
 	if (appEnv) {

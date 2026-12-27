@@ -16,6 +16,7 @@ import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
 import { webServerResource } from '../../src/bootstrap/web/server';
 import { applicationServices } from '../helpers/applicationServices';
 import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
+import { createMemorySamlRequestCache } from '../helpers/inMemorySamlRequestCache';
 import { stubRuns } from '../helpers/scheduledRuns';
 
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
@@ -154,6 +155,7 @@ test('SAML providers capture distinct optional module loaders without process st
 		acsUrl: 'https://app.invalid/acs',
 		idpIssuer: 'https://idp.invalid/metadata',
 		replayStore: new InMemorySamlAssertionReplayStore(),
+		requestCache: createMemorySamlRequestCache(),
 		loadNodeSaml: loader('first'),
 	};
 

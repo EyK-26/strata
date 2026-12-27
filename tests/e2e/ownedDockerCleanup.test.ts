@@ -114,7 +114,7 @@ test('owned Docker cleanup removes anonymous mounts after partial setup and is r
 	} finally {
 		await owned.cleanup();
 	}
-}, 60000);
+});
 
 test('owned Docker cleanup preserves explicit named volumes and unrelated containers', async () => {
 	const owned = fixture();
@@ -136,7 +136,7 @@ test('owned Docker cleanup preserves explicit named volumes and unrelated contai
 	} finally {
 		await owned.cleanup();
 	}
-}, 60000);
+});
 
 test('owned Docker cleanup attempts every container when one removal fails', async () => {
 	const owned = fixture();
@@ -167,4 +167,4 @@ test('owned Docker cleanup attempts every container when one removal fails', asy
 	} finally {
 		await owned.cleanup();
 	}
-}, 60000);
+});

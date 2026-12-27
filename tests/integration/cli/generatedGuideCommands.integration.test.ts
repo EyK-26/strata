@@ -35,5 +35,5 @@ describeScaffoldedApps('the make commands of the generated guides', (project) =>
 		}
 
 		await project.typeCheck();
-	}, 120_000);
+	});
 });

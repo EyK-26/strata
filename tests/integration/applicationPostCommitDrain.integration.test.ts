@@ -142,4 +142,4 @@ test('restricted native Postgres request COMMIT and observers finish before appl
 			await (stopping ?? app.stop());
 		}
 	});
-}, 20000);
+});

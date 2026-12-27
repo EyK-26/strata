@@ -47,5 +47,5 @@ for (const { name, args } of profiles) {
 		const expected = await readFile(path, 'utf8');
 
 		expect(actual.split('\n')).toEqual(expected.split('\n'));
-	}, 60_000);
+	});
 }

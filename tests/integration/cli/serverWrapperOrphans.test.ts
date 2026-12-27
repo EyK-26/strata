@@ -345,5 +345,5 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 
 			await rm(root, { recursive: true, force: true });
 		}
-	}, 60_000);
+	});
 }

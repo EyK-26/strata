@@ -111,7 +111,7 @@ test('database and Redis refusals say which service', async () => {
 
 		expect(redis).toContain('Redis rejected REDIS_URL configuration');
 	}
-}, 120_000);
+});
 
 test('doctor warns for the optional failed-job grant and exits successfully', async () => {
 	const result = await app.strata(['doctor', '--json']);
@@ -129,7 +129,7 @@ test('doctor warns for the optional failed-job grant and exits successfully', as
 			fix: expect.stringContaining('PostgreSQL provisioning guide'),
 		},
 	]);
-}, 60_000);
+});
 
 test('doctor fails for a model table the runtime login cannot read', async () => {
 	await app.admin(`REVOKE SELECT ON public.users FROM ${app.roles.runtime}`);
@@ -143,7 +143,7 @@ test('doctor fails for a model table the runtime login cannot read', async () =>
 	} finally {
 		await app.admin(`GRANT SELECT ON public.users TO ${app.roles.runtime}`);
 	}
-}, 60_000);
+});
 
 test('a renamed column says the schema is behind', async () => {
 	await app.admin('ALTER TABLE public.failed_job RENAME COLUMN failed_at TO failed_on');
@@ -157,7 +157,7 @@ test('a renamed column says the schema is behind', async () => {
 	} finally {
 		await app.admin('ALTER TABLE public.failed_job RENAME COLUMN failed_on TO failed_at');
 	}
-}, 60_000);
+});
 
 test.each([
 	['migrate:status', ['MIGRATION_DATABASE_URL']],
@@ -187,7 +187,7 @@ test('queue:monitor says Redis cannot be reached', async () => {
 
 		expect(stderr).toContain('Cannot connect to Redis.');
 	});
-}, 60_000);
+});
 
 test.each(['migrate', 'migrate:status', 'migrate:rollback', 'migrate:fresh'])(
 	'%s --test names the test database login',
@@ -222,7 +222,7 @@ test('a command that cannot boot says what is wrong, and --verbose shows the err
 
 	expect(stderr).toBe('APP_URL must be an HTTP(S) URL without credentials.\n');
 	expect(await failing(['about', '--verbose'], broken)).toContain('TypeError');
-}, 60_000);
+});
 
 test.each([
 	['migrate:status', 'MIGRATION_DATABASE_URL'],
@@ -254,4 +254,4 @@ test('a missing table says the schema is behind', async () => {
 		expect(stderr).toContain('The database schema is behind the application');
 		expect(stderr).toContain('relation "failed_job" does not exist (SQLSTATE 42P01)');
 	}
-}, 60_000);
+});

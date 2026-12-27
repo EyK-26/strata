@@ -210,4 +210,4 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 			}
 		}
 	}
-}, 15_000);
+});

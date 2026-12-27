@@ -12,7 +12,7 @@ test('the hook builds the packages', () => {
 test('the hook runs only checks that need no services', () => {
 	const commands = [...prePush.matchAll(/^bun run ([a-z:-]+)/gm)].map((match) => match[1]);
 
-	expect(commands).toEqual(['validate:static', 'test:tooling', 'unit']);
+	expect(commands).toEqual(['validate:static', 'unit']);
 	expect(prePush).not.toContain('docker');
 });
 
@@ -83,7 +83,7 @@ test('the hook lets nested Git operations discover their own repository', () => 
 set -eu
 case "$*" in
   --version) printf '1.5.0\\n' ;;
-  'run test:tooling')
+  'run unit')
     git -C "$STRATA_HOOK_TEST_NESTED" switch -c nested-check
     git -C "$STRATA_HOOK_TEST_NESTED" config --local strata-hook.result nested
     git -C "$STRATA_HOOK_TEST_NESTED" add probe.txt

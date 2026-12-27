@@ -1,13 +1,10 @@
 import type { PublishedCoverageBaseline } from './published-coverage.ts';
 import type { PublishedSourceId } from './source-gate-scope.ts';
 
-export const COVERAGE_EXEMPT_FILES: readonly string[] = [];
-
-export const COVERAGE_EXEMPT_LIMIT = 0;
-
-export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);
-
-/** Measured debt by runtime source file. Unlisted files must reach 100%. */
+/**
+ * Measured floors of command line and create-strata files. A file that is not listed, and every
+ * file under `src`, must reach 100%.
+ */
 export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 	Record<PublishedSourceId, PublishedCoverageBaseline>
 > = {

@@ -13,7 +13,7 @@ let client: ReturnType<typeof createOidcClient> | undefined;
 function ownedClient() {
 	client ??= createOidcClient({
 		lookup,
-		production: isProductionEnv(),
+		production: isProductionEnv(process.env),
 		allowPrivate: process.env.OIDC_ALLOW_PRIVATE === 'true',
 	});
 

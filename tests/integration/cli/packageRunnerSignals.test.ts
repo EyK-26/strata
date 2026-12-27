@@ -213,7 +213,7 @@ for (const kind of ['start', 'queue:work'] as const) {
 		} finally {
 			await cleanup(root, runner, [pid]);
 		}
-	}, 60_000);
+	});
 
 	test(`\`${kind}\` drains and exits when its \`bun run\` runner is killed with SIGKILL`, async () => {
 		const { root, runner, exited, pid, command } = await project(kind, 0);
@@ -234,5 +234,5 @@ for (const kind of ['start', 'queue:work'] as const) {
 		} finally {
 			await cleanup(root, runner, [pid, command]);
 		}
-	}, 60_000);
+	});
 }

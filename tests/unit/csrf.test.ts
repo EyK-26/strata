@@ -72,10 +72,10 @@ describe('csrfToken', () => {
 
 		try {
 			expect(csrfCookieName(csrfTokenOptionsFromEnvironment(process.env))).toBe(
-				appCookieName('csrf'),
+				appCookieName('csrf', process.env),
 			);
 			expect(createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env)).cookie).toContain(
-				`${appCookieName('csrf')}=`,
+				`${appCookieName('csrf', process.env)}=`,
 			);
 		} finally {
 			restoreEnvVar('CSRF_COOKIE_NAME', previous);
@@ -92,7 +92,7 @@ describe('csrfToken', () => {
 			const created = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
 			expect(created.cookie).toContain('hiring_csrf=');
-			expect(created.cookie).not.toContain(`${appCookieName('csrf')}=`);
+			expect(created.cookie).not.toContain(`${appCookieName('csrf', process.env)}=`);
 
 			const request = new Request('http://example.test/', {
 				headers: { cookie: created.cookie.split(';')[0] ?? '' },

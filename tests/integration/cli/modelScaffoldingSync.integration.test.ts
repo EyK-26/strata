@@ -94,7 +94,7 @@ export default defineMigration({
 				) ?? '',
 			),
 		);
-	}, 120_000);
+	});
 
 	test('a migration that adds a column is reported, synced and reversible', async () => {
 		await succeed('make:migration', 'add_stock_to_products', '--fields=stock:integer?');
@@ -149,7 +149,7 @@ export default defineMigration({
 		expect(dropped.stdout).toContain('field stock has no column in products');
 		await succeed('model:sync', 'Product');
 		expect(await model()).toBe(before);
-	}, 120_000);
+	});
 
 	test('a column still listed in $fillable is not removed from the fields', async () => {
 		await succeed('make:migration', 'remove_qty_from_products', '--fields=qty:integer');
@@ -164,7 +164,7 @@ export default defineMigration({
 		expect(await model()).toBe(before);
 		await succeed('migrate:rollback');
 		await succeed('model:check');
-	}, 60_000);
+	});
 
 	test('a model over a view is compared by its columns', async () => {
 		const change = async (statements: string) => {
@@ -192,7 +192,7 @@ AS SELECT *, 1 AS extra FROM shop_rows`);
 		} finally {
 			await change('DROP VIEW shops; ALTER TABLE shop_rows RENAME TO shops');
 		}
-	}, 60_000);
+	});
 
 	test('--from-table writes the model of an existing table and leaves out what it cannot', async () => {
 		await succeed('make:migration', 'create_legacy_things_table');
@@ -253,5 +253,5 @@ GRANT SELECT ON archive_records TO ${project.app.roles.runtime}`,
 			},
 			relations: [{ name: 'shop', kind: 'belongsTo', model: 'Shop', foreignKey: 'shop_id' }],
 		});
-	}, 60_000);
+	});
 });

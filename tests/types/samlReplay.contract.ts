@@ -5,10 +5,14 @@ import {
 	type SamlServiceProviderOptions,
 } from '#core/auth/saml/samlServiceProvider';
 
-export function samlReplayContracts(config: SamlServiceProviderConfig) {
+export function samlReplayContracts(
+	config: SamlServiceProviderConfig,
+	requestCache: SamlServiceProviderOptions['requestCache'],
+) {
 	const options: SamlServiceProviderOptions = {
 		...config,
 		replayStore: { consume: async () => {} },
+		requestCache,
 	};
 
 	createSamlServiceProvider(options);

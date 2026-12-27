@@ -198,4 +198,4 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			await rm(root, { recursive: true, force: true });
 		}
 	}, 'credential_admission');
-}, 30_000);
+});

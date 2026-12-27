@@ -114,4 +114,4 @@ export default registerPruneCarts;
 		warnings.mockRestore();
 		await rm(root, { recursive: true, force: true });
 	}
-}, 60_000);
+});

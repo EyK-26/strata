@@ -219,7 +219,7 @@ for (const javaScript of [true, false]) {
 			expect(new URL(page.url()).pathname).toBe('/projects');
 			expect(await rows()).toEqual([{ name: 'Atlas', cover: null }]);
 			await page.context().close();
-		}, 30_000);
+		});
 
 		test('edit uploads a file and refuses one the field does not accept', async () => {
 			await seed('Atlas');
@@ -245,7 +245,7 @@ for (const javaScript of [true, false]) {
 			await page.getByRole('link', { name: 'Borealis' }).waitFor();
 			expect(await rows()).toEqual([{ name: 'Borealis', cover: 'front page' }]);
 			await page.context().close();
-		}, 30_000);
+		});
 
 		test('delete removes a row, and a refusal shows on its own form alone', async () => {
 			await seed('locked', 'spare');
@@ -261,7 +261,7 @@ for (const javaScript of [true, false]) {
 			await page.getByRole('link', { name: 'spare' }).waitFor({ state: 'detached' });
 			expect(await rows()).toEqual([{ name: 'locked', cover: null }]);
 			await page.context().close();
-		}, 30_000);
+		});
 
 		test('a page that does not hydrate posts and shows its errors', async () => {
 			await seed('Atlas');
@@ -275,7 +275,7 @@ for (const javaScript of [true, false]) {
 			await page.getByRole('button', { name: 'Rename' }).click();
 			await page.getByRole('link', { name: 'Cygnus' }).waitFor();
 			await page.context().close();
-		}, 30_000);
+		});
 	});
 }
 
@@ -307,7 +307,7 @@ test('what was entered before the script ran is what gets posted', async () => {
 	await page.getByRole('link', { name: 'Borealis blue hidden' }).waitFor();
 	expect(await rows()).toEqual([{ name: 'Borealis blue hidden', cover: 'early' }]);
 	await context.close();
-}, 30_000);
+});
 
 test('a form whose script is missing still posts', async () => {
 	await seed();
@@ -322,7 +322,7 @@ test('a form whose script is missing still posts', async () => {
 	await page.getByRole('button', { name: 'Create' }).click();
 	await page.getByRole('link', { name: 'Draco' }).waitFor();
 	await context.close();
-}, 30_000);
+});
 
 test('a token that no longer matches asks for a reload', async () => {
 	await seed();
@@ -335,7 +335,7 @@ test('a token that no longer matches asks for a reload', async () => {
 	await page.getByText('This page has expired, reload it.').waitFor();
 	expect(await rows()).toEqual([]);
 	await page.context().close();
-}, 30_000);
+});
 
 test('only a built script is cacheable', async () => {
 	await seed();

@@ -142,4 +142,4 @@ test('an eager load for more owners than one statement can bind reads them all',
 		expect(owners.every((owner) => ids(owner, 'best')?.length === 1)).toBe(true);
 		expect(statements).toHaveLength(3);
 	});
-}, 60_000);
+});

@@ -145,5 +145,5 @@ test("the factory creates records", async () => {
 		);
 		await typeCheck();
 		await httpTests();
-	}, 120_000);
+	});
 });

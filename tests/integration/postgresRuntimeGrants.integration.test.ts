@@ -58,5 +58,5 @@ for (const options of [{}, { overBroad: true }, { overBroad: true, delegated: tr
 				bypass: false,
 			});
 		}
-	}, 20000);
+	});
 }

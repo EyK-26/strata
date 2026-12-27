@@ -337,7 +337,7 @@ test('upgraded SMTP drains encrypted DATA writes without truncating the body', a
 	} finally {
 		server.close();
 	}
-}, 15000);
+});
 
 test('a malformed reply after STARTTLS acknowledgement preserves the protocol error', async () => {
 	const server = peer('malformed-upgrade');

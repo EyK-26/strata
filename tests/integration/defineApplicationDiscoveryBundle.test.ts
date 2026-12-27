@@ -148,4 +148,4 @@ try {
 		await rm(root, { recursive: true, force: true });
 		await database.drop();
 	}
-}, 60_000);
+});

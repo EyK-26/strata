@@ -171,7 +171,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 	} finally {
 		await rm(directory, { recursive: true });
 	}
-}, 30_000);
+});
 
 test('a view collision rolls back the resource and permits retry', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'resource-conflict-'));

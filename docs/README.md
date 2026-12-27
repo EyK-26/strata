@@ -1,7 +1,5 @@
 # Strata guides
 
-Start with [getting started](getting-started.md).
-
 ## Build
 
 - [Getting started](getting-started.md): a running app with your own resource.

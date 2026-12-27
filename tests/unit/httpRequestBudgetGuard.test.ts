@@ -66,4 +66,4 @@ test('a request keeps its recorded allocations and opens no database connection'
 			);
 		}
 	}
-}, 60_000);
+});

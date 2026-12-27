@@ -6,6 +6,7 @@ import { AuthEvents } from '#core/security/securityEvents';
 
 import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 import { InMemorySamlAssertionReplayStore } from '../../helpers/inMemorySamlReplayStore';
+import { createMemorySamlRequestCache } from '../../helpers/inMemorySamlRequestCache';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../../helpers/samlFixture.ts';
 
 test('package SAML ACS binds a fresh signed assertion to the initiating browser', async () => {
@@ -18,6 +19,7 @@ test('package SAML ACS binds a fresh signed assertion to the initiating browser'
 		spEntityId: 'https://sp.example.test/metadata',
 		acsUrl: 'https://app.example.test/auth/saml/acs',
 		replayStore: new InMemorySamlAssertionReplayStore(),
+		requestCache: createMemorySamlRequestCache(),
 	});
 
 	let consumes = 0;

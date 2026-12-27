@@ -72,7 +72,7 @@ describe('inline application queue admission and recovery', () => {
 				await queue.close();
 			}
 		});
-	}, 5_000);
+	});
 
 	test('terminal failure resolves after native recovery is recorded', async () => {
 		await withQueuePersistence(async ({ services }) => {
@@ -104,7 +104,7 @@ describe('inline application queue admission and recovery', () => {
 				await queue.close();
 			}
 		});
-	}, 5_000);
+	});
 
 	test('refuses invalid handoff, unknown jobs and malformed payload', async () => {
 		await withQueuePersistence(async (fixture) => {
@@ -293,7 +293,7 @@ describe('inline application queue admission and recovery', () => {
 				await queue.close();
 			}
 		});
-	}, 5_000);
+	});
 
 	test('successful replay deletes the original after native work finishes', async () => {
 		await withQueuePersistence(async ({ services }) => {
@@ -454,7 +454,7 @@ describe('inline application queue admission and recovery', () => {
 				await queue.close();
 			}
 		});
-	}, 5_000);
+	});
 
 	test('refused recovery keeps the original row without executing', async () => {
 		await withQueuePersistence(async (fixture) => {

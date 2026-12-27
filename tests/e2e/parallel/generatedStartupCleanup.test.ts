@@ -60,4 +60,4 @@ test('generated entrypoint retains native startup cause when provider close also
 	} finally {
 		await fixture.close();
 	}
-}, 120000);
+});

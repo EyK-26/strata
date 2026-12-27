@@ -122,4 +122,4 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 
 		await control.close();
 	}
-}, 15000);
+});

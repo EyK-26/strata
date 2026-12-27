@@ -150,12 +150,3 @@ Tokens expire too: call `actingAs` again after a long jump.
 
 A URL may end in `*`. Requests to `localhost` are not blocked. A request the application sends
 while booting fails the boot: replace that service.
-
-## When something fails
-
-| Message                                    | What to do                                                  |
-| ------------------------------------------ | ----------------------------------------------------------- |
-| The test database name must contain `test` | Rename `TEST_DATABASE_URL`.                                 |
-| The schema is behind the application       | `bun run db:migrate:test`.                                  |
-| `permission denied` to create a database   | Give the migration role `CREATEDB`.                         |
-| A test passes alone and fails in a file    | Data made in `beforeAll` is reset. Move it to `beforeEach`. |

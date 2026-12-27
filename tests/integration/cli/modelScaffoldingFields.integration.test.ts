@@ -21,7 +21,7 @@ describeScaffoldedApps('scaffolded field types', (project) => {
 		expect(await succeed('model:check')).toContain('match their tables');
 		await succeed('migrate', '--test');
 		await httpTests();
-	}, 120_000);
+	});
 
 	test('a json field takes every JSON value but null, on create and update', async () => {
 		await succeed('make:model', 'Note', '-a', '--fields=data:json');
@@ -48,7 +48,7 @@ describeScaffoldedApps('scaffolded field types', (project) => {
 		}
 
 		await writeFile(path, generated);
-	}, 120_000);
+	});
 
 	test('a decimal or date the column cannot hold is refused by the request', async () => {
 		const path = join(project.app.directory, 'tests/feature/ProductResource.test.ts');
@@ -75,5 +75,5 @@ describeScaffoldedApps('scaffolded field types', (project) => {
 		);
 		await httpTests();
 		await writeFile(path, generated);
-	}, 60_000);
+	});
 });

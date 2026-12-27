@@ -331,5 +331,5 @@ if (manifest.dependencies['@getstrata/framework'] !== '2.0.0') {
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}
-	}, 15_000);
+	});
 });

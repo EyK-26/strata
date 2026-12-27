@@ -17,8 +17,8 @@ integration for anything with a service, e2e only for an installed package, a re
 browser. Never assert the text of a source file; assert behaviour, or let the compiler or linter
 refuse it.
 
-- `bun run validate:static`: types, format, lint, import boundaries, cast and
-  ambient-env ratchets, docs links, versions.
+- `bun run validate:static`: types, format, lint, import boundaries, the cast ratchet, docs
+  links, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.
 - `bun run verify:packed` (after `bun run build:packages`): installs the packed framework
   and create-strata tarballs in applications outside the repository, with each linker, with
@@ -28,23 +28,20 @@ refuse it.
   docs samples.
 - `bun run validate:focused`: build, static checks, affected tests and the generated
   Docker runtime. Start the same test services as for `validate:host`.
-- `bun run test:related`: `bun test --changed=origin/main` over the unit and integration tests.
-  Run it before opening a PR; integration tests are where a change to one entrypoint breaks
+- `bun run test:related`: `bun test --changed=origin/main` over the unit, tooling and integration
+  tests. Run it before opening a PR; integration tests are where a change to one entrypoint breaks
   another. It compares with the ref, not the merge base, and fails on an unknown ref. It needs the
   test services (`scripts/with-host-env.sh bun run test:related`).
 - `bun run validate:host` (Docker: `docker compose up -d postgres redis --wait`): the
   full suite with its required services and credentials. Do not assume missing
   services cause every test to skip.
-- Coverage checks require 100% of lines and functions for non-exempt runtime files
+- Coverage checks require 100% of lines and functions for runtime files
   under `src/**/*.ts`. Pure type modules and declarations need no runtime row.
   CLI and starter runtime sources have separate per-file baselines in
   `scripts/coverage-baseline.ts`. Check measured changes with
   `bun scripts/assert-core-coverage.ts --report-baselines` and add tests for any gaps.
 - Cast ratchet (`scripts/check-type-casts.ts`): the limits must equal the counts. Lower
   them when you remove casts; never raise them.
-- Ambient-env ratchet (`scripts/check-ambient-env.ts`): counts ambient reads and
-  calls that omit an environment argument in its configured source scope.
-  Same rule: the limit equals the count.
 
 The unit suite runs without database services. Keep service-backed tests under
 `tests/integration`. `bun run unit`, `integration`, `test:related` and the coverage run use
@@ -119,7 +116,8 @@ Check these invariants before handing a change over.
     `APP_ENV`, skip flags set, a database name that only looks safe).
 12. **Read settings from the environment the caller passes.** Outside the boot entrypoint,
     never read `process.env` or call a helper that defaults to it: the live process lacks
-    the app's defaults and the test's values. `check:ambient-env` counts both.
+    the app's defaults and the test's values. `eslint.config.mjs` lists the files that read it, and
+    ESLint refuses a read in any other. No check finds a call that leaves the environment out.
 13. **Keep outcomes typed.** Decide a transport outcome (retry, record, quarantine) from a
     typed result, never with `instanceof` on what user code threw.
 14. **Verify a message's identity before acting on what it says.**

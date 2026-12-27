@@ -3,7 +3,7 @@
  * error page, a page that hydrates and a switch of language, all through HTTP.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -20,7 +20,11 @@ import { expectMarked, markedLanguage } from '../helpers/markedLanguage';
 import { testDatabase } from '../helpers/testDatabase';
 
 // Inside the repository, where pages resolve React and the framework as an application's do.
-const root = mkdtempSync(join(import.meta.dir, '../fixtures/germanVisitor-'));
+const temporary = join(import.meta.dir, '../.tmp');
+
+mkdirSync(temporary, { recursive: true });
+
+const root = mkdtempSync(join(temporary, 'germanVisitor-'));
 
 const source = (path: string) => JSON.stringify(resolve(import.meta.dir, '../..', path));
 

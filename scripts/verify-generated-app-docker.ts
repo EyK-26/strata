@@ -2,8 +2,12 @@
  * Builds a GENERATED app's Dockerfile and runs its Compose `prod` profile the way its README
  * says: services up, `migrate` as a one-off with `.env.migrate`, `secrets:check` with the
  * production file, then `app`; `/health` and the guest pages answer, a restart keeps serving,
- * and a second migrate finds nothing to do. The app installs this checkout's packed packages.
- * `--prefix=NAME-` prefixes the owned Compose project (default `strata-`).
+ * and a second migrate finds nothing to do. It also holds the running container to what a
+ * deployment relies on: production refuses to seed, the app connects as a restricted role,
+ * only the mapped hostname is served, `/metrics` needs its token, the application's files are
+ * read-only, no build-only CA reaches the image, `/ready` follows a Redis outage and `stop`
+ * exits 0. The app installs this checkout's packed packages.
+ * `--prefix=NAME-` prefixes the owned application, image and Compose project (default `strata-`).
  */
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -25,9 +29,9 @@ const prefix = process.argv.find((arg) => arg.startsWith('--prefix='))?.slice(9)
 assert.match(prefix, /^[a-z][a-z0-9-]*$/, '--prefix must be lowercase letters, digits and dashes');
 const id = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 
-const appName = `gendocker${id}`;
+const appName = `${prefix}gendocker-${id}`;
 
-const project = `${prefix}gendocker-${id}`;
+const project = appName;
 
 const image = `${dockerImageName(appName)}:local`;
 
@@ -46,7 +50,16 @@ const redisPassword = random();
 
 const operationsPassword = random();
 
-const secrets = [postgresPassword, ownerPassword, appPassword, redisPassword, operationsPassword];
+const metricsToken = random();
+
+const secrets = [
+	postgresPassword,
+	ownerPassword,
+	appPassword,
+	redisPassword,
+	operationsPassword,
+	metricsToken,
+];
 
 const directory = await mkdtemp(join(tmpdir(), 'strata-generated-docker-'));
 
@@ -132,13 +145,63 @@ function setting(content: string, key: string, value: string): string {
 	return content.replace(pattern, `${key}=${value}`);
 }
 
-async function get(port: string, path: string): Promise<Response> {
+async function get(
+	port: string,
+	path: string,
+	headers: Record<string, string> = {},
+): Promise<Response> {
 	return fetch(`http://127.0.0.1:${port}${path}`, {
-		headers: { host },
+		headers: { host, ...headers },
 		redirect: 'manual',
 		signal: AbortSignal.timeout(5000),
 	});
 }
+
+/** Poll `/ready` until it answers `status`. */
+async function awaitReadiness(port: string, status: number): Promise<void> {
+	const deadline = performance.now() + 30_000;
+
+	for (;;) {
+		const response = await get(port, '/ready');
+
+		assert.equal(response.headers.get('cache-control'), 'no-store');
+		await response.body?.cancel();
+
+		if (response.status === status) {
+			return;
+		}
+
+		assert.ok(performance.now() < deadline, `/ready stayed ${response.status}, not ${status}`);
+		await Bun.sleep(250);
+	}
+}
+
+async function inspectApp(format: string): Promise<string> {
+	const container = await compose(['ps', '--all', '--quiet', 'app']);
+
+	return run(['docker', 'inspect', container, '--format', format]);
+}
+
+/** What the running container can see and do, as its own process reports it. */
+const CONTAINER_PROBE = `
+const { access, constants } = await import('node:fs/promises');
+const writable = (path) => access(path, constants.W_OK).then(() => true, () => false);
+const leaked = ['MIGRATION_DATABASE_URL', 'NODE_EXTRA_CA_CERTS', 'STRATA_DOCKER_PROXY_CA']
+	.filter((name) => process.env[name]);
+if (await Bun.file('/run/secrets/proxy_ca').exists()) leaked.push('/run/secrets/proxy_ca');
+const db = new Bun.SQL(process.env.DATABASE_URL);
+const [role] = await db\`SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user\`;
+await db.close();
+console.log(JSON.stringify({
+	leaked,
+	role,
+	writable: {
+		manifest: await writable('/app/package.json'),
+		source: await writable('/app/src'),
+		storage: await writable('/app/storage'),
+	},
+}));
+`;
 
 let composeStarted = false;
 
@@ -194,6 +257,7 @@ try {
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=log',
+			'--metrics',
 			'--yes',
 		],
 		{ cwd: directory, env: { ...process.env, COMPOSE_PROFILES: '' } },
@@ -270,6 +334,7 @@ try {
 		`postgresql://app_operations:${operationsPassword}@postgres:5432/${databaseName}`,
 	);
 	production = setting(production, 'REDIS_URL', `redis://:${redisPassword}@redis:6379`);
+	production = setting(production, 'METRICS_TOKEN', metricsToken);
 	production = `${production.trimEnd()}\nAPP_ENV=production\nMAIL_ALLOW_LOG_IN_PRODUCTION=true\n`;
 	await writeFile(join(app, '.env.production'), production, { mode: 0o600 });
 	await writeFile(
@@ -336,6 +401,19 @@ GRANT CONNECT ON DATABASE acceptance TO app_runtime, app_operations;
 		const migrated = await compose(['run', '--rm', 'migrate']);
 
 		assert.match(migrated, /Applied \d+ migration\(s\)\./);
+		await assert.rejects(
+			() =>
+				compose([
+					'run',
+					'--rm',
+					'migrate',
+					'bun',
+					'./node_modules/.bin/strata',
+					'migrate',
+					'--seed',
+				]),
+			/Demo seeding is disabled in production and staging/,
+		);
 		// Production never seeds a workspace. Apply only the enabled operations grants.
 		const workspace = await administer(
 			databaseName,
@@ -374,13 +452,45 @@ INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
 		assert.equal(response.status, 200, `${path} answered ${response.status}`);
 	}
 
-	const other = await fetch(`http://127.0.0.1:${port}/login`, {
-		headers: { host: 'unlisted.example.test' },
-		redirect: 'manual',
-		signal: AbortSignal.timeout(5000),
+	const unlisted = 'unlisted.example.test';
+
+	assert.equal(
+		(await get(port, '/login', { host: unlisted })).status,
+		403,
+		'a guest on a hostname createPublicTenancy does not map',
+	);
+	assert.equal(
+		(await get(port, '/login', { host: unlisted, 'x-forwarded-host': host })).status,
+		403,
+		'a forwarded hostname from a peer that is not a trusted proxy',
+	);
+	assert.equal((await get(port, '/metrics')).status, 404, '/metrics without the token');
+	const scrape = await get(port, '/metrics', { authorization: `Bearer ${metricsToken}` });
+
+	assert.equal(scrape.status, 200, '/metrics with the token');
+
+	const imageEnvironment = await run([
+		'docker',
+		'image',
+		'inspect',
+		image,
+		'--format',
+		'{{json .Config.Env}}',
+	]);
+
+	assert.doesNotMatch(imageEnvironment, /NODE_EXTRA_CA_CERTS|STRATA_DOCKER_PROXY_CA/);
+	const seen = JSON.parse(await compose(['exec', '-T', 'app', 'bun', '-e', CONTAINER_PROBE]));
+
+	assert.deepEqual(seen, {
+		leaked: [],
+		role: { rolname: 'app_runtime', rolsuper: false, rolbypassrls: false },
+		writable: { manifest: false, source: false, storage: true },
 	});
 
-	assert.equal(other.status, 403, 'a guest on a hostname createPublicTenancy does not map');
+	await compose(['stop', 'redis']);
+	await awaitReadiness(port, 503);
+	await compose(['start', 'redis']);
+	await awaitReadiness(port, 200);
 
 	await compose(['restart', 'app']);
 	await compose(['up', '-d', '--no-build', '--wait', '--wait-timeout', '180', 'app']);
@@ -389,8 +499,11 @@ INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
 	assert.equal((await get(restartedPort, '/health')).status, 200, '/health after restart');
 	assert.equal((await get(restartedPort, '/login')).status, 200, '/login after restart');
 	assert.equal(await compose(['run', '--rm', 'migrate']), 'No pending migrations.');
+	assert.equal(await inspectApp('{{.State.Health.Status}}'), 'healthy');
+	await compose(['stop', 'app']);
+	assert.equal(await inspectApp('{{.State.ExitCode}} {{.State.OOMKilled}}'), '0 false');
 	console.log(
-		'PASS generated Docker image: prod profile migrate, secrets:check, health and guest pages, restart',
+		'PASS generated Docker image: migrate, secrets:check, pages, deployment guarantees, restart, stop',
 	);
 } finally {
 	process.removeListener('SIGTERM', terminate);

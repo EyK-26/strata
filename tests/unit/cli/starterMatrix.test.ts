@@ -160,4 +160,4 @@ test('every stack renders consistent, parseable output', async () => {
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
-}, 120000);
+});

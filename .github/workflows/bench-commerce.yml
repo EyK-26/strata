@@ -1,14 +1,6 @@
 name: Commerce benchmarks
 
 on:
-  push:
-    paths:
-      - 'src/**'
-      - 'packages/**'
-      - 'tests/fixtures/commercial/**'
-      - 'scripts/bench-commerce*'
-      - 'tests/helpers/generatedSecurityApp.ts'
-      - '.github/workflows/bench-commerce.yml'
   workflow_dispatch:
     inputs:
       base:
@@ -24,33 +16,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: commerce-${{ github.event_name }}-${{ github.ref }}
+  group: commerce-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Keeps the benchmark runnable: one short pass of every workload, the commit against itself.
-  smoke:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    env:
-      COMPOSE_FILE: docker-compose.yml:scripts/bench-commerce.yml
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Start disposable services with SQL counters
-        run: docker compose up -d postgres redis --wait
-      - name: Compare this revision with itself
-        run: |
-          scripts/with-host-env.sh bun scripts/bench-commerce.ts "$RUNNER_TEMP/smoke.jsonl" --base=HEAD --quick
-          python3 scripts/bench-commerce.py "$RUNNER_TEMP/smoke.jsonl"
-
   compare:
-    if: >-
-      github.event_name == 'workflow_dispatch' || (github.ref != 'refs/heads/main' &&
-      contains(github.event.head_commit.message, '[bench-commerce]'))
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
@@ -64,7 +34,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Validate benchmark tooling
         run: |
-          bun test --isolate tests/unit/benchCommerce.test.ts
+          bun test --isolate tests/tooling/benchCommerce.test.ts
           python3 scripts/bench-commerce.test.py
       - name: Start disposable services with SQL counters
         run: docker compose up -d postgres redis --wait

@@ -174,4 +174,4 @@ test('installed CLI start, run and dev supervise real children through candidate
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-}, 55000);
+});

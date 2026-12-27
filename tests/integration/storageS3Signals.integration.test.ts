@@ -167,4 +167,4 @@ test('native S3 signal-aware transfers preserve bytes, missing/error distinction
 		await server.stop(true);
 		await pending?.catch(() => {});
 	}
-}, 30000);
+});

@@ -349,7 +349,7 @@ describe.each([
 		for (const state of ['outsider', 'suspended'] as const) {
 			(await (people[state] as Person).session.post('/api/v1/notes', {})).assertForbidden();
 		}
-	}, 60_000);
+	});
 });
 
 type Person = { id: number; session: TestCalls; token: TestCalls; basic: TestCalls };
@@ -415,7 +415,7 @@ describe('without workspaceGrants', () => {
 		(await app.get('/api/v1/webhooks')).assertForbidden();
 		(await owner.get('/api/v1/workspace/invitations')).assertOk();
 		(await owner.get('/api/v1/webhooks')).assertOk();
-	}, 60_000);
+	});
 });
 
 /** What the page of an answer was given. */
@@ -588,7 +588,7 @@ describe.each([
 			verified: true,
 		});
 		(await app.post(`${workspace.base}/api/v1/auth/login`, { email, password })).assertOk();
-	}, 60_000);
+	});
 
 	test('lets an administrator invite again what an owner revoked', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -610,7 +610,7 @@ describe.each([
 		expect(
 			await administer(app, 'SELECT role FROM workspace_invitations WHERE expires_at > now()'),
 		).toEqual([{ role: 'member' }]);
-	}, 60_000);
+	});
 
 	test('accepts in the workspace it is asked in alone', async () => {
 		const first = await workspaceOf(app, 'acme');
@@ -637,7 +637,7 @@ describe.each([
 		expect(
 			await administer(app, 'SELECT tenant_id FROM workspace_invitations WHERE expires_at > now()'),
 		).toEqual([{ tenant_id: second.id }]);
-	}, 60_000);
+	});
 
 	test('mails one address once for invitations made at once', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -650,7 +650,7 @@ describe.each([
 
 		expect(answers.map((response) => response.status)).toEqual([202, 202, 202, 202]);
 		expect(app.mail.sent()).toHaveLength(sent + 1);
-	}, 60_000);
+	});
 
 	test('invites while an ended invitation is invited again', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -679,7 +679,7 @@ describe.each([
 				expect([(await again).status, (await another).status]).toEqual([202, 202]);
 			},
 		);
-	}, 60_000);
+	});
 
 	test('removes a pending member who accepts at that moment', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -712,7 +712,7 @@ describe.each([
 			},
 		);
 		expect(await workspace.role('pending@example.test')).toMatchObject({ role: null });
-	}, 60_000);
+	});
 
 	test('creates one account for two sign-ups at once', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -733,7 +733,7 @@ describe.each([
 		expect(
 			await administer(app, "SELECT id FROM users WHERE email = 'twice@example.test'"),
 		).toHaveLength(1);
-	}, 60_000);
+	});
 
 	test('leaves nothing behind when joining fails', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -783,7 +783,7 @@ describe.each([
 
 		expect(await workspace.role(email)).toBeUndefined();
 		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertStatus(201);
-	}, 60_000);
+	});
 
 	test('refuses a link that was changed, is over or belongs elsewhere', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -937,7 +937,7 @@ describe.each([
 				email: 'second@example.test',
 			})
 		).assertStatus(registration ? 201 : 404);
-	}, 60_000);
+	});
 
 	test('verifies an account of the invited address as it joins', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -1004,7 +1004,7 @@ describe.each([
 		expect(given(await verified.get(dead)).state).toBe('invited');
 		(await verified.post(dead, form())).assertRedirect('/');
 		expect((await workspace.role('next@example.test'))?.status).toBe('active');
-	}, 60_000);
+	});
 });
 
 describe('an invitation to an address that registered first', () => {
@@ -1032,7 +1032,7 @@ describe('an invitation to an address that registered first', () => {
 		(await app.post(`${workspace.base}/login`, form({ email, password }))).assertStatus(302);
 		(await app.post(invitation, form())).assertRedirect('/');
 		(await app.post(sameQuery(verification, '/api/v1/auth/verify-email'), {})).assertOk();
-	}, 60_000);
+	});
 
 	test('joins after a password reset, which ends the earlier credentials', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -1088,7 +1088,7 @@ describe('an invitation to an address that registered first', () => {
 			status: 'active',
 			verified: true,
 		});
-	}, 60_000);
+	});
 });
 
 describe('the generated client', () => {
@@ -1192,7 +1192,7 @@ describe('the generated client', () => {
 				query: query(mailed(app, 'sdk-moved@example.test', /Verify/)),
 			}),
 		).toMatchObject({ status: 200 });
-	}, 60_000);
+	});
 });
 
 describe.each([
@@ -1447,7 +1447,7 @@ describe.each([
 
 		expect(await account()).toMatchObject({ email: 'moved@example.test', mfa: true });
 		await challenged('moved@example.test', password);
-	}, 60_000);
+	});
 });
 
 describe('account links of an API-only application', () => {
@@ -1518,7 +1518,7 @@ describe('account links of an API-only application', () => {
 				password: 'Another-Horse-Battery-9!',
 			})
 		).assertOk();
-	}, 60_000);
+	});
 });
 
 describe('a verification link', () => {
@@ -1557,7 +1557,7 @@ describe('a verification link', () => {
 				]);
 			},
 		);
-	}, 60_000);
+	});
 
 	test('needs its account signed in', async () => {
 		const email = 'owner-of@example.test';
@@ -1615,5 +1615,5 @@ describe('a verification link', () => {
 		// A second click says what is true.
 		(await app.get(link)).assertRedirect('/');
 		(await app.post(json, {})).assertOk();
-	}, 60_000);
+	});
 });

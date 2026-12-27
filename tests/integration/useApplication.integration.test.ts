@@ -731,7 +731,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		}
 
 		expect(await started()).toBe(1);
-	}, 60_000);
+	});
 
 	test('the stored form of addresses is refused before any transport starts', async () => {
 		await app.user({ workspace: await app.workspace('plain') });
@@ -777,7 +777,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 			serve.mockRestore();
 			worker.mockRestore();
 		}
-	}, 60_000);
+	});
 
 	test('an account of another workspace is not found by its address', async () => {
 		const outsider = await app.user({ workspace: await app.workspace('hidden') });
@@ -1244,7 +1244,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		} finally {
 			await booted.application.stop();
 		}
-	}, 60_000);
+	});
 
 	test('every test starts from the migrated database', async () => {
 		await app.assertDatabaseCount('projects', 0);
@@ -1350,7 +1350,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 
 		expect(resolveLoginRateLimit(app.environment).maxAttempts).toBeGreaterThan(1_000_000);
 		expect(resolveRegisterRateLimit(app.environment).maxAttempts).toBeGreaterThan(1_000_000);
-	}, 30_000);
+	});
 });
 
 describe('an application without tenancy', () => {
@@ -1495,7 +1495,7 @@ describe('an application without tenancy', () => {
 				await open.close().catch(() => {});
 			}
 		}
-	}, 40_000);
+	});
 
 	test('workspaces and owners need tenancy', async () => {
 		await expect(app.user({ workspace: 2 })).rejects.toThrow('no tenancy');
@@ -1769,7 +1769,7 @@ export default defineMigration({
 		// A table in a schema the login may not use is none of a copy's concern.
 		await asSuperuser([`ALTER ROLE ${owner} CREATEDB`]);
 		await (await prepare()).release();
-	}, 60_000);
+	});
 });
 
 describe('a wrong setup says what to fix, in one sentence', () => {
@@ -1847,7 +1847,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 				}),
 			}),
 		).rejects.toThrow('which did not accept a connection');
-	}, 60_000);
+	});
 
 	test('a migration role that may not copy the database, and a login that is full', async () => {
 		const role = new URL(database.environment.TEST_MIGRATION_DATABASE_URL).username;
@@ -1867,7 +1867,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 		await administer(`ALTER ROLE ${runtime} CONNECTION LIMIT 0`);
 		await expect(prepare()).rejects.toThrow('PostgreSQL refused TEST_DATABASE_URL');
 		await administer(`ALTER ROLE ${runtime} CONNECTION LIMIT -1`);
-	}, 60_000);
+	});
 
 	test('the application, its boot and its stop', async () => {
 		const options = {
@@ -2019,7 +2019,7 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 			'export default Reflect.get(globalThis, "harnessDefinition");\n',
 		);
 		await (await startTestApplication(options)).stop();
-	}, 60_000);
+	});
 
 	test('a file in src/observers observes its model', async () => {
 		const directory = join(database.root, 'src/observers');
@@ -2054,7 +2054,7 @@ export default defineObserver(Project, {
 		} finally {
 			await rm(directory, { recursive: true, force: true });
 		}
-	}, 60_000);
+	});
 
 	test('an application without accounts has no users to create or sign in', async () => {
 		const bare = defineApplication({ name: 'bare' });
@@ -2074,7 +2074,7 @@ export default defineObserver(Project, {
 		} finally {
 			await started.stop();
 		}
-	}, 60_000);
+	});
 
 	const query = async <T>(text: string, database_ = 'postgres') => {
 		const url = new URL(database.server);
@@ -2132,7 +2132,7 @@ export default defineObserver(Project, {
 		} finally {
 			await query(`DROP DATABASE ${taken} WITH (FORCE)`);
 		}
-	}, 60_000);
+	});
 
 	test('one file at a time copies the database, and the copy has its grants', async () => {
 		await query(`REVOKE TEMPORARY ON DATABASE ${template()} FROM PUBLIC`);
@@ -2177,7 +2177,7 @@ export default defineObserver(Project, {
 		} finally {
 			await holder.close();
 		}
-	}, 60_000);
+	});
 
 	test('a reset names the transaction a test left open instead of waiting for it', async () => {
 		const prepared = await prepare();
@@ -2211,7 +2211,7 @@ export default defineObserver(Project, {
 			await open.close().catch(() => {});
 			await prepared.release();
 		}
-	}, 30_000);
+	});
 
 	test('the jobs and values a test left in Redis are deleted', async () => {
 		const started = await startTestApplication({
@@ -2254,7 +2254,7 @@ export default defineObserver(Project, {
 		} finally {
 			redis.close();
 		}
-	}, 60_000);
+	});
 
 	test('a stray request, data made too early and concurrent tests fail with the reason', async () => {
 		const file = join(database.root, 'misused.test.ts');
@@ -2305,7 +2305,7 @@ for (const name of ['first', 'second']) {
 			'create data in the test, in beforeEach or in afterEach',
 		);
 		expect(await run(['--concurrent'])).toContain('inside a concurrent test');
-	}, 60_000);
+	});
 
 	test('the fetch of a test file is restored after it', () => {
 		expect(Reflect.get(globalThis.fetch, Symbol.for('@getstrata/fakeFetch'))).toBeUndefined();
@@ -2363,7 +2363,7 @@ for (const name of ['first', 'second']) {
 
 			await collector.stop(true);
 		}
-	}, 60_000);
+	});
 
 	test('a superuser resets without TRUNCATE', async () => {
 		const superuser = new URL(database.server);
@@ -2376,7 +2376,7 @@ for (const name of ['first', 'second']) {
 		} finally {
 			await prepared.release();
 		}
-	}, 60_000);
+	});
 
 	test('errors of the log are shown with their frames', () => {
 		const line = (record: object) => errorLine(JSON.stringify(record));

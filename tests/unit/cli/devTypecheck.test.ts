@@ -118,7 +118,7 @@ test('reports an error, then a clean pass once it is fixed, and ends on stop', a
 
 	// A stop that was asked for is not reported as the compiler failing.
 	expect(output.lines.filter((line) => line.startsWith('Type checking stopped'))).toEqual([]);
-}, 30_000);
+});
 
 test('says when the compiler ends by itself', async () => {
 	await mkdir(join(root, 'node_modules/typescript/bin'), { recursive: true });
@@ -199,7 +199,7 @@ test('a forced exit of the CLI ends the compiler through its exit hook', async (
 	}
 
 	expect(process.listeners('exit')).toEqual(before);
-}, 30_000);
+});
 
 for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
 	test(`says nothing when ${signal} ends the compiler`, async () => {
@@ -222,7 +222,7 @@ for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
 
 		expect(output.lines).toEqual([]);
 		await checking?.stop();
-	}, 30_000);
+	});
 }
 
 test('the guard ends the compiler once its parent is another process', async () => {
@@ -242,7 +242,7 @@ test('the guard ends the compiler once its parent is another process', async () 
 	parent = 1;
 	expect(await guarded).toBe(129);
 	expect(await running(pid)).toBe(false);
-}, 30_000);
+});
 
 test('the guard ends the compiler when it is told to end itself', async () => {
 	const compiler = await installWatchingCompiler();
@@ -257,7 +257,7 @@ test('the guard ends the compiler when it is told to end itself', async () => {
 	process.emit('SIGHUP', 'SIGHUP');
 	expect(await guarded).toBe(129);
 	expect(await running(pid)).toBe(false);
-}, 30_000);
+});
 
 test('the guard answers with the exit code of a compiler that ends by itself', async () => {
 	expect(await guardCompiler(process.ppid, [process.execPath, '-e', 'process.exit(3)'])).toBe(3);
@@ -392,4 +392,4 @@ await checking?.stop();
 		// The orphan this test made.
 		process.kill(Number(compiler), 'SIGKILL');
 	}
-}, 20_000);
+});

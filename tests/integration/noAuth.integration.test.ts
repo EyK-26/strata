@@ -149,4 +149,4 @@ export default createFrameworkSchemaMigration('0001_framework');
 
 		await control.close();
 	}
-}, 60_000);
+});

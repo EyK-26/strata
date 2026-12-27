@@ -282,5 +282,5 @@ describe('transactional pivot writes', () => {
 				'SELECT COUNT(*)::INTEGER AS count, MIN(tag_id) AS first, MAX(tag_id) AS last FROM pivot_links',
 			),
 		).toEqual([{ count: ids.length, first: 1, last: ids.length }]);
-	}, 15_000);
+	});
 });

@@ -4,8 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CandidatePackageOwnershipError } from '../../../scripts/candidate-packages';
-import { StarterQualificationRoot } from '../../../scripts/starter-qualification-root';
+import { CandidatePackageOwnershipError } from '../../scripts/candidate-packages';
+import { StarterQualificationRoot } from '../../scripts/starter-qualification-root';
 
 test('unresolved pack child retains archives even with no profile command children', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'pairwise-pack-owner-'));

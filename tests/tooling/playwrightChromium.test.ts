@@ -39,7 +39,7 @@ test('tests and scripts start Chromium only through launchChromium', async () =>
 		for await (const file of new Bun.Glob(pattern).scan({ cwd: ROOT })) {
 			if (
 				file === 'scripts/playwright-chromium.ts' ||
-				file === 'tests/unit/playwrightChromium.test.ts'
+				file === 'tests/tooling/playwrightChromium.test.ts'
 			) {
 				continue;
 			}

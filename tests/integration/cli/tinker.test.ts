@@ -571,4 +571,4 @@ test('strata tinker runs piped input and --execute in a generated application', 
 	} finally {
 		await app.close();
 	}
-}, 120_000);
+});

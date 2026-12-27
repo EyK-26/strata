@@ -63,7 +63,7 @@ await Bun.write("ready", "ready");`,
 			await child?.exited;
 			await rm(directory, { recursive: true, force: true });
 		}
-	}, 7000);
+	});
 }
 
 test('child completion removes only its supervisor signal listeners', async () => {

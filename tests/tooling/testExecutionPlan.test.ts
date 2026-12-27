@@ -18,7 +18,7 @@ describe('test execution harness contracts', () => {
 		const files = [
 			'tests/e2e/parallel/generatedRuntime.test.ts',
 			'tests/e2e/newContract.test.ts',
-			'tests/e2e/generatedDocker.test.ts',
+			'tests/e2e/otherContract.test.ts',
 		] as const;
 
 		const plan = e2eTestPlan(files);
@@ -152,7 +152,7 @@ describe('test execution harness contracts', () => {
 
 			await rm(directory, { recursive: true, force: true });
 		}
-	}, 60_000);
+	});
 });
 
 async function withArchive(

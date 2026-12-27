@@ -1210,7 +1210,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await proc.exited;
 		}
 		await migration.down(admin);
-	}, 10_000);
+	});
 });
 
 for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'] as const) {

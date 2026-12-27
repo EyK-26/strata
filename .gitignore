@@ -6,6 +6,9 @@ out
 dist
 *.tgz
 
+# files tests write inside the repository
+tests/.tmp
+
 # code coverage
 coverage
 *.lcov

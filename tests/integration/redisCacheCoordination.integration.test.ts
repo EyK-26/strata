@@ -375,7 +375,7 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		} finally {
 			await f.close();
 		}
-	}, 30_000);
+	});
 
 	test('tag invalidation reaches a pending owner and two waiters in separate processes', async () => {
 		const f = fixture();
@@ -402,7 +402,7 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		} finally {
 			await f.close();
 		}
-	}, 15_000);
+	});
 
 	test('three processes recover a killed owner without manual cleanup', async () => {
 		const f = fixture();
@@ -424,7 +424,7 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		} finally {
 			await f.close();
 		}
-	}, 15_000);
+	});
 
 	test("a paused stale process cannot overwrite or release its successor's lease", async () => {
 		const f = fixture();
@@ -451,7 +451,7 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		} finally {
 			await f.close();
 		}
-	}, 15_000);
+	});
 
 	test('a completed loader returns its uncached value when publication discovers lost ownership', async () => {
 		const f = fixture();

@@ -233,7 +233,7 @@ test('native SMTP immediate greeting, multiline EHLO, AUTH and complete DATA suc
 		server.close();
 		await certificate.close();
 	}
-}, 15000);
+});
 for (const mode of ['close-greeting', 'close-ehlo', 'close-data'] as const) {
 	test(`native SMTP ${mode} rejects instead of hanging`, async () => {
 		const server = fixture(mode);
@@ -353,7 +353,7 @@ test('native SMTP drains partial writes without truncating a large DATA body', a
 	} finally {
 		server.close();
 	}
-}, 15000);
+});
 
 test('secure SMTP uses verified implicit TLS and refuses plaintext/untrusted peers', async () => {
 	const certificate = await createSmtpCertificate();
@@ -389,7 +389,7 @@ test('secure SMTP uses verified implicit TLS and refuses plaintext/untrusted pee
 		secure?.close();
 		await certificate.close();
 	}
-}, 15000);
+});
 
 test('native SMTP 535 logs a permanent reply code without the server text', async () => {
 	const certificate = await createSmtpCertificate();

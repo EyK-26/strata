@@ -161,5 +161,5 @@ suite('Redis cache transport recovery', () => {
 			proxy.stop(true);
 			store.close();
 		}
-	}, 15000);
+	});
 });

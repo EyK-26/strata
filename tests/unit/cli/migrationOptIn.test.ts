@@ -86,6 +86,6 @@ await Bun.write('ready','ready');
 				await observation;
 				await rm(root, { recursive: true, force: true });
 			}
-		}, 10000);
+		});
 	}
 }

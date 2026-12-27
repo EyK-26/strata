@@ -25,7 +25,7 @@ interface AuditExportConfig {
 	maxDurationMs: number;
 }
 
-function resolveAuditExportConfig(env: EnvRecord = process.env): AuditExportConfig | null {
+function resolveAuditExportConfig(env: EnvRecord): AuditExportConfig | null {
 	const endpoint = env.SIEM_EXPORT_URL?.trim();
 
 	if (!endpoint) {

@@ -640,20 +640,24 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
         models: [], policies: [], jobs: [], observers: [], providers: [], modules: [], schedule: [], languages: [],
         listeners: [defineEventListener("packed.probe", payload => received.push(payload))],
       } });
-      const booted = await composition.bootApplication(listenerApp, { root: listenerRoot, environment: {
-        APP_ENV: "test", DATABASE_URL: process.env.PROBE_DATABASE_URL,
-      } });
       const { EVENTS_TOKEN } = await import("#core/contracts/serviceTokens");
-      let eventBus;
-      await booted.application.run({ kind: "command", actor: { kind: "system", policy: "generated.listener-proof" } },
-        scope => { eventBus = scope.resolve(EVENTS_TOKEN); });
       try {
-        await eventBus.dispatch("packed.probe", "active");
+        const booted = await composition.bootApplication(listenerApp, { root: listenerRoot, environment: {
+          APP_ENV: "test", DATABASE_URL: process.env.PROBE_DATABASE_URL,
+        } });
+        let eventBus;
+        await booted.application.run({ kind: "command", actor: { kind: "system", policy: "generated.listener-proof" } },
+          scope => { eventBus = scope.resolve(EVENTS_TOKEN); });
+        try {
+          await eventBus.dispatch("packed.probe", "active");
+        } finally {
+          const listenerStop = await booted.application.stop();
+          if (!listenerStop.successful) throw new Error("Packed listener cleanup failed");
+        }
+        await eventBus.dispatch("packed.probe", "stopped");
       } finally {
-        const listenerStop = await booted.application.stop();
-        if (!listenerStop.successful) throw new Error("Packed listener cleanup failed");
+        await (await import("node:fs/promises")).rm(listenerRoot, { recursive: true });
       }
-      await eventBus.dispatch("packed.probe", "stopped");
       if (JSON.stringify(received) !== '["active"]') throw new Error("Packed listener subscription lifetime differs");
       const { createDatabaseBindings } = await import("#core/database/bindings");
       const { DATABASE_SESSION_TOKEN } = await import("#core/database/tokens");

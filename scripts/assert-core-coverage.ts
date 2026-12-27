@@ -6,17 +6,8 @@ import {
 	digestBunTestOutput,
 	reportBunTestFailure,
 } from './bun-test-output.ts';
-import {
-	COVERAGE_EXEMPT_FILES,
-	COVERAGE_EXEMPT_LIMIT,
-	PUBLISHED_COVERAGE_BASELINES,
-} from './coverage-baseline.ts';
-import {
-	checkRatchet,
-	evaluateCoverage,
-	isTypeOnlyModule,
-	parseCoverageRows,
-} from './coverage-scope.ts';
+import { PUBLISHED_COVERAGE_BASELINES } from './coverage-baseline.ts';
+import { evaluateCoverage, isTypeOnlyModule, parseCoverageRows } from './coverage-scope.ts';
 import { evaluatePublishedCoverage, type PublishedCoverageBaseline } from './published-coverage.ts';
 import { parallelTestArguments } from './run-tests';
 import {
@@ -44,6 +35,7 @@ const proc = Bun.spawn(
 		'--coverage-reporter=text',
 		'--max-concurrency=1',
 		'tests/unit',
+		'tests/tooling',
 		'tests/integration',
 	],
 	{
@@ -98,25 +90,12 @@ for (const file of new Bun.Glob('src/**/*.ts').scanSync(process.cwd())) {
 
 const rows = parseCoverageRows(output);
 
-const result = evaluateCoverage({
-	rows,
-	sourceFiles,
-	exemptFiles: COVERAGE_EXEMPT_FILES,
-	typeOnlyFiles,
-});
+const result = evaluateCoverage({ rows, sourceFiles, typeOnlyFiles });
 
-const failures = [...checkRatchet(result.exemptCount, COVERAGE_EXEMPT_LIMIT)];
+const failures: string[] = [];
 
 if (result.enforcedCount === 0) {
 	failures.push('Core coverage gate found no enforced src/ files.');
-}
-
-if (result.staleExemptions.length > 0) {
-	failures.push(
-		`Coverage exemptions point at files that no longer exist; delete them from coverage-baseline.ts:\n${result.staleExemptions
-			.map((file) => `  ${file}`)
-			.join('\n')}`,
-	);
 }
 
 if (result.neverLoaded.length > 0) {
@@ -218,14 +197,4 @@ if (failures.length > 0) {
 	process.exit(1);
 }
 
-if (result.redeemable.length > 0) {
-	console.log(
-		`${result.redeemable.length} exempt file(s) now reach 100%. Remove them from coverage-baseline.ts and lower COVERAGE_EXEMPT_LIMIT:\n${result.redeemable
-			.map((file) => `  ${file}`)
-			.join('\n')}`,
-	);
-}
-
-console.log(
-	`Core coverage gate passed (${result.enforcedCount} enforced, ${result.exemptCount} exempt).`,
-);
+console.log(`Core coverage gate passed (${result.enforcedCount} enforced).`);

@@ -81,4 +81,4 @@ test('cold public imports share only context carriers globally and keep event bu
 
 	expect(result.exit, result.stderr).toBe(0);
 	expect(result.stdout).toContain('public-cold-import-ok');
-}, 15000);
+});

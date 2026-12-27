@@ -86,7 +86,6 @@ import { isolatedRuntimeEnvironment } from '../../helpers/isolatedRuntimeEnviron
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import {
-	appTest,
 	installGeneratedAppDependencies,
 	repoRoot,
 	useRepositoryPackages,
@@ -267,155 +266,150 @@ function generateFromArgs(directory: string, argv: string[]): string {
 }
 
 for (const tenancy of ['none', 'rls'] as const) {
-	appTest(
-		`published test migrations and HTTP tests isolate development data with ${tenancy} tenancy`,
-		async () => {
-			const root = await tempDir();
+	test(`published test migrations and HTTP tests isolate development data with ${tenancy} tenancy`, async () => {
+		const root = await tempDir();
 
-			const app = generateFromArgs(root, [
-				`isolation-${tenancy}`,
-				'--frontend=api',
-				`--tenancy=${tenancy}`,
-				'--yes',
+		const app = generateFromArgs(root, [
+			`isolation-${tenancy}`,
+			'--frontend=api',
+			`--tenancy=${tenancy}`,
+			'--yes',
+		]);
+
+		await installPackedGeneratedApp(app);
+
+		const [developmentDatabase, testDatabase] = await createIsolatedPostgresDatabases([
+			'starter_development',
+			'starter_migration',
+		]);
+
+		const { url: developmentUrl } = developmentDatabase;
+
+		const { url: testUrl } = testDatabase;
+
+		const development = new SQL(postgresUrlOptions(developmentUrl));
+
+		const testing = new SQL(postgresUrlOptions(testUrl));
+
+		const runtime = new URL(testUrl);
+
+		const devRuntime = new URL(developmentUrl);
+
+		runtime.username = `isolated_${crypto.randomUUID().replaceAll('-', '')}`;
+		runtime.password = crypto.randomUUID();
+		devRuntime.username = runtime.username;
+		devRuntime.password = runtime.password;
+
+		const operations = new URL(testUrl);
+
+		operations.username = `isolated_ops_${crypto.randomUUID().replaceAll('-', '')}`;
+		operations.password = crypto.randomUUID();
+
+		const environment = {
+			APP_ENV: 'development',
+			NODE_ENV: 'development',
+			PATH: process.env.PATH,
+			DATABASE_URL: developmentUrl,
+			APP_DATABASE_URL: devRuntime.href,
+			MIGRATION_DATABASE_URL: developmentUrl,
+			TEST_DATABASE_URL: runtime.href,
+			TEST_OPERATIONS_DATABASE_URL: tenancy === 'rls' ? operations.href : undefined,
+			TEST_MIGRATION_DATABASE_URL: testUrl,
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+			MAIL_DRIVER: 'log',
+			SESSION_SECRET: 'isolation-test-session-secret',
+			TOKEN_HASH_PEPPER: 'isolation-test-token-hash-pepper',
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+			// The driver must use the URL's database even with hostile ambient PostgreSQL settings.
+			PGDATABASE: devRuntime.pathname.slice(1),
+			PG_DATABASE: devRuntime.pathname.slice(1),
+		};
+
+		async function run(args: string[], overrides: Record<string, string | undefined> = {}) {
+			return collectSpawnOutput(
+				Bun.spawn([process.execPath, '--no-env-file', ...args], {
+					cwd: app,
+					env: { ...environment, ...overrides },
+					stdout: 'pipe',
+					stderr: 'pipe',
+				}),
+			);
+		}
+
+		async function verifyDevelopment() {
+			expect(await development.unsafe('SELECT witness FROM isolation_sentinel')).toEqual([
+				{ witness: 'keep' },
 			]);
+			expect(
+				await development.unsafe("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"),
+			).toEqual([{ tablename: 'isolation_sentinel' }]);
+		}
 
-			await installPackedGeneratedApp(app);
-
-			const [developmentDatabase, testDatabase] = await createIsolatedPostgresDatabases([
-				'starter_development',
-				'starter_migration',
-			]);
-
-			const { url: developmentUrl } = developmentDatabase;
-
-			const { url: testUrl } = testDatabase;
-
-			const development = new SQL(postgresUrlOptions(developmentUrl));
-
-			const testing = new SQL(postgresUrlOptions(testUrl));
-
-			const runtime = new URL(testUrl);
-
-			const devRuntime = new URL(developmentUrl);
-
-			runtime.username = `isolated_${crypto.randomUUID().replaceAll('-', '')}`;
-			runtime.password = crypto.randomUUID();
-			devRuntime.username = runtime.username;
-			devRuntime.password = runtime.password;
-
-			const operations = new URL(testUrl);
-
-			operations.username = `isolated_ops_${crypto.randomUUID().replaceAll('-', '')}`;
-			operations.password = crypto.randomUUID();
-
-			const environment = {
-				APP_ENV: 'development',
-				NODE_ENV: 'development',
-				PATH: process.env.PATH,
-				DATABASE_URL: developmentUrl,
-				APP_DATABASE_URL: devRuntime.href,
-				MIGRATION_DATABASE_URL: developmentUrl,
-				TEST_DATABASE_URL: runtime.href,
-				TEST_OPERATIONS_DATABASE_URL: tenancy === 'rls' ? operations.href : undefined,
-				TEST_MIGRATION_DATABASE_URL: testUrl,
-				CACHE_DRIVER: 'array',
-				QUEUE_DRIVER: 'sync',
-				MAIL_DRIVER: 'log',
-				SESSION_SECRET: 'isolation-test-session-secret',
-				TOKEN_HASH_PEPPER: 'isolation-test-token-hash-pepper',
-				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-				// The driver must use the URL's database even with hostile ambient PostgreSQL settings.
-				PGDATABASE: devRuntime.pathname.slice(1),
-				PG_DATABASE: devRuntime.pathname.slice(1),
-			};
-
-			async function run(args: string[], overrides: Record<string, string | undefined> = {}) {
-				return collectSpawnOutput(
-					Bun.spawn([process.execPath, '--no-env-file', ...args], {
-						cwd: app,
-						env: { ...environment, ...overrides },
-						stdout: 'pipe',
-						stderr: 'pipe',
-					}),
+		try {
+			if (tenancy === 'none') {
+				await development.unsafe(
+					`CREATE ROLE "${runtime.username}" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${runtime.password}'`,
 				);
 			}
 
-			async function verifyDevelopment() {
-				expect(await development.unsafe('SELECT witness FROM isolation_sentinel')).toEqual([
-					{ witness: 'keep' },
-				]);
-				expect(
-					await development.unsafe("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"),
-				).toEqual([{ tablename: 'isolation_sentinel' }]);
-			}
+			await development.unsafe('CREATE TABLE isolation_sentinel (witness text NOT NULL)');
+			await development.unsafe("INSERT INTO isolation_sentinel VALUES ('keep')");
+
+			const args = ['node_modules/.bin/strata', 'migrate', '--test'];
+
+			// A process that declares production never takes --test.
+			const production = await run(args, { NODE_ENV: 'production' });
+
+			expect(production.exitCode).toBe(1);
+			expect(production.output).toContain('--test is refused');
+			await verifyDevelopment();
+
+			const denied = await run(args, {
+				TEST_DATABASE_URL: devRuntime.href.replace('localhost:', '127.0.0.1:'),
+				TEST_MIGRATION_DATABASE_URL: developmentUrl.replace('localhost:', '127.0.0.1:'),
+				TEST_OPERATIONS_DATABASE_URL: undefined,
+			});
+
+			expect(denied.exitCode).toBe(1);
+			expect(denied.output).toContain('separate from DATABASE_URL');
+			await verifyDevelopment();
+
+			const migrated = await run(args);
+
+			expect(migrated.exitCode, migrated.output).toBe(0);
+			expect(await testing.unsafe('SELECT id FROM users')).toEqual([]);
+			await verifyDevelopment();
+
+			const seeded = await run([...args, '--seed']);
+
+			expect(seeded.exitCode, seeded.output).toBe(0);
+			expect(await testing.unsafe('SELECT name, is_admin FROM users ORDER BY name')).toEqual([
+				{ name: 'Demo User', is_admin: false },
+			]);
+			await verifyDevelopment();
+
+			// The tests copy the test database, which nothing else may be connected to.
+			await testing.close();
+			const tested = await run(['test']);
+
+			expect(tested.exitCode, tested.output).toBe(0);
+			expect(tested.output).toContain('(pass) a user signs in with an email and a password');
+			await verifyDevelopment();
+		} finally {
+			const control = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));
 
 			try {
-				if (tenancy === 'none') {
-					await development.unsafe(
-						`CREATE ROLE "${runtime.username}" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${runtime.password}'`,
-					);
-				}
+				await Promise.all([development.close(), testing.close()]);
 
-				await development.unsafe('CREATE TABLE isolation_sentinel (witness text NOT NULL)');
-				await development.unsafe("INSERT INTO isolation_sentinel VALUES ('keep')");
+				await Promise.all([developmentDatabase.drop(), testDatabase.drop()]);
 
-				const args = ['node_modules/.bin/strata', 'migrate', '--test'];
-
-				// A process that declares production never takes --test.
-				const production = await run(args, { NODE_ENV: 'production' });
-
-				expect(production.exitCode).toBe(1);
-				expect(production.output).toContain('--test is refused');
-				await verifyDevelopment();
-
-				const denied = await run(args, {
-					TEST_DATABASE_URL: devRuntime.href.replace('localhost:', '127.0.0.1:'),
-					TEST_MIGRATION_DATABASE_URL: developmentUrl.replace('localhost:', '127.0.0.1:'),
-					TEST_OPERATIONS_DATABASE_URL: undefined,
-				});
-
-				expect(denied.exitCode).toBe(1);
-				expect(denied.output).toContain('separate from DATABASE_URL');
-				await verifyDevelopment();
-
-				const migrated = await run(args);
-
-				expect(migrated.exitCode, migrated.output).toBe(0);
-				expect(await testing.unsafe('SELECT id FROM users')).toEqual([]);
-				await verifyDevelopment();
-
-				const seeded = await run([...args, '--seed']);
-
-				expect(seeded.exitCode, seeded.output).toBe(0);
-				expect(await testing.unsafe('SELECT name, is_admin FROM users ORDER BY name')).toEqual([
-					{ name: 'Demo User', is_admin: false },
-				]);
-				await verifyDevelopment();
-
-				// The tests copy the test database, which nothing else may be connected to.
-				await testing.close();
-				const tested = await run(['test']);
-
-				expect(tested.exitCode, tested.output).toBe(0);
-				expect(tested.output).toContain('(pass) a user signs in with an email and a password');
-				await verifyDevelopment();
+				await control.unsafe(`DROP ROLE IF EXISTS "${runtime.username}", "${operations.username}"`);
 			} finally {
-				const control = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));
-
-				try {
-					await Promise.all([development.close(), testing.close()]);
-
-					await Promise.all([developmentDatabase.drop(), testDatabase.drop()]);
-
-					await control.unsafe(
-						`DROP ROLE IF EXISTS "${runtime.username}", "${operations.username}"`,
-					);
-				} finally {
-					await control.close();
-				}
+				await control.close();
 			}
-		},
-	);
+		}
+	});
 }
 
 describe('create-strata generate', () => {
@@ -922,7 +916,7 @@ describe('create-strata CLI', () => {
 		expect(existsSync(join(root, 'cli-hobby/src/app.ts'))).toBe(true);
 	});
 
-	appTest('a generated application awaits module registration before it is ready', async () => {
+	test('a generated application awaits module registration before it is ready', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['probe-providers', '--frontend=api', '--yes']);
@@ -996,7 +990,7 @@ export default probeModule;
 		}
 	});
 
-	appTest('generated metrics read the migrated outbox instead of creating one', async () => {
+	test('generated metrics read the migrated outbox instead of creating one', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -1079,7 +1073,7 @@ export default probeModule;
 		}
 	});
 
-	appTest('API app boots and answers GET /health', async () => {
+	test('API app boots and answers GET /health', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--yes']);
@@ -1212,7 +1206,7 @@ export default probeModule;
 		});
 	});
 
-	appTest('generated RLS tenancy resolves repeated SCIM and authenticated requests', async () => {
+	test('generated RLS tenancy resolves repeated SCIM and authenticated requests', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -1448,434 +1442,15 @@ export default probeModule;
 	});
 
 	for (const tenancy of ['none', 'rls'] as const) {
-		appTest(
-			`generated SCIM mutations reject unsupported changes without partial writes (tenancy ${tenancy})`,
-			async () => {
-				const root = await tempDir();
-
-				const app = generateFromArgs(root, [
-					'scim-runtime',
-					'--frontend=api',
-					'--api-tokens',
-					`--tenancy=${tenancy}`,
-					'--scim',
-					'--yes',
-				]);
-
-				const packagePath = join(app, 'package.json');
-
-				const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-				await useRepositoryPackages(pkg, app);
-
-				await writeFile(packagePath, JSON.stringify(pkg));
-				await installPackedGeneratedApp(app);
-				process.chdir(app);
-				const databaseUrl = await isolatedDatabaseUrl();
-
-				const databaseEnvironment =
-					tenancy === 'rls'
-						? await isolatedRlsEnvironment(databaseUrl)
-						: {
-								...isolatedRuntimeEnvironment(databaseUrl),
-								OPERATIONS_DATABASE_URL: '',
-							};
-
-				Object.assign(process.env, {
-					...databaseEnvironment,
-					APP_ENV: 'local',
-					FRONTEND_MODE: 'api',
-					TENANCY_DRIVER: tenancy,
-					AUTH_DEV_HEADERS: 'false',
-					SESSION_SECRET: 'dev-scim-secret-at-least-32-characters',
-					MAIL_DRIVER: 'log',
-					CACHE_DRIVER: 'array',
-					QUEUE_DRIVER: 'sync',
-					SCIM_BEARER_TOKEN: '',
-					SCIM_TENANT_TOKENS: '1:fixture-scim-one,2:fixture-scim-two',
-					REDIS_URL: '',
-				});
-				const observer = await fixtureUserObserver(app);
-
-				const { boot: bootGenerated } = await loadGeneratedApp(app);
-
-				const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
-					await import(join(app, 'src/models/User.ts'));
-
-				const { hashPassword } = await import('#core/auth/password');
-
-				let failObserver: 'update' | 'create' | 'delete' | undefined;
-
-				let observedTargetId: number | undefined;
-
-				Object.assign(observer, {
-					updated(model: { get(key: string): unknown }) {
-						if (failObserver === 'update' && model.get('id') === observedTargetId) {
-							throw new Error('injected SCIM update observer failure');
-						}
-					},
-					created(model: { get(key: string): unknown }) {
-						if (
-							failObserver === 'create' &&
-							model.get('email') === 'rollback-created@example.test'
-						) {
-							throw new Error('injected SCIM create observer failure');
-						}
-					},
-					deleted(model: { get(key: string): unknown }) {
-						if (failObserver === 'delete' && model.get('id') === observedTargetId) {
-							throw new Error('injected SCIM delete observer failure');
-						}
-					},
-				});
-
-				const boot = await bootstrapOnFreePort(bootGenerated, {
-					migrate: true,
-					mode: 'http',
-					server: { native: { hostname: '127.0.0.1' } },
-				});
-
-				let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
-
-				let run = fixtureRun(boot);
-
-				const server = requiredServer(boot.server),
-					origin = `http://127.0.0.1:${server.port}`;
-
-				process.env.APP_URL = origin;
-				try {
-					if (tenancy === 'rls') {
-						expect(boot.operations).toBeUndefined();
-						command = await bootGenerated({
-							mode: 'command',
-							migrate: false,
-						});
-
-						if (!command.operations) {
-							throw new Error('Missing fixture operations invocation.');
-						}
-
-						run = fixtureRun({ invoke: command.operations });
-					}
-
-					// SCIM always authenticates a real tenant, including apps without ordinary tenant scoping.
-					const missingTenant = await request('Users');
-
-					expect(missingTenant.status).toBe(401);
-					expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
-
-					if (tenancy !== 'rls') {
-						await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
-					}
-
-					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
-					const password = await hashPassword('Initial!Password123');
-
-					const neighbor = await run(async (database) =>
-						database.model(User).create(
-							{ name: 'Neighbor' },
-							{
-								email: 'scim-neighbor@example.test',
-								email_lookup: 'scim-neighbor@example.test',
-								password,
-								is_admin: false,
-								tenant_id: 1,
-							},
-						),
-					);
-
-					async function request(
-						path: string,
-						method = 'GET',
-						body?: unknown,
-						token = 'fixture-scim-two',
-					) {
-						const response = await fetch(`${origin}/scim/v2/${path}`, {
-							method,
-							headers: {
-								authorization: `Bearer ${token}`,
-								'content-type': 'application/scim+json',
-							},
-							body: body === undefined ? undefined : JSON.stringify(body),
-						});
-
-						const text = await response.text();
-
-						const parsed: unknown = text ? JSON.parse(text) : null;
-
-						if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-							if (response.status === 204) {
-								return {
-									status: response.status,
-									body: {} as Record<string, unknown>,
-									contentType: response.headers.get('content-type'),
-								};
-							}
-
-							throw new Error('Expected SCIM object response.');
-						}
-
-						return {
-							status: response.status,
-							body: parsed as Record<string, unknown>,
-							contentType: response.headers.get('content-type'),
-						};
-					}
-
-					const schemas = ['urn:ietf:params:scim:schemas:core:2.0:User'];
-
-					const provisioned = await request('Users', 'POST', {
-						schemas,
-						userName: 'scim-target@example.test',
-						displayName: 'Original',
-					});
-
-					expect(provisioned.status).toBe(201);
-					const id = String(provisioned.body.id);
-
-					const [managed] = await run((database) =>
-						database.execute<{ user_id: number }>({
-							text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1',
-							params: [id],
-						}),
-					);
-
-					if (!managed) {
-						throw new Error('Missing provisioned SCIM account.');
-					}
-
-					const databaseId = managed.user_id;
-
-					observedTargetId = databaseId;
-
-					const patch = (Operations: unknown) => ({
-						schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
-						Operations,
-					});
-
-					expect((await request(`Users/${id}`)).status).toBe(200);
-					expect((await request(`Users/${id}`, 'GET', undefined, 'fixture-scim-one')).status).toBe(
-						404,
-					);
-					for (const body of [
-						patch([{ op: 'replace', path: 'active', value: '0' }]),
-						patch([
-							{ op: 'replace', path: 'displayName', value: 'Partial' },
-							{ op: 'replace', path: 'active', value: '0' },
-						]),
-						patch([{ op: 'replace', value: { displayName: 'Partial', active: 'invalid' } }]),
-						patch([{ op: 'remove', path: 'active' }]),
-						patch([{ op: 'replace', path: 'unsupported', value: 'ignored' }]),
-						patch([{ op: 'replace', value: { unsupported: 'ignored' } }]),
-						patch([{ op: 'replace', path: 'userName', value: { bad: true } }]),
-						patch([
-							{
-								op: 'replace',
-								path: 'emails',
-								value: [
-									{ value: 'valid@example.test', primary: true },
-									{ value: 'other@example.test', primary: true },
-								],
-							},
-						]),
-						patch([{ op: 'replace', path: 'name', value: { formatted: 123 } }]),
-						patch([
-							{
-								op: 'replace',
-								path: 'emails',
-								value: [{ value: 'valid@example.test', primary: 'false' }],
-							},
-						]),
-						patch([
-							{
-								op: 'replace',
-								path: 'emails',
-								value: [{ value: 'bad email', type: 'work' }],
-							},
-						]),
-						patch([{ op: 'replace', path: 123, value: 'invalid' }]),
-						patch([{ path: 'displayName', value: 'missing operation' }]),
-						patch([]),
-						patch(null),
-						patch([null]),
-						null,
-						[],
-						{
-							schemas: ['wrong'],
-							Operations: [{ op: 'replace', path: 'displayName', value: 'Partial' }],
-						},
-					]) {
-						const rejected = await request(`Users/${id}`, 'PATCH', body);
-
-						expect(rejected.status).toBe(400);
-						expect(rejected.contentType).toContain('application/scim+json');
-						expect(rejected.body.schemas).toEqual(['urn:ietf:params:scim:api:messages:2.0:Error']);
-						expect(rejected.body.status).toBe('400');
-						const stored = await run(async (database) =>
-							database.model(User).findOrFail(databaseId),
-						);
-
-						expect(stored.get('name')).toBe('Original');
-						expect(stored.get('email')).toBe('scim-target@example.test');
-						expect(stored.get('password')).toBe('');
-					}
-
-					for (const method of ['POST', 'PUT']) {
-						const rejected = await request(method === 'POST' ? 'Users' : `Users/${id}`, method, {
-							schemas,
-							userName: 'inactive@example.test',
-							displayName: 'Inactive',
-							active: 'invalid',
-						});
-
-						expect(rejected.status).toBe(400);
-						expect(
-							await run(async (database) =>
-								database.model(User).where({ email: 'inactive@example.test' }).count(),
-							),
-						).toBe(0);
-					}
-
-					failObserver = 'update';
-					try {
-						for (const method of ['PATCH', 'PUT']) {
-							const body =
-								method === 'PATCH'
-									? patch([{ op: 'replace', path: 'displayName', value: 'Must roll back' }])
-									: {
-											schemas,
-											userName: 'rollback-updated@example.test',
-											displayName: 'Must roll back',
-										};
-
-							expect((await request(`Users/${id}`, method, body)).status).toBe(500);
-							const unchanged = await run(async (database) =>
-								database.model(User).findOrFail(databaseId),
-							);
-
-							expect(unchanged.get('name')).toBe('Original');
-							expect(unchanged.get('email')).toBe('scim-target@example.test');
-						}
-					} finally {
-						failObserver = undefined;
-					}
-					failObserver = 'create';
-					try {
-						expect(
-							(
-								await request('Users', 'POST', {
-									schemas,
-									userName: 'rollback-created@example.test',
-									displayName: 'Must roll back',
-								})
-							).status,
-						).toBe(500);
-						expect(
-							await run(async (database) =>
-								database.model(User).where({ email: 'rollback-created@example.test' }).count(),
-							),
-						).toBe(0);
-					} finally {
-						failObserver = undefined;
-					}
-					failObserver = 'update';
-					try {
-						expect((await request(`Users/${id}`, 'DELETE')).status).toBe(500);
-						expect(
-							await run(async (database) => database.model(User).findOrFail(databaseId)),
-						).not.toBeNull();
-					} finally {
-						failObserver = undefined;
-					}
-					const changed = await request(
-						`Users/${id}`,
-						'PATCH',
-						patch([
-							{ op: 'replace', path: 'displayName', value: 'Changed' },
-							{
-								op: 'add',
-								path: 'emails',
-								value: [{ value: 'UPDATED@example.test', primary: true }],
-							},
-						]),
-					);
-
-					expect(changed.status).toBe(200);
-					expect(changed.body.userName).toBe('scim-target@example.test');
-					expect(changed.body.emails).toEqual([{ value: 'updated@example.test', primary: true }]);
-					expect(changed.body.name).toEqual({ formatted: 'Changed' });
-					const objectPatch = await request(
-						`Users/${id}`,
-						'PATCH',
-						patch([
-							{
-								op: 'replace',
-								value: {
-									name: { givenName: 'New', familyName: 'Name' },
-									userName: 'final@example.test',
-									active: true,
-								},
-							},
-						]),
-					);
-
-					expect(objectPatch.status).toBe(200);
-					expect(objectPatch.body.name).toEqual({
-						formatted: 'New Name',
-						givenName: 'New',
-						familyName: 'Name',
-					});
-					const created = await request('Users', 'POST', {
-						schemas,
-						userName: 'created@example.test',
-						name: { formatted: 'Created' },
-						active: true,
-					});
-
-					expect(created.status).toBe(201);
-					expect(
-						(
-							await run(async (database) =>
-								database.model(User).where({ email: 'created@example.test' }).first(),
-							)
-						)?.get('tenant_id'),
-					).toBe(2);
-					const replaced = await request(`Users/${id}`, 'PUT', {
-						schemas,
-						userName: 'replaced@example.test',
-						name: { formatted: 'Replaced' },
-						displayName: 'Replaced',
-						active: true,
-					});
-
-					expect(replaced.status).toBe(200);
-					expect(replaced.body.name).toEqual({ formatted: 'Replaced' });
-					const untouched = await run(async (database) =>
-						database.model(User).findOrFail(neighbor.get('id')),
-					);
-
-					expect(untouched.get('name')).toBe('Neighbor');
-					expect(untouched.get('password')).toBe(password);
-					expect((await request(`Users/${id}`, 'DELETE')).status).toBe(204);
-					expect((await request(`Users/${id}`)).status).toBe(404);
-				} finally {
-					await command?.context.dispose();
-					await boot.context.dispose();
-				}
-				process.chdir(repoRoot);
-			},
-		);
-	}
-
-	appTest(
-		'generated JSON and HTML email verification keeps links retryable across failures and applies once',
-		async () => {
+		test(`generated SCIM mutations reject unsupported changes without partial writes (tenancy ${tenancy})`, async () => {
 			const root = await tempDir();
 
 			const app = generateFromArgs(root, [
-				'verify-runtime',
-				'--frontend=react',
+				'scim-runtime',
+				'--frontend=api',
 				'--api-tokens',
+				`--tenancy=${tenancy}`,
+				'--scim',
 				'--yes',
 			]);
 
@@ -1886,22 +1461,31 @@ export default probeModule;
 			await useRepositoryPackages(pkg, app);
 
 			await writeFile(packagePath, JSON.stringify(pkg));
-			installGeneratedAppDependencies(app);
+			await installPackedGeneratedApp(app);
 			process.chdir(app);
 			const databaseUrl = await isolatedDatabaseUrl();
 
+			const databaseEnvironment =
+				tenancy === 'rls'
+					? await isolatedRlsEnvironment(databaseUrl)
+					: {
+							...isolatedRuntimeEnvironment(databaseUrl),
+							OPERATIONS_DATABASE_URL: '',
+						};
+
 			Object.assign(process.env, {
-				...isolatedRuntimeEnvironment(databaseUrl),
+				...databaseEnvironment,
 				APP_ENV: 'local',
-				FRONTEND_MODE: 'react',
-				TENANCY_DRIVER: 'none',
+				FRONTEND_MODE: 'api',
+				TENANCY_DRIVER: tenancy,
 				AUTH_DEV_HEADERS: 'false',
-				LOGIN_RATE_LIMIT_PER_WINDOW: '6',
-				APP_KEY_PREFIX: `verification-${crypto.randomUUID()}`,
-				SESSION_SECRET: 'dev-verification-secret-at-least-32-characters',
+				SESSION_SECRET: 'dev-scim-secret-at-least-32-characters',
 				MAIL_DRIVER: 'log',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
+				SCIM_BEARER_TOKEN: '',
+				SCIM_TENANT_TOKENS: '1:fixture-scim-one,2:fixture-scim-two',
+				REDIS_URL: '',
 			});
 			const observer = await fixtureUserObserver(app);
 
@@ -1910,293 +1494,537 @@ export default probeModule;
 			const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
 				await import(join(app, 'src/models/User.ts'));
 
-			const {
-				AuthOneTimeToken,
-			}: { AuthOneTimeToken: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
-				await import(Bun.resolveSync('#bootstrap/auth/accountModels', app));
-
-			const { hashOneTimeToken, generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
-				await import('#core/auth/oneTimeToken');
-
-			const { absoluteTemporarySignedUrl } = await import('#core/http/signedUrl');
-
 			const { hashPassword } = await import('#core/auth/password');
 
-			let observerFailureId: number | undefined;
+			let failObserver: 'update' | 'create' | 'delete' | undefined;
 
-			const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
+			let observedTargetId: number | undefined;
 
 			Object.assign(observer, {
 				updated(model: { get(key: string): unknown }) {
-					if (Number(model.get('id')) === observerFailureId) {
-						throw new Error('injected verification observer failure');
+					if (failObserver === 'update' && model.get('id') === observedTargetId) {
+						throw new Error('injected SCIM update observer failure');
+					}
+				},
+				created(model: { get(key: string): unknown }) {
+					if (failObserver === 'create' && model.get('email') === 'rollback-created@example.test') {
+						throw new Error('injected SCIM create observer failure');
+					}
+				},
+				deleted(model: { get(key: string): unknown }) {
+					if (failObserver === 'delete' && model.get('id') === observedTargetId) {
+						throw new Error('injected SCIM delete observer failure');
 					}
 				},
 			});
 
 			const boot = await bootstrapOnFreePort(bootGenerated, {
-				authEventLogger: {
-					info: (_message: string, context?: Record<string, unknown>) => {
-						verifiedEvents.push(context);
-					},
-					warn: () => {},
-				},
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});
 
-			const run = fixtureRun(boot);
+			let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
 
-			const owner = new SQL(postgresUrlOptions(databaseUrl));
+			let run = fixtureRun(boot);
 
 			const server = requiredServer(boot.server),
 				origin = `http://127.0.0.1:${server.port}`;
 
 			process.env.APP_URL = origin;
-
 			try {
-				await owner.unsafe(
-					'CREATE TABLE verification_effect_count(user_id INTEGER PRIMARY KEY, writes INTEGER NOT NULL)',
-				);
-				const role = decodeURIComponent(
-					new URL(isolatedRuntimeEnvironment(databaseUrl).DATABASE_URL).username,
-				);
+				if (tenancy === 'rls') {
+					expect(boot.operations).toBeUndefined();
+					command = await bootGenerated({
+						mode: 'command',
+						migrate: false,
+					});
 
-				await owner.unsafe(
-					`GRANT SELECT, INSERT, UPDATE ON verification_effect_count TO ${quoteSqlIdentifier(role)}`,
-				);
-				await owner.unsafe(
-					'CREATE FUNCTION count_verification() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO verification_effect_count VALUES (NEW.id, 1) ON CONFLICT (user_id) DO UPDATE SET writes = verification_effect_count.writes + 1; RETURN NEW; END $$',
-				);
-				await owner.unsafe(
-					'CREATE TRIGGER count_verification AFTER UPDATE OF email_verified_at ON users FOR EACH ROW EXECUTE FUNCTION count_verification()',
-				);
-				await owner.unsafe(REJECT_WRITE_FUNCTION);
+					if (!command.operations) {
+						throw new Error('Missing fixture operations invocation.');
+					}
+
+					run = fixtureRun({ invoke: command.operations });
+				}
+
+				// SCIM always authenticates a real tenant, including apps without ordinary tenant scoping.
+				const missingTenant = await request('Users');
+
+				expect(missingTenant.status).toBe(401);
+				expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
+
+				if (tenancy !== 'rls') {
+					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+				}
+
+				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 				const password = await hashPassword('Initial!Password123');
 
 				const neighbor = await run(async (database) =>
 					database.model(User).create(
 						{ name: 'Neighbor' },
 						{
-							email: 'verification-neighbor@example.test',
-							email_lookup: 'verification-neighbor@example.test',
+							email: 'scim-neighbor@example.test',
+							email_lookup: 'scim-neighbor@example.test',
+							password,
+							is_admin: false,
+							tenant_id: 1,
+						},
+					),
+				);
+
+				async function request(
+					path: string,
+					method = 'GET',
+					body?: unknown,
+					token = 'fixture-scim-two',
+				) {
+					const response = await fetch(`${origin}/scim/v2/${path}`, {
+						method,
+						headers: {
+							authorization: `Bearer ${token}`,
+							'content-type': 'application/scim+json',
+						},
+						body: body === undefined ? undefined : JSON.stringify(body),
+					});
+
+					const text = await response.text();
+
+					const parsed: unknown = text ? JSON.parse(text) : null;
+
+					if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+						if (response.status === 204) {
+							return {
+								status: response.status,
+								body: {} as Record<string, unknown>,
+								contentType: response.headers.get('content-type'),
+							};
+						}
+
+						throw new Error('Expected SCIM object response.');
+					}
+
+					return {
+						status: response.status,
+						body: parsed as Record<string, unknown>,
+						contentType: response.headers.get('content-type'),
+					};
+				}
+
+				const schemas = ['urn:ietf:params:scim:schemas:core:2.0:User'];
+
+				const provisioned = await request('Users', 'POST', {
+					schemas,
+					userName: 'scim-target@example.test',
+					displayName: 'Original',
+				});
+
+				expect(provisioned.status).toBe(201);
+				const id = String(provisioned.body.id);
+
+				const [managed] = await run((database) =>
+					database.execute<{ user_id: number }>({
+						text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1',
+						params: [id],
+					}),
+				);
+
+				if (!managed) {
+					throw new Error('Missing provisioned SCIM account.');
+				}
+
+				const databaseId = managed.user_id;
+
+				observedTargetId = databaseId;
+
+				const patch = (Operations: unknown) => ({
+					schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+					Operations,
+				});
+
+				expect((await request(`Users/${id}`)).status).toBe(200);
+				expect((await request(`Users/${id}`, 'GET', undefined, 'fixture-scim-one')).status).toBe(
+					404,
+				);
+				for (const body of [
+					patch([{ op: 'replace', path: 'active', value: '0' }]),
+					patch([
+						{ op: 'replace', path: 'displayName', value: 'Partial' },
+						{ op: 'replace', path: 'active', value: '0' },
+					]),
+					patch([{ op: 'replace', value: { displayName: 'Partial', active: 'invalid' } }]),
+					patch([{ op: 'remove', path: 'active' }]),
+					patch([{ op: 'replace', path: 'unsupported', value: 'ignored' }]),
+					patch([{ op: 'replace', value: { unsupported: 'ignored' } }]),
+					patch([{ op: 'replace', path: 'userName', value: { bad: true } }]),
+					patch([
+						{
+							op: 'replace',
+							path: 'emails',
+							value: [
+								{ value: 'valid@example.test', primary: true },
+								{ value: 'other@example.test', primary: true },
+							],
+						},
+					]),
+					patch([{ op: 'replace', path: 'name', value: { formatted: 123 } }]),
+					patch([
+						{
+							op: 'replace',
+							path: 'emails',
+							value: [{ value: 'valid@example.test', primary: 'false' }],
+						},
+					]),
+					patch([
+						{
+							op: 'replace',
+							path: 'emails',
+							value: [{ value: 'bad email', type: 'work' }],
+						},
+					]),
+					patch([{ op: 'replace', path: 123, value: 'invalid' }]),
+					patch([{ path: 'displayName', value: 'missing operation' }]),
+					patch([]),
+					patch(null),
+					patch([null]),
+					null,
+					[],
+					{
+						schemas: ['wrong'],
+						Operations: [{ op: 'replace', path: 'displayName', value: 'Partial' }],
+					},
+				]) {
+					const rejected = await request(`Users/${id}`, 'PATCH', body);
+
+					expect(rejected.status).toBe(400);
+					expect(rejected.contentType).toContain('application/scim+json');
+					expect(rejected.body.schemas).toEqual(['urn:ietf:params:scim:api:messages:2.0:Error']);
+					expect(rejected.body.status).toBe('400');
+					const stored = await run(async (database) => database.model(User).findOrFail(databaseId));
+
+					expect(stored.get('name')).toBe('Original');
+					expect(stored.get('email')).toBe('scim-target@example.test');
+					expect(stored.get('password')).toBe('');
+				}
+
+				for (const method of ['POST', 'PUT']) {
+					const rejected = await request(method === 'POST' ? 'Users' : `Users/${id}`, method, {
+						schemas,
+						userName: 'inactive@example.test',
+						displayName: 'Inactive',
+						active: 'invalid',
+					});
+
+					expect(rejected.status).toBe(400);
+					expect(
+						await run(async (database) =>
+							database.model(User).where({ email: 'inactive@example.test' }).count(),
+						),
+					).toBe(0);
+				}
+
+				failObserver = 'update';
+				try {
+					for (const method of ['PATCH', 'PUT']) {
+						const body =
+							method === 'PATCH'
+								? patch([{ op: 'replace', path: 'displayName', value: 'Must roll back' }])
+								: {
+										schemas,
+										userName: 'rollback-updated@example.test',
+										displayName: 'Must roll back',
+									};
+
+						expect((await request(`Users/${id}`, method, body)).status).toBe(500);
+						const unchanged = await run(async (database) =>
+							database.model(User).findOrFail(databaseId),
+						);
+
+						expect(unchanged.get('name')).toBe('Original');
+						expect(unchanged.get('email')).toBe('scim-target@example.test');
+					}
+				} finally {
+					failObserver = undefined;
+				}
+				failObserver = 'create';
+				try {
+					expect(
+						(
+							await request('Users', 'POST', {
+								schemas,
+								userName: 'rollback-created@example.test',
+								displayName: 'Must roll back',
+							})
+						).status,
+					).toBe(500);
+					expect(
+						await run(async (database) =>
+							database.model(User).where({ email: 'rollback-created@example.test' }).count(),
+						),
+					).toBe(0);
+				} finally {
+					failObserver = undefined;
+				}
+				failObserver = 'update';
+				try {
+					expect((await request(`Users/${id}`, 'DELETE')).status).toBe(500);
+					expect(
+						await run(async (database) => database.model(User).findOrFail(databaseId)),
+					).not.toBeNull();
+				} finally {
+					failObserver = undefined;
+				}
+				const changed = await request(
+					`Users/${id}`,
+					'PATCH',
+					patch([
+						{ op: 'replace', path: 'displayName', value: 'Changed' },
+						{
+							op: 'add',
+							path: 'emails',
+							value: [{ value: 'UPDATED@example.test', primary: true }],
+						},
+					]),
+				);
+
+				expect(changed.status).toBe(200);
+				expect(changed.body.userName).toBe('scim-target@example.test');
+				expect(changed.body.emails).toEqual([{ value: 'updated@example.test', primary: true }]);
+				expect(changed.body.name).toEqual({ formatted: 'Changed' });
+				const objectPatch = await request(
+					`Users/${id}`,
+					'PATCH',
+					patch([
+						{
+							op: 'replace',
+							value: {
+								name: { givenName: 'New', familyName: 'Name' },
+								userName: 'final@example.test',
+								active: true,
+							},
+						},
+					]),
+				);
+
+				expect(objectPatch.status).toBe(200);
+				expect(objectPatch.body.name).toEqual({
+					formatted: 'New Name',
+					givenName: 'New',
+					familyName: 'Name',
+				});
+				const created = await request('Users', 'POST', {
+					schemas,
+					userName: 'created@example.test',
+					name: { formatted: 'Created' },
+					active: true,
+				});
+
+				expect(created.status).toBe(201);
+				expect(
+					(
+						await run(async (database) =>
+							database.model(User).where({ email: 'created@example.test' }).first(),
+						)
+					)?.get('tenant_id'),
+				).toBe(2);
+				const replaced = await request(`Users/${id}`, 'PUT', {
+					schemas,
+					userName: 'replaced@example.test',
+					name: { formatted: 'Replaced' },
+					displayName: 'Replaced',
+					active: true,
+				});
+
+				expect(replaced.status).toBe(200);
+				expect(replaced.body.name).toEqual({ formatted: 'Replaced' });
+				const untouched = await run(async (database) =>
+					database.model(User).findOrFail(neighbor.get('id')),
+				);
+
+				expect(untouched.get('name')).toBe('Neighbor');
+				expect(untouched.get('password')).toBe(password);
+				expect((await request(`Users/${id}`, 'DELETE')).status).toBe(204);
+				expect((await request(`Users/${id}`)).status).toBe(404);
+			} finally {
+				await command?.context.dispose();
+				await boot.context.dispose();
+			}
+			process.chdir(repoRoot);
+		});
+	}
+
+	test('generated JSON and HTML email verification keeps links retryable across failures and applies once', async () => {
+		const root = await tempDir();
+
+		const app = generateFromArgs(root, [
+			'verify-runtime',
+			'--frontend=react',
+			'--api-tokens',
+			'--yes',
+		]);
+
+		const packagePath = join(app, 'package.json');
+
+		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
+
+		await useRepositoryPackages(pkg, app);
+
+		await writeFile(packagePath, JSON.stringify(pkg));
+		installGeneratedAppDependencies(app);
+		process.chdir(app);
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		Object.assign(process.env, {
+			...isolatedRuntimeEnvironment(databaseUrl),
+			APP_ENV: 'local',
+			FRONTEND_MODE: 'react',
+			TENANCY_DRIVER: 'none',
+			AUTH_DEV_HEADERS: 'false',
+			LOGIN_RATE_LIMIT_PER_WINDOW: '6',
+			APP_KEY_PREFIX: `verification-${crypto.randomUUID()}`,
+			SESSION_SECRET: 'dev-verification-secret-at-least-32-characters',
+			MAIL_DRIVER: 'log',
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+		});
+		const observer = await fixtureUserObserver(app);
+
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
+
+		const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+			await import(join(app, 'src/models/User.ts'));
+
+		const {
+			AuthOneTimeToken,
+		}: { AuthOneTimeToken: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+			await import(Bun.resolveSync('#bootstrap/auth/accountModels', app));
+
+		const { hashOneTimeToken, generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
+			await import('#core/auth/oneTimeToken');
+
+		const { absoluteTemporarySignedUrl } = await import('#core/http/signedUrl');
+
+		const { hashPassword } = await import('#core/auth/password');
+
+		let observerFailureId: number | undefined;
+
+		const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
+
+		Object.assign(observer, {
+			updated(model: { get(key: string): unknown }) {
+				if (Number(model.get('id')) === observerFailureId) {
+					throw new Error('injected verification observer failure');
+				}
+			},
+		});
+
+		const boot = await bootstrapOnFreePort(bootGenerated, {
+			authEventLogger: {
+				info: (_message: string, context?: Record<string, unknown>) => {
+					verifiedEvents.push(context);
+				},
+				warn: () => {},
+			},
+			migrate: true,
+			mode: 'http',
+			server: { native: { hostname: '127.0.0.1' } },
+		});
+
+		const run = fixtureRun(boot);
+
+		const owner = new SQL(postgresUrlOptions(databaseUrl));
+
+		const server = requiredServer(boot.server),
+			origin = `http://127.0.0.1:${server.port}`;
+
+		process.env.APP_URL = origin;
+
+		try {
+			await owner.unsafe(
+				'CREATE TABLE verification_effect_count(user_id INTEGER PRIMARY KEY, writes INTEGER NOT NULL)',
+			);
+			const role = decodeURIComponent(
+				new URL(isolatedRuntimeEnvironment(databaseUrl).DATABASE_URL).username,
+			);
+
+			await owner.unsafe(
+				`GRANT SELECT, INSERT, UPDATE ON verification_effect_count TO ${quoteSqlIdentifier(role)}`,
+			);
+			await owner.unsafe(
+				'CREATE FUNCTION count_verification() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO verification_effect_count VALUES (NEW.id, 1) ON CONFLICT (user_id) DO UPDATE SET writes = verification_effect_count.writes + 1; RETURN NEW; END $$',
+			);
+			await owner.unsafe(
+				'CREATE TRIGGER count_verification AFTER UPDATE OF email_verified_at ON users FOR EACH ROW EXECUTE FUNCTION count_verification()',
+			);
+			await owner.unsafe(REJECT_WRITE_FUNCTION);
+			const password = await hashPassword('Initial!Password123');
+
+			const neighbor = await run(async (database) =>
+				database.model(User).create(
+					{ name: 'Neighbor' },
+					{
+						email: 'verification-neighbor@example.test',
+						email_lookup: 'verification-neighbor@example.test',
+						password,
+						is_admin: false,
+					},
+				),
+			);
+
+			for (const html of [false, true]) {
+				const path = html ? '/email/verify' : '/api/v1/auth/verify-email';
+
+				const user = await run(async (database) =>
+					database.model(User).create(
+						{ name: 'Verification fixture' },
+						{
+							email: `verify-${html}@example.test`,
+							email_lookup: `verify-${html}@example.test`,
 							password,
 							is_admin: false,
 						},
 					),
 				);
 
-				for (const html of [false, true]) {
-					const path = html ? '/email/verify' : '/api/v1/auth/verify-email';
+				const id = Number(user.get('id'));
 
-					const user = await run(async (database) =>
-						database.model(User).create(
-							{ name: 'Verification fixture' },
-							{
-								email: `verify-${html}@example.test`,
-								email_lookup: `verify-${html}@example.test`,
-								password,
-								is_admin: false,
-							},
-						),
-					);
+				// A verification link works for its own signed-in account.
+				const signIn = async (email: string) => {
+					const anonymous = await jsonCsrfHeaders(origin);
 
-					const id = Number(user.get('id'));
+					const login = await fetch(`${origin}/api/v1/auth/login`, {
+						method: 'POST',
+						headers: anonymous.headers,
+						body: JSON.stringify({ email, password: 'Initial!Password123' }),
+					});
 
-					// A verification link works for its own signed-in account.
-					const signIn = async (email: string) => {
-						const anonymous = await jsonCsrfHeaders(origin);
+					expect(login.status).toBe(200);
 
-						const login = await fetch(`${origin}/api/v1/auth/login`, {
-							method: 'POST',
-							headers: anonymous.headers,
-							body: JSON.stringify({ email, password: 'Initial!Password123' }),
-						});
+					return jsonCsrfHeaders(origin, mergeCookies(login, anonymous.cookie));
+				};
 
-						expect(login.status).toBe(200);
+				let csrf = await signIn(`verify-${html}@example.test`);
 
-						return jsonCsrfHeaders(origin, mergeCookies(login, anonymous.cookie));
-					};
-
-					let csrf = await signIn(`verify-${html}@example.test`);
-
-					const issue = async (purpose: string, expires = Date.now() + 60000) => {
-						const issued = generateOneTimeToken(resolveTokenPepper(process.env));
-
-						const row = await run(async (database) =>
-							database.model(AuthOneTimeToken).create({
-								purpose,
-								user_id: id,
-								token_hash: issued.hash,
-								expires_at: new Date(expires).toISOString(),
-								email: String(user.get('email')),
-							}),
-						);
-
-						const link = absoluteTemporarySignedUrl(
-							path,
-							60,
-							{
-								token: issued.plain,
-								id: String(id),
-								address: hashOneTimeToken(
-									String(user.get('email')),
-									resolveTokenPepper(process.env),
-								),
-							},
-							process.env.APP_URL ?? 'http://localhost:3000',
-							requireConfiguredSecret(
-								['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-								'signed-url-secret',
-								process.env,
-							),
-							// The page's link is opened; the API takes one of its own by POST.
-							{ method: html ? 'GET' : 'POST' },
-						);
-
-						return { row, link };
-					};
-
-					const submit = (link: string, withCsrf = true) =>
-						fetch(link, {
-							method: html ? 'GET' : 'POST',
-							redirect: 'manual',
-							headers: withCsrf
-								? csrf.headers
-								: { origin, cookie: csrf.cookie, 'content-type': 'application/json' },
-							body: html ? undefined : '{}',
-						});
-
-					const consumed = async (row: { get(key: string): unknown }) =>
-						(
-							await run(async (database) =>
-								database.model(AuthOneTimeToken).findOrFail(Number(row.get('id'))),
-							)
-						).get('consumed_at');
-
-					const valid = await issue(AUTH_ONE_TIME_PURPOSES.emailVerify);
-
-					expect((await submit(`${valid.link}&tampered=true`)).status).toBe(403);
-					expect(await consumed(valid.row)).toBeNull();
-
-					if (!html) {
-						expect((await submit(valid.link, false)).status).toBe(403);
-						expect(await consumed(valid.row)).toBeNull();
-					}
-
-					const wrong = await issue(AUTH_ONE_TIME_PURPOSES.passwordReset);
-
-					expect((await submit(wrong.link)).status).toBe(html ? 302 : 403);
-					expect(await consumed(wrong.row)).toBeNull();
-					const expired = await issue(AUTH_ONE_TIME_PURPOSES.emailVerify, Date.now() - 1000);
-
-					expect((await submit(expired.link)).status).toBe(html ? 302 : 403);
-					expect(await consumed(expired.row)).toBeNull();
-					expect(
-						(await run(async (database) => database.model(User).findOrFail(id))).get(
-							'email_verified_at',
-						),
-					).toBeNull();
-					await owner.unsafe(
-						`CREATE TRIGGER reject_verification BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.id = ${id}) EXECUTE FUNCTION reject_write()`,
-					);
-					try {
-						expect((await submit(valid.link)).status).toBe(400);
-					} finally {
-						await owner.unsafe('DROP TRIGGER reject_verification ON users');
-					}
-					expect(await consumed(valid.row)).toBeNull();
-					expect(
-						(await run(async (database) => database.model(User).findOrFail(id))).get(
-							'email_verified_at',
-						),
-					).toBeNull();
-					const previousEvents = verifiedEvents.length;
-
-					observerFailureId = id;
-					try {
-						expect((await submit(valid.link)).status).toBe(500);
-						expect(verifiedEvents).toHaveLength(previousEvents);
-					} finally {
-						observerFailureId = undefined;
-					}
-					expect(await consumed(valid.row)).toBeNull();
-					expect(
-						(await run(async (database) => database.model(User).findOrFail(id))).get(
-							'email_verified_at',
-						),
-					).toBeNull();
-					expect(
-						await executeFixture(
-							run,
-							'SELECT * FROM verification_effect_count WHERE user_id = $1',
-							[id],
-						),
-					).toHaveLength(0);
-					const success = await submit(valid.link);
-
-					expect(success.status).toBe(html ? 302 : 200);
-					expect(verifiedEvents.slice(previousEvents)).toEqual([
-						{
-							event: 'auth.email-verification',
-							outcome: 'success',
-							mechanism: 'signed-link',
-						},
-					]);
-					expect(await consumed(valid.row)).not.toBeNull();
-					const verified = (await run(async (database) => database.model(User).findOrFail(id))).get(
-						'email_verified_at',
-					);
-
-					expect(verified).not.toBeNull();
-					expect((await submit(valid.link)).status).toBe(html ? 302 : 200);
-					expect(
-						(await run(async (database) => database.model(User).findOrFail(id))).get(
-							'email_verified_at',
-						),
-					).toEqual(verified);
-					expect(
-						await executeFixture(
-							run,
-							'SELECT writes FROM verification_effect_count WHERE user_id = $1',
-							[id],
-						),
-					).toEqual([{ writes: 1 }]);
-					const next = await run(async (database) =>
-						database.model(User).create(
-							{ name: 'Concurrent verification' },
-							{
-								email: `concurrent-${html}@example.test`,
-								email_lookup: `concurrent-${html}@example.test`,
-								password,
-								is_admin: false,
-							},
-						),
-					);
-
-					const nextId = Number(next.get('id'));
-
-					csrf = await signIn(`concurrent-${html}@example.test`);
-
+				const issue = async (purpose: string, expires = Date.now() + 60000) => {
 					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
-					await run(async (database) =>
+					const row = await run(async (database) =>
 						database.model(AuthOneTimeToken).create({
-							purpose: AUTH_ONE_TIME_PURPOSES.emailVerify,
-							user_id: nextId,
+							purpose,
+							user_id: id,
 							token_hash: issued.hash,
-							expires_at: new Date(Date.now() + 60000).toISOString(),
-							email: String(next.get('email')),
+							expires_at: new Date(expires).toISOString(),
+							email: String(user.get('email')),
 						}),
 					);
+
 					const link = absoluteTemporarySignedUrl(
 						path,
 						60,
 						{
 							token: issued.plain,
-							id: String(nextId),
-							address: hashOneTimeToken(String(next.get('email')), resolveTokenPepper(process.env)),
+							id: String(id),
+							address: hashOneTimeToken(String(user.get('email')), resolveTokenPepper(process.env)),
 						},
 						process.env.APP_URL ?? 'http://localhost:3000',
 						requireConfiguredSecret(
@@ -2204,479 +2032,622 @@ export default probeModule;
 							'signed-url-secret',
 							process.env,
 						),
+						// The page's link is opened; the API takes one of its own by POST.
 						{ method: html ? 'GET' : 'POST' },
 					);
 
-					const attempts = await Promise.all([submit(link), submit(link)]);
+					return { row, link };
+				};
 
-					// The later click is refused, or finds the address verified already.
-					expect(attempts.map((r) => r.status).sort()[0]).toBe(html ? 302 : 200);
-					expect(attempts.every((r) => (html ? [302] : [200, 403]).includes(r.status))).toBe(true);
-					expect(
-						(await run(async (database) => database.model(User).findOrFail(nextId))).get(
-							'email_verified_at',
-						),
-					).not.toBeNull();
-					expect(
-						await executeFixture(
-							run,
-							'SELECT writes FROM verification_effect_count WHERE user_id = $1',
-							[nextId],
-						),
-					).toEqual([{ writes: 1 }]);
-					expect(
-						(
-							await run(async (database) => database.model(User).findOrFail(neighbor.get('id')))
-						).get('email_verified_at'),
-					).toBeNull();
-					expect(
-						(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
-					).toBe(password);
+				const submit = (link: string, withCsrf = true) =>
+					fetch(link, {
+						method: html ? 'GET' : 'POST',
+						redirect: 'manual',
+						headers: withCsrf
+							? csrf.headers
+							: { origin, cookie: csrf.cookie, 'content-type': 'application/json' },
+						body: html ? undefined : '{}',
+					});
+
+				const consumed = async (row: { get(key: string): unknown }) =>
+					(
+						await run(async (database) =>
+							database.model(AuthOneTimeToken).findOrFail(Number(row.get('id'))),
+						)
+					).get('consumed_at');
+
+				const valid = await issue(AUTH_ONE_TIME_PURPOSES.emailVerify);
+
+				expect((await submit(`${valid.link}&tampered=true`)).status).toBe(403);
+				expect(await consumed(valid.row)).toBeNull();
+
+				if (!html) {
+					expect((await submit(valid.link, false)).status).toBe(403);
+					expect(await consumed(valid.row)).toBeNull();
 				}
+
+				const wrong = await issue(AUTH_ONE_TIME_PURPOSES.passwordReset);
+
+				expect((await submit(wrong.link)).status).toBe(html ? 302 : 403);
+				expect(await consumed(wrong.row)).toBeNull();
+				const expired = await issue(AUTH_ONE_TIME_PURPOSES.emailVerify, Date.now() - 1000);
+
+				expect((await submit(expired.link)).status).toBe(html ? 302 : 403);
+				expect(await consumed(expired.row)).toBeNull();
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(id))).get(
+						'email_verified_at',
+					),
+				).toBeNull();
+				await owner.unsafe(
+					`CREATE TRIGGER reject_verification BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.id = ${id}) EXECUTE FUNCTION reject_write()`,
+				);
+				try {
+					expect((await submit(valid.link)).status).toBe(400);
+				} finally {
+					await owner.unsafe('DROP TRIGGER reject_verification ON users');
+				}
+				expect(await consumed(valid.row)).toBeNull();
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(id))).get(
+						'email_verified_at',
+					),
+				).toBeNull();
+				const previousEvents = verifiedEvents.length;
+
+				observerFailureId = id;
+				try {
+					expect((await submit(valid.link)).status).toBe(500);
+					expect(verifiedEvents).toHaveLength(previousEvents);
+				} finally {
+					observerFailureId = undefined;
+				}
+				expect(await consumed(valid.row)).toBeNull();
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(id))).get(
+						'email_verified_at',
+					),
+				).toBeNull();
+				expect(
+					await executeFixture(run, 'SELECT * FROM verification_effect_count WHERE user_id = $1', [
+						id,
+					]),
+				).toHaveLength(0);
+				const success = await submit(valid.link);
+
+				expect(success.status).toBe(html ? 302 : 200);
+				expect(verifiedEvents.slice(previousEvents)).toEqual([
+					{
+						event: 'auth.email-verification',
+						outcome: 'success',
+						mechanism: 'signed-link',
+					},
+				]);
+				expect(await consumed(valid.row)).not.toBeNull();
+				const verified = (await run(async (database) => database.model(User).findOrFail(id))).get(
+					'email_verified_at',
+				);
+
+				expect(verified).not.toBeNull();
+				expect((await submit(valid.link)).status).toBe(html ? 302 : 200);
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(id))).get(
+						'email_verified_at',
+					),
+				).toEqual(verified);
+				expect(
+					await executeFixture(
+						run,
+						'SELECT writes FROM verification_effect_count WHERE user_id = $1',
+						[id],
+					),
+				).toEqual([{ writes: 1 }]);
+				const next = await run(async (database) =>
+					database.model(User).create(
+						{ name: 'Concurrent verification' },
+						{
+							email: `concurrent-${html}@example.test`,
+							email_lookup: `concurrent-${html}@example.test`,
+							password,
+							is_admin: false,
+						},
+					),
+				);
+
+				const nextId = Number(next.get('id'));
+
+				csrf = await signIn(`concurrent-${html}@example.test`);
+
+				const issued = generateOneTimeToken(resolveTokenPepper(process.env));
+
+				await run(async (database) =>
+					database.model(AuthOneTimeToken).create({
+						purpose: AUTH_ONE_TIME_PURPOSES.emailVerify,
+						user_id: nextId,
+						token_hash: issued.hash,
+						expires_at: new Date(Date.now() + 60000).toISOString(),
+						email: String(next.get('email')),
+					}),
+				);
+				const link = absoluteTemporarySignedUrl(
+					path,
+					60,
+					{
+						token: issued.plain,
+						id: String(nextId),
+						address: hashOneTimeToken(String(next.get('email')), resolveTokenPepper(process.env)),
+					},
+					process.env.APP_URL ?? 'http://localhost:3000',
+					requireConfiguredSecret(
+						['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
+						'signed-url-secret',
+						process.env,
+					),
+					{ method: html ? 'GET' : 'POST' },
+				);
+
+				const attempts = await Promise.all([submit(link), submit(link)]);
+
+				// The later click is refused, or finds the address verified already.
+				expect(attempts.map((r) => r.status).sort()[0]).toBe(html ? 302 : 200);
+				expect(attempts.every((r) => (html ? [302] : [200, 403]).includes(r.status))).toBe(true);
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(nextId))).get(
+						'email_verified_at',
+					),
+				).not.toBeNull();
+				expect(
+					await executeFixture(
+						run,
+						'SELECT writes FROM verification_effect_count WHERE user_id = $1',
+						[nextId],
+					),
+				).toEqual([{ writes: 1 }]);
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(neighbor.get('id')))).get(
+						'email_verified_at',
+					),
+				).toBeNull();
+				expect(
+					(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
+				).toBe(password);
+			}
+
+			const csrf = await jsonCsrfHeaders(origin);
+
+			const forgot = () =>
+				fetch(`${origin}/forgot-password`, {
+					method: 'POST',
+					redirect: 'manual',
+					headers: { ...csrf.headers, 'content-type': 'application/x-www-form-urlencoded' },
+					body: new URLSearchParams({ _token: csrf.token, email: 'missing@example.test' }),
+				}).then((response) => response.status);
+
+			expect(await forgot()).toBe(302);
+			const email = 'verification-neighbor@example.test';
+
+			const login = await fetch(`${origin}/api/v1/auth/login`, {
+				method: 'POST',
+				headers: csrf.headers,
+				body: JSON.stringify({ email, password: 'Initial!Password123' }),
+			});
+
+			expect(login.status).toBe(200);
+			const signed = await jsonCsrfHeaders(origin, mergeCookies(login, csrf.cookie));
+
+			const resend = (html: boolean) =>
+				fetch(
+					origin +
+						(html ? '/email/verification-notification' : '/api/v1/auth/verification-notification'),
+					{
+						method: 'POST',
+						redirect: 'manual',
+						headers: {
+							...signed.headers,
+							'content-type': html ? 'application/x-www-form-urlencoded' : 'application/json',
+						},
+						body: html ? new URLSearchParams({ _token: signed.token }) : '{}',
+					},
+				).then((response) => response.status);
+
+			const proofs = () =>
+				executeFixture(
+					run,
+					"SELECT id FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='email_verify'",
+					[neighbor.get('id')],
+				);
+
+			expect(await Promise.all([resend(true), resend(false)])).toEqual([302, 200]);
+			expect(await proofs()).toHaveLength(1);
+			await executeFixture(run, 'UPDATE users SET email_verified_at=now() WHERE id=$1', [
+				neighbor.get('id'),
+			]);
+			await executeFixture(run, 'DELETE FROM auth_one_time_tokens WHERE user_id=$1', [
+				neighbor.get('id'),
+			]);
+			expect(await resend(true)).toBe(302);
+			expect(await resend(false)).toBe(200);
+			expect(await proofs()).toHaveLength(0);
+			expect(await resend(true)).toBe(302);
+			expect(await resend(false)).toBe(200);
+			expect(await resend(true)).toBe(429);
+			expect(await resend(false)).toBe(429);
+
+			for (let attempt = 0; attempt < 5; attempt++) {
+				expect(await forgot()).toBe(302);
+			}
+
+			expect(await forgot()).toBe(429);
+		} finally {
+			observerFailureId = undefined;
+			await owner.close();
+			await boot.context.dispose();
+		}
+	});
+
+	test('generated JSON and HTML password resets validate before atomic consumption and revocation', async () => {
+		const root = await tempDir();
+
+		const app = generateFromArgs(root, [
+			'reset-runtime',
+			'--frontend=react',
+			'--api-tokens',
+			'--yes',
+		]);
+
+		const packagePath = join(app, 'package.json');
+
+		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
+
+		await useRepositoryPackages(pkg, app);
+
+		await writeFile(packagePath, JSON.stringify(pkg));
+		installGeneratedAppDependencies(app);
+		process.chdir(app);
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
+		process.env.APP_ENV = 'local';
+		process.env.FRONTEND_MODE = 'react';
+		process.env.TENANCY_DRIVER = 'none';
+		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
+		process.env.AUTH_DEV_HEADERS = 'false';
+		process.env.MAIL_DRIVER = 'log';
+		process.env.CACHE_DRIVER = 'array';
+		process.env.QUEUE_DRIVER = 'sync';
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
+
+		const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+			await import(join(app, 'src/models/User.ts'));
+
+		const {
+			AuthOneTimeToken,
+		}: { AuthOneTimeToken: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
+			await import(Bun.resolveSync('#bootstrap/auth/accountModels', app));
+
+		const { generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
+			await import('#core/auth/oneTimeToken');
+
+		const { absoluteTemporarySignedUrl } = await import('#core/http/signedUrl');
+
+		const { hashPassword, verifyPassword } = await import('#core/auth/password');
+
+		process.env.LOGIN_RATE_LIMIT_PER_WINDOW = '12';
+		process.env.APP_KEY_PREFIX = `reset-runtime-${crypto.randomUUID()}`;
+		let failedRecovery = Promise.withResolvers<string>();
+
+		const boot = await bootstrapOnFreePort(bootGenerated, {
+			logging: {
+				sink: {
+					write(line: string) {
+						if (line.includes('Account mail work unavailable')) {
+							failedRecovery.resolve(line);
+						}
+					},
+				},
+			},
+			migrate: true,
+			mode: 'http',
+			server: { native: { hostname: '127.0.0.1' } },
+		});
+
+		const run = fixtureRun(boot);
+
+		const owner = new SQL(postgresUrlOptions(databaseUrl));
+
+		const server = requiredServer(boot.server);
+
+		const origin = `http://127.0.0.1:${server.port}`;
+
+		process.env.APP_URL = origin;
+		try {
+			const { accountServices } = await loadGeneratedApp(app);
+
+			const authServices = boot.context.container.resolve(accountServices);
+
+			for (const html of [false, true]) {
+				const password = 'Initial!Password123';
+
+				const replacement = 'Replacement!Password123';
+
+				const user = await run(async (database) =>
+					database.model(User).create(
+						{ name: 'Reset fixture' },
+						{
+							email: `reset-${html}@example.test`,
+							email_lookup: `reset-${html}@example.test`,
+							password: await hashPassword(password),
+							is_admin: false,
+						},
+					),
+				);
+
+				const id = Number(user.get('id'));
 
 				const csrf = await jsonCsrfHeaders(origin);
 
-				const forgot = () =>
-					fetch(`${origin}/forgot-password`, {
-						method: 'POST',
-						redirect: 'manual',
-						headers: { ...csrf.headers, 'content-type': 'application/x-www-form-urlencoded' },
-						body: new URLSearchParams({ _token: csrf.token, email: 'missing@example.test' }),
-					}).then((response) => response.status);
+				let cookie = csrf.cookie;
 
-				expect(await forgot()).toBe(302);
-				const email = 'verification-neighbor@example.test';
+				function currentCsrfToken(): string {
+					const token = csrfCookieValue(cookie);
 
-				const login = await fetch(`${origin}/api/v1/auth/login`, {
-					method: 'POST',
-					headers: csrf.headers,
-					body: JSON.stringify({ email, password: 'Initial!Password123' }),
-				});
+					if (!token) {
+						throw new Error('Expected the current browser CSRF cookie.');
+					}
 
-				expect(login.status).toBe(200);
-				const signed = await jsonCsrfHeaders(origin, mergeCookies(login, csrf.cookie));
-
-				const resend = (html: boolean) =>
-					fetch(
-						origin +
-							(html
-								? '/email/verification-notification'
-								: '/api/v1/auth/verification-notification'),
-						{
-							method: 'POST',
-							redirect: 'manual',
-							headers: {
-								...signed.headers,
-								'content-type': html ? 'application/x-www-form-urlencoded' : 'application/json',
-							},
-							body: html ? new URLSearchParams({ _token: signed.token }) : '{}',
-						},
-					).then((response) => response.status);
-
-				const proofs = () =>
-					executeFixture(
-						run,
-						"SELECT id FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='email_verify'",
-						[neighbor.get('id')],
-					);
-
-				expect(await Promise.all([resend(true), resend(false)])).toEqual([302, 200]);
-				expect(await proofs()).toHaveLength(1);
-				await executeFixture(run, 'UPDATE users SET email_verified_at=now() WHERE id=$1', [
-					neighbor.get('id'),
-				]);
-				await executeFixture(run, 'DELETE FROM auth_one_time_tokens WHERE user_id=$1', [
-					neighbor.get('id'),
-				]);
-				expect(await resend(true)).toBe(302);
-				expect(await resend(false)).toBe(200);
-				expect(await proofs()).toHaveLength(0);
-				expect(await resend(true)).toBe(302);
-				expect(await resend(false)).toBe(200);
-				expect(await resend(true)).toBe(429);
-				expect(await resend(false)).toBe(429);
-
-				for (let attempt = 0; attempt < 5; attempt++) {
-					expect(await forgot()).toBe(302);
+					return token;
 				}
 
-				expect(await forgot()).toBe(429);
-			} finally {
-				observerFailureId = undefined;
-				await owner.close();
-				await boot.context.dispose();
-			}
-		},
-	);
-
-	appTest(
-		'generated JSON and HTML password resets validate before atomic consumption and revocation',
-		async () => {
-			const root = await tempDir();
-
-			const app = generateFromArgs(root, [
-				'reset-runtime',
-				'--frontend=react',
-				'--api-tokens',
-				'--yes',
-			]);
-
-			const packagePath = join(app, 'package.json');
-
-			const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-			await useRepositoryPackages(pkg, app);
-
-			await writeFile(packagePath, JSON.stringify(pkg));
-			installGeneratedAppDependencies(app);
-			process.chdir(app);
-			const databaseUrl = await isolatedDatabaseUrl();
-
-			Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
-			process.env.APP_ENV = 'local';
-			process.env.FRONTEND_MODE = 'react';
-			process.env.TENANCY_DRIVER = 'none';
-			process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
-			process.env.AUTH_DEV_HEADERS = 'false';
-			process.env.MAIL_DRIVER = 'log';
-			process.env.CACHE_DRIVER = 'array';
-			process.env.QUEUE_DRIVER = 'sync';
-			const { boot: bootGenerated } = await loadGeneratedApp(app);
-
-			const { User }: { User: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
-				await import(join(app, 'src/models/User.ts'));
-
-			const {
-				AuthOneTimeToken,
-			}: { AuthOneTimeToken: AuthoredModelClass<FixtureRow, 'id', Model<FixtureRow, 'id'>> } =
-				await import(Bun.resolveSync('#bootstrap/auth/accountModels', app));
-
-			const { generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
-				await import('#core/auth/oneTimeToken');
-
-			const { absoluteTemporarySignedUrl } = await import('#core/http/signedUrl');
-
-			const { hashPassword, verifyPassword } = await import('#core/auth/password');
-
-			process.env.LOGIN_RATE_LIMIT_PER_WINDOW = '12';
-			process.env.APP_KEY_PREFIX = `reset-runtime-${crypto.randomUUID()}`;
-			let failedRecovery = Promise.withResolvers<string>();
-
-			const boot = await bootstrapOnFreePort(bootGenerated, {
-				logging: {
-					sink: {
-						write(line: string) {
-							if (line.includes('Account mail work unavailable')) {
-								failedRecovery.resolve(line);
-							}
+				async function post(
+					path: string,
+					body: object | URLSearchParams | string,
+					raw = false,
+					signal?: AbortSignal,
+				) {
+					const response = await fetch(new URL(path, origin), {
+						method: 'POST',
+						redirect: 'manual',
+						signal,
+						headers: {
+							...csrf.headers,
+							cookie,
+							'x-csrf-token': currentCsrfToken(),
+							'content-type':
+								body instanceof URLSearchParams
+									? 'application/x-www-form-urlencoded'
+									: 'application/json',
 						},
-					},
-				},
-				migrate: true,
-				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
-			});
+						body: raw
+							? String(body)
+							: body instanceof URLSearchParams
+								? body
+								: JSON.stringify(body),
+					});
 
-			const run = fixtureRun(boot);
+					cookie = mergeCookies(response, cookie);
 
-			const owner = new SQL(postgresUrlOptions(databaseUrl));
+					return response;
+				}
 
-			const server = requiredServer(boot.server);
-
-			const origin = `http://127.0.0.1:${server.port}`;
-
-			process.env.APP_URL = origin;
-			try {
-				const { accountServices } = await loadGeneratedApp(app);
-
-				const authServices = boot.context.container.resolve(accountServices);
-
-				for (const html of [false, true]) {
-					const password = 'Initial!Password123';
-
-					const replacement = 'Replacement!Password123';
-
-					const user = await run(async (database) =>
-						database.model(User).create(
-							{ name: 'Reset fixture' },
-							{
-								email: `reset-${html}@example.test`,
-								email_lookup: `reset-${html}@example.test`,
-								password: await hashPassword(password),
-								is_admin: false,
-							},
-						),
+				// Check the stored credentials independently of the response shape.
+				const credentialCounts = () =>
+					executeFixture(
+						run,
+						'SELECT (SELECT COUNT(*)::int FROM sessions WHERE user_id = $1) AS sessions, (SELECT COUNT(*)::int FROM api_tokens WHERE user_id = $1) AS tokens',
+						[id],
 					);
 
-					const id = Number(user.get('id'));
+				const credentials = { email: user.get('email'), password };
 
-					const csrf = await jsonCsrfHeaders(origin);
+				for (let attempt = 0; attempt < 13; attempt++) {
+					const signed = await post('/api/v1/auth/login', credentials);
 
-					let cookie = csrf.cookie;
+					expect(signed.status).toBe(200);
+				}
 
-					function currentCsrfToken(): string {
-						const token = csrfCookieValue(cookie);
+				const session = await post('/api/v1/auth/login', credentials);
 
-						if (!token) {
-							throw new Error('Expected the current browser CSRF cookie.');
-						}
+				expect(session.status).toBe(200);
+				expect(await session.json()).toEqual({ ok: true });
+				expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 0 }]);
+				const login = await post('/api/v1/auth/tokens', credentials);
 
-						return token;
+				expect(login.status).toBe(200);
+				expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 1 }]);
+				const loginBody: unknown = await login.json();
+
+				if (
+					typeof loginBody !== 'object' ||
+					loginBody === null ||
+					!('token' in loginBody) ||
+					typeof loginBody.token !== 'string'
+				) {
+					throw new Error('Login token missing.');
+				}
+
+				const token = loginBody.token;
+
+				const credentialStatus = (bearer?: string) =>
+					fetch(`${origin}/api/user`, {
+						headers: bearer ? { authorization: `Bearer ${bearer}` } : { cookie },
+						redirect: 'manual',
+					}).then((response) => response.status);
+
+				for (const bearer of [undefined, token]) {
+					expect(await credentialStatus(bearer)).toBe(200);
+				}
+
+				const entered = Promise.withResolvers<string>();
+
+				const release = Promise.withResolvers<void>();
+
+				const delivered = Promise.withResolvers<void>();
+
+				const mail = spyOn(authServices.mail, 'send').mockImplementation(
+					async (message: { to: string }) => {
+						entered.resolve(message.to);
+						await release.promise;
+						delivered.resolve();
+					},
+				);
+
+				const forgot = (email: string) =>
+					post(
+						html ? '/forgot-password' : '/api/v1/auth/forgot-password',
+						html ? new URLSearchParams({ _token: currentCsrfToken(), email }) : { email },
+						false,
+						AbortSignal.timeout(2000),
+					);
+
+				try {
+					const known = forgot(String(credentials.email));
+
+					expect(await entered.promise).toBe(credentials.email);
+					const accepted = await known;
+
+					const unknown = await forgot(`unknown-reset-${html}@example.test`);
+
+					expect(accepted.status).toBe(html ? 302 : 200);
+					expect(unknown.status).toBe(accepted.status);
+					expect(await unknown.text()).toBe(await accepted.text());
+					expect(mail).toHaveBeenCalledTimes(1);
+				} finally {
+					release.resolve();
+					await delivered.promise;
+					mail.mockRestore();
+				}
+
+				await executeFixture(
+					run,
+					"DELETE FROM auth_one_time_tokens WHERE user_id = $1 AND purpose = 'password_reset'",
+					[id],
+				);
+				await owner.unsafe(REJECT_WRITE_FUNCTION);
+				await owner.unsafe(
+					'CREATE TRIGGER reject_reset_request BEFORE INSERT ON auth_one_time_tokens FOR EACH ROW EXECUTE FUNCTION reject_write()',
+				);
+				failedRecovery = Promise.withResolvers<string>();
+				try {
+					const failed = await forgot(String(credentials.email));
+
+					expect(failed.status).toBe(html ? 302 : 200);
+					expect(await failedRecovery.promise).not.toContain(String(credentials.email));
+				} finally {
+					await owner.unsafe('DROP TRIGGER reject_reset_request ON auth_one_time_tokens');
+				}
+
+				const issued = generateOneTimeToken(resolveTokenPepper(process.env));
+
+				await run(async (database) =>
+					database.model(AuthOneTimeToken).create({
+						purpose: AUTH_ONE_TIME_PURPOSES.passwordReset,
+						user_id: id,
+						token_hash: issued.hash,
+						expires_at: new Date(Date.now() + 60000).toISOString(),
+					}),
+				);
+				const link = absoluteTemporarySignedUrl(
+					html ? '/reset-password' : '/api/v1/auth/reset-password',
+					60,
+					{ token: issued.plain, email: String(user.get('email')) },
+					process.env.APP_URL ?? 'http://localhost:3000',
+					requireConfiguredSecret(
+						['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
+						'signed-url-secret',
+						process.env,
+					),
+					{ method: html ? 'GET' : 'POST' },
+				);
+
+				const consumed = async () =>
+					(
+						await run(async (database) =>
+							database.model(AuthOneTimeToken).query().where({ token_hash: issued.hash }).first(),
+						)
+					)?.get('consumed_at');
+
+				const submit = (value: string) =>
+					post(
+						link,
+						html
+							? new URLSearchParams({
+									password: value,
+									email: String(user.get('email')),
+									_token: currentCsrfToken(),
+								})
+							: { password: value },
+					);
+
+				const short = await submit('short');
+
+				expect(short.status, await short.text()).toBe(422);
+				expect(await consumed()).toBeNull();
+
+				if (!html) {
+					for (const value of [null, 123456789, {}, []]) {
+						expect((await post(link, { password: value })).status).toBe(422);
+						expect(await consumed()).toBeNull();
 					}
 
-					async function post(
-						path: string,
-						body: object | URLSearchParams | string,
-						raw = false,
-						signal?: AbortSignal,
-					) {
-						const response = await fetch(new URL(path, origin), {
-							method: 'POST',
-							redirect: 'manual',
-							signal,
-							headers: {
-								...csrf.headers,
-								cookie,
-								'x-csrf-token': currentCsrfToken(),
-								'content-type':
-									body instanceof URLSearchParams
-										? 'application/x-www-form-urlencoded'
-										: 'application/json',
-							},
-							body: raw
-								? String(body)
-								: body instanceof URLSearchParams
-									? body
-									: JSON.stringify(body),
-						});
+					expect((await post(link, '{', true)).status).toBeGreaterThanOrEqual(400);
+					expect(await consumed()).toBeNull();
+				}
 
-						cookie = mergeCookies(response, cookie);
+				await owner.unsafe(REJECT_WRITE_FUNCTION);
 
-						return response;
+				for (const table of ['users', 'api_tokens']) {
+					const operation = table === 'users' ? 'UPDATE' : 'DELETE';
+
+					await owner.unsafe(
+						`CREATE TRIGGER reject_reset BEFORE ${operation} ON ${table} FOR EACH ROW EXECUTE FUNCTION reject_write()`,
+					);
+					try {
+						expect((await submit(replacement)).status).toBe(400);
+					} finally {
+						await owner.unsafe(`DROP TRIGGER reject_reset ON ${table}`);
 					}
-
-					// Check the stored credentials independently of the response shape.
-					const credentialCounts = () =>
-						executeFixture(
-							run,
-							'SELECT (SELECT COUNT(*)::int FROM sessions WHERE user_id = $1) AS sessions, (SELECT COUNT(*)::int FROM api_tokens WHERE user_id = $1) AS tokens',
-							[id],
-						);
-
-					const credentials = { email: user.get('email'), password };
-
-					for (let attempt = 0; attempt < 13; attempt++) {
-						const signed = await post('/api/v1/auth/login', credentials);
-
-						expect(signed.status).toBe(200);
-					}
-
-					const session = await post('/api/v1/auth/login', credentials);
-
-					expect(session.status).toBe(200);
-					expect(await session.json()).toEqual({ ok: true });
-					expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 0 }]);
-					const login = await post('/api/v1/auth/tokens', credentials);
-
-					expect(login.status).toBe(200);
-					expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 1 }]);
-					const loginBody: unknown = await login.json();
-
-					if (
-						typeof loginBody !== 'object' ||
-						loginBody === null ||
-						!('token' in loginBody) ||
-						typeof loginBody.token !== 'string'
-					) {
-						throw new Error('Login token missing.');
-					}
-
-					const token = loginBody.token;
-
-					const credentialStatus = (bearer?: string) =>
-						fetch(`${origin}/api/user`, {
-							headers: bearer ? { authorization: `Bearer ${bearer}` } : { cookie },
-							redirect: 'manual',
-						}).then((response) => response.status);
-
+					expect(await consumed()).toBeNull();
+					expect(
+						await verifyPassword(
+							password,
+							(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
+						),
+					).toBe(true);
 					for (const bearer of [undefined, token]) {
 						expect(await credentialStatus(bearer)).toBe(200);
 					}
-
-					const entered = Promise.withResolvers<string>();
-
-					const release = Promise.withResolvers<void>();
-
-					const delivered = Promise.withResolvers<void>();
-
-					const mail = spyOn(authServices.mail, 'send').mockImplementation(
-						async (message: { to: string }) => {
-							entered.resolve(message.to);
-							await release.promise;
-							delivered.resolve();
-						},
-					);
-
-					const forgot = (email: string) =>
-						post(
-							html ? '/forgot-password' : '/api/v1/auth/forgot-password',
-							html ? new URLSearchParams({ _token: currentCsrfToken(), email }) : { email },
-							false,
-							AbortSignal.timeout(2000),
-						);
-
-					try {
-						const known = forgot(String(credentials.email));
-
-						expect(await entered.promise).toBe(credentials.email);
-						const accepted = await known;
-
-						const unknown = await forgot(`unknown-reset-${html}@example.test`);
-
-						expect(accepted.status).toBe(html ? 302 : 200);
-						expect(unknown.status).toBe(accepted.status);
-						expect(await unknown.text()).toBe(await accepted.text());
-						expect(mail).toHaveBeenCalledTimes(1);
-					} finally {
-						release.resolve();
-						await delivered.promise;
-						mail.mockRestore();
-					}
-
-					await executeFixture(
-						run,
-						"DELETE FROM auth_one_time_tokens WHERE user_id = $1 AND purpose = 'password_reset'",
-						[id],
-					);
-					await owner.unsafe(REJECT_WRITE_FUNCTION);
-					await owner.unsafe(
-						'CREATE TRIGGER reject_reset_request BEFORE INSERT ON auth_one_time_tokens FOR EACH ROW EXECUTE FUNCTION reject_write()',
-					);
-					failedRecovery = Promise.withResolvers<string>();
-					try {
-						const failed = await forgot(String(credentials.email));
-
-						expect(failed.status).toBe(html ? 302 : 200);
-						expect(await failedRecovery.promise).not.toContain(String(credentials.email));
-					} finally {
-						await owner.unsafe('DROP TRIGGER reject_reset_request ON auth_one_time_tokens');
-					}
-
-					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
-
-					await run(async (database) =>
-						database.model(AuthOneTimeToken).create({
-							purpose: AUTH_ONE_TIME_PURPOSES.passwordReset,
-							user_id: id,
-							token_hash: issued.hash,
-							expires_at: new Date(Date.now() + 60000).toISOString(),
-						}),
-					);
-					const link = absoluteTemporarySignedUrl(
-						html ? '/reset-password' : '/api/v1/auth/reset-password',
-						60,
-						{ token: issued.plain, email: String(user.get('email')) },
-						process.env.APP_URL ?? 'http://localhost:3000',
-						requireConfiguredSecret(
-							['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-							'signed-url-secret',
-							process.env,
-						),
-						{ method: html ? 'GET' : 'POST' },
-					);
-
-					const consumed = async () =>
-						(
-							await run(async (database) =>
-								database.model(AuthOneTimeToken).query().where({ token_hash: issued.hash }).first(),
-							)
-						)?.get('consumed_at');
-
-					const submit = (value: string) =>
-						post(
-							link,
-							html
-								? new URLSearchParams({
-										password: value,
-										email: String(user.get('email')),
-										_token: currentCsrfToken(),
-									})
-								: { password: value },
-						);
-
-					const short = await submit('short');
-
-					expect(short.status, await short.text()).toBe(422);
-					expect(await consumed()).toBeNull();
-
-					if (!html) {
-						for (const value of [null, 123456789, {}, []]) {
-							expect((await post(link, { password: value })).status).toBe(422);
-							expect(await consumed()).toBeNull();
-						}
-
-						expect((await post(link, '{', true)).status).toBeGreaterThanOrEqual(400);
-						expect(await consumed()).toBeNull();
-					}
-
-					await owner.unsafe(REJECT_WRITE_FUNCTION);
-
-					for (const table of ['users', 'api_tokens']) {
-						const operation = table === 'users' ? 'UPDATE' : 'DELETE';
-
-						await owner.unsafe(
-							`CREATE TRIGGER reject_reset BEFORE ${operation} ON ${table} FOR EACH ROW EXECUTE FUNCTION reject_write()`,
-						);
-						try {
-							expect((await submit(replacement)).status).toBe(400);
-						} finally {
-							await owner.unsafe(`DROP TRIGGER reject_reset ON ${table}`);
-						}
-						expect(await consumed()).toBeNull();
-						expect(
-							await verifyPassword(
-								password,
-								(await run(async (database) => database.model(User).findOrFail(id))).get(
-									'password',
-								),
-							),
-						).toBe(true);
-						for (const bearer of [undefined, token]) {
-							expect(await credentialStatus(bearer)).toBe(200);
-						}
-					}
-
-					expect((await submit(replacement)).status).toBe(html ? 302 : 200);
-					expect(await consumed()).not.toBeNull();
-					expect(
-						await verifyPassword(
-							replacement,
-							(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
-						),
-					).toBe(true);
-					for (const bearer of [undefined, token]) {
-						expect(await credentialStatus(bearer)).toBe(401);
-					}
-
-					// JSON rejects the stale session first. The browser clears it and checks the link.
-					expect((await submit('Another!Password123')).status).toBe(html ? 403 : 401);
-					cookie = csrf.cookie;
-					expect((await submit('Another!Password123')).status).toBe(403);
-					expect(
-						await verifyPassword(
-							replacement,
-							(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
-						),
-					).toBe(true);
 				}
-			} finally {
-				await owner.close();
-				await boot.context.dispose();
-			}
-		},
-	);
 
-	appTest('cookie HTML app serves welcome, login, register, and signs in', async () => {
+				expect((await submit(replacement)).status).toBe(html ? 302 : 200);
+				expect(await consumed()).not.toBeNull();
+				expect(
+					await verifyPassword(
+						replacement,
+						(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
+					),
+				).toBe(true);
+				for (const bearer of [undefined, token]) {
+					expect(await credentialStatus(bearer)).toBe(401);
+				}
+
+				// JSON rejects the stale session first. The browser clears it and checks the link.
+				expect((await submit('Another!Password123')).status).toBe(html ? 403 : 401);
+				cookie = csrf.cookie;
+				expect((await submit('Another!Password123')).status).toBe(403);
+				expect(
+					await verifyPassword(
+						replacement,
+						(await run(async (database) => database.model(User).findOrFail(id))).get('password'),
+					),
+				).toBe(true);
+			}
+		} finally {
+			await owner.close();
+			await boot.context.dispose();
+		}
+	});
+
+	test('cookie HTML app serves welcome, login, register, and signs in', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -2886,7 +2857,7 @@ export default probeModule;
 		}
 	});
 
-	appTest('token API app mints expiring tokens and rejects expired ones', async () => {
+	test('token API app mints expiring tokens and rejects expired ones', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
@@ -3121,7 +3092,7 @@ test('refused flags leave an existing directory as it was', async () => {
 	expect(await readFile(join(target, 'keep.txt'), 'utf8')).toBe('preserved');
 });
 
-appTest('a generated application discovers its policies without a module policy list', async () => {
+test('a generated application discovers its policies without a module policy list', async () => {
 	const root = await tempDir();
 
 	const app = generateFromArgs(root, ['policy-registry', '--frontend=api', '--yes']);

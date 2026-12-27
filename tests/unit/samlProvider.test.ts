@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import {
-	createMemorySamlRequestCache,
 	createSamlServiceProvider,
 	type NodeSamlModule,
 	readSamlEnvOptions,
@@ -10,6 +9,7 @@ import {
 } from '#core/auth/saml/samlServiceProvider';
 
 import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
+import { createMemorySamlRequestCache } from '../helpers/inMemorySamlRequestCache';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
 
@@ -89,6 +89,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = createSamlServiceProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -115,7 +116,7 @@ describe('SamlServiceProvider', () => {
 		delete process.env.SAML_ACS_URL;
 		delete process.env.SAML_IDP_ISSUER;
 		try {
-			expect(() => readSamlEnvOptions()).toThrow('SAML requires');
+			expect(() => readSamlEnvOptions(process.env)).toThrow('SAML requires');
 		} finally {
 			restoreEnvVar('SAML_IDP_SSO_URL', previous.sso);
 			restoreEnvVar('SAML_IDP_CERT', previous.cert);
@@ -142,9 +143,13 @@ describe('SamlServiceProvider', () => {
 		process.env.SAML_ACS_URL = ACS;
 		process.env.SAML_IDP_ISSUER = 'https://idp.example.test/metadata';
 		try {
-			expect(createSamlServiceProvider({ ...readSamlEnvOptions(), replayStore })).toBeInstanceOf(
-				SamlServiceProvider,
-			);
+			expect(
+				createSamlServiceProvider({
+					...readSamlEnvOptions(process.env),
+					replayStore,
+					requestCache: createMemorySamlRequestCache(),
+				}),
+			).toBeInstanceOf(SamlServiceProvider);
 		} finally {
 			restoreEnvVar('SAML_IDP_SSO_URL', previous.sso);
 			restoreEnvVar('SAML_IDP_CERT', previous.cert);
@@ -171,13 +176,13 @@ describe('SamlServiceProvider', () => {
 		process.env.SAML_IDP_ISSUER = 'https://idp.example.test';
 		delete process.env.SAML_WANT_RESPONSE_SIGNED;
 		try {
-			const opts = readSamlEnvOptions();
+			const opts = readSamlEnvOptions(process.env);
 
 			expect(opts.idpIssuer).toBe('https://idp.example.test');
 			expect(opts.wantAuthnResponseSigned).toBe(true);
 			expect(opts.disableRequestedAuthnContext).toBe(false);
 			process.env.SAML_WANT_RESPONSE_SIGNED = 'false';
-			expect(readSamlEnvOptions().wantAuthnResponseSigned).toBe(false);
+			expect(readSamlEnvOptions(process.env).wantAuthnResponseSigned).toBe(false);
 		} finally {
 			restoreEnvVar('SAML_IDP_SSO_URL', previous.sso);
 			restoreEnvVar('SAML_IDP_CERT', previous.cert);
@@ -193,6 +198,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -211,6 +217,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -226,6 +233,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -246,6 +254,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -270,6 +279,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -297,6 +307,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -321,6 +332,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -363,6 +375,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -417,6 +430,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -508,6 +522,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -527,6 +542,7 @@ describe('SamlServiceProvider', () => {
 
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: fixture.cert,
@@ -564,6 +580,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -593,6 +610,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const wrongIssuer = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -614,6 +632,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const loggedOut = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -654,6 +673,7 @@ describe('SamlServiceProvider', () => {
 		try {
 			const provider = samlProvider({
 				replayStore,
+				requestCache: createMemorySamlRequestCache(),
 				idpSsoUrl: SSO,
 				idpIssuer: IDP_ISSUER,
 				idpCert: 'cert',
@@ -695,6 +715,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const fallback = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -725,6 +746,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const fromXml = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -754,6 +776,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -786,6 +809,7 @@ describe('SamlServiceProvider', () => {
 		});
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -802,6 +826,7 @@ describe('SamlServiceProvider', () => {
 		expect(() =>
 			samlProvider({
 				replayStore,
+				requestCache: createMemorySamlRequestCache(),
 				idpSsoUrl: SSO,
 				idpIssuer: '  ',
 				idpCert: 'cert',
@@ -817,6 +842,7 @@ describe('SamlServiceProvider', () => {
 		};
 		const provider = samlProvider({
 			replayStore,
+			requestCache: createMemorySamlRequestCache(),
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
 			idpCert: 'cert',
@@ -873,6 +899,7 @@ test('SAML captures validation config and exact store method; explicit instances
 		wantAssertionsSigned: true,
 		wantAuthnResponseSigned: true,
 		replayStore: original,
+		requestCache: createMemorySamlRequestCache(),
 	};
 
 	const provider = samlProvider(options);
@@ -911,6 +938,7 @@ test('SAML captures validation config and exact store method; explicit instances
 		acsUrl: ACS,
 		idpIssuer: IDP_ISSUER,
 		replayStore: new InMemorySamlAssertionReplayStore(),
+		requestCache: createMemorySamlRequestCache(),
 	});
 
 	expect(
@@ -938,6 +966,7 @@ test('a supplied replay-store failure escapes the provider without replacement',
 				throw failure;
 			},
 		},
+		requestCache: createMemorySamlRequestCache(),
 	});
 
 	await expect(
@@ -1015,7 +1044,11 @@ test('SAML configuration rejects malformed environment booleans and unsafe provi
 		);
 	}
 
-	const options = { ...readSamlEnvOptions(environment), replayStore };
+	const options = {
+		...readSamlEnvOptions(environment),
+		replayStore,
+		requestCache: createMemorySamlRequestCache(),
+	};
 
 	expect(() =>
 		Reflect.construct(SamlServiceProvider, [{ ...options, loadNodeSaml: 'invalid' }]),
@@ -1041,6 +1074,7 @@ test('SAML metadata advertises the ACS and configured SP signing certificate', a
 		spEntityId: SP_ENTITY,
 		acsUrl: ACS,
 		replayStore,
+		requestCache: createMemorySamlRequestCache(),
 	};
 
 	const unsigned = await samlProvider(options).metadata();
@@ -1071,6 +1105,7 @@ test('SAML reports when the optional dependency does not provide metadata genera
 		spEntityId: SP_ENTITY,
 		acsUrl: ACS,
 		replayStore,
+		requestCache: createMemorySamlRequestCache(),
 		loadNodeSaml: async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
@@ -1096,6 +1131,7 @@ test('SAML binds signed profiles to configured stable attributes and their ident
 		spEntityId: SP_ENTITY,
 		acsUrl: ACS,
 		replayStore,
+		requestCache: createMemorySamlRequestCache(),
 		emailAttribute: 'work-email',
 		subjectAttribute: 'employee-id',
 		identityNamespace: 'directory-v2',
@@ -1145,6 +1181,7 @@ test('SAML NameID must be durable and qualified for the configured IdP and SP', 
 		spEntityId: SP_ENTITY,
 		acsUrl: ACS,
 		replayStore,
+		requestCache: createMemorySamlRequestCache(),
 	});
 
 	for (const nameId of [
@@ -1195,6 +1232,7 @@ test('Entra assertion-only sign-in binds the object identifier and reads the sig
 		wantAuthnResponseSigned: false,
 		subjectAttribute,
 		replayStore,
+		requestCache: createMemorySamlRequestCache(),
 	});
 
 	const signed = await solicited(provider, fixture, {

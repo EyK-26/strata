@@ -52,7 +52,7 @@ export default {
 	} finally {
 		await remove();
 	}
-}, 90_000);
+});
 
 test('a module that fails to load is reported by its own words, and migrate succeeds', async () => {
 	const remove = await moduleFile('throw new TypeError("the probe module is broken");\n');
@@ -67,7 +67,7 @@ test('a module that fails to load is reported by its own words, and migrate succ
 	} finally {
 		await remove();
 	}
-}, 90_000);
+});
 
 test('a catalog that cannot be read is diagnosed, and migrate succeeds', async () => {
 	const url = new URL(app.env.DATABASE_URL ?? '');
@@ -84,4 +84,4 @@ test('a catalog that cannot be read is diagnosed, and migrate succeeds', async (
 		`${NOT_COMPARED}PostgreSQL rejected the login "${app.roles.runtime}" (APP_DATABASE_URL) `,
 	);
 	expect(result.stderr).not.toContain('MIGRATION_DATABASE_URL');
-}, 90_000);
+});

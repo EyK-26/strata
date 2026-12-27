@@ -128,4 +128,4 @@ test('a registration that ends while the server stops still sends its mail', asy
 		await admin.close();
 		await cleanup();
 	}
-}, 60_000);
+});

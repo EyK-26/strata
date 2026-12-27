@@ -514,7 +514,7 @@ describe('strata install as the CLI runs it', () => {
 		});
 
 		await expect(installCommand(app.root, ['passkeys'])).rejects.toThrow('@simplewebauthn/server');
-	}, 30_000);
+	});
 
 	test('knows no capability outside its list', () => {
 		// @ts-expect-error Names come from the command line.

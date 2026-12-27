@@ -154,7 +154,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		for (const database of databases) {
 			await assertLogin(database, config.role, config.password);
 		}
-	}, 15_000);
+	});
 
 	test('existing-role updates wait for commit across databases', async () => {
 		const config = options(databases[0]);
@@ -199,7 +199,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		for (const database of databases) {
 			await assertLogin(database, config.role, config.password);
 		}
-	}, 15_000);
+	});
 
 	test('transaction rollback releases ownership', async () => {
 		const config = options(databases[0]);
@@ -249,7 +249,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		expect(await firstResult).toBe('rolled back');
 		expect(await secondResult).toBe('completed');
 		await assertLogin(databases[0], config.role, config.password);
-	}, 15_000);
+	});
 
 	test('connection loss releases ownership without leaving a provisioning lock', async () => {
 		const config = options(databases[0]);
@@ -301,7 +301,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		expect(await firstResult).toBe('terminated');
 		expect(await secondResult).toBe('completed');
 		await assertLogin(databases[1], config.role, config.password);
-	}, 15_000);
+	});
 
 	test('existing roles lose elevated capabilities while keeping explicit login credentials', async () => {
 		const config = options(databases[0]);
@@ -382,7 +382,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 			await runtime.close();
 		}
 		await assertLogin(databases[0], config.role, config.password);
-	}, 15_000);
+	});
 
 	test('running the role script again keeps the password and restores the restrictions', async () => {
 		const selected = options(databases[0]);

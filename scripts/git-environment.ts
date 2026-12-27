@@ -9,7 +9,7 @@
  *
  * These are the variables `git rev-parse --local-env-vars` lists: the ones that locate a
  * repository or alter how it is read. Removing them makes Git discover the repository from the
- * working directory again. `tests/unit/gitEnvironment.test.ts` checks the list against the
+ * working directory again. `tests/tooling/gitEnvironment.test.ts` checks the list against the
  * installed Git.
  */
 export const GIT_LOCATION_VARIABLES: readonly string[] = [

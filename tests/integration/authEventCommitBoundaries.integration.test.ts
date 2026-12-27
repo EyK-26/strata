@@ -117,7 +117,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 			expect((await app.stop()).successful).toBe(true);
 		}
 	}, 'auth_event_boundary');
-}, 10_000);
+});
 
 test('database sessions rotate, isolate devices and never renew past either deadline', async () => {
 	await withIsolatedPostgres(async (isolated) => {
@@ -218,4 +218,4 @@ test('database sessions rotate, isolate devices and never renew past either dead
 			expect((await app.stop()).successful).toBe(true);
 		}
 	}, 'session_deadlines');
-}, 10_000);
+});

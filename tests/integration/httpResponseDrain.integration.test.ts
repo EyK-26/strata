@@ -162,7 +162,7 @@ for (const dispatch of ['route', 'fallback'] as const) {
 				await server.stop(true);
 				await rm(root, { recursive: true });
 			}
-		}, 10_000);
+		});
 	}
 }
 
@@ -258,7 +258,7 @@ for (const timing of ['before', 'during'] as const) {
 			await response;
 			await server.stop(true);
 		}
-	}, 10_000);
+	});
 }
 
 for (const dispatch of ['route', 'fallback'] as const) {
@@ -351,6 +351,6 @@ for (const dispatch of ['route', 'fallback'] as const) {
 				client.close();
 				await server.stop(true);
 			}
-		}, 10_000);
+		});
 	}
 }

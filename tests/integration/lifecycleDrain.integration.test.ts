@@ -220,7 +220,7 @@ void fetch(server.url).catch(()=>{});
 
 		await child.exited;
 	}
-}, 10_000);
+});
 
 test('a second real signal exits nonzero while graceful shutdown is still draining', async () => {
 	const script = `
@@ -293,4 +293,4 @@ setInterval(() => {}, 30_000);
 		await stderr;
 		reader.releaseLock();
 	}
-}, 8000);
+});

@@ -194,7 +194,7 @@ describe('generated names', () => {
 		expect(sdk).toContain('export type Call = ');
 		expect(sdk).toContain('export type Type2fa = ');
 		expect(sdk).toContain('export type RequestType = ');
-	}, 60_000);
+	});
 
 	test('keep the configured prefix apart from other version segments', async () => {
 		const module = await load(

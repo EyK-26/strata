@@ -218,7 +218,7 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 			expect((await transport.application.stop()).successful).toBe(true);
 		}
 	});
-}, 30_000);
+});
 
 redisTest(
 	'a queue worker never exposes command operations authority',

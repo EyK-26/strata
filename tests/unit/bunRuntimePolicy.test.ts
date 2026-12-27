@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { decide } from '../../packages/create-strata/src/decisions.ts';
+import { renderDockerfile } from '../../packages/create-strata/src/renderDocker.ts';
 import { renderPackageJson } from '../../packages/create-strata/src/renderProjectMetadata';
 
 const manifests = [
@@ -60,17 +61,15 @@ test('generated applications require Bun 1.5.0 for their formatter and matching 
 	expect(Bun.semver.satisfies('1.6.0', manifest.overrides['bun-types'])).toBe(false);
 });
 
-test('the qualified repository runtime and framework Docker stages use the same supported patch', async () => {
+test('the pinned repository runtime and the generated Docker stages use the same patch', async () => {
 	const version = (await Bun.file(new URL('../../.bun-version', import.meta.url)).text()).trim();
 
 	expect(Bun.semver.satisfies(version, '>=1.5.0')).toBe(true);
 	expect((await Bun.file(new URL('../../package.json', import.meta.url)).json()).engines.bun).toBe(
 		`>=${version}`,
 	);
-	const docker = await Bun.file(new URL('../../Dockerfile', import.meta.url)).text();
 
-	const stages = [...docker.matchAll(/^FROM oven\/bun:([^\s]+) /gm)].map((match) => match[1]);
+	const stages = [...renderDockerfile(false).matchAll(/^FROM oven\/bun:([^\s]+) /gm)];
 
-	expect(stages).toHaveLength(2);
-	expect(stages.every((stage) => stage === version)).toBe(true);
+	expect(stages.map((match) => match[1])).toEqual([version, `${version}-slim`]);
 });

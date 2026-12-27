@@ -356,5 +356,5 @@ if (pgUrl) {
 			await cleanup(() => admin?.close());
 			assert.deepEqual(cleanupErrors, [], 'owned native fixture cleanup failed');
 		}
-	}, 30000);
+	});
 }

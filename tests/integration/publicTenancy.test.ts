@@ -24,7 +24,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 /** Test composition supplies trusted metadata/config; the tested selector stays unchanged. */
 function fixtureTenantMiddleware(overrides: Partial<HostTenantOptions> = {}) {
 	const middleware = hostTenantMiddleware({
-		production: isProductionEnv(),
+		production: isProductionEnv(process.env),
 		allowDevHeaders: process.env.TENANT_DEV_HEADERS === 'true',
 		resolveTenant: async (id) => (id === 1 ? { id, slug: 'default' } : null),
 		...overrides,

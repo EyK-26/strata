@@ -372,7 +372,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 			await admin.close();
 		}
 	}
-}, 15000);
+});
 
 for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as const) {
 	test(`native readiness ${mode} selects PostgreSQL before transport and closes the owned pool once`, async () => {

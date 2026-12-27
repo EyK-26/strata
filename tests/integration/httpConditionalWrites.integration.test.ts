@@ -451,7 +451,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				await admin.close();
 			}
 		}, 'http_conditional');
-	}, 20_000);
+	});
 }
 
 test('standalone bindings rebind full soft-deleted models in the lock-owning transaction', async () => {

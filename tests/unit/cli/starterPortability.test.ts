@@ -583,7 +583,7 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 
 		expect(docs).toContain('resources/js/pages/auth');
 	}
-}, 60_000);
+});
 
 test('every auth stack registers the published AuthManager without a guest-only provider', async () => {
 	const root = await tempDir();

@@ -93,4 +93,4 @@ test('several challenges stay open, and an assertion spends its own alone', asyn
 		await sql.close();
 		await isolated.drop();
 	}
-}, 15_000);
+});

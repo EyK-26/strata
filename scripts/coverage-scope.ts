@@ -13,10 +13,7 @@ interface CoverageRow {
 interface CoverageEvaluation {
 	uncovered: CoverageRow[];
 	neverLoaded: string[];
-	staleExemptions: string[];
-	redeemable: string[];
 	enforcedCount: number;
-	exemptCount: number;
 }
 
 const COVERAGE_ROW_PATTERN = /^\s*([^|]+?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|/;
@@ -68,11 +65,8 @@ function isTypeOnlyModule(transpiledJs: string): boolean {
 function evaluateCoverage(input: {
 	rows: readonly CoverageRow[];
 	sourceFiles: readonly string[];
-	exemptFiles: readonly string[];
 	typeOnlyFiles?: readonly string[];
 }): CoverageEvaluation {
-	const exempt = new Set(input.exemptFiles);
-
 	const onDisk = new Set(input.sourceFiles);
 
 	const typeOnly = new Set(input.typeOnlyFiles ?? []);
@@ -83,14 +77,7 @@ function evaluateCoverage(input: {
 
 	const neverLoaded: string[] = [];
 
-	let enforcedCount = 0;
-
 	for (const file of [...onDisk].sort()) {
-		if (exempt.has(file)) {
-			continue;
-		}
-
-		enforcedCount += 1;
 		const row = reported.get(file);
 
 		if (!row) {
@@ -106,43 +93,8 @@ function evaluateCoverage(input: {
 		}
 	}
 
-	const staleExemptions = input.exemptFiles.filter((file) => !onDisk.has(file)).sort();
-
-	const redeemable = input.exemptFiles
-		.filter((file) => {
-			const row = reported.get(file);
-
-			return onDisk.has(file) && row !== undefined && fullyCovered(row);
-		})
-		.sort();
-
-	return {
-		uncovered,
-		neverLoaded,
-		staleExemptions,
-		redeemable,
-		enforcedCount,
-		exemptCount: input.exemptFiles.length,
-	};
-}
-
-function checkRatchet(exemptCount: number, limit: number): string[] {
-	const errors: string[] = [];
-
-	if (exemptCount > limit) {
-		errors.push(
-			`Coverage exemptions grew from ${limit} to ${exemptCount}. New files must be tested, not exempted.`,
-		);
-	}
-
-	if (exemptCount < limit) {
-		errors.push(
-			`Coverage exemptions dropped to ${exemptCount}; lower COVERAGE_EXEMPT_LIMIT to ${exemptCount} to lock the win in.`,
-		);
-	}
-
-	return errors;
+	return { uncovered, neverLoaded, enforcedCount: onDisk.size };
 }
 
 export type { CoverageEvaluation, CoverageRow };
-export { checkRatchet, evaluateCoverage, isTypeOnlyModule, parseCoverageRows };
+export { evaluateCoverage, isTypeOnlyModule, parseCoverageRows };

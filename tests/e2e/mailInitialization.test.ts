@@ -22,4 +22,4 @@ test('installed generated SMTP consumer can use an independent custom driver wit
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
 	expect(stdout).toContain('"generatedSmtpCustomDriver":true');
 	expect(stdout).toContain('"externalSends":0');
-}, 65000);
+});

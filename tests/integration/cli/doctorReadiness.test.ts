@@ -152,7 +152,7 @@ test('doctor and /ready agree on every readiness condition', async () => {
 	const newer = await observe();
 
 	expect(newer).toMatchObject(READY);
-}, 60_000);
+});
 
 test('missing provider settings stop HTTP boots only, and doctor fails for them', async () => {
 	const app = composeDefinition({
@@ -226,4 +226,4 @@ export const migrations = app.migrations;
 		console.restore();
 		process.exitCode = previous ?? 0;
 	}
-}, 60_000);
+});

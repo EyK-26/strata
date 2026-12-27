@@ -108,7 +108,7 @@ describe('migrate:fresh empties public of every kind of object', () => {
 
 			expect(made.length).toBeGreaterThan(20);
 		}, 'fresh_objects');
-	}, 60_000);
+	});
 
 	test('as an owner that is no superuser, keeping what another role installed', async () => {
 		await withIsolatedPostgres(async (database) => {
@@ -134,5 +134,5 @@ describe('migrate:fresh empties public of every kind of object', () => {
 				await asSuperuser(database, `DROP ROLE ${role}`);
 			}
 		}, 'fresh_owner');
-	}, 60_000);
+	});
 });

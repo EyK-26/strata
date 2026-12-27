@@ -164,7 +164,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 		workers.push(worker);
 
 		await expect(worker.processNext()).resolves.toBe(false);
-	}, 10000);
+	});
 
 	test('processNext logs a failed job once', async () => {
 		const errorLogs: unknown[][] = [];

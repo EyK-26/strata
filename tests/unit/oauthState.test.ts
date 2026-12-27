@@ -218,34 +218,6 @@ describe('oauth browser state', () => {
 		);
 	});
 
-	test('optional ambient configuration still issues and clears production names consistently', () => {
-		const appEnv = process.env.APP_ENV;
-
-		const secret = process.env.OAUTH_STATE_SECRET;
-
-		process.env.APP_ENV = 'production';
-		process.env.OAUTH_STATE_SECRET = options.secret;
-		try {
-			const saml = createSamlStateCookie();
-
-			expect(clearSamlStateCookie(saml.state)).toStartWith(`__Host-saml_state_${saml.state}=;`);
-			expect(sealOidcPkceCookie(handshake).startsWith('__Host-oidc_pkce=')).toBe(true);
-			expect(clearOidcPkceCookie().startsWith('__Host-oidc_pkce=')).toBe(true);
-		} finally {
-			if (appEnv === undefined) {
-				delete process.env.APP_ENV;
-			} else {
-				process.env.APP_ENV = appEnv;
-			}
-
-			if (secret === undefined) {
-				delete process.env.OAUTH_STATE_SECRET;
-			} else {
-				process.env.OAUTH_STATE_SECRET = secret;
-			}
-		}
-	});
-
 	test('PKCE is confidential, randomized, browser-bound and scoped to the application key', () => {
 		const first = sealOidcPkceCookie(handshake, options);
 

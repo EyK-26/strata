@@ -24,10 +24,6 @@ fi
 # before a push.
 bun run validate:static
 
-# The release, bump and tooling script tests run in about a second, so a broken script fails
-# here before the slower steps.
-bun run test:tooling
-
 # Build both packages, so a broken build or declaration fails here. The builds list every entry
 # they write, so show their output only when one fails.
 build_log=$(mktemp)

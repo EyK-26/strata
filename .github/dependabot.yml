@@ -9,9 +9,8 @@ updates:
       actions:
         patterns:
           - '*'
-  # No docker or docker-compose entries: the Dockerfile's only image, oven/bun, moves with
-  # .bun-version (bunRuntimePolicy.test.ts), and the Postgres and Redis images are
-  # minimum-version claims that are bumped on purpose.
+  # No docker or docker-compose entries: the Postgres and Redis images are minimum-version
+  # claims that are bumped on purpose.
   - package-ecosystem: bun
     directory: /
     schedule:

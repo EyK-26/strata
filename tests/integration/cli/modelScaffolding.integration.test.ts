@@ -52,7 +52,7 @@ describeScaffoldedApps('model scaffolding', (project) => {
 			await httpTests();
 			await writeFile(path, source);
 		}
-	}, 120_000);
+	});
 
 	test('a tenant foreign key the schema check rejects is explained without --verbose', async () => {
 		if (project.profile.tenancy !== 'rls') {
@@ -87,7 +87,7 @@ export default defineMigration({
 		);
 		await rm(path);
 		await testSql(project.app.env.MIGRATION_DATABASE_URL, 'DROP TABLE IF EXISTS unpaireds');
-	}, 60_000);
+	});
 
 	test('a belongsTo user migrates, type-checks and passes its HTTP test', async () => {
 		await succeed('make:model', 'Task', '-a', '--fields=title:string,user:belongsTo');
@@ -168,7 +168,7 @@ FROM (VALUES (900002), (900003)) v(id), tenant t WHERE t.slug = 'home'`);
 		await writeFile(path, generated.replaceAll('user_id: id,', 'user_id: 900001,'));
 		await httpTests();
 		await writeFile(path, generated);
-	}, 120_000);
+	});
 
 	test('defaults, explicit targets and a self reference work end to end', async () => {
 		const category = await succeed(
@@ -234,7 +234,7 @@ FROM (VALUES (900002), (900003)) v(id), tenant t WHERE t.slug = 'home'`);
 		}
 
 		await typeCheck();
-	}, 120_000);
+	});
 
 	test('a reference to a string, uuid or bigint key migrates, checks and passes', async () => {
 		const rls = project.profile.tenancy === 'rls';
@@ -306,5 +306,5 @@ export default defineMigration({
 		await succeed('model:check');
 		await succeed('migrate', '--test');
 		await httpTests();
-	}, 120_000);
+	});
 });

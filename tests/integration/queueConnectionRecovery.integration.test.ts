@@ -128,7 +128,7 @@ for (const boundary of ['poll', 'ack'] as const) {
 				oracle.close();
 			}
 		});
-	}, 10000);
+	});
 }
 
 test('Streams counts each Redis outage without flooding warnings during a short flap', async () => {

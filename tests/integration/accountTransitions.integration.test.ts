@@ -490,7 +490,7 @@ test('detailed registration atomically issues an identity credential and a verif
 			status: 'duplicate',
 		});
 	});
-}, 30_000);
+});
 
 function cookieRequest(...cookies: string[]) {
 	return new Request(app, {
@@ -724,7 +724,7 @@ test('email and password changes require current proof and retire only the affec
 			{ event: 'auth.account-password-change', outcome: 'success', mechanism: 'password' },
 		]);
 	});
-}, 30_000);
+});
 
 test('token MFA enrollment consumes its proposal and manages recovery codes with current assurance', async () => {
 	await withAccounts(async ({ admin, run, register, account, tokens, events, admission }) => {
@@ -1008,7 +1008,7 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 			{ event: 'auth.mfa-disabled', outcome: 'success', mechanism: 'mfa' },
 		]);
 	});
-}, 30_000);
+});
 
 test('browser confirmation is bound to the current session when managing enrolled MFA', async () => {
 	await withAccounts(async ({ run, register, account, browser }) => {
@@ -1101,7 +1101,7 @@ test('browser confirmation is bound to the current session when managing enrolle
 			user: null,
 		});
 	});
-}, 30_000);
+});
 
 test('enterprise provisioning propagates database failures without creating a partial identity', async () => {
 	await withAccounts(async ({ admin, run, browser, events }) => {
@@ -1141,7 +1141,7 @@ test('enterprise provisioning propagates database failures without creating a pa
 		]);
 		expect(events).toEqual([{ event: 'auth.login', outcome: 'success', mechanism: 'oidc' }]);
 	});
-}, 30_000);
+});
 
 test('a verification link whose stored address cannot be read is invalid', async () => {
 	await withAccounts(async ({ admin, run, register, browser, mailLink, account }) => {
@@ -1164,7 +1164,7 @@ test('a verification link whose stored address cannot be read is invalid', async
 			{ consumed_at: null },
 		]);
 	});
-}, 30_000);
+});
 
 test('an email change keeps the lookup of a plain address in step', async () => {
 	await withAccounts(async ({ admin, run, register, tokens, account }) => {

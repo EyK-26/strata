@@ -210,5 +210,5 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 
 			expect(remaining).toBe(0);
 		});
-	}, 30_000);
+	});
 });

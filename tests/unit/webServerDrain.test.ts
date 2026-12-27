@@ -413,7 +413,7 @@ test('a connection that never completes a request does not hold shutdown open', 
 		idle.destroy();
 		await server.stop(true);
 	}
-}, 20_000);
+});
 
 test('a grace period that is not false or a non-negative number is refused', () => {
 	for (const idleConnectionGraceMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {

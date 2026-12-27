@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveApp } from '#cli/resolveApp';
 import { runCli } from '#cli/runCli';
 
-import { writeFakeApplication } from './fakeApplication';
+import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 const tempDirectories: string[] = [];
 
@@ -144,7 +144,7 @@ describe('published strata CLI', () => {
 			const proc = Bun.spawn(
 				[
 					'bun',
-					join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+					join(import.meta.dir, '../../packages/strata-framework/cli/cli.ts'),
 					command,
 					'--seed',
 				],
@@ -175,7 +175,7 @@ describe('published strata CLI', () => {
 			const proc = Bun.spawn(
 				[
 					'bun',
-					join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+					join(import.meta.dir, '../../packages/strata-framework/cli/cli.ts'),
 					'migrate:fresh',
 				],
 				{
@@ -212,7 +212,7 @@ describe('published strata CLI', () => {
 		const proc = Bun.spawn(
 			[
 				'bun',
-				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+				join(import.meta.dir, '../../packages/strata-framework/cli/cli.ts'),
 				'migrate:fresh',
 				'--force',
 			],
@@ -238,11 +238,7 @@ describe('published strata CLI', () => {
 		const workspace = await createTempApp();
 
 		const proc = Bun.spawn(
-			[
-				'bun',
-				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
-				'migrate:fresh',
-			],
+			['bun', join(import.meta.dir, '../../packages/strata-framework/cli/cli.ts'), 'migrate:fresh'],
 			{ cwd: workspace, stdout: 'pipe', stderr: 'pipe' },
 		);
 
@@ -259,7 +255,7 @@ describe('published strata CLI', () => {
 		const proc = Bun.spawn(
 			[
 				'bun',
-				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+				join(import.meta.dir, '../../packages/strata-framework/cli/cli.ts'),
 				'migrate',
 				'--seed',
 			],
@@ -314,7 +310,7 @@ describe('published strata CLI', () => {
 		const proc = Bun.spawn(
 			[
 				'bun',
-				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+				join(import.meta.dir, '../../packages/strata-framework/cli/cli.ts'),
 				'run',
 				'src/scripts/echo.ts',
 			],

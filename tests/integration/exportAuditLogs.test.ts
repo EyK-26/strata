@@ -69,19 +69,19 @@ afterEach(async () => {
 
 describe('resolveAuditExportConfig', () => {
 	test('returns null when SIEM export is not configured', () => {
-		expect(resolveAuditExportConfig()).toBeNull();
+		expect(resolveAuditExportConfig(process.env)).toBeNull();
 	});
 
 	test('rejects private SIEM URLs', () => {
 		process.env.SIEM_EXPORT_URL = 'http://127.0.0.1:8080/ingest';
 
-		expect(() => resolveAuditExportConfig()).toThrow();
+		expect(() => resolveAuditExportConfig(process.env)).toThrow();
 	});
 
 	test('resolves json export settings with defaults', () => {
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem';
 
-		expect(resolveAuditExportConfig()).toEqual({
+		expect(resolveAuditExportConfig(process.env)).toEqual({
 			endpoint: 'http://1.1.1.1/siem',
 			format: 'json',
 			batchSize: 100,
@@ -94,7 +94,7 @@ describe('resolveAuditExportConfig', () => {
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-cef';
 		process.env.SIEM_EXPORT_FORMAT = 'cef';
 
-		expect(resolveAuditExportConfig()).toEqual({
+		expect(resolveAuditExportConfig(process.env)).toEqual({
 			endpoint: 'http://1.1.1.1/siem-cef',
 			format: 'cef',
 			batchSize: 100,
@@ -108,7 +108,7 @@ describe('resolveAuditExportConfig', () => {
 		process.env.SIEM_EXPORT_FORMAT = 'CEF';
 		process.env.SIEM_EXPORT_BATCH_SIZE = 'not-a-number';
 
-		expect(() => resolveAuditExportConfig()).toThrow(
+		expect(() => resolveAuditExportConfig(process.env)).toThrow(
 			[
 				'Invalid environment:',
 				'  SIEM_EXPORT_FORMAT="CEF": expected one of json, cef',
@@ -121,7 +121,7 @@ describe('resolveAuditExportConfig', () => {
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-batch';
 		process.env.SIEM_EXPORT_BATCH_SIZE = '25';
 
-		expect(resolveAuditExportConfig()?.batchSize).toBe(25);
+		expect(resolveAuditExportConfig(process.env)?.batchSize).toBe(25);
 	});
 });
 

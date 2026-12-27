@@ -131,7 +131,7 @@ test('owned Mailpit retries a real Docker port collision and preserves fixed end
 			await occupier.close();
 		}
 	}
-}, 60000);
+});
 
 test('exhausted Mailpit port admission removes every failed owned container and preserves the occupier', async () => {
 	const occupier = await occupiedDockerPorts();
@@ -160,7 +160,7 @@ test('exhausted Mailpit port admission removes every failed owned container and 
 			await occupier.close();
 		}
 	}
-}, 60000);
+});
 
 test('non-port startup errors are not retried and their created container is removed', async () => {
 	const name = `strata-mailpit-start-error-${crypto.randomUUID()}`;
@@ -187,4 +187,4 @@ test('non-port startup errors are not retried and their created container is rem
 	} finally {
 		await owned.close();
 	}
-}, 60000);
+});

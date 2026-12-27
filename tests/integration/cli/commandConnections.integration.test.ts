@@ -88,7 +88,7 @@ test('commands that only describe the application open nothing', async () => {
 		});
 		expect({ command, opened: recorder.opened() }).toEqual({ command, opened: logins.none });
 	}
-}, 120_000);
+});
 
 test('operator, database and migration commands open only the logins they need', async () => {
 	const expected: Record<string, keyof typeof logins> = {
@@ -218,7 +218,7 @@ test('only start listens for HTTP; workers open their own services; SIGTERM exit
 			process.env.APP_URL = previousUrl;
 		}
 	}
-}, 120_000);
+});
 
 test('the process environment wins over .env, which wins over the application default', async () => {
 	const file = join(app.directory, '.env');
@@ -254,7 +254,7 @@ test('the process environment wins over .env, which wins over the application de
 	} finally {
 		await Bun.file(file).delete();
 	}
-}, 120_000);
+});
 
 test('start exits cleanly on SIGTERM when nothing reads its output any more', async () => {
 	const { value: code } = await bootOnFreePort(async (port) => {
@@ -304,4 +304,4 @@ test('start exits cleanly on SIGTERM when nothing reads its output any more', as
 	});
 
 	expect(code).toBe(0);
-}, 60_000);
+});

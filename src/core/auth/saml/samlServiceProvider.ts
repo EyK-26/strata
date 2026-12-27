@@ -8,7 +8,6 @@ import {
 	type SamlAssertionReplayStore,
 } from './samlAssertionReplay';
 import {
-	createMemorySamlRequestCache,
 	createSqlSamlRequestCache,
 	SAML_REQUEST_TTL_MS,
 	type SamlRequestCache,
@@ -33,8 +32,8 @@ interface SamlServiceProviderConfig {
 
 interface SamlServiceProviderOptions extends SamlServiceProviderConfig {
 	readonly replayStore: SamlAssertionReplayStore;
-	/** Use a shared cache when authorization and the callback can reach different instances. */
-	readonly requestCache?: SamlRequestCache;
+	/** Shared between instances when authorization and the callback can reach different ones. */
+	readonly requestCache: SamlRequestCache;
 	/** Per-provider optional dependency loader; never shared with other applications. */
 	readonly loadNodeSaml?: () => Promise<NodeSamlModule>;
 }
@@ -238,7 +237,7 @@ function samlBoolean(value: string | undefined, name: string, fallback: boolean)
 }
 
 function readSamlEnvOptions(
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>>,
 ): SamlServiceProviderConfig {
 	const idpSsoUrl = env.SAML_IDP_SSO_URL?.trim() ?? '';
 
@@ -384,7 +383,7 @@ class SamlServiceProvider {
 
 		this.loader = options.loadNodeSaml ?? defaultLoadNodeSaml;
 		this.consumeAssertion = consume.bind(store);
-		this.requestCache = options.requestCache ?? createMemorySamlRequestCache();
+		this.requestCache = options.requestCache;
 		const config = {
 			idpSsoUrl: options.idpSsoUrl,
 			idpCert: options.idpCert,
@@ -561,7 +560,6 @@ export {
 	createSqlSamlAssertionReplayStore,
 	isStableSamlSubject,
 	REPLAY_RETENTION_MS,
-	createMemorySamlRequestCache,
 	createSqlSamlRequestCache,
 	readSamlEnvOptions,
 	samlIdentityScope,

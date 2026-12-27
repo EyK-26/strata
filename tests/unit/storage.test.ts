@@ -463,7 +463,7 @@ describe('storage', () => {
 		} finally {
 			await server.stop(true);
 		}
-	}, 30000);
+	});
 
 	test('writes, reads, and deletes files', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-storage-'));

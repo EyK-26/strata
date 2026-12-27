@@ -314,7 +314,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			await app.close();
 		}
 	}, 'workspace_roles');
-}, 15_000);
+});
 
 test('a revoked invitation never becomes a membership, however the accept interleaves', async () => {
 	await withIsolatedPostgres(async (isolated) => {
@@ -441,4 +441,4 @@ test('a revoked invitation never becomes a membership, however the accept interl
 			await app.close();
 		}
 	}, 'workspace_revocation');
-}, 15_000);
+});

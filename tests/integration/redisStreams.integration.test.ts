@@ -1848,7 +1848,7 @@ const jobRegistry = new JobRegistry();
 				await child.exited;
 			}
 		});
-	}, 6000);
+	});
 
 	test('bounded reclaim cursors eventually reach an abandoned entry beyond healthy pending jobs', async () => {
 		await fixture(async (client, keys, failedJobs, _persistence) => {

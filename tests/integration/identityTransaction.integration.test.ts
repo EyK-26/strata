@@ -331,7 +331,7 @@ describe('the pooled connection and the identifier settings', () => {
 		await response;
 		expect(await leftOnTheConnection()).toEqual(clean);
 		expect((await session()).status).toBe(200);
-	}, 30_000);
+	});
 
 	test('a successful request leaves no setting behind', async () => {
 		expect((await session()).status).toBe(200);
@@ -387,7 +387,7 @@ describe('the pooled connection and the identifier settings', () => {
 		} finally {
 			onTheSamePool = async () => {};
 		}
-	}, 60_000);
+	});
 });
 
 function onItsOwnExecution(work: Parameters<PersistenceInvocation>[1]) {

@@ -4,11 +4,11 @@ import { browserCookieName } from '../security/purposeKey';
 
 import { type EnvRecord, isProductionEnv } from './appEnv';
 
-function appKeyPrefix(env: EnvRecord = process.env): string {
+function appKeyPrefix(env: EnvRecord): string {
 	return env.APP_KEY_PREFIX?.trim() || 'strata';
 }
 
-function appCookieName(kind: string, env: EnvRecord = process.env, override?: string): string {
+function appCookieName(kind: string, env: EnvRecord, override?: string): string {
 	return browserCookieName(
 		override?.trim() || `${appKeyPrefix(env)}_${kind}`,
 		isProductionEnv(env),
@@ -44,7 +44,7 @@ function developmentSecret(kind: string, env: EnvRecord): string {
 function requireConfiguredSecret(
 	names: readonly string[],
 	devKind: string,
-	env: EnvRecord = process.env,
+	env: EnvRecord,
 ): string {
 	for (const name of names) {
 		const value = env[name]?.trim();
@@ -87,11 +87,11 @@ function webhookSignatureHeader(env: EnvRecord): string {
 	return env.WEBHOOK_SIGNATURE_HEADER?.trim() || `x-${appKeyPrefix(env)}-signature`;
 }
 
-function appDisplayName(env: EnvRecord = process.env): string {
+function appDisplayName(env: EnvRecord): string {
 	return env.APP_NAME?.trim() || 'Strata';
 }
 
-/** An HMAC key a signer may use; a blank key would let anyone compute the signature. */
+/** The HMAC key of a signer; a blank one is refused. */
 function requireSigningKey(secret: unknown, purpose: string): string {
 	if (typeof secret !== 'string' || secret.trim() === '') {
 		throw new TypeError(`Explicit ${purpose} secret is required.`);

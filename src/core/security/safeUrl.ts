@@ -278,7 +278,8 @@ function productionSafeOutboundOptions<
 		allowPrivate?: boolean;
 	},
 >(options: T): T {
-	if (!(options.production ?? isProductionEnv())) {
+	// `safeFetch` is public: a caller that says nothing is judged by the process it runs in.
+	if (!(options.production ?? isProductionEnv(process.env))) {
 		return options;
 	}
 
