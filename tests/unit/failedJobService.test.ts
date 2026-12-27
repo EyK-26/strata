@@ -42,7 +42,7 @@ function createTableStub(initial: FailedJobRecord[] = []) {
 }
 
 function stubSession(table: object): DatabaseSession {
-	return { table: () => table, dialect: { timestampValue: (date: Date) => date } } as never;
+	return { table: () => table } as never;
 }
 
 describe('FailedJobService', () => {

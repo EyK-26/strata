@@ -22,13 +22,13 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 test.skipIf(!adminUrl || !restrictedUrl)(
-	'Postgres grouped sums retain restricted tenant scope, active transaction and rollback',
+	'Postgres aggregates retain restricted tenant scope, active transaction and rollback',
 	async () => {
 		if (!adminUrl || !restrictedUrl) {
 			throw Error('Dedicated RLS fixtures required.');
 		}
 
-		const name = `grouped_sum_${crypto.randomUUID().replaceAll('-', '')}`;
+		const name = `scoped_sum_${crypto.randomUUID().replaceAll('-', '')}`;
 
 		const control = new SQL(postgresUrlOptions(adminUrl));
 
@@ -76,33 +76,22 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 			await admin.unsafe(
 				'INSERT INTO lines VALUES(1,101,11,3,NULL),(2,101,11,4,NULL),(3,102,11,100,NULL),(4,101,11,100,NOW()),(5,101,12,NULL,NULL),(7,101,13,9007199254740992,NULL),(8,101,13,1,NULL)',
 			);
-			expect(
-				await native.tenant(101, (tx) => tx.table(records).sumBy('product_id', 'quantity')),
-			).toEqual([
-				{ value: 11, sum: '7' },
-				{ value: 12, sum: null },
-				{ value: 13, sum: '9007199254740993' },
-			]);
-			expect(
-				await native.tenant(102, (tx) => tx.table(records).sumBy('product_id', 'quantity')),
-			).toEqual([{ value: 11, sum: '100' }]);
+			const sum = (tenant: number) =>
+				native?.tenant(tenant, (tx) => tx.table(records).where({ product_id: 11 }).sum('quantity'));
+
+			expect(await sum(101)).toBe(7);
+			expect(await sum(102)).toBe(100);
 			await expect(
 				native.tenant(101, async (tx) => {
 					await tx.execute({
 						text: 'INSERT INTO lines VALUES($1,$2,$3,$4,NULL)',
 						params: [6, 101, 11, 2],
 					});
-					expect(
-						await tx.table(records).where({ product_id: 11 }).sumBy('product_id', 'quantity'),
-					).toEqual([{ value: 11, sum: '9' }]);
+					expect(await tx.table(records).where({ product_id: 11 }).sum('quantity')).toBe(9);
 					throw Error('business rollback');
 				}),
 			).rejects.toThrow('business rollback');
-			expect(
-				await native.tenant(101, (tx) =>
-					tx.table(records).where({ product_id: 11 }).sumBy('product_id', 'quantity'),
-				),
-			).toEqual([{ value: 11, sum: '7' }]);
+			expect(await sum(101)).toBe(7);
 		} finally {
 			await native?.close();
 			await admin?.close();

@@ -111,8 +111,6 @@ function createDatabaseSession(
 				return registry.model;
 			},
 
-			dialect: pool.dialect,
-			capabilities: pool.capabilities,
 			execute: <Row>(input: SqlStatement): Promise<readonly Row[]> => {
 				try {
 					assertActive();

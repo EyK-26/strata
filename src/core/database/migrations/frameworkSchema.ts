@@ -43,8 +43,8 @@ function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean 
 
 			await outbox.up(database);
 		},
-		async down(database, context) {
-			await database.unsafe(context?.operation === 'fresh' ? `DROP TABLE ${TABLES}` : GUARDED_DROP);
+		async down(database) {
+			await database.unsafe(GUARDED_DROP);
 		},
 	};
 }

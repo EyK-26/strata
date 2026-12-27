@@ -80,7 +80,7 @@ try {
 			name: 'deleted',
 			deleted_at: null,
 		});
-		assert.equal(await far.softDeleteById(deleted.id), true);
+		assert.equal(await far.clone().where({ id: deleted.id }).delete(), 1);
 
 		const through = hasManyThrough<Parent, Far, 'id', 'parent_id', 'id', 'bridge_id'>({
 			name: 'through',
@@ -91,29 +91,33 @@ try {
 			secondKey: 'bridge_id',
 			throughParentKey: 'source_parent',
 		});
-		const grouped = await far.loadHasManyThroughForParents([first, first, second], through, {
-			where: { tenant_id: 7 },
-			whereNodes: [{ kind: 'and', where: { name: 'visible' } }],
-		});
+		const owners = () => parents.clone().where({ scope: 'relation-query' }).orderBy({ id: 'asc' });
+		const grouped = await owners()
+			.withHasManyThrough('far', through, far, {
+				whereNodes: [{ kind: 'and', where: { tenant_id: 7, name: 'visible' } }],
+			})
+			.get();
 		assert.deepEqual(
-			grouped.get(first.id)?.map((row) => Number(row.id)),
-			[Number(visible.id)],
+			grouped.map((parent) => (parent.far as Far[]).map((row) => Number(row.id))),
+			[[Number(visible.id)], []],
 		);
-		assert.deepEqual(grouped.get(second.id), []);
-		assert.equal(Reflect.has(grouped.get(first.id)?.[0] ?? {}, 'source_parent'), false);
-		assert.deepEqual(await far.loadHasManyThroughForParents([], through), new Map());
-		const trashed = await far.loadHasManyThroughForParents([first], through, {
-			where: { tenant_id: 7 },
-			onlyTrashed: true,
-		});
+		assert.equal(
+			Reflect.has((grouped[0]?.far as Far[] | undefined)?.[0] ?? {}, 'source_parent'),
+			false,
+		);
+		const trashed = await owners()
+			.withHasManyThrough('far', through, far.clone().where({ tenant_id: 7 }).onlyTrashed())
+			.get();
 		assert.deepEqual(
-			trashed.get(first.id)?.map((row) => Number(row.id)),
-			[Number(deleted.id)],
+			trashed.map((parent) => (parent.far as Far[]).map((row) => Number(row.id))),
+			[[Number(deleted.id)], []],
 		);
 		await assert.rejects(
-			far.loadHasManyThroughForParents([first], through, {
-				joins: [{ type: 'inner', table: 'relation_bridges', on: [] }],
-			}),
+			owners()
+				.withHasManyThrough('far', through, far, {
+					joins: [{ type: 'inner', table: 'relation_bridges', on: [] }],
+				})
+				.get(),
 			/joins the through table twice/,
 		);
 
@@ -132,23 +136,12 @@ try {
 		const scopeOptions: QueryOptions<Far> = {
 			whereNodes: [{ kind: 'and', where: { tenant_id: 7 } }],
 		};
-		const loaded = await far.loadBelongsToManyForParents(
-			[first, first, second],
-			pivot,
-			scoped,
-			scopeOptions,
-		);
+		const loaded = await owners().withBelongsToMany('pivot', pivot, scoped, scopeOptions).get();
 		assert.deepEqual(
-			loaded.get(first.id)?.map((row) => Number(row.id)),
-			[Number(visible.id)],
+			loaded.map((parent) => (parent.pivot as Far[]).map((row) => Number(row.id))),
+			[[Number(visible.id)], []],
 		);
-		assert.deepEqual(loaded.get(second.id), []);
-		const empty = await far.loadBelongsToManyForParents([second], pivot, scoped, scopeOptions);
-		assert.deepEqual(empty.get(second.id), []);
-		assert.deepEqual(
-			await far.loadBelongsToManyForParents([], pivot, scoped, scopeOptions),
-			new Map(),
-		);
+		assert.equal(second.id, loaded[1]?.id);
 		console.log(
 			'PASS installed through/pivot relations, explicit predicates, soft deletes and empty relation batches',
 		);

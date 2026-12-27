@@ -26,21 +26,12 @@ class QueryInputError extends TypeError {
 	}
 }
 
-/** A schema builder feature the selected driver cannot express. */
-class UnsupportedSchemaFeatureError extends Error {
-	constructor(feature: string, driver: string) {
-		super(`${feature} is not supported for the ${driver} driver`);
-		this.name = 'UnsupportedSchemaFeatureError';
-	}
-}
-
 /** Neutral persistence failures. Transport adapters choose response status and shape. */
 const PERSISTENCE_MESSAGES = {
 	DATABASE_CONFIG_INVALID: 'Database configuration is invalid.',
 	DATABASE_CONNECTION_UNKNOWN: 'Database connection is not configured.',
 	DATABASE_TRANSACTION_SCOPE: 'Database transaction scope is not active.',
 	DATABASE_TRANSACTION_FINISHED: 'Cannot defer work after the transaction callback has finished.',
-	DATABASE_UNSUPPORTED_CAPABILITY: 'Database capability is not supported.',
 	DATABASE_TRANSACTION_ROLLBACK_ONLY: 'Transaction rolled back after a failed database operation.',
 	DATABASE_TRANSACTION_FAILED: 'Database transaction failed.',
 	DATABASE_TRANSACTION_UNKNOWN: 'Database transaction outcome is unknown.',
@@ -475,6 +466,5 @@ export {
 	PersistenceError,
 	QueryInputError,
 	RecordNotFoundError,
-	UnsupportedSchemaFeatureError,
 	withDatabaseErrorHandling,
 };

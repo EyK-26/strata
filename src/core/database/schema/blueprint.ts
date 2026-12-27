@@ -54,23 +54,29 @@ class Blueprint {
 		this.action = action;
 	}
 
+	private addColumn(name: string, type: ColumnKind): ColumnDefinition {
+		const column = new ColumnDefinition(name, type);
+
+		this.columns.push(column);
+
+		return column;
+	}
+
 	id(name = 'id'): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'id');
+		const column = this.addColumn(name, 'id');
 
 		column.primary();
 		column.autoIncrement = true;
-		this.columns.push(column);
 
 		return column;
 	}
 
 	/** Generated 64-bit primary key; does not change existing id() migrations. */
 	bigId(name = 'id'): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'bigId');
+		const column = this.addColumn(name, 'bigId');
 
 		column.primary();
 		column.autoIncrement = true;
-		this.columns.push(column);
 
 		return column;
 	}
@@ -80,67 +86,32 @@ class Blueprint {
 			throw new Error('String length must be a positive safe integer.');
 		}
 
-		const column = new ColumnDefinition(name, 'string');
+		const column = this.addColumn(name, 'string');
 
 		column.length = length;
-		column.notNullable();
-		this.columns.push(column);
 
-		return column;
+		return column.notNullable();
 	}
 
 	/** Application-supplied UUID: native PostgreSQL UUID. */
 	uuid(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'uuid');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'uuid').notNullable();
 	}
 
 	text(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'text');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'text').notNullable();
 	}
 
 	boolean(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'boolean');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'boolean').notNullable();
 	}
 
 	integer(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'integer');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'integer').notNullable();
 	}
 
 	bigInteger(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'bigInteger');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
-	}
-
-	private addColumn(name: string, type: ColumnKind): ColumnDefinition {
-		const column = new ColumnDefinition(name, type);
-
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'bigInteger').notNullable();
 	}
 
 	decimal(name: string, precision?: number, scale?: number): ColumnDefinition {
@@ -222,30 +193,11 @@ class Blueprint {
 	}
 
 	timestamp(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'timestamp');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'timestamp').notNullable();
 	}
 
 	json(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'json');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
-	}
-
-	jsonb(name: string): ColumnDefinition {
-		const column = new ColumnDefinition(name, 'jsonb');
-
-		column.notNullable();
-		this.columns.push(column);
-
-		return column;
+		return this.addColumn(name, 'json').notNullable();
 	}
 
 	/** A key column of the type `id()` makes; pass `'bigint'` for a table made with `bigId()`. */

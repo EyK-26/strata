@@ -4,7 +4,6 @@ import { type AnyServiceToken, assertServiceToken, type ServiceToken } from '../
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index';
 
 import { array, fields, snapshotTable, text } from './definitionSnapshot';
-import type { DatabaseCapabilities } from './driverPorts';
 import type { Model } from './model';
 import type { ModelCasts } from './modelAttributes';
 import type {
@@ -20,10 +19,15 @@ import type {
 	ModelRelationName,
 } from './modelQuery';
 import type { DatabaseSession } from './session';
-import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table';
 import type { AfterCommitBatch, TransactionSession } from './transactionSession';
-import type { ModelMatch, ModelWhere, ModelWriteValues } from './types';
+import type {
+	ModelMatch,
+	ModelWhere,
+	ModelWriteValues,
+	NumericAggregateValue,
+	ScalarAggregateValue,
+} from './types';
 
 declare const modelType: unique symbol;
 declare const modelIdentityType: unique symbol;
@@ -32,8 +36,6 @@ type Session = DatabaseSession | TransactionSession;
 interface TableBinding<R extends object, K extends keyof R & string> {
 	readonly session: Session;
 	readonly table: TableDefinition<R, K>;
-	readonly dialect: SqlDialect;
-	readonly capabilities: DatabaseCapabilities;
 	readonly run: <V>(work: () => V | Promise<V>) => Promise<V>;
 }
 
@@ -263,6 +265,10 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 	pluck(column: string): Promise<unknown[]>;
 	pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
 	value(column: string): Promise<unknown>;
+	sum(column: keyof R & string): Promise<NumericAggregateValue>;
+	avg(column: keyof R & string): Promise<NumericAggregateValue | null>;
+	min(column: keyof R & string): Promise<ScalarAggregateValue | null>;
+	max(column: keyof R & string): Promise<ScalarAggregateValue | null>;
 	// The established callback contract accepts Promise<void> and optional false to stop.
 	// biome-ignore lint/suspicious/noConfusingVoidType: Existing asynchronous callback contract.
 	chunk(count: number, callback: (models: M[]) => Promise<boolean | void>): Promise<void>;

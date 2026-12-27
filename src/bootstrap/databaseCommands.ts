@@ -274,14 +274,10 @@ export async function withMigrationDatabase<T>(
 		const result = await operation(connection);
 
 		if (controls.grantRuntimePrivileges !== false) {
-			await grantMigrationDatabaseRoles(
-				connection,
-				options.url,
-				environment,
-				{},
-				controls.runtimeGrants,
-				controls.provision,
-			);
+			await grantMigrationDatabaseRoles(connection, options.url, environment, {
+				runtimeGrants: controls.runtimeGrants,
+				provision: controls.provision,
+			});
 		}
 
 		return result;

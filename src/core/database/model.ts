@@ -18,13 +18,6 @@ import type {
 	ClassModelKey,
 	ClassModelRow,
 } from './modelAuthoring';
-import {
-	loadBelongsToInto,
-	loadBelongsToManyInto,
-	loadHasManyInto,
-	loadHasOneInto,
-	loadRelations,
-} from './modelEagerLoaders.ts';
 import { modelFacade } from './modelFacade.ts';
 import {
 	deleteModel,
@@ -52,6 +45,7 @@ import {
 	buildMorphOne,
 	buildMorphTo,
 } from './modelRelationBuilders.ts';
+import { loadRelations } from './modelRelationLoader.ts';
 import type {
 	LoadedModelRelation,
 	ModelRelation,
@@ -85,23 +79,16 @@ import type { HasOneRelationQuery } from './relations/hasOne.ts';
 import type { MorphManyRelationQuery } from './relations/morphMany.ts';
 import type { MorphOneRelationQuery } from './relations/morphOne.ts';
 import type { MorphToRelationQuery } from './relations/morphTo.ts';
-import type {
-	BelongsToManyRelation,
-	BelongsToRelation,
-	HasManyRelation,
-	HasOneRelation,
-} from './relationships.ts';
 import type { DatabaseSession, TransactionOptions, TransactionSession } from './session';
 import type { TableDefinition } from './table';
-import type { TableQuery } from './tableQuery.ts';
 import { runTransactionAttempts } from './transactionAttempts.ts';
-import type { ModelWriteValues, QueryJsonValue, QueryOptions } from './types.ts';
+import type { ModelWriteValues, QueryJsonValue } from './types.ts';
 
 /*
  * Model owns instance state (private fields) and its mutation/snapshot discipline. Facade,
  * declaration, persistence, serialisation, eager-loading and relation-builder logic live in
  * sibling modules (modelFacade, modelPersistence, modelSerialization,
- * modelEagerLoaders, modelRelationBuilders) and reach private state only through ModelPort.
+ * modelRelationBuilders) and reach private state only through ModelPort.
  */
 
 type NumericColumn<TEntity> = {
@@ -221,6 +208,42 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	static readonly count = function <C extends AnyModelClass>(this: C) {
 		return currentModelSession().model(this).count();
+	};
+
+	static readonly sum = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['sum']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.sum(...args);
+	};
+
+	static readonly avg = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['avg']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.avg(...args);
+	};
+
+	static readonly min = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['min']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.min(...args);
+	};
+
+	static readonly max = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['max']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.max(...args);
 	};
 
 	static readonly firstWhere = function <C extends AnyModelClass>(
@@ -465,7 +488,6 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#port(): ModelPort<TEntity, PrimaryKey> {
 		return {
 			binding: this.#binding,
-			ownAttributes: () => this.#attributes,
 			attributes: () => this.attributes,
 			exists: () => this.#exists,
 			markDeleted: () => {
@@ -742,83 +764,6 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return this.#mutateSnapshot(undefined, (_attributes, id) =>
 			restoreModel(this, this.#port(), id),
 		);
-	}
-
-	loadHasMany<
-		TChild extends object,
-		LocalKey extends keyof TEntity & string,
-		ForeignKey extends keyof TChild & string,
-		Alias extends string,
-		ChildKey extends keyof TChild & string = keyof TChild & string,
-	>(
-		as: Alias,
-		relation: HasManyRelation<TEntity, TChild, LocalKey, ForeignKey>,
-		childTable: TableQuery<TChild, ChildKey>,
-		options: Omit<QueryOptions<TChild>, 'where'> = {},
-	): Promise<this & Record<Alias, TChild[]>> {
-		this.#hold();
-
-		return loadHasManyInto(this, this.#port(), as, relation, childTable, options);
-	}
-
-	loadHasOne<
-		TChild extends object,
-		LocalKey extends keyof TEntity & string,
-		ForeignKey extends keyof TChild & string,
-		Alias extends string,
-		ChildKey extends keyof TChild & string = keyof TChild & string,
-	>(
-		as: Alias,
-		relation: HasOneRelation<TEntity, TChild, LocalKey, ForeignKey>,
-		childTable: TableQuery<TChild, ChildKey>,
-		options: Omit<QueryOptions<TChild>, 'where'> = {},
-	): Promise<this & Record<Alias, TChild | undefined>> {
-		this.#hold();
-
-		return loadHasOneInto(this, this.#port(), as, relation, childTable, options);
-	}
-
-	loadBelongsTo<
-		TParent extends object,
-		ForeignKey extends keyof TEntity & string,
-		OwnerKey extends keyof TParent & string,
-		Alias extends string,
-	>(
-		as: Alias,
-		relation: BelongsToRelation<TEntity, TParent, ForeignKey, OwnerKey>,
-		parentTable: TableQuery<TParent, OwnerKey>,
-		options: Omit<QueryOptions<TParent>, 'where'> = {},
-	): Promise<this & Record<Alias, TParent | undefined>> {
-		this.#hold();
-
-		return loadBelongsToInto(this, this.#port(), as, relation, parentTable, options);
-	}
-
-	loadBelongsToMany<
-		TRelated extends object,
-		Pivot extends object,
-		ParentKey extends keyof TEntity & string,
-		RelatedKey extends keyof TRelated & string,
-		ForeignPivotKey extends keyof Pivot & string,
-		RelatedPivotKey extends keyof Pivot & string,
-		Alias extends string,
-	>(
-		as: Alias,
-		relation: BelongsToManyRelation<
-			TEntity,
-			TRelated,
-			Pivot,
-			ParentKey,
-			RelatedKey,
-			ForeignPivotKey,
-			RelatedPivotKey
-		>,
-		relatedTable: TableQuery<TRelated, RelatedKey>,
-		options: Omit<QueryOptions<TRelated>, 'where'> = {},
-	): Promise<this & Record<Alias, TRelated[]>> {
-		this.#hold();
-
-		return loadBelongsToManyInto(this, this.#port(), as, relation, relatedTable, options);
 	}
 
 	hasMany<C extends AnyModelClass>(

@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test';
 
 import { buildSelectQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import type { KeysetCursor } from '#core/pagination/index';
 
-import { keysetBoundary } from '../../../src/core/database/keyset.ts';
+import { seekAfter, seekColumn } from '../../../src/core/database/keyset.ts';
 import { defined } from '../../helpers/defined';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -20,6 +19,13 @@ const seekOrder = [
 	{ column: 'id', direction: 'desc' },
 ] as const;
 
+function keysetBoundary(order: KeysetCursor['order'], { values }: KeysetCursor) {
+	return seekAfter(
+		order.map(({ column, direction }) => seekColumn(table, column as 'id', direction)),
+		values,
+	).slice(0, 1);
+}
+
 const cursor: KeysetCursor = {
 	version: 1,
 	order: [...seekOrder],
@@ -31,7 +37,6 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 		const order = cursor.order.map((item) => ({ ...item, direction }));
 
 		const result = buildSelectQuery(
-			postgresDialect,
 			table,
 			{ where: { tenant_id: 7 } },
 			keysetBoundary(order, { ...cursor, order }),
@@ -46,7 +51,6 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 	const hostile = "' OR TRUE --";
 
 	const result = buildSelectQuery(
-		postgresDialect,
 		table,
 		{},
 		keysetBoundary(cursor.order, { ...cursor, values: [hostile, '4'] }),
@@ -76,9 +80,9 @@ test('malformed row comparisons fail before execution', () => {
 		{ columns: [null], values: [1], operator: 'gt' },
 		{ columns: ['id'], values: null, operator: 'gt' },
 	]) {
-		expect(() =>
-			buildSelectQuery(postgresDialect, table, {}, [{ kind: 'and', compareRow }] as never),
-		).toThrow('row comparison');
+		expect(() => buildSelectQuery(table, {}, [{ kind: 'and', compareRow }] as never)).toThrow(
+			'row comparison',
+		);
 	}
 });
 

@@ -4,7 +4,7 @@ import { Schema } from '#core/database/schema/index';
 import { defineTable } from '#core/database/table';
 import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
-import { migrateDatabase } from '../../src/core/database/migrations/runner.ts';
+import { runPendingMigrations } from '../../src/core/database/migrations/runner.ts';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole.ts';
@@ -92,7 +92,7 @@ postgresAdminTest(
 			expect(await capturePostgresFailure(() => f.owner.unsafe(`CREATE ROLE ${forbidden}`))).toBe(
 				'42501',
 			);
-			const applied = await migrateDatabase(f.owner, [
+			const applied = await runPendingMigrations(f.owner, [
 				{
 					name: 'owned_schema',
 					async up(db) {
@@ -161,7 +161,7 @@ postgresAdminTest(
 					role: f.runtimeRole,
 					password: f.password,
 				});
-				await migrateDatabase(f.owner, [
+				await runPendingMigrations(f.owner, [
 					{
 						name: 'runtime_tables',
 						async up(db) {

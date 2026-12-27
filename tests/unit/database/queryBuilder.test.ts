@@ -9,7 +9,6 @@ import {
 	parseQualifiedColumn,
 	resolveQualifiedColumn,
 } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 
@@ -29,10 +28,8 @@ const articleTable = defineTable<Article, 'id'>({
 
 describe('Phase 3 query builder: orWhere and nested groups', () => {
 	test('rejects malformed qualified column references', () => {
-		const dialect = postgresDialect;
-
 		for (const reference of ['notes.body.ignored', 'notes.', '.body', 'notes..body']) {
-			const resolve = () => resolveQualifiedColumn(dialect, 'article', reference);
+			const resolve = () => resolveQualifiedColumn('article', reference);
 
 			const parse = () => parseQualifiedColumn(reference);
 
@@ -46,7 +43,7 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 	});
 
 	test('builds OR conditions from where nodes', () => {
-		const { clause, params } = buildAdvancedWhereClause<Article>(postgresDialect, 'article', {}, [
+		const { clause, params } = buildAdvancedWhereClause<Article>('article', {}, [
 			{ kind: 'or', where: { status: 'draft' } },
 			{ kind: 'or', where: { status: 'published' } },
 		]);
@@ -64,12 +61,7 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 				.orWhere({ title: op({ ilike: '%builder%' }) });
 		});
 
-		const { clause, params } = buildAdvancedWhereClause(
-			postgresDialect,
-			'article',
-			{},
-			builder.nodes,
-		);
+		const { clause, params } = buildAdvancedWhereClause('article', {}, builder.nodes);
 
 		expect(clause).toBe(
 			' WHERE "article"."status" = $1 AND ("article"."title" ILIKE $2 OR "article"."title" ILIKE $3)',
@@ -78,7 +70,7 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 	});
 
 	test('supports full-text match operators', () => {
-		const { clause, params } = buildAdvancedWhereClause<Article>(postgresDialect, 'article', {
+		const { clause, params } = buildAdvancedWhereClause<Article>('article', {
 			search_vector: op({ tsMatch: 'roadmap' }),
 		} as never);
 
@@ -90,7 +82,7 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 describe('Phase 3 query builder: joins, groupBy, and having', () => {
 	test('builds typed inner and left joins', () => {
 		expect(
-			buildJoinClause(postgresDialect, [
+			buildJoinClause([
 				{
 					type: 'inner',
 					table: 'category',
@@ -118,7 +110,7 @@ describe('Phase 3 query builder: joins, groupBy, and having', () => {
 	});
 
 	test('builds select queries with joins, groupBy, and having', () => {
-		const { text, params } = buildSelectQuery(postgresDialect, articleTable, {
+		const { text, params } = buildSelectQuery(articleTable, {
 			joins: [
 				{
 					type: 'inner',
@@ -148,7 +140,6 @@ describe('Phase 3 query builder: joins, groupBy, and having', () => {
 
 	test('builds count queries with joins', () => {
 		const { text } = buildCountQuery(
-			postgresDialect,
 			articleTable,
 			{ status: 'published' },
 			{
@@ -173,7 +164,7 @@ describe('Phase 3 query builder: joins, groupBy, and having', () => {
 	});
 
 	test('builds custom select expressions for search projections', () => {
-		const { text, params } = buildSelectQuery(postgresDialect, articleTable, {
+		const { text, params } = buildSelectQuery(articleTable, {
 			select: [
 				{ kind: 'literalText', value: 'article', as: 'type' },
 				{ kind: 'column', table: 'article', column: 'id', as: 'id' },

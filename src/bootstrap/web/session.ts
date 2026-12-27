@@ -23,12 +23,12 @@ import { recordAuthEventAfterCommit } from '../auth/authEvents';
 
 type Selected = DatabaseSession | TransactionSession;
 
-function sqlPlaceholder(sql: Selected, index: number): string {
-	return sql.dialect.placeholder(index);
+function sqlPlaceholder(_sql: Selected, index: number): string {
+	return `$${index}`;
 }
 
-function sqlNow(sql: Selected): string {
-	return sql.dialect.nowExpression();
+function sqlNow(_sql: Selected): string {
+	return 'NOW()';
 }
 
 function executeSql<Row>(
@@ -385,7 +385,7 @@ export class CookieSessionStore {
 					[
 						id,
 						user.id,
-						sql.dialect.timestampValue(expires),
+						expires.toISOString(),
 						meta.userAgent ?? null,
 						meta.ipAddress ?? null,
 						user.auth_version,
@@ -409,7 +409,7 @@ export class CookieSessionStore {
 
 	async destroy(sessionId: string, events?: AuthEvents): Promise<void> {
 		await identifier(this.selected, this.policy, this.config.rls, sessionId, async (sql) => {
-			const returning = events ? sql.dialect.returningClause('id') : '';
+			const returning = events ? ' RETURNING id' : '';
 
 			const rows = await executeSql(
 				sql,
@@ -442,15 +442,13 @@ export class CookieSessionStore {
 	}
 
 	async listForUser(userId: number): Promise<readonly BrowserSessionRecord[]> {
-		const dialect = this.selected.dialect;
-
 		return await identifier(this.selected, this.policy, this.config.rls, userId, (sql) =>
 			executeSql<BrowserSessionRecord>(
 				sql,
 				`SELECT id, user_id, user_agent, ip_address, last_active_at, expires_at
        FROM sessions
-       WHERE user_id = ${dialect.placeholder(1)} AND ${liveSession(sql)}
-       ORDER BY last_active_at DESC${dialect.nullsLastSuffix()}, expires_at DESC`,
+       WHERE user_id = $1 AND ${liveSession(sql)}
+       ORDER BY last_active_at DESC NULLS LAST, expires_at DESC`,
 				[userId, this.idleSeconds],
 			),
 		);

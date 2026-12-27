@@ -89,7 +89,6 @@ function recordingInvoke() {
 	}> = [];
 
 	const selected = {
-		dialect: { placeholder: (index: number) => `?${index}`, nowExpression: () => 'now()' },
 		execute: async ({ text }: { text: string }) => {
 			calls.at(-1)?.sql.push(text);
 

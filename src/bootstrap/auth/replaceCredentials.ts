@@ -1,6 +1,5 @@
 import { revokeUserSessions } from '#core/auth/oneTimeToken';
 
-import { authTimestamp } from './accountAccess';
 import type { AccountDirectoryDefinition } from './accountDirectory';
 import type { AccountRequestPorts } from './accountFlows';
 import { forgetPasskeys } from './passkeys';
@@ -26,7 +25,7 @@ export async function replaceCredentials(
 	user.set('password', password);
 
 	if (!user.get('email_verified_at')) {
-		user.set('email_verified_at', authTimestamp(ports));
+		user.set('email_verified_at', new Date().toISOString());
 	}
 
 	if (passkeys) {

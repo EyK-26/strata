@@ -25,7 +25,7 @@ test('installed CLI models register explicitly and persist through owned model s
 
 	expect(stdout).toContain('"installedModelGenerator":true');
 	expect(stdout).toContain('"scopedModels":true');
-	expect(stdout).toContain('"dialects":["postgres"]');
+	expect(stdout).toContain('"databases":["postgres"]');
 }, 185000);
 
 test('installed RLS resources isolate workspaces through browser sessions and opaque tokens on PostgreSQL', async () => {

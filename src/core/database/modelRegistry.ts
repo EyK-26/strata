@@ -578,8 +578,6 @@ function createBoundRegistryFactory(
 				const binding: TableBinding<Row, string> = {
 					session,
 					table,
-					dialect: authority.pool.dialect,
-					capabilities: authority.pool.capabilities,
 					run: authority.run,
 					...(definition ? { definition } : {}),
 				};

@@ -55,12 +55,6 @@ test('raw table mutations reject query expressions in write data and keep them v
 						.clone()
 						.where({ id: op({ gte: 1 }) })
 						.update(invalid),
-				() =>
-					rows
-						.clone()
-						.where({ id: op({ gte: 1 }) })
-						.updateReturning(invalid, 'id'),
-				() => rows.incrementById(1, 'count', 1, invalid),
 			]) {
 				await expect(write()).rejects.toThrow('Query expressions cannot be used as write values');
 				expect(statements).toEqual([]);

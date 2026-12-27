@@ -55,16 +55,8 @@ function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }):
           EXISTS (SELECT 1 FROM strata_outbox_event WHERE id = strata_outbox_delivery.event_id))`);
 			}
 		},
-		async down(db, context) {
+		async down(db) {
 			const drops = ['DROP TABLE strata_outbox_delivery', 'DROP TABLE strata_outbox_event'];
-
-			if (context?.operation === 'fresh') {
-				for (const statement of drops) {
-					await db.unsafe(statement);
-				}
-
-				return;
-			}
 
 			await db.unsafe(
 				whileTablesEmptySql({

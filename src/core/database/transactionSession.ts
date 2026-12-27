@@ -6,7 +6,6 @@ import type { Joined, OwnedBoundary, OwnedExecution } from '../contracts/executi
 
 import type {
 	ControlEvidence,
-	DatabaseCapabilities,
 	DataDisposition,
 	Decision,
 	DecisionStage,
@@ -29,7 +28,6 @@ import {
 } from './ormInternal';
 import { recordDatabaseQuery } from './queryDiagnostics';
 import type { DatabaseSession } from './session';
-import type { SqlDialect } from './sqlDialects';
 import { assertBusinessTransactionSql, transactionBeginSql } from './transactionSql';
 
 /**
@@ -43,8 +41,6 @@ interface AfterCommitBatch {
 }
 
 interface TransactionSession extends BoundRegistry {
-	readonly dialect: SqlDialect;
-	readonly capabilities: DatabaseCapabilities;
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 	transaction<T>(work: (tx: TransactionSession) => T | Promise<T>): Promise<T>;
 	/** Joins work after commit. Observe the active execution context signal for cooperative cancellation. */
@@ -390,8 +386,6 @@ class TransactionRuntime {
 			get model() {
 				return registry.model;
 			},
-			dialect: branch.pool.dialect,
-			capabilities: branch.pool.capabilities,
 			execute: <Row>(input: SqlStatement) => {
 				try {
 					assertActive();
@@ -412,10 +406,6 @@ class TransactionRuntime {
 
 					if (typeof work !== 'function') {
 						throw new TypeError('Transaction callback must be a function.');
-					}
-
-					if (!branch.pool.capabilities.savepoints) {
-						throw new PersistenceError('DATABASE_UNSUPPORTED_CAPABILITY');
 					}
 
 					branch.child = true;
@@ -983,18 +973,10 @@ class TransactionRuntime {
 
 			const opening = first === undefined ? undefined : snapshotStatement(first);
 
-			if (settings.acquisitionSignal !== undefined && !pool.capabilities.cancellableCheckout) {
-				throw new PersistenceError('DATABASE_UNSUPPORTED_CAPABILITY');
-			}
-
 			checkSignal(settings.acquisitionSignal);
 			const admission = settings.acquisitionSignal;
 
-			const checkout = Object.freeze({
-				...(pool.capabilities.cancellableCheckout
-					? { signal: admission ?? this.context.signal }
-					: {}),
-			});
+			const checkout = Object.freeze({ signal: admission ?? this.context.signal });
 
 			return this.operations.operation(async () => {
 				const attempt = this.newAttempt<T>();

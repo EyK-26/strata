@@ -78,27 +78,6 @@ function installedBookkeepingTypes(
 void installedBookkeepingTypes;
 // End M3b2a external strict contracts.
 
-// M3b1 external compiler contracts: existing installed strict tsc compiles this block.
-function explicitCompilerTypes(session: DatabaseSession) {
-	const table = defineTable<{ id: number; label: string }, 'id'>({
-		name: 'packed_compiler',
-		primaryKey: 'id',
-		columns: ['id', 'label'],
-	});
-	const positive: { text: string; params: unknown[] } = buildSelectQuery(session.dialect, table, {
-		where: { id: 17 },
-	});
-	// @ts-expect-error The installed compiler needs a dialect.
-	buildSelectQuery(table, { where: { id: 17 } });
-	// @ts-expect-error A driver string is not an explicit SqlDialect value.
-	buildSelectQuery('pgsql', table);
-	// @ts-expect-error Partial descriptors do not satisfy the installed compiler contract.
-	buildInsertQuery({ driver: 'pgsql' }, table, { id: 17 });
-	return positive;
-}
-void explicitCompilerTypes;
-// End M3b1 external compiler contracts.
-
 // Two named pools need two isolated databases: each test table exists once per pool. The
 // consumer creates and drops them itself because it is copied out of the repository.
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -169,11 +148,11 @@ try {
 				primaryKey: 'id',
 				columns: ['id', 'label'],
 			});
-			assert.deepEqual(buildSelectQuery(db.dialect, compilerTable, { where: { id: 17 } }), {
+			assert.deepEqual(buildSelectQuery(compilerTable, { where: { id: 17 } }), {
 				text: 'SELECT "packed_compiler"."id", "packed_compiler"."label" FROM "packed_compiler" WHERE "packed_compiler"."id" = $1',
 				params: [17],
 			});
-			assert.deepEqual(buildInsertQuery(db.dialect, compilerTable, { id: 17, label: 'packed' }), {
+			assert.deepEqual(buildInsertQuery(compilerTable, { id: 17, label: 'packed' }), {
 				text: 'INSERT INTO "packed_compiler" ("id", "label") VALUES ($1, $2) RETURNING "packed_compiler"."id", "packed_compiler"."label"',
 				params: [17, 'packed'],
 			});
@@ -255,8 +234,6 @@ try {
 			});
 			assert.equal(serialized.includes(opaqueMarker), false);
 
-			assert.ok(Object.isFrozen(db.dialect));
-			assert.ok(Object.isFrozen(db.capabilities));
 			const closedTx = staleTx;
 			assert.ok(closedTx);
 			await assert.rejects(
@@ -296,7 +273,6 @@ if (pgRuntimeUrl) {
 		await pg.start();
 		await pg.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
-			assert.equal(db.capabilities.cancellableCheckout, true);
 			const rows = await db.transaction(
 				(tx) => tx.execute<{ value: number }>({ text: 'SELECT 1 AS value', params: [] }),
 				{ acquisitionSignal: new AbortController().signal },

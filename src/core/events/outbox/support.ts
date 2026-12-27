@@ -27,10 +27,6 @@ function rejected<T>(error: unknown): Promise<T> {
 	return promise;
 }
 
-function placeholders(selected: SelectedSession, count: number): string[] {
-	return Array.from({ length: count }, (_, index) => selected.dialect.placeholder(index + 1));
-}
-
 function sql<Row>(
 	selected: SelectedSession,
 	text: string,
@@ -42,7 +38,7 @@ function sql<Row>(
 async function clock(selected: SelectedSession): Promise<number> {
 	const [row] = await sql<{ now_ms: number }>(
 		selected,
-		`SELECT ${selected.dialect.epochMillisecondsExpression()} AS now_ms`,
+		`SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS now_ms`,
 	);
 
 	return clockMilliseconds(row?.now_ms);
@@ -143,7 +139,6 @@ export {
 	identifier,
 	listenerSnapshot,
 	ownField,
-	placeholders,
 	positiveInteger,
 	rejected,
 	retryable,

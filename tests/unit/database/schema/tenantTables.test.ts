@@ -22,7 +22,7 @@ test('createTenantTable defaults an integer tenant column to the current workspa
 	).toThrow('Invalid SQL identifier');
 });
 
-test('dropIfEmpty checks for rows with row security off before dropping, except on fresh', () => {
+test('dropIfEmpty checks for rows with row security off before dropping', () => {
 	const [guarded, ...rest] = Schema.builder().dropIfEmpty('projects').toSql();
 
 	expect(guarded).toContain("PERFORM set_config('row_security', 'off', true);");
@@ -34,9 +34,6 @@ test('dropIfEmpty checks for rows with row security off before dropping, except 
 	expect(guarded).toContain('DROP TABLE "projects";');
 	expect(rest).toEqual([]);
 
-	expect(Schema.builder().dropIfEmpty('projects', { operation: 'fresh' }).toSql()).toEqual([
-		'DROP TABLE "projects"',
-	]);
 	// The name is interpolated into PL/pgSQL, so only plain identifiers pass.
 	expect(() => Schema.builder().dropIfEmpty("projects'; --")).toThrow('Invalid SQL identifier');
 });

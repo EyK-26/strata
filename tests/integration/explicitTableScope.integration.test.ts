@@ -50,9 +50,7 @@ test('Postgres explicit predicates constrain reads, aggregates, writes, deletes 
 			expect(await selected(records).count()).toBe(2);
 			expect(await selected(records).sum('qty')).toBe(40);
 			expect(await selected(records, { id: 2 }).update({ qty: 99 })).toBe(0);
-			expect(await selected(records, { id: 1 }).updateReturning({ qty: 11 }, 'id')).toEqual([
-				{ id: 1 },
-			]);
+			expect(await selected(records, { id: 1 }).update({ qty: 11 })).toBe(1);
 			expect(await selected(records, { id: 1 }).orWhere({ id: 2 }).update({ qty: 12 })).toBe(1);
 			expect(await selected(records, { id: 2 }).delete()).toBe(0);
 			expect(await selected(records, { id: 3 }).delete()).toBe(1);

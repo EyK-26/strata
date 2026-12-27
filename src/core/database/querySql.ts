@@ -1,24 +1,44 @@
 import { QueryInputError } from './errors';
 import { JsonScalarParameter } from './ormInternal';
-import type { SqlDialect } from './sqlDialects.ts';
 
-function quoteIdentifier(dialect: SqlDialect, identifier: string): string {
-	return dialect.quoteIdentifier(identifier);
+/** Every table and column name in SQL text passes here: only plain identifiers are accepted. */
+function quoteIdentifier(identifier: string): string {
+	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier)) {
+		throw new Error(`Invalid SQL identifier: ${identifier}`);
+	}
+
+	return `"${identifier}"`;
 }
 
-function returningSuffix(dialect: SqlDialect, columns: string): string {
-	return dialect.returningClause(columns);
-}
-
-function qualifyColumn(dialect: SqlDialect, tableName: string, column: string): string {
-	return `${quoteIdentifier(dialect, tableName)}.${quoteIdentifier(dialect, column)}`;
-}
-
-function resolveQualifiedColumn(
-	dialect: SqlDialect,
-	defaultTable: string,
-	columnName: string,
+/** Conflict handling appended to an INSERT. No update columns means "do nothing". */
+function upsertSuffix(
+	conflictColumns: readonly string[],
+	updateColumns: readonly string[],
 ): string {
+	const target = conflictColumns.map(quoteIdentifier).join(', ');
+
+	if (updateColumns.length === 0) {
+		return ` ON CONFLICT (${target}) DO NOTHING`;
+	}
+
+	const assignments = updateColumns.map((column) => {
+		const quoted = quoteIdentifier(column);
+
+		return `${quoted} = excluded.${quoted}`;
+	});
+
+	return ` ON CONFLICT (${target}) DO UPDATE SET ${assignments.join(', ')}`;
+}
+
+function returningSuffix(columns: string): string {
+	return ` RETURNING ${columns}`;
+}
+
+function qualifyColumn(tableName: string, column: string): string {
+	return `${quoteIdentifier(tableName)}.${quoteIdentifier(column)}`;
+}
+
+function resolveQualifiedColumn(defaultTable: string, columnName: string): string {
 	if (columnName.includes('.')) {
 		const parts = columnName.split('.');
 
@@ -28,10 +48,10 @@ function resolveQualifiedColumn(
 			throw new TypeError(`Invalid qualified column: ${columnName}`);
 		}
 
-		return qualifyColumn(dialect, table, column);
+		return qualifyColumn(table, column);
 	}
 
-	return qualifyColumn(dialect, defaultTable, columnName);
+	return qualifyColumn(defaultTable, columnName);
 }
 
 function parseQualifiedColumn(reference: string): { table: string; column: string } {
@@ -87,7 +107,7 @@ function assertExactParameter(value: unknown, context = 'Query parameter'): void
 	}
 }
 
-function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): string {
+function pushParam(values: unknown[], value: unknown): string {
 	if (values.length >= 65535) {
 		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
 	}
@@ -97,12 +117,12 @@ function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): stri
 	if (value instanceof JsonScalarParameter) {
 		values.push(JSON.stringify(value.value));
 
-		return `${dialect.placeholder(values.length)}::text::json`;
+		return `$${values.length}::text::json`;
 	}
 
 	values.push(value);
 
-	return dialect.placeholder(values.length);
+	return `$${values.length}`;
 }
 
 export {
@@ -114,4 +134,5 @@ export {
 	quoteIdentifier,
 	resolveQualifiedColumn,
 	returningSuffix,
+	upsertSuffix,
 };

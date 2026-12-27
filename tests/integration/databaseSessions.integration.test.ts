@@ -103,12 +103,10 @@ if (pgUrl) {
 			await app.run(async (scope) => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
-				expect(Object.isFrozen(db.dialect)).toBe(true);
-				expect(Object.isFrozen(db.capabilities)).toBe(true);
 				const clockBefore = Date.now();
 
 				const clockRows = await db.execute<{ epoch_ms: number | string | bigint }>({
-					text: `SELECT ${db.dialect.epochMillisecondsExpression()} AS epoch_ms`,
+					text: `SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS epoch_ms`,
 					params: [],
 				});
 
@@ -132,8 +130,6 @@ if (pgUrl) {
 					});
 
 					expect(rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
-					expect(db.capabilities.cancellableCheckout).toBe(true);
-
 					await db.transaction((tx) => query(tx, 'SELECT 1'), {
 						acquisitionSignal: new AbortController().signal,
 					});
@@ -167,20 +163,14 @@ if (pgUrl) {
 						await query(child, `INSERT INTO ${table} VALUES (2)`);
 					});
 					expect(await identity(tx)).toBe(pin);
-					const currentReadClause = db.dialect.rowLockClause();
-
-					const skipLockedClause = db.dialect.rowLockClause(true);
-
-					assert.equal(db.capabilities.rowLocks, true);
-
 					// Both native current-read forms must see this transaction's own writes.
 					const locked = await tx.execute<{ value: number }>({
-						text: `SELECT value FROM ${table} WHERE value = 1${currentReadClause}`,
+						text: `SELECT value FROM ${table} WHERE value = 1 FOR UPDATE`,
 						params: [],
 					});
 
 					const skipLocked = await tx.execute<{ value: number }>({
-						text: `SELECT value FROM ${table} WHERE value = 2${skipLockedClause}`,
+						text: `SELECT value FROM ${table} WHERE value = 2 FOR UPDATE SKIP LOCKED`,
 						params: [],
 					});
 

@@ -2,7 +2,11 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { freshDatabase, migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import {
+	freshDatabase,
+	rollbackDatabase,
+	runPendingMigrations,
+} from '#core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 import { Schema } from '#core/database/schema/index';
 
@@ -30,7 +34,7 @@ test.skipIf(!enabled)(
 		await fixture(async (db) => {
 			const outbox = createOutboxMigration('outbox');
 
-			await migrateDatabase(db, [outbox]);
+			await runPendingMigrations(db, [outbox]);
 			const bind = ['$1', '$2'];
 
 			for (const state of ['pending', 'processing', 'failed', 'completed']) {
@@ -49,18 +53,18 @@ test.skipIf(!enabled)(
 					);
 					expect((await db.unsafe('SELECT id FROM strata_outbox_event')).length).toBe(1);
 					expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
-					await freshDatabase(db, [outbox]);
+					await freshDatabase(db, [outbox], { environment: { APP_ENV: 'test' } });
 					expect(await db.unsafe('SELECT id FROM strata_outbox_event')).toEqual([]);
 					expect(await db.unsafe('SELECT event_id FROM strata_outbox_delivery')).toEqual([]);
 				} else {
 					// Completed deliveries permit ordinary rollback, not just an empty table.
 					expect(await rollbackDatabase(db, [outbox])).toBe(1);
-					expect(await migrateDatabase(db, [outbox])).toBe(1);
+					expect(await runPendingMigrations(db, [outbox])).toBe(1);
 				}
 			}
 
-			await freshDatabase(db, [outbox]);
-			await freshDatabase(db, [outbox]);
+			await freshDatabase(db, [outbox], { environment: { APP_ENV: 'test' } });
+			await freshDatabase(db, [outbox], { environment: { APP_ENV: 'test' } });
 		});
 	},
 	30000,
@@ -100,7 +104,7 @@ test.skipIf(!enabled)(
 				},
 			];
 
-			await migrateDatabase(db, migrations);
+			await runPendingMigrations(db, migrations);
 			await expect(rollbackDatabase(db, migrations)).rejects.toMatchObject({
 				message:
 					'Migration refusal failed during down. None of the 3 migrations in this transaction was rolled back.',
@@ -113,11 +117,11 @@ test.skipIf(!enabled)(
 				{ name: 'refusal' },
 			]);
 			expect(await db.unsafe('SELECT id FROM later_fixture')).toEqual([]);
-			expect(await migrateDatabase(db, migrations)).toBe(0);
+			expect(await runPendingMigrations(db, migrations)).toBe(0);
 			refused = false;
-			await freshDatabase(db, migrations);
+			await freshDatabase(db, migrations, { environment: { APP_ENV: 'test' } });
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(3);
-			await freshDatabase(db, migrations);
+			await freshDatabase(db, migrations, { environment: { APP_ENV: 'test' } });
 		});
 	},
 	30000,
@@ -150,7 +154,7 @@ test.skipIf(!enabled)(
 				},
 			];
 
-			await migrateDatabase(db, definitions);
+			await runPendingMigrations(db, definitions);
 			await db.unsafe('INSERT INTO preserved_fixture (id) VALUES (8)');
 			const history = await db.unsafe('SELECT name,batch FROM framework_migrations ORDER BY name');
 
@@ -167,7 +171,7 @@ test.skipIf(!enabled)(
 				]);
 			}
 
-			await freshDatabase(db, definitions.slice(0, 1));
+			await freshDatabase(db, definitions.slice(0, 1), { environment: { APP_ENV: 'test' } });
 			expect(await db.unsafe("SELECT to_regclass('public.preserved_fixture') AS relation")).toEqual(
 				[{ relation: null }],
 			);

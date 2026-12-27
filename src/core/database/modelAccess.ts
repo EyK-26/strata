@@ -29,8 +29,6 @@ interface ModelAccess {
  */
 interface ModelPort<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	readonly binding: ModelBinding<TEntity, PrimaryKey>;
-	/** The private attribute record itself, bypassing the overridable `attributes` getter. */
-	ownAttributes(): TEntity;
 	/** The protected `attributes` getter, so subclass overrides still apply. */
 	attributes(): TEntity;
 	exists(): boolean;

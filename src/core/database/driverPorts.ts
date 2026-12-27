@@ -3,18 +3,8 @@ import type { ServiceToken } from '../contracts/token';
 
 import type { DatabasePoolMetrics, DatabasePoolSnapshot } from './acquisitionMetrics';
 import type { DatabaseSession } from './session';
-import type { SqlDialect } from './sqlDialects';
 
 type SqlStatement = Readonly<{ text: string; params: readonly unknown[] }>;
-
-type DatabaseCapabilities = Readonly<{
-	transactions: true;
-	savepoints: boolean;
-	rowLocks: boolean;
-	postgresRls: boolean;
-	cancellableCheckout: boolean;
-	isolatedDiscard: boolean;
-}>;
 
 /** PostgreSQL is the only engine, so a connection is its `postgres://` URL and pool settings. */
 type DatabaseConnectionOptions = Readonly<{
@@ -135,8 +125,6 @@ interface RawPin {
 interface RawPool {
 	/** Native framework observations; custom pools may omit this capability. */
 	readonly metrics?: { snapshot(): DatabasePoolSnapshot };
-	readonly dialect: SqlDialect;
-	readonly capabilities: DatabaseCapabilities;
 	execute<Row>(
 		statement: SqlStatement,
 		/** `signal` abandons the checkout; `cancel` also cancels the statement once it runs. */
@@ -153,7 +141,6 @@ export type {
 	CheckoutOptions,
 	ControlEvidence,
 	ControlPhase,
-	DatabaseCapabilities,
 	DatabaseConnectionOptions,
 	DatabaseDefinition,
 	DataDisposition,

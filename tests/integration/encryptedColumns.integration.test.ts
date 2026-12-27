@@ -162,10 +162,9 @@ test('a model writes ciphertext and reads plaintext, through every read it offer
 		// Rows handed back by a write are opened like rows that are read.
 		const returned = await db
 			.table(modelTable(Customer))
-			.where({ passport: 'P-200' })
-			.updateReturning({ name: 'Ada' }, 'id', 'licence');
+			.updateById(created.get('id'), { name: 'Ada' });
 
-		expect(returned).toEqual([{ id: created.get('id'), licence: 'L-1' }]);
+		expect(returned).toMatchObject({ id: created.get('id'), licence: 'L-1' });
 
 		await db
 			.table(modelTable(Customer))

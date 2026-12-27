@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import { op } from '#core/database/model';
 import { buildAdvancedWhereClause, buildSelectQuery } from '#core/database/query';
 import { Blueprint, compileBlueprint } from '#core/database/schema/index';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 
@@ -32,7 +31,7 @@ test('fullText snapshots columns and compiles matching native GIN expressions', 
 		config: 'simple',
 	});
 
-	const compiled = buildAdvancedWhereClause(postgresDialect, 'documents', { id: 1 }, where.nodes);
+	const compiled = buildAdvancedWhereClause('documents', { id: 1 }, where.nodes);
 
 	expect(compiled.clause).toBe(
 		` WHERE "documents"."id" = $1 AND to_tsvector('simple', coalesce("documents"."title", '') || ' ' || coalesce("documents"."body", '')) @@ plainto_tsquery('simple', $2)`,
@@ -55,12 +54,12 @@ test('full text configuration and options fail explicitly before emitting SQL', 
 			}),
 		).toThrow(TypeError);
 		expect(() =>
-			buildSelectQuery(postgresDialect, table, {
+			buildSelectQuery(table, {
 				where: { body: op({ tsMatch: { query: 'running', config: config as never } }) },
 			}),
 		).toThrow(TypeError);
 		expect(() =>
-			buildSelectQuery(postgresDialect, table, {
+			buildSelectQuery(table, {
 				select: [
 					{
 						kind: 'tsRank',
@@ -102,7 +101,7 @@ test('full text configuration and options fail explicitly before emitting SQL', 
 
 	for (const match of [null, 1, [], {}, { query: 1 }, { query: 'text', mode: 'raw' }]) {
 		expect(() =>
-			buildSelectQuery(postgresDialect, table, {
+			buildSelectQuery(table, {
 				where: { body: op({ tsMatch: match as never }) },
 			}),
 		).toThrow(TypeError);

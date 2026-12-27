@@ -8,10 +8,7 @@ import {
 	hydrateValue,
 	type Model,
 } from '#core/database/model';
-import { belongsTo, hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
-import type { TableQuery } from '#core/database/tableQuery';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -25,24 +22,6 @@ interface Article {
 	created_at: Date;
 	updated_at: Date;
 }
-
-interface Comment {
-	id: number;
-	article_id: number;
-	body: string;
-}
-
-const articleTable = defineTable<Article, 'id'>({
-	name: 'articles',
-	primaryKey: 'id',
-	columns: ['id', 'title', 'body', 'meta', 'published', 'created_at', 'updated_at'],
-});
-
-const commentTable = defineTable<Comment, 'id'>({
-	name: 'comments',
-	primaryKey: 'id',
-	columns: ['id', 'article_id', 'body'],
-});
 
 class FakeConnection {
 	readonly calls: Array<{ query: string; params: readonly unknown[] }> = [];
@@ -88,20 +67,10 @@ class ArchivableArticle extends defineModel({
 	static $casts = { meta: 'json-text' as const, published: 'bool' as const };
 }
 
-class CommentModelEntity extends defineModel({
-	table: 'comments',
-	fields: { id: field.number(), article_id: field.number(), body: field.string() },
-}) {}
-
-const articles = articleTable;
-
-const comments = commentTable;
-
 function bound(db: DatabaseSession) {
 	return {
 		ModelClass: db.model(ArticleEntity),
 		ArchivableModelClass: db.model(ArchivableArticle),
-		CommentModel: db.model(CommentModelEntity),
 	};
 }
 
@@ -110,9 +79,6 @@ async function withArticles(
 	work: (context: {
 		ModelClass: ReturnType<typeof bound>['ModelClass'];
 		ArchivableModelClass: ReturnType<typeof bound>['ArchivableModelClass'];
-		CommentModel: ReturnType<typeof bound>['CommentModel'];
-		articleQuery: TableQuery<Article, 'id'>;
-		commentQuery: TableQuery<Comment, 'id'>;
 	}) => Promise<void>,
 ) {
 	await withBoundDatabase(
@@ -121,16 +87,11 @@ async function withArticles(
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
 
-				models: [ArticleEntity, ArchivableArticle, CommentModelEntity],
+				models: [ArticleEntity, ArchivableArticle],
 			},
 			connection,
 		},
-		async (db) =>
-			work({
-				...bound(db),
-				articleQuery: db.table(articles),
-				commentQuery: db.table(comments),
-			}),
+		async (db) => work(bound(db)),
 	);
 }
 
@@ -298,79 +259,6 @@ describe('Model queries', () => {
 				await ModelClass.findOrFail(404);
 			}),
 		).rejects.toThrow(RecordNotFoundError);
-	});
-});
-
-describe('Model relationships', () => {
-	test('loadHasMany attaches related records', async () => {
-		const connection = new FakeConnection();
-
-		await withArticles(connection, async ({ ModelClass, commentQuery }) => {
-			const article = ModelClass.hydrate({
-				id: 1,
-				title: 'Parent',
-				body: '',
-				meta: null,
-				published: true,
-				created_at: new Date(),
-				updated_at: new Date(),
-			});
-
-			const relation = hasMany<Article, Comment, 'id', 'article_id'>({
-				name: 'comments',
-				localKey: 'id',
-				foreignKey: 'article_id',
-			});
-
-			for (const alias of ['save', 'constructor', '__proto__', 'id']) {
-				await expect(article.loadHasMany(alias, relation, commentQuery)).rejects.toThrow(
-					'relation alias',
-				);
-			}
-
-			expect(connection.calls).toEqual([]);
-			connection.queue([{ id: 10, article_id: 1, body: 'Nice post' }]);
-
-			const loaded = await article.loadHasMany(
-				'comments',
-				relation,
-				commentQuery.where({ body: 'Nice post' }),
-			);
-
-			expect(connection.calls[0]?.params).toContain('Nice post');
-
-			expect(loaded.comments).toEqual([{ id: 10, article_id: 1, body: 'Nice post' }]);
-		});
-	});
-
-	test('loadBelongsTo attaches the parent record', async () => {
-		const connection = new FakeConnection();
-
-		await withArticles(connection, async ({ CommentModel, articleQuery }) => {
-			const comment = CommentModel.hydrate({ id: 10, article_id: 1, body: 'Reply' });
-
-			const relation = belongsTo<Comment, Article, 'article_id', 'id'>({
-				name: 'article',
-				foreignKey: 'article_id',
-				ownerKey: 'id',
-			});
-
-			connection.queue([
-				{
-					id: 1,
-					title: 'Parent',
-					body: '',
-					meta: null,
-					published: true,
-					created_at: new Date(),
-					updated_at: new Date(),
-				},
-			]);
-
-			const loaded = await comment.loadBelongsTo('article', relation, articleQuery);
-
-			expect(loaded.article?.title).toBe('Parent');
-		});
 	});
 });
 

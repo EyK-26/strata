@@ -6,7 +6,6 @@ import {
 	resolveQualifiedColumn,
 } from './querySql.ts';
 import { appendWhereParts } from './queryWhere.ts';
-import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryJoin, QueryOptions, QueryOrder } from './types.ts';
 
@@ -36,7 +35,6 @@ function normalizeOrderBy<TEntity extends object>(
 }
 
 function buildOrderByClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	orderBy?: QueryOptions<TEntity>['orderBy'],
 ): string {
@@ -45,7 +43,7 @@ function buildOrderByClause<TEntity extends object>(
 			throw new TypeError('Invalid null ordering: expected first or last.');
 		}
 
-		const reference = resolveQualifiedColumn(dialect, tableName, column);
+		const reference = resolveQualifiedColumn(tableName, column);
 
 		const ordered = `${reference} ${normalizeDirection(direction)}`;
 
@@ -60,7 +58,6 @@ function buildOrderByClause<TEntity extends object>(
 }
 
 function buildGroupByClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	groupBy?: QueryOptions<TEntity>['groupBy'],
 ): string {
@@ -70,13 +67,12 @@ function buildGroupByClause<TEntity extends object>(
 
 	const columns = (Array.isArray(groupBy) ? groupBy : [groupBy]).map((column) => String(column));
 
-	const parts = columns.map((column) => resolveQualifiedColumn(dialect, tableName, column));
+	const parts = columns.map((column) => resolveQualifiedColumn(tableName, column));
 
 	return parts.length > 0 ? ` GROUP BY ${parts.join(', ')}` : '';
 }
 
 function buildHavingClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	having: QueryOptions<TEntity>['having'],
 	params: unknown[],
@@ -85,12 +81,12 @@ function buildHavingClause<TEntity extends object>(
 		return '';
 	}
 
-	const body = appendWhereParts(dialect, tableName, having, params);
+	const body = appendWhereParts(tableName, having, params);
 
 	return body.length > 0 ? ` HAVING ${body}` : '';
 }
 
-function buildJoinClause(dialect: SqlDialect, joins: readonly QueryJoin[] = []): string {
+function buildJoinClause(joins: readonly QueryJoin[] = []): string {
 	return joins
 		.map((join) => {
 			const joinType = join.type === 'left' ? 'LEFT JOIN' : 'INNER JOIN';
@@ -98,11 +94,11 @@ function buildJoinClause(dialect: SqlDialect, joins: readonly QueryJoin[] = []):
 			const onClause = join.on
 				.map(
 					({ left, right }) =>
-						`${qualifyColumn(dialect, left.table, left.column)} = ${qualifyColumn(dialect, right.table, right.column)}`,
+						`${qualifyColumn(left.table, left.column)} = ${qualifyColumn(right.table, right.column)}`,
 				)
 				.join(' AND ');
 
-			return ` ${joinType} ${quoteIdentifier(dialect, join.table)} ON ${onClause}`;
+			return ` ${joinType} ${quoteIdentifier(join.table)} ON ${onClause}`;
 		})
 		.join('');
 }
@@ -147,11 +143,8 @@ function buildOffsetClause(offset?: number): string {
 	return ` OFFSET ${offset}`;
 }
 
-function buildReturningColumns<TEntity extends object>(
-	dialect: SqlDialect,
-	table: TableDefinition<TEntity>,
-): string {
-	return table.columns.map((column) => qualifyColumn(dialect, table.name, column)).join(', ');
+function buildReturningColumns<TEntity extends object>(table: TableDefinition<TEntity>): string {
+	return table.columns.map((column) => qualifyColumn(table.name, column)).join(', ');
 }
 
 /** Every write path rejects keys that are not declared columns instead of dropping them. */

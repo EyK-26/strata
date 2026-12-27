@@ -98,12 +98,7 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 		expect(counts.sort()).toEqual([0, 1]);
 		await scope(1, async ({ tableQuery }) => {
 			expect(await tableQuery.clone().where({ tenant_id: 2 }).update({ stock: 0 })).toBe(0);
-			expect(
-				await tableQuery
-					.clone()
-					.where({ id: 1, stock: 9 })
-					.updateReturning({ stock: 8 }, 'id', 'stock'),
-			).toEqual([{ id: 1, stock: 8 }]);
+			expect(await tableQuery.clone().where({ id: 1, stock: 9 }).update({ stock: 8 })).toBe(1);
 		});
 		await scope(2, async ({ tableQuery }) =>
 			expect((await tableQuery.findById(1))?.stock).toBe(20),
@@ -178,9 +173,7 @@ describe('conditional writes on an isolated database', () => {
 			expect(await tableQuery.clone().where({ id: 1, stock: 10 }).update({ stock: 0 })).toBe(0);
 			expect(await tableQuery.clone().where({ id: 1, stock: 9 }).update({ stock: 9 })).toBe(1);
 
-			expect(
-				await tableQuery.clone().where({ id: 1 }).updateReturning({ stock: 8 }, 'stock'),
-			).toEqual([{ stock: 8 }]);
+			expect(await tableQuery.clone().where({ id: 1 }).update({ stock: 8 })).toBe(1);
 
 			expect(await tableQuery.clone().where({ id: 2 }).delete()).toBe(1);
 		});

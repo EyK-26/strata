@@ -11,13 +11,10 @@ import {
 	buildHasManyThroughQuery,
 	buildPivotLookupQuery,
 } from '../../src/core/database/relationQueries';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { defineTable } from '../../src/core/database/table';
 import type { DatabaseScalar } from '../../src/core/database/types';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
-
-const dialect = postgresDialect;
 
 async function withSql(work: (sql: SQL) => Promise<void>): Promise<void> {
 	await withIsolatedPostgres(async (database) => {
@@ -68,7 +65,7 @@ postgresAdminTest(
 			}
 
 			const read = async (column: string, values: readonly DatabaseScalar[], negated: boolean) => {
-				const { clause, params } = buildWhereClause(dialect, 'sample', {
+				const { clause, params } = buildWhereClause('sample', {
 					[column]: negated ? op({ notIn: values }) : op({ in: values }),
 				});
 
@@ -158,7 +155,6 @@ postgresAdminTest(
 
 			for (const parentIds of [[1, 2], ids]) {
 				const pivot = buildPivotLookupQuery(
-					dialect,
 					{ pivotTable: 'bridges', foreignPivotKey: 'parent_id' },
 					parentIds,
 				);
@@ -173,7 +169,7 @@ postgresAdminTest(
 						...(limited ? { limit: 1, offset: 1 } : {}),
 					};
 
-					const query = buildHasManyThroughQuery(dialect, table, relation, parentIds, options);
+					const query = buildHasManyThroughQuery(table, relation, parentIds, options);
 
 					expect(query.params.length).toBeLessThan(10);
 					const found: Array<{ id: number }> = await sql.unsafe(query.text, query.params);
@@ -184,7 +180,6 @@ postgresAdminTest(
 				}
 
 				const direct = buildLimitedHasManyQuery(
-					dialect,
 					table,
 					{
 						where: { parent_id: op({ in: parentIds }), position: op({ gt: 0 }) },
@@ -208,7 +203,7 @@ postgresAdminTest('multiple large predicates retain later scalar binds', async (
 	await withSql(async (sql) => {
 		const ids = Array.from({ length: 65536 }, (_, index) => index + 1);
 
-		const { clause, params } = buildWhereClause(dialect, 'items', {
+		const { clause, params } = buildWhereClause('items', {
 			id: op({ in: ids, notIn: inflate([2]), gt: 0 }),
 		});
 

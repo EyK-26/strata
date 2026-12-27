@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
 
+import type {
+	BelongsToManyRelation,
+	HasManyThroughRelation,
+	MorphManyRelation,
+	MorphOneRelation,
+} from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 import type { QueryOptions } from '#core/database/types';
@@ -16,6 +22,14 @@ type Child = {
 
 type Pivot = { id: number; owner_id: number; child_id: number };
 
+type Owner = { id: number };
+
+const ownerTable = defineTable<Owner, 'id'>({
+	name: 'limited_owners',
+	primaryKey: 'id',
+	columns: ['id'],
+});
+
 const childTable = defineTable<Child, 'id'>({
 	name: 'limited_children',
 	primaryKey: 'id',
@@ -29,9 +43,61 @@ const pivotTable = defineTable<Pivot, 'id'>({
 	columns: ['id', 'owner_id', 'child_id'],
 });
 
+/** Every statement but the read of the owners. */
+const relationStatements = (queries: readonly string[]) =>
+	queries.filter((text) => !text.includes('"limited_owners"'));
+
+/** What one eager load attaches to each of the owners 1, 2 and 3. */
+function eagerReads(owners: TableQuery<Owner, 'id'>) {
+	const collect = async (
+		plan: (query: TableQuery<Owner, 'id'>) => TableQuery<Owner, 'id'>,
+	): Promise<Map<number, Child[]>> => {
+		const rows = await plan(owners.clone().orderBy({ id: 'asc' })).get();
+
+		return new Map(rows.map((row) => [row.id, (row as Owner & { items: Child[] }).items]));
+	};
+
+	type Target = TableQuery<Child, 'id'>;
+
+	type Options = QueryOptions<Child>;
+
+	return {
+		hasMany: (target: Target, relation: typeof items, options?: Options) =>
+			collect((query) => query.withHasMany('items', relation, target, options)),
+		morphOne: async (
+			target: Target,
+			relation: MorphOneRelation<Owner, Child, 'id', 'kind', 'owner_id'>,
+		) => {
+			const rows = await owners
+				.clone()
+				.orderBy({ id: 'asc' })
+				.withMorphOne('item', relation, target)
+				.get();
+
+			return new Map(rows.map((row) => [row.id, row.item]));
+		},
+		morphMany: (
+			target: Target,
+			relation: MorphManyRelation<Owner, Child, 'id', 'kind', 'owner_id'>,
+			options?: Options,
+		) => collect((query) => query.withMorphMany('items', relation, target, options)),
+		through: (
+			target: Target,
+			relation: HasManyThroughRelation<Owner, Child, 'id', 'owner_id', 'child_id', 'id'>,
+			options?: Options,
+		) => collect((query) => query.withHasManyThrough('items', relation, target, options)),
+		belongsToMany: (
+			target: Target,
+			relation: BelongsToManyRelation<Owner, Child, Pivot, 'id', 'id', 'owner_id', 'child_id'>,
+			options?: Options,
+		) => collect((query) => query.withBelongsToMany('items', relation, target, options)),
+	};
+}
+
 async function fixture(
 	check: (f: {
 		children: TableQuery<Child, 'id'>;
+		eager: ReturnType<typeof eagerReads>;
 		execute: (text: string) => Promise<unknown>;
 		queries: string[];
 		visible: (options: QueryOptions<Child>) => QueryOptions<Child>;
@@ -54,6 +120,8 @@ async function fixture(
 			await execute(
 				'CREATE TABLE limited_children(id INTEGER PRIMARY KEY,owner_id INTEGER,kind TEXT,score INTEGER,deleted_at TEXT)',
 			);
+			await execute('CREATE TABLE limited_owners(id INTEGER PRIMARY KEY)');
+			await execute('INSERT INTO limited_owners VALUES (1), (2), (3)');
 			await execute(
 				'CREATE TABLE limited_pivot(id INTEGER PRIMARY KEY,owner_id INTEGER,child_id INTEGER)',
 			);
@@ -77,6 +145,7 @@ async function fixture(
 
 			await check({
 				children,
+				eager: eagerReads(database.table(ownerTable)),
 				execute,
 				queries,
 				visible: ({ select, ...options }) => ({
@@ -97,7 +166,7 @@ const parents = [{ id: 1 }, { id: 2 }, { id: 3 }];
 
 for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 	test(`${relation} eager bounds are per owner, scoped, stable and database-bounded`, async () => {
-		await fixture(async ({ children, queries, visible }) => {
+		await fixture(async ({ children, eager, queries, visible }) => {
 			const options = visible({
 				limit: 1,
 				offset: 1,
@@ -107,14 +176,14 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 
 			const result =
 				relation === 'many'
-					? await children.loadHasManyForParents(
-							parents,
+					? await eager.hasMany(
+							children,
 							{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
 							options,
 						)
 					: relation === 'morph'
-						? await children.loadMorphManyForParents(
-								parents,
+						? await eager.morphMany(
+								children,
 								{
 									type: 'morphMany',
 									name: 'items',
@@ -126,8 +195,8 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 								options,
 							)
 						: relation === 'through'
-							? await children.loadHasManyThroughForParents(
-									parents,
+							? await eager.through(
+									children,
 									{
 										type: 'hasManyThrough',
 										name: 'items',
@@ -139,16 +208,8 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 									},
 									options,
 								)
-							: await children.loadBelongsToManyForParents<
-									{ id: number },
-									Child,
-									Pivot,
-									'id',
-									'id',
-									'owner_id',
-									'child_id'
-								>(
-									parents,
+							: await eager.belongsToMany(
+									children,
 									{
 										type: 'belongsToMany',
 										name: 'items',
@@ -158,7 +219,6 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 										foreignPivotKey: 'owner_id',
 										relatedPivotKey: 'child_id',
 									},
-									children,
 									options,
 								);
 
@@ -167,7 +227,7 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 				[4],
 				[],
 			]);
-			expect(queries).toHaveLength(relation === 'pivot' ? 2 : 1);
+			expect(queries).toHaveLength(relation === 'pivot' ? 3 : 2);
 			expect(queries.at(-1)).toContain('ROW_NUMBER()');
 
 			expect(queries.filter((query) => query.includes('"limited_children"'))).toHaveLength(1);
@@ -186,9 +246,9 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 }
 
 test('limited relation applies an explicitly selected qualified predicate', async () => {
-	await fixture(async ({ children, queries, visible }) => {
-		const result = await children.loadHasManyForParents(
-			parents,
+	await fixture(async ({ children, eager, queries, visible }) => {
+		const result = await eager.hasMany(
+			children,
 			{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
 			visible({ limit: 2, orderBy: { score: 'DESC' } }),
 		);
@@ -198,14 +258,14 @@ test('limited relation applies an explicitly selected qualified predicate', asyn
 			['keep', 'keep'],
 			[],
 		]);
-		expect(queries).toHaveLength(1);
+		expect(queries).toHaveLength(2);
 	});
 });
 
 test('zero limit returns no eager rows for any parent', async () => {
-	await fixture(async ({ children, visible }) => {
-		const result = await children.loadHasManyForParents(
-			parents,
+	await fixture(async ({ eager, children, visible }) => {
+		const result = await eager.hasMany(
+			children,
 			{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
 			visible({ limit: 0 }),
 		);
@@ -231,9 +291,9 @@ for (const options of [
 	},
 ]) {
 	test(`limited relation rejects invalid or unsupported bounds ${JSON.stringify(options)}`, async () => {
-		await fixture(async ({ children, visible }) => {
-			const read = children.loadHasManyForParents(
-				parents,
+		await fixture(async ({ eager, children, visible }) => {
+			const read = eager.hasMany(
+				children,
 				{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
 				visible(options),
 			);
@@ -244,7 +304,7 @@ for (const options of [
 }
 
 test('offset-only eager bounds and default tie ordering preserve the caller options', async () => {
-	await fixture(async ({ children, queries, visible }) => {
+	await fixture(async ({ children, eager, queries, visible }) => {
 		const options = visible({
 			offset: 1,
 			orderBy: [{ column: 'score', direction: 'DESC' }],
@@ -252,8 +312,8 @@ test('offset-only eager bounds and default tie ordering preserve the caller opti
 
 		const snapshot = structuredClone(options);
 
-		const result = await children.loadHasManyForParents(
-			parents,
+		const result = await eager.hasMany(
+			children,
 			{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
 			options,
 		);
@@ -264,7 +324,7 @@ test('offset-only eager bounds and default tie ordering preserve the caller opti
 			[],
 		]);
 		expect(options).toEqual(snapshot);
-		expect(queries).toHaveLength(1);
+		expect(queries).toHaveLength(2);
 	});
 });
 
@@ -284,16 +344,16 @@ const throughItems = {
 
 for (const limit of [undefined, 2]) {
 	test(`through owner aliases must survive PostgreSQL identifier truncation (limit: ${limit})`, async () => {
-		await fixture(async ({ children, queries }) => {
+		await fixture(async ({ children, eager, queries }) => {
 			const load = (throughParentKey: string) =>
-				children.loadHasManyThroughForParents(
-					parents,
+				eager.through(
+					children,
 					{ ...throughItems, throughParentKey },
 					{ limit, orderBy: { id: 'asc' } },
 				);
 
 			await expect(load('x'.repeat(64))).rejects.toThrow('63 bytes');
-			expect(queries).toHaveLength(0);
+			expect(relationStatements(queries)).toEqual([]);
 			const key = 'x'.repeat(63);
 
 			const result = await load(key);
@@ -305,41 +365,33 @@ for (const limit of [undefined, 2]) {
 	});
 
 	test(`through owner aliases cannot overwrite declared far columns (limit: ${limit})`, async () => {
-		await fixture(async ({ children, queries }) => {
+		await fixture(async ({ children, eager, queries }) => {
 			for (const throughParentKey of ['id', 'kind']) {
 				await expect(
-					children.loadHasManyThroughForParents(
-						parents,
-						{ ...throughItems, throughParentKey },
-						{ limit },
-					),
+					eager.through(children, { ...throughItems, throughParentKey }, { limit }),
 				).rejects.toThrow(`Reserved eager relation column: ${throughParentKey}`);
-				expect(queries).toHaveLength(0);
+				expect(relationStatements(queries)).toEqual([]);
 			}
 		});
 	});
 
 	test(`through owner aliases cannot overwrite nested eager aliases (limit: ${limit})`, async () => {
-		await fixture(async ({ children, queries }) => {
+		await fixture(async ({ children, eager, queries }) => {
 			for (const throughParentKey of [undefined, 'source_parent']) {
 				const alias = throughParentKey ?? '__through_parent_id';
 
 				const target = children.clone().withHasMany(alias, items, children);
 
 				await expect(
-					target.loadHasManyThroughForParents(
-						parents,
-						{ ...throughItems, throughParentKey },
-						{ limit },
-					),
+					eager.through(target, { ...throughItems, throughParentKey }, { limit }),
 				).rejects.toThrow(`Reserved eager relation alias: ${alias}`);
-				expect(queries).toHaveLength(0);
+				expect(relationStatements(queries)).toEqual([]);
 			}
 
 			const target = children.clone().withHasMany('nested', items, children);
 
-			const result = await target.loadHasManyThroughForParents(
-				parents,
+			const result = await eager.through(
+				target,
 				{ ...throughItems, throughParentKey: 'source_parent' },
 				{ limit, orderBy: { id: 'asc' } },
 			);
@@ -353,7 +405,7 @@ for (const limit of [undefined, 2]) {
 }
 
 test('bounded pivot owner alias cannot overwrite a nested eager alias', async () => {
-	await fixture(async ({ children, queries }) => {
+	await fixture(async ({ children, eager, queries }) => {
 		const alias = '__strata_pivot_parent_id';
 
 		const target = children.clone().withHasMany(alias, items, children);
@@ -368,16 +420,7 @@ test('bounded pivot owner alias cannot overwrite a nested eager alias', async ()
 			relatedPivotKey: 'child_id',
 		} as const;
 
-		const load = (plan: TableQuery<Child, 'id'>) =>
-			children.loadBelongsToManyForParents<
-				{ id: number },
-				Child,
-				Pivot,
-				'id',
-				'id',
-				'owner_id',
-				'child_id'
-			>(parents, relation, plan);
+		const load = (plan: TableQuery<Child, 'id'>) => eager.belongsToMany(plan, relation);
 
 		await expect(load(target.clone().limit(2))).rejects.toThrow(
 			`Reserved eager relation alias: ${alias}`,
@@ -385,7 +428,7 @@ test('bounded pivot owner alias cannot overwrite a nested eager alias', async ()
 		await expect(
 			load(target.clone().join('limited_children.id', 'limited_pivot.child_id').limit(2)),
 		).rejects.toThrow(`Reserved eager relation alias: ${alias}`);
-		expect(queries).toHaveLength(0);
+		expect(relationStatements(queries)).toEqual([]);
 
 		const unbounded = await load(target.orderBy({ id: 'asc' }));
 
@@ -457,35 +500,22 @@ function rowsWithoutRelations(id: number) {
 	return { id, owner_id: 1, kind: 'keep', score: id, deleted_at: null };
 }
 
-test('direct relationship reads use their target plan and reject ambiguous owner state', async () => {
-	await fixture(async ({ children, queries }) => {
+test('eager reads keep the target plan as it was when the load was composed', async () => {
+	await fixture(async ({ children, eager }) => {
 		const target = children.clone().onlyTrashed().orderBy({ id: 'desc' });
 
-		expect(
-			(await target.findByHasManyRelation<{ id: number }, 'id', 'owner_id'>(items, 1)).map(
-				(row) => row.id,
-			),
-		).toEqual([7]);
-		expect(
-			(await target.loadHasManyForParents(parents, items)).get(1)?.map((row) => row.id),
-		).toEqual([7]);
-		const rows = [rowsWithoutRelations(1), { ...rowsWithoutRelations(2), owner_id: 2 }];
-
+		expect((await eager.hasMany(target, items)).get(1)?.map((row) => row.id)).toEqual([7]);
 		const parent = children.clone().where({ id: 2 });
 
-		const result = children.loadBelongsToForParents(rows, owner, parent);
+		const read = children.clone().where({ id: 5 }).withBelongsTo('source', owner, parent);
 
 		parent.limit(0);
-		expect([...(await result).keys()]).toEqual([2]);
-		const count = queries.length;
-
-		await expect(target.loadBelongsToForParents(rows, owner, children)).rejects.toThrow('fresh');
-		expect(queries).toHaveLength(count);
+		expect((await read.get())[0]?.source).toMatchObject({ id: 2 });
 	});
 });
 
 test('through and pivot targets keep predicates and ordering with or without windowing', async () => {
-	await fixture(async ({ children, queries }) => {
+	await fixture(async ({ children, eager, queries }) => {
 		const through = {
 			type: 'hasManyThrough',
 			name: 'through',
@@ -540,9 +570,9 @@ test('through and pivot targets keep predicates and ordering with or without win
 			[],
 		]);
 		expect(queries.some((sql) => sql.endsWith('ORDER BY "limited_children"."id" DESC'))).toBe(true);
-		await expect(
-			children.clone().lockForUpdate().loadHasManyThroughForParents(parents, through),
-		).rejects.toThrow('row locks');
+		await expect(eager.through(children.clone().lockForUpdate(), through)).rejects.toThrow(
+			'row locks',
+		);
 		expect(() =>
 			children.withHasMany('ambiguous', items, target, { orderBy: { score: 'asc' } }),
 		).toThrow('either');
@@ -591,7 +621,7 @@ test('morph targets intersect type overrides, shared filters and the snapshotted
 });
 
 test('morph-one eager, batch and reverse reads honor the supplied target', async () => {
-	await fixture(async ({ children }) => {
+	await fixture(async ({ children, eager }) => {
 		const one = {
 			type: 'morphOne',
 			name: 'featured',
@@ -610,7 +640,7 @@ test('morph-one eager, batch and reverse reads honor the supplied target', async
 			.withMorphOne('featured', one, target)
 			.get();
 
-		const direct = await target.loadMorphOneForParents(parents, one);
+		const direct = await eager.morphOne(target, one);
 
 		expect([...direct.values()]).toEqual([
 			rowsWithoutRelations(2),
@@ -618,48 +648,40 @@ test('morph-one eager, batch and reverse reads honor the supplied target', async
 			undefined,
 		]);
 		expect(data.map((row) => row.featured)).toEqual([...direct.values()]);
-		const reverse = await children.loadMorphToForChildren(
-			data,
-			{ type: 'morphTo', name: 'subject', morphTypeKey: 'kind', morphIdKey: 'owner_id' },
-			new Map([['keep', target]]),
-		);
+		const reverse = await children
+			.clone()
+			.where({ owner_id: 1 })
+			.withMorphTo(
+				'subject',
+				{ type: 'morphTo', name: 'subject', morphTypeKey: 'kind', morphIdKey: 'owner_id' },
+				new Map([['keep', target]]),
+			)
+			.get();
 
-		expect(reverse.size).toBe(0);
+		expect(reverse.map((row) => row.subject)).toEqual([undefined, undefined, undefined]);
 	});
 });
 
 test('unbounded pivot loads keep SQL order and consume each membership once when a join repeats targets', async () => {
-	await fixture(async ({ children, queries }) => {
+	await fixture(async ({ children, eager, queries }) => {
 		const targets = children
 			.clone()
 			.where({ kind: 'keep' })
 			.join('limited_children.owner_id', 'limited_pivot.owner_id')
 			.orderBy({ id: 'desc' });
 
-		const data = await children.loadBelongsToManyForParents<
-			{ id: number },
-			Child,
-			Pivot,
-			'id',
-			'id',
-			'owner_id',
-			'child_id'
-		>(
-			parents,
-			{
-				type: 'belongsToMany',
-				name: 'items',
-				pivotTable: 'limited_pivot',
-				parentKey: 'id',
-				relatedKey: 'id',
-				foreignPivotKey: 'owner_id',
-				relatedPivotKey: 'child_id',
-			},
-			targets,
-		);
+		const data = await eager.belongsToMany(targets, {
+			type: 'belongsToMany',
+			name: 'items',
+			pivotTable: 'limited_pivot',
+			parentKey: 'id',
+			relatedKey: 'id',
+			foreignPivotKey: 'owner_id',
+			relatedPivotKey: 'child_id',
+		});
 
-		expect(queries).toHaveLength(2);
-		expect(queries[1]).toContain('INNER JOIN "limited_pivot"');
+		expect(queries).toHaveLength(3);
+		expect(queries[2]).toContain('INNER JOIN "limited_pivot"');
 		expect([...data.values()].map((group) => group.map((row) => row.id))).toEqual([
 			[2, 1],
 			[5, 4],
@@ -670,7 +692,7 @@ test('unbounded pivot loads keep SQL order and consume each membership once when
 
 for (const joinPivot of [false, true]) {
 	test(`bounded pivot loads apply offsets and limits to memberships after joined targets are deduplicated (pivot join: ${joinPivot})`, async () => {
-		await fixture(async ({ children, execute, queries }) => {
+		await fixture(async ({ children, eager, execute, queries }) => {
 			await execute(
 				'INSERT INTO limited_pivot (id, owner_id, child_id) VALUES (8, 2, 1), (9, 2, 5)',
 			);
@@ -701,17 +723,9 @@ for (const joinPivot of [false, true]) {
 
 			const load = async (plan: TableQuery<Child, 'id'>) => {
 				queries.length = 0;
-				const result = await children.loadBelongsToManyForParents<
-					{ id: number },
-					Child,
-					Pivot,
-					'id',
-					'id',
-					'owner_id',
-					'child_id'
-				>(parents, relation, plan);
+				const result = await eager.belongsToMany(plan, relation);
 
-				expect(queries).toHaveLength(2);
+				expect(queries).toHaveLength(3);
 				for (const rows of result.values()) {
 					for (const row of rows) {
 						expect(Object.keys(row).sort()).toEqual([
@@ -731,7 +745,7 @@ for (const joinPivot of [false, true]) {
 
 			expect(unbounded).toEqual([[1, 2], [1, 5, 5, 4], []]);
 			expect(await load(target.clone().limit(10))).toEqual(unbounded);
-			expect(queries[1]).toContain('ROW_NUMBER()');
+			expect(queries[2]).toContain('ROW_NUMBER()');
 			expect(await load(target.clone().limit(2))).toEqual(
 				unbounded.map((rows) => rows.slice(0, 2)),
 			);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { freshDatabase, migrateDatabase } from '#core/database/migrations/runner';
+import { freshDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { MigrationDatabase } from '#core/database/migrations/types';
 import { Schema } from '#core/database/schema/index';
 
@@ -11,8 +11,8 @@ const build = () =>
 		table.id();
 	});
 
-describe('schema dialect ownership', () => {
-	test('builders need no dialect context and migration writers require native transactions', async () => {
+describe('schema ownership', () => {
+	test('builders need no context and migration writers require native transactions', async () => {
 		let effects = 0;
 
 		const db: MigrationDatabase = {
@@ -25,8 +25,10 @@ describe('schema dialect ownership', () => {
 
 		expect(Schema.builder().toSql()).toEqual([]);
 		expect(createSchemaBuilder(db).toSql()).toEqual([]);
-		await expect(migrateDatabase(db, [])).rejects.toThrow('transaction-capable connection');
-		await expect(freshDatabase(db, [])).rejects.toThrow('transaction-capable connection');
+		await expect(runPendingMigrations(db, [])).rejects.toThrow('transaction-capable connection');
+		await expect(freshDatabase(db, [], { environment: { APP_ENV: 'test' } })).rejects.toThrow(
+			'transaction-capable connection',
+		);
 
 		expect(effects).toBe(0);
 	});

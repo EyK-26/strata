@@ -669,7 +669,6 @@ test('joining through the link of an unproven address records its verification',
 	const ports = {
 		established: { tenant: { id: 3 } },
 		database: {
-			dialect: { timestampValue: (value: Date) => value.toISOString() },
 			model: () => ({ findOrFail: async () => account }),
 			execute: async () => [],
 			afterCommit: () => {},

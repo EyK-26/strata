@@ -60,8 +60,6 @@ export async function persistenceContracts(database: DatabaseSession) {
 
 	const table = database.table(stock);
 
-	const key: 'sku' = table.getTable().primaryKey;
-
 	const result: ModelAttributes<Stock> | null = await table.upsert(
 		{ sku: 'fixture', quantity: 0 },
 		['sku'],
@@ -74,7 +72,7 @@ export async function persistenceContracts(database: DatabaseSession) {
 
 	const model: Stock | null = await Stock.find('fixture');
 
-	void [key, result, domain, model];
+	void [result, domain, model];
 }
 
 /** This copied installed contract verifies root and definitions context exports. */

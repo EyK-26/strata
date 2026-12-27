@@ -56,7 +56,7 @@ const invoke=<T>(work:(db:Selected)=>Promise<T>)=>{
   assert.ok(run,"RLS fixture setup requires the command owner's operations connection");
   return run({kind:"command",actor:{kind:"system",policy:"reference.acceptance"}},({database})=>work(database));
 };
-const execute=<T>(db:Selected,text:string,params:readonly unknown[]=[])=>{let index=0;return db.execute<T>({text:text.replace(/\?/g,()=>db.dialect.placeholder(++index)),params});};
+const execute=<T>(db:Selected,text:string,params:readonly unknown[]=[])=>{let index=0;return db.execute<T>({text:text.replace(/\?/g,()=>'$'+(++index)),params});};
 const count=(table:string)=>invoke(async db=>Number((await db.execute<{n:number}>({text:`SELECT COUNT(*) AS n FROM ${table}`,params:[]}))[0]!.n));
 const failures:unknown[]=[];
 try {

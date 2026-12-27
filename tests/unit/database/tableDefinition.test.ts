@@ -29,4 +29,7 @@ test('table columns are a complete list that holds the primary key', () => {
 	refused({ ...valid, columns: ['id', 1] }).toThrow('Invalid table columns.');
 	refused({ ...valid, columns: ['hits'] }).toThrow('Invalid table columns.');
 	refused({ ...valid, name: ' ' }).toThrow('Definition name must be nonempty.');
+	refused({ ...valid, notNull: ['nope'] }).toThrow(
+		'A notNull column must be one of the table columns.',
+	);
 });

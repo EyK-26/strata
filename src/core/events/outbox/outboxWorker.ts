@@ -21,15 +21,7 @@ import {
 	permanentOutboxFailure,
 } from './diagnostics';
 import type { OutboxContext } from './outboxContext';
-import {
-	clock,
-	clockMilliseconds,
-	placeholders,
-	positiveInteger,
-	rejected,
-	retryable,
-	sql,
-} from './support';
+import { clock, clockMilliseconds, positiveInteger, rejected, retryable, sql } from './support';
 import type { Claim, DurableEvent, DurableListener, EventRow } from './types';
 
 const OUTAGE_WARNING_INTERVAL_MS = 30_000;
@@ -494,12 +486,10 @@ class OutboxWorker {
 
 			const listeners = [...this.context.listeners.values()];
 
-			const p = placeholders(db, 1 + listeners.length * 2);
-
 			const registered = listeners
 				.map(
 					(_listener, index) =>
-						`(strata_outbox_delivery.listener_name = ${p[index * 2 + 1]} AND registered_event.name = ${p[index * 2 + 2]})`,
+						`(strata_outbox_delivery.listener_name = $${index * 2 + 2} AND registered_event.name = $${index * 2 + 3})`,
 				)
 				.join(' OR ');
 
@@ -522,8 +512,8 @@ class OutboxWorker {
 				max_attempts: number;
 			}>(
 				db,
-				`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'processing' AND lease_until <= ${p[0]}${eligible}
-        ORDER BY lease_until, event_id, listener_name LIMIT 1${db.dialect.rowLockClause(true)}`,
+				`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'processing' AND lease_until <= $1${eligible}
+        ORDER BY lease_until, event_id, listener_name LIMIT 1 FOR UPDATE SKIP LOCKED`,
 				claimParams,
 			);
 
@@ -537,8 +527,8 @@ class OutboxWorker {
 						max_attempts: number;
 					}>(
 						db,
-						`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'pending' AND available_at <= ${p[0]}${eligible}
-        ORDER BY available_at, event_id, listener_name LIMIT 1${db.dialect.rowLockClause(true)}`,
+						`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'pending' AND available_at <= $1${eligible}
+        ORDER BY available_at, event_id, listener_name LIMIT 1 FOR UPDATE SKIP LOCKED`,
 						claimParams,
 					)
 				)[0];
@@ -547,11 +537,9 @@ class OutboxWorker {
 				return null;
 			}
 
-			const [event] = await sql<EventRow>(
-				db,
-				`SELECT * FROM strata_outbox_event WHERE id = ${p[0]}`,
-				[delivery.event_id],
-			);
+			const [event] = await sql<EventRow>(db, `SELECT * FROM strata_outbox_event WHERE id = $1`, [
+				delivery.event_id,
+			]);
 
 			if (!event) {
 				throw new Error('Outbox event missing for delivery.');
@@ -567,14 +555,12 @@ class OutboxWorker {
 
 			const exhausted = Number(candidate.attempts) >= Number(candidate.max_attempts);
 
-			const q = placeholders(db, 9);
-
 			await sql(
 				db,
-				`UPDATE strata_outbox_delivery SET status = ${q[0]}, lease_token = ${q[1]}, lease_until = ${q[2]},
-        attempts = ${q[3]}, error_code = ${exhausted ? "'attempts_exhausted'" : 'error_code'},
-        error_message = ${exhausted ? "'The delivery attempt limit was exhausted.'" : 'error_message'} WHERE event_id = ${q[4]} AND listener_name = ${q[5]} AND
-        ((status = 'pending' AND available_at <= ${q[6]}) OR (status = 'processing' AND lease_until <= ${q[7]})) AND attempts = ${q[8]}`,
+				`UPDATE strata_outbox_delivery SET status = $1, lease_token = $2, lease_until = $3,
+        attempts = $4, error_code = ${exhausted ? "'attempts_exhausted'" : 'error_code'},
+        error_message = ${exhausted ? "'The delivery attempt limit was exhausted.'" : 'error_message'} WHERE event_id = $5 AND listener_name = $6 AND
+        ((status = 'pending' AND available_at <= $7) OR (status = 'processing' AND lease_until <= $8)) AND attempts = $9`,
 				[
 					exhausted ? 'failed' : 'processing',
 					token,
@@ -589,7 +575,7 @@ class OutboxWorker {
 			);
 			const [owner] = await sql<{ lease_token: string }>(
 				db,
-				`SELECT lease_token FROM strata_outbox_delivery WHERE event_id = ${p[0]} AND listener_name = ${p[1]}${db.dialect.rowLockClause()}`,
+				`SELECT lease_token FROM strata_outbox_delivery WHERE event_id = $1 AND listener_name = $2 FOR UPDATE`,
 				[candidate.id, candidate.listener_name],
 			);
 
@@ -613,15 +599,13 @@ class OutboxWorker {
 	// A lock wait can consume the rest of the lease. Sample database time only after
 	// the row is ours, under the same transaction that will renew or finish it.
 	private async lockLiveLease(db: TransactionSession, claim: Claim): Promise<number | null> {
-		const p = placeholders(db, 4);
-
 		const [owner] = await sql<{ lease_until: number | string | null; now_ms: number | string }>(
 			db,
 			`WITH locked AS MATERIALIZED (
-        SELECT lease_until FROM strata_outbox_delivery WHERE event_id = ${p[0]}
-        AND listener_name = ${p[1]} AND lease_token = ${p[2]} AND attempts = ${p[3]}
-        AND status = 'processing'${db.dialect.rowLockClause()}
-      ) SELECT lease_until, ${db.dialect.epochMillisecondsExpression()} AS now_ms FROM locked`,
+        SELECT lease_until FROM strata_outbox_delivery WHERE event_id = $1
+        AND listener_name = $2 AND lease_token = $3 AND attempts = $4
+        AND status = 'processing' FOR UPDATE
+      ) SELECT lease_until, CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS now_ms FROM locked`,
 			[claim.id, claim.listener_name, claim.lease_token, claim.attempts],
 		);
 
@@ -642,14 +626,12 @@ class OutboxWorker {
 				return false;
 			}
 
-			const p = placeholders(db, 5);
-
 			const until = now + this.context.leaseMs;
 
 			const [renewed] = await sql<{ lease_until: number | string }>(
 				db,
-				`UPDATE strata_outbox_delivery SET lease_until = ${p[0]} WHERE event_id = ${p[1]}
-        AND listener_name = ${p[2]} AND lease_token = ${p[3]} AND status = 'processing' AND lease_until > ${p[4]}
+				`UPDATE strata_outbox_delivery SET lease_until = $1 WHERE event_id = $2
+        AND listener_name = $3 AND lease_token = $4 AND status = 'processing' AND lease_until > $5
         RETURNING lease_until`,
 				[until, claim.id, claim.listener_name, claim.lease_token, now],
 			);
@@ -681,13 +663,11 @@ class OutboxWorker {
 					300_000,
 				);
 
-				const p = placeholders(db, 10);
-
 				await sql(
 					db,
-					`UPDATE strata_outbox_delivery SET status = ${p[0]}, available_at = ${p[1]}, completed_at = ${p[2]},
-        error_code = ${p[3]}, error_message = ${p[9]}, lease_until = NULL WHERE event_id = ${p[4]} AND listener_name = ${p[5]}
-        AND lease_token = ${p[6]} AND status = 'processing' AND lease_until > ${p[7]} AND attempts = ${p[8]}`,
+					`UPDATE strata_outbox_delivery SET status = $1, available_at = $2, completed_at = $3,
+        error_code = $4, error_message = $10, lease_until = NULL WHERE event_id = $5 AND listener_name = $6
+        AND lease_token = $7 AND status = 'processing' AND lease_until > $8 AND attempts = $9`,
 					[
 						status,
 						now + delay,

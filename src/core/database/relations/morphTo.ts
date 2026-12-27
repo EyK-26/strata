@@ -107,8 +107,6 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = relationBinding(this.parent).dialect;
-
 		const params: unknown[] = [];
 
 		const type = this.parent.get(this.relation.morphTypeKey);
@@ -119,13 +117,13 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 
 		const branches = Object.entries(this.relatedByType).map(([type, related]) => {
 			params.push(type);
-			const discriminator = dialect.placeholder(params.length);
+			const discriminator = `$${params.length}`;
 
 			const table = related.binding.table;
 
-			const extra = relatedConditions(dialect, related, this.extraWhere, {}, params, [parentTable]);
+			const extra = relatedConditions(related, this.extraWhere, {}, params, [parentTable]);
 
-			return `(${qualifyColumn(dialect, parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(dialect, extra.target.name, table.primaryKey)} = ${qualifyColumn(dialect, parentTable, this.relation.morphIdKey)}${extra.sql}))`;
+			return `(${qualifyColumn(parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(extra.target.name, table.primaryKey)} = ${qualifyColumn(parentTable, this.relation.morphIdKey)}${extra.sql}))`;
 		});
 
 		return {

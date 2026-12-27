@@ -1,11 +1,6 @@
 import { isUniqueConstraintError } from '#core/database/errors';
 
-import {
-	authTimestamp,
-	type createAccountAccess,
-	establishedTenantId,
-	runAuthTransaction,
-} from './accountAccess';
+import { type createAccountAccess, establishedTenantId, runAuthTransaction } from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -163,7 +158,7 @@ export function createFederatedSignIn(
 									...accounts.emailColumns(email),
 									password: NO_PASSWORD,
 									is_admin: false,
-									email_verified_at: authTimestamp(child),
+									email_verified_at: new Date().toISOString(),
 									...(tenantColumn ? { tenant_id: workspaceId } : {}),
 								},
 							);
@@ -268,7 +263,7 @@ export function createFederatedSignIn(
 								...accounts.emailColumns(email),
 								password: NO_PASSWORD,
 								is_admin: false,
-								email_verified_at: authTimestamp(child),
+								email_verified_at: new Date().toISOString(),
 								...(tenantColumn ? { tenant_id: establishedTenantId(child) } : {}),
 							},
 						);

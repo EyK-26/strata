@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { op } from '#core/database/model';
-import { buildInsertQuery, buildSelectQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
+import { buildInsertQuery, buildSelectQuery, quoteIdentifier } from '#core/database/query';
+import { upsertSuffix } from '#core/database/querySql';
 import { defineTable } from '#core/database/table';
 
 type Seat = { id: number; name: string };
@@ -13,33 +13,31 @@ const seatTable = defineTable<Seat, 'id'>({
 	columns: ['id', 'name'],
 });
 
-describe('SQL dialect', () => {
-	test('PostgreSQL uses numbered placeholders, double quotes, and ILIKE', () => {
-		const dialect = postgresDialect;
+describe('PostgreSQL statement text', () => {
+	test('names are double quoted and values use numbered placeholders', () => {
+		const insert = buildInsertQuery(seatTable, { name: 'Backend' });
 
-		expect(dialect).toBe(postgresDialect);
-		expect(Object.isFrozen(dialect)).toBe(true);
-		expect(dialect.placeholder(1)).toBe('$1');
-		expect(dialect.quoteIdentifier('users')).toBe('"users"');
-		expect(dialect.ilikeOperator()).toBe('ILIKE');
-		expect(dialect.nowExpression()).toBe('NOW()');
-		expect(dialect.returningClause('id')).toBe(' RETURNING id');
-		expect(dialect.nullsLastSuffix()).toBe(' NULLS LAST');
-		expect(dialect.castToText('$1')).toBe('$1::text');
-
-		const insert = buildInsertQuery(postgresDialect, seatTable, { name: 'Backend' });
-
+		expect(quoteIdentifier('users')).toBe('"users"');
 		expect(insert.text).toContain('INSERT INTO "seats"');
 		expect(insert.text).toContain('$1');
 		expect(insert.text).toContain('RETURNING');
 	});
 
 	test('rejects unsafe identifiers', () => {
-		expect(() => postgresDialect.quoteIdentifier('users;drop')).toThrow('Invalid SQL identifier');
+		expect(() => quoteIdentifier('users;drop')).toThrow('Invalid SQL identifier');
+		expect(() => upsertSuffix(['id"'], [])).toThrow('Invalid SQL identifier');
+		expect(() => upsertSuffix(['id'], ['name; --'])).toThrow('Invalid SQL identifier');
+	});
+
+	test('a conflict suffix does nothing or replaces the named columns', () => {
+		expect(upsertSuffix(['id'], [])).toBe(' ON CONFLICT ("id") DO NOTHING');
+		expect(upsertSuffix(['id'], ['name'])).toBe(
+			' ON CONFLICT ("id") DO UPDATE SET "name" = excluded."name"',
+		);
 	});
 
 	test('full-text search compiles to a PostgreSQL text-search predicate', () => {
-		const built = buildSelectQuery(postgresDialect, seatTable, {
+		const built = buildSelectQuery(seatTable, {
 			where: { name: op({ tsMatch: 'backend' }) } as never,
 		});
 

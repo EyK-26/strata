@@ -5,7 +5,6 @@ import { createServiceToken } from '#core/contracts/token';
 import { type AfterCommitModelListener, modelEffects } from '#core/database/definitions';
 import { defineModel, field } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';
@@ -43,19 +42,19 @@ class FakeConnection implements DatabaseConnection {
 
 describe('soft delete query scoping', () => {
 	test('excludes trashed rows by default', () => {
-		const { text } = buildSelectQuery(postgresDialect, softTable);
+		const { text } = buildSelectQuery(softTable);
 
 		expect(text).toContain('"soft_item"."deleted_at" IS NULL');
 	});
 
 	test('includes trashed rows when withTrashed is enabled', () => {
-		const { text } = buildSelectQuery(postgresDialect, softTable, { withTrashed: true });
+		const { text } = buildSelectQuery(softTable, { withTrashed: true });
 
 		expect(text).not.toContain('"soft_item"."deleted_at" IS NULL');
 	});
 
 	test('returns only trashed rows when onlyTrashed is enabled', () => {
-		const { text } = buildSelectQuery(postgresDialect, softTable, { onlyTrashed: true });
+		const { text } = buildSelectQuery(softTable, { onlyTrashed: true });
 
 		expect(text).toContain('"soft_item"."deleted_at" IS NOT NULL');
 	});
@@ -82,37 +81,6 @@ describe('soft delete table', () => {
 			expect(connection.calls[0]?.query).toContain('UPDATE');
 			expect(connection.calls[0]?.query).toContain('"deleted_at"');
 			expect(connection.calls[0]?.params[1]).toBe(1);
-		});
-	});
-
-	test('restores a soft deleted row', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [softTable] as const, async ([table]) => {
-			connection.queue([
-				{
-					id: 1,
-					name: 'Alpha',
-					deleted_at: null,
-				},
-			]);
-
-			const record = await table.restoreById(1);
-
-			expect(record?.deleted_at).toBeNull();
-			expect(connection.calls[0]?.query).toContain('"deleted_at" = $1');
-			expect(connection.calls[0]?.params).toEqual([null, 1]);
-		});
-	});
-
-	test('force deletes a row permanently', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [softTable] as const, async ([table]) => {
-			connection.queue([{ deleted_id: 1 }]);
-
-			expect(await table.forceDeleteById(1)).toBe(true);
-			expect(connection.calls[0]?.query).toContain('DELETE FROM');
 		});
 	});
 
@@ -159,14 +127,5 @@ describe('soft delete table', () => {
 				expect(events).toEqual(['created']);
 			},
 		);
-	});
-});
-
-test('missing soft-delete and restore targets do not emit an entity', async () => {
-	const connection = new FakeConnection();
-
-	await withTables(connection, [softTable] as const, async ([table]) => {
-		expect(await table.softDeleteById(404)).toBe(false);
-		expect(await table.restoreById(404)).toBeNull();
 	});
 });

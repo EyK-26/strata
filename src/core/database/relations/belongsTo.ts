@@ -128,10 +128,7 @@ class BelongsToRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = relationBinding(this.parent).dialect;
-
 		const extra = relatedConditions(
-			dialect,
 			this.related,
 			this.extraWhere,
 			this.extraOptions,
@@ -139,7 +136,7 @@ class BelongsToRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(parentTable, this.relation.foreignKey)}${extra.sql}`;
 
 		return { sql, params: extra.params, target: extra.target };
 	}

@@ -1,5 +1,4 @@
 import { assertExactParameter, pushParam } from './querySql.ts';
-import type { SqlDialect } from './sqlDialects.ts';
 
 const IN_ARRAY_THRESHOLD = 1000;
 
@@ -41,7 +40,6 @@ function postgresArrayText(values: readonly unknown[]): string {
 }
 
 function buildInClause(
-	dialect: SqlDialect,
 	column: string,
 	values: readonly unknown[],
 	params: unknown[],
@@ -59,12 +57,12 @@ function buildInClause(
 		values.length >= IN_ARRAY_THRESHOLD ||
 		values.length > POSTGRES_MAX_PARAMETERS - params.length
 	) {
-		const placeholder = pushParam(dialect, params, postgresArrayText(values));
+		const placeholder = pushParam(params, postgresArrayText(values));
 
 		return `${column} ${negated ? '<> ALL' : '= ANY'}(${placeholder})`;
 	}
 
-	const placeholders = values.map((value) => pushParam(dialect, params, value)).join(', ');
+	const placeholders = values.map((value) => pushParam(params, value)).join(', ');
 
 	return `${column}${negated ? ' NOT' : ''} IN (${placeholders})`;
 }

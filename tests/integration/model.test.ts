@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import type { BoundModel } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
 import { defineModel, field } from '#core/database/model';
-import { belongsTo, hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -16,30 +15,14 @@ interface Widget {
 	name: string;
 }
 
-interface WidgetTag {
-	id: number;
-	widget_id: number;
-	label: string;
-}
-
 const widgetTable = defineTable<Widget, 'id'>({
 	name: 'widgets',
 	primaryKey: 'id',
 	columns: ['id', 'name'],
 });
 
-const tagTable = defineTable<WidgetTag, 'id'>({
-	name: 'widget_tags',
-	primaryKey: 'id',
-	columns: ['id', 'widget_id', 'label'],
-});
-
 const widgetConnection = {
 	async unsafe<T>(query: string, params: readonly unknown[] = []) {
-		if (query.includes('"widget_tags"')) {
-			return [{ id: 10, widget_id: 1, label: 'sale' }] as T[];
-		}
-
 		if (query.includes('WHERE') && query.includes(`"widgets"."id"`)) {
 			const id = Number(params[0]);
 
@@ -70,11 +53,6 @@ class WidgetModelBase extends defineModel({
 	}
 }
 
-class WidgetTagModel extends defineModel({
-	table: 'widget_tags',
-	fields: { id: field.number(), widget_id: field.number(), label: field.string() },
-}) {}
-
 class TinyModel extends defineModel({
 	table: 'widgets',
 	fields: { id: field.number(), name: field.string() },
@@ -85,10 +63,8 @@ class Missing extends WidgetModelBase {}
 async function withModels(
 	work: (context: {
 		WidgetModel: BoundModel<Widget, 'id', WidgetModelBase>;
-		TagModel: BoundModel<WidgetTag, 'id', WidgetTagModel>;
 		Tiny: BoundModel<Widget, 'id', TinyModel>;
 		widgets: TableQuery<Widget, 'id'>;
-		tags: TableQuery<WidgetTag, 'id'>;
 		db: DatabaseSession;
 	}) => Promise<void>,
 ) {
@@ -97,33 +73,19 @@ async function withModels(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				models: [WidgetModelBase, WidgetTagModel, TinyModel],
+				models: [WidgetModelBase, TinyModel],
 			},
 			connection: widgetConnection,
 		},
 		async (db) =>
 			work({
 				WidgetModel: db.model(WidgetModelBase),
-				TagModel: db.model(WidgetTagModel),
 				Tiny: db.model(TinyModel),
 				widgets: db.table(widgetTable),
-				tags: db.table(tagTable),
 				db,
 			}),
 	);
 }
-
-const widgetHasTags = hasMany<Widget, WidgetTag, 'id', 'widget_id'>({
-	name: 'tags',
-	localKey: 'id',
-	foreignKey: 'widget_id',
-});
-
-const widgetBelongsToTag = belongsTo<WidgetTag, Widget, 'widget_id', 'id'>({
-	name: 'widget',
-	foreignKey: 'widget_id',
-	ownerKey: 'id',
-});
 
 describe('Model', () => {
 	test('find returns a model instance when a record exists', async () => {
@@ -217,32 +179,6 @@ describe('Model', () => {
 
 			widget.mergeAttributes({ name: 'Renamed' });
 			expect(widget.toObject().name).toBe('Renamed');
-		});
-	});
-
-	test('loadHasMany attaches related records', async () => {
-		await withModels(async ({ WidgetModel, tags }) => {
-			const widget = await WidgetModel.find(1);
-
-			if (!widget) {
-				throw new Error('expected widget');
-			}
-
-			const loaded = await widget.loadHasMany('tags', widgetHasTags, tags);
-
-			expect(loaded.tags).toEqual([{ id: 10, widget_id: 1, label: 'sale' }]);
-		});
-	});
-
-	test('loadBelongsTo attaches the parent record', async () => {
-		await withModels(async ({ TagModel, widgets }) => {
-			const tagRecord = { id: 10, widget_id: 1, label: 'sale' };
-
-			const tagModel = TagModel.hydrate(tagRecord);
-
-			const loaded = await tagModel.loadBelongsTo('widget', widgetBelongsToTag, widgets);
-
-			expect(loaded.widget).toEqual({ id: 1, name: 'Alpha' });
 		});
 	});
 

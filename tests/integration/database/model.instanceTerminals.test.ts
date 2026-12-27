@@ -5,7 +5,6 @@ import { createServiceToken } from '#core/contracts/token';
 import { modelObserverEffects } from '#core/database/definitions';
 import type { BoundModel, ModelObserver } from '#core/database/definitions';
 import { defineModel, field } from '#core/database/model';
-import { belongsToMany, hasOne } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
@@ -14,26 +13,10 @@ import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Post = { id: number; title: string; subject_type: string | null; subject_id: number | null };
 
-type Profile = { id: number; post_id: number; bio: string };
-
-type Tag = { id: number; name: string };
-
 const postTable = defineTable<Post, 'id'>({
 	name: 'posts',
 	primaryKey: 'id',
 	columns: ['id', 'title', 'subject_type', 'subject_id'],
-});
-
-const profileTable = defineTable<Profile, 'id'>({
-	name: 'profiles',
-	primaryKey: 'id',
-	columns: ['id', 'post_id', 'bio'],
-});
-
-const tagTable = defineTable<Tag, 'id'>({
-	name: 'tags',
-	primaryKey: 'id',
-	columns: ['id', 'name'],
 });
 
 const subjectCalls: string[] = [];
@@ -71,10 +54,6 @@ class ShelfEntity extends defineModel({
 }
 
 const posts = postTable;
-
-const profiles = profileTable;
-
-const tags = tagTable;
 
 const PostObserver = createServiceToken<ModelObserver<PostEntity>>('instance-terminal-post');
 
@@ -130,57 +109,6 @@ async function fixture(
 		},
 	);
 }
-
-describe('instance relation loaders', () => {
-	test('loadHasOne attaches the first related row or undefined', async () => {
-		await fixture(async (db, Posts) => {
-			const relation = hasOne<Post, Profile, 'id', 'post_id'>({
-				name: 'profile',
-				localKey: 'id',
-				foreignKey: 'post_id',
-			});
-
-			const first = await (
-				await findPost(Posts, 1)
-			).loadHasOne('profile', relation, db.table(profiles), { orderBy: { id: 'desc' } });
-
-			expect(first.profile).toEqual({ id: 11, post_id: 1, bio: 'two' });
-
-			const third = await (
-				await findPost(Posts, 3)
-			).loadHasOne('profile', relation, db.table(profiles));
-
-			expect(third.profile).toBeUndefined();
-		});
-	});
-
-	test('loadBelongsToMany resolves pivot rows and handles an empty pivot', async () => {
-		await fixture(async (db, Posts) => {
-			const relation = belongsToMany<Post, Tag, Record<string, unknown>, 'id', 'id'>({
-				name: 'tags',
-				pivotTable: 'post_tag',
-				parentKey: 'id',
-				relatedKey: 'id',
-				foreignPivotKey: 'post_id',
-				relatedPivotKey: 'tag_id',
-			});
-
-			const tagged = await (
-				await findPost(Posts, 1)
-			).loadBelongsToMany('tags', relation as never, db.table(tags), {
-				orderBy: { id: 'asc' },
-			});
-
-			expect((tagged.tags as Tag[]).map((tag) => tag.name).sort()).toEqual(['blue', 'red']);
-
-			const untagged = await (
-				await findPost(Posts, 3)
-			).loadBelongsToMany('tags', relation as never, db.table(tags));
-
-			expect(untagged.tags).toEqual([]);
-		});
-	});
-});
 
 describe('morphTo', () => {
 	test('resolves lazy targets through the named morph columns', async () => {

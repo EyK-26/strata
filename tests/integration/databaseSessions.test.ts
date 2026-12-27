@@ -19,7 +19,6 @@ import type {
 } from '#core/database/driverPorts';
 import { PersistenceError } from '#core/database/errors';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { TransactionRuntime } from '#core/database/transactionSession';
 import { createApplication } from '#core/runtime/application';
@@ -168,8 +167,6 @@ test('database named bindings copy explicit config and isolate pools between app
 			return {
 				rows: await rowsOf(db.execute(sql('SELECT value FROM isolated'))),
 				other: await rowsOf(other.execute(sql('SELECT value FROM isolated'))),
-				dialect: db.dialect,
-				capabilities: db.capabilities,
 				invalid: await attempt(() => db.connection('absent')),
 			};
 		});
@@ -186,8 +183,6 @@ test('database named bindings copy explicit config and isolate pools between app
 		assert.deepEqual(one.other, [{ value: 9 }]);
 		assert.deepEqual(two, []);
 		assert.equal(one.invalid.ok, false);
-		assert.equal(Object.isFrozen(one.dialect), true);
-		assert.equal(Object.isFrozen(one.capabilities), true);
 	} finally {
 		await first.stop();
 		await second.stop();
@@ -505,15 +500,6 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 	};
 
 	const pool: RawPool = {
-		dialect: postgresDialect,
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: false,
-			postgresRls: false,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		}),
 		async execute<Row>(statement: SqlStatement) {
 			events.push(`pool.sql:${statement.text}`);
 
@@ -1383,44 +1369,12 @@ test('configuration rejects malformed native options without native effects and 
 	);
 });
 
-test('synthetic checkout options require genuine signals and advertised signal support before effects', async () => {
-	const unsupported = syntheticPool();
-
+test('synthetic checkout options carry the genuine signal and an aborted one prevents checkout', async () => {
 	const signal = new AbortController();
 
-	await unsupported.app.start();
-	try {
-		const result = await unsupported.app.run((scope) =>
-			attempt(() =>
-				scope
-					.resolve(DATABASE_SESSION_TOKEN)
-					.transaction(() => 1, { acquisitionSignal: signal.signal }),
-			),
-		);
-
-		assert.equal(result.ok, false);
-
-		if (!result.ok) {
-			assert.ok(result.error instanceof PersistenceError);
-			assert.equal(result.error.code, 'DATABASE_UNSUPPORTED_CAPABILITY');
-		}
-
-		assert.deepEqual(unsupported.events, []);
-	} finally {
-		await unsupported.app.stop();
-	}
 	let observedOptions: unknown;
 
-	const enabled = syntheticPool({
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: false,
-			postgresRls: false,
-			cancellableCheckout: true,
-			isolatedDiscard: false,
-		}),
-	});
+	const enabled = syntheticPool();
 
 	const originalCheckout = enabled.pool.checkout.bind(enabled.pool);
 
@@ -1477,16 +1431,7 @@ test('synthetic acquisition cancellation after checkout but before callback admi
 	const marker = Symbol('abort between checkout and J');
 
 	const fixture = syntheticPool(
-		{
-			capabilities: Object.freeze({
-				transactions: true,
-				savepoints: true,
-				rowLocks: false,
-				postgresRls: false,
-				cancellableCheckout: true,
-				isolatedDiscard: false,
-			}),
-		},
+		{},
 		{
 			async begin<R>(work: (tx: RawTransaction) => Promise<Decision<R>>): Promise<Terminal<R>> {
 				controller.abort(marker);
@@ -2154,44 +2099,20 @@ for (const nativeEvidence of [
 	});
 }
 
-test('synthetic unsupported savepoints and invalid callbacks reject before native effects while parent can commit', async () => {
-	const fixture = syntheticPool({
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: false,
-			rowLocks: false,
-			postgresRls: false,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		}),
-	});
+test('synthetic invalid callbacks reject before native effects while parent can commit', async () => {
+	const fixture = syntheticPool();
 
-	let savepoints = 0;
-
-	fixture.raw.savepoint = async () => {
-		savepoints++;
-		throw new Error('unsupported savepoint reached native');
-	};
 	await fixture.app.start();
 	try {
 		const result = await fixture.app.run((scope) =>
 			scope.resolve(DATABASE_SESSION_TOKEN).transaction(async (parent) => {
-				const unsupported = await attempt(() => parent.transaction(() => 1));
-
 				const invalidNested = await attempt(() => parent.transaction(undefined as never));
 
 				const invalidObserver = await attempt(() => parent.afterCommit(undefined as never));
 
-				return { unsupported, invalidNested, invalidObserver };
+				return { invalidNested, invalidObserver };
 			}),
 		);
-
-		assert.equal(result.unsupported.ok, false);
-
-		if (!result.unsupported.ok) {
-			assert.ok(result.unsupported.error instanceof PersistenceError);
-			assert.equal(result.unsupported.error.code, 'DATABASE_UNSUPPORTED_CAPABILITY');
-		}
 
 		assert.equal(result.invalidNested.ok, false);
 
@@ -2205,7 +2126,6 @@ test('synthetic unsupported savepoints and invalid callbacks reject before nativ
 			assert.ok(result.invalidObserver.error instanceof TypeError);
 		}
 
-		assert.equal(savepoints, 0);
 		assert.deepEqual(fixture.events, ['checkout', 'begin', 'commit', 'release']);
 	} finally {
 		await fixture.app.stop();

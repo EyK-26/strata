@@ -4,7 +4,7 @@ import type { SQL } from 'bun';
 
 import { ensureDatabase, withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { grantMigrationDatabaseRoles } from '../../src/bootstrap/databaseProvisioning';
-import { migrateDatabase } from '../../src/core/database/migrations/runner';
+import { runPendingMigrations } from '../../src/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
 import {
 	generatedRuntimeGrants,
@@ -24,7 +24,7 @@ function migrationDatabase(sql: SQL): MigrationDatabase {
 }
 
 function migrate(sql: SQL, migrations: readonly Migration[]) {
-	return migrateDatabase(migrationDatabase(sql), [...migrations]);
+	return runPendingMigrations(migrationDatabase(sql), [...migrations]);
 }
 
 /**
@@ -103,16 +103,14 @@ postgresAdminTest(
 					f.admin,
 					runtimeUrl(f.runtimeRole, database),
 					RLS_ENVIRONMENT,
-					{},
-					runtimeGrants,
+					{ runtimeGrants },
 				);
 				// Every migrate applies the grants again.
 				await grantMigrationDatabaseRoles(
 					f.admin,
 					runtimeUrl(f.runtimeRole, database),
 					RLS_ENVIRONMENT,
-					{},
-					runtimeGrants,
+					{ runtimeGrants },
 				);
 			});
 

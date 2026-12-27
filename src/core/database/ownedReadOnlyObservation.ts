@@ -8,11 +8,9 @@ import {
 	DATABASE_OWNERSHIP_TOKEN,
 } from './ormInternal';
 import type { DatabaseSession } from './session';
-import type { SqlDialect } from './sqlDialects';
 import { DATABASE_SESSION_TOKEN } from './tokens';
 
 interface ReadOnlyObservationExecutor {
-	readonly dialect: SqlDialect;
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 }
 
@@ -99,10 +97,7 @@ function createOwnedReadOnlyObservation(
 							text: "SELECT set_config('statement_timeout', $1, true)",
 							params: [`${remaining()}ms`],
 						});
-						const result = await work(
-							Object.freeze({ dialect: child.dialect, execute: child.execute }),
-							remaining,
-						);
+						const result = await work(Object.freeze({ execute: child.execute }), remaining);
 
 						remaining();
 

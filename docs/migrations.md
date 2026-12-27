@@ -48,7 +48,7 @@ export default defineMigration({
 | `string(name, length?)`, `text`                          | `varchar`, `text`                                       |
 | `boolean`, `uuid`, `date`, `time`, `timestamp`, `binary` | native types                                            |
 | `enum(name, values)`                                     | `text` with a check                                     |
-| `json`, `jsonb`                                          | `jsonb`                                                 |
+| `json`                                                   | `jsonb`                                                 |
 | `foreignId(name)`                                        | a key column; `foreignId(name, "bigint")` for `bigId()` |
 | `timestamps()`, `softDeletes()`                          | `created_at`, `updated_at`; `deleted_at`                |
 

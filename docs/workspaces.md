@@ -30,9 +30,9 @@ export default defineMigration({
 			table.string('title');
 		});
 	},
-	down(schema, _database, context) {
-		schema.dropIfEmpty('tasks', context);
-		schema.dropIfEmpty('projects', context);
+	down(schema) {
+		schema.dropIfEmpty('tasks');
+		schema.dropIfEmpty('projects');
 	},
 });
 ```

@@ -481,37 +481,30 @@ test('eager model loads and related table reads reject foreign app, pool and liv
 		await a.run(async (db) => {
 			const table = db.table(entries);
 
-			const model = db.model(Entry).hydrate({ id: 1, title: 'original' });
-
-			const deny = async (
+			const deny = (
 				foreign: ReturnType<typeof db.table<Row, 'id'>>,
 				expected: RegExp = /exact same live session/,
 			) => {
 				const before = sql;
 
-				await assert.rejects(
-					table.loadBelongsToForParents([{ id: 1, title: 'child' }], belongs, foreign),
-					expected,
-				);
-				await assert.rejects(model.loadHasMany('children', many, foreign), expected);
+				assert.throws(() => table.clone().withBelongsTo('source', belongs, foreign), expected);
+				assert.throws(() => table.clone().withHasMany('children', many, foreign), expected);
 				assert.equal(
 					sql,
 					before,
 					"Neither rejection reaches either real application's SQL adapter",
 				);
-				assert.equal(model.loaded('children'), undefined);
 			};
 
-			await deny(db.connection('other').table(entries));
+			deny(db.connection('other').table(entries));
 			await b.run((foreign) => deny(foreign.table(entries), /APPLICATION_SCOPE_EXPIRED/));
 			await a.run((otherBranch) => deny(otherBranch.table(entries), /APPLICATION_SCOPE_EXPIRED/));
-			assert.deepEqual(
-				[...(await table.loadBelongsToForParents([{ id: 1, title: 'child' }], belongs, table))],
-				[[1, { id: 1, title: 'original' }]],
-			);
-			const loaded = await model.loadHasMany('children', many, table);
+			const [joined] = await table.clone().withBelongsTo('source', belongs, table).get();
 
-			assert.deepEqual(loaded.children, [{ id: 1, title: 'original' }]);
+			assert.deepEqual(joined?.source, { id: 1, title: 'original' });
+			const [parent] = await table.clone().withHasMany('children', many, table).get();
+
+			assert.deepEqual(parent?.children, [{ id: 1, title: 'original' }]);
 			assert.deepEqual(
 				await plain(db.execute({ text: 'SELECT title FROM composition_entries', params: [] })),
 				[{ title: 'original' }],

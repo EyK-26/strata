@@ -8,7 +8,6 @@ import { buildReturningColumns } from '../queryClauses';
 import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertDefinedWhere } from '../queryWhere.ts';
-import type { SqlDialect } from '../sqlDialects';
 import { assertRelatedTable } from '../tablePorts.ts';
 import type { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
@@ -235,7 +234,6 @@ function relatedRead<
 }
 
 function relatedConditions<T extends object, K extends keyof T & string>(
-	dialect: SqlDialect,
 	model: RelatedModelClass<T, K>,
 	filters: QueryWhere<T>[],
 	options: Omit<QueryOptions<T>, 'where'> = {},
@@ -249,7 +247,6 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 	}
 
 	const extra = buildQueryWhereClause(
-		dialect,
 		model.binding.table,
 		compiled,
 		compiled.whereNodes,
@@ -258,7 +255,7 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 
 	const table = model.binding.table;
 
-	const source = quoteIdentifier(dialect, table.name);
+	const source = quoteIdentifier(table.name);
 
 	if (reservedTables.includes(table.name)) {
 		// Qualify the correlation against an aliased derived table, with the filters inside it.
@@ -269,7 +266,7 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 			) ?? 'strata_related__';
 
 		return {
-			source: `(SELECT ${buildReturningColumns(dialect, table)} FROM ${source}${extra.clause}) AS ${quoteIdentifier(dialect, name)}`,
+			source: `(SELECT ${buildReturningColumns(table)} FROM ${source}${extra.clause}) AS ${quoteIdentifier(name)}`,
 			target: { name, columns: table.columns },
 			sql: '',
 			params: extra.params,

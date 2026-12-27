@@ -16,7 +16,6 @@ import type {
 import { defineModel, field } from '#core/database/model';
 import { getBindingPorts } from '#core/database/ormInternal';
 import { getModelBinding } from '#core/database/ormRuntime';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
@@ -139,15 +138,6 @@ function fixture(
 	};
 
 	const pool: RawPool = {
-		dialect: postgresDialect,
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: false,
-			postgresRls: false,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		}),
 		async execute<R>() {
 			return [] as R[];
 		},

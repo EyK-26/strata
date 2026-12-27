@@ -1,9 +1,9 @@
 import { assertSafeIdentifier, enableTenantRlsSql } from '../../tenant/tenantRlsPolicy.ts';
 import { whileTablesEmptySql } from '../migrations/rollbackGuard';
-import type { MigrationDatabase, MigrationDownContext } from '../migrations/types.ts';
+import type { MigrationDatabase } from '../migrations/types.ts';
 
 import { Blueprint } from './blueprint.ts';
-import { PostgresGrammar } from './grammars/postgresGrammar.ts';
+import { compileBlueprint } from './grammars/compileStatements.ts';
 
 export type BlueprintCallback = (table: Blueprint) => void;
 
@@ -16,7 +16,7 @@ class SchemaBuilder {
 		const blueprint = new Blueprint(table, 'create');
 
 		callback(blueprint);
-		this.#statements.push(...PostgresGrammar.compile(blueprint));
+		this.#statements.push(...compileBlueprint(blueprint));
 
 		return this;
 	}
@@ -59,7 +59,7 @@ class SchemaBuilder {
 			blueprint.unique(['tenant_id', ...primaryKey]);
 		}
 
-		const [create, ...indexes] = PostgresGrammar.compile(blueprint);
+		const [create, ...indexes] = compileBlueprint(blueprint);
 
 		const policy = enableTenantRlsSql(table);
 
@@ -73,7 +73,7 @@ class SchemaBuilder {
 		const blueprint = new Blueprint(table, 'alter');
 
 		callback(blueprint);
-		this.#statements.push(...PostgresGrammar.compile(blueprint));
+		this.#statements.push(...compileBlueprint(blueprint));
 
 		return this;
 	}
@@ -81,7 +81,7 @@ class SchemaBuilder {
 	drop(table: string): this {
 		const blueprint = new Blueprint(table, 'drop');
 
-		this.#statements.push(...PostgresGrammar.compile(blueprint));
+		this.#statements.push(...compileBlueprint(blueprint));
 
 		return this;
 	}
@@ -89,17 +89,10 @@ class SchemaBuilder {
 	/**
 	 * Drop `table` only while it holds no rows, so a rollback never discards data. The check
 	 * locks the table and reads it with row security off: rows a policy would hide still count,
-	 * and a role that row security applies to fails instead of seeing an empty table. With the
-	 * `fresh` context of `migrate:fresh`, which resets the whole database, it drops the table.
+	 * and a role that row security applies to fails instead of seeing an empty table.
 	 */
-	dropIfEmpty(table: string, context?: MigrationDownContext): this {
+	dropIfEmpty(table: string): this {
 		const name = assertSafeIdentifier(table);
-
-		if (context?.operation === 'fresh') {
-			this.#statements.push(`DROP TABLE "${name}"`);
-
-			return this;
-		}
 
 		this.#statements.push(
 			whileTablesEmptySql({

@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import { buildSelectQuery, buildWhereClause } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 type Invoice = { id: number; status: string; total: number };
@@ -13,18 +12,14 @@ const invoices = defineTable<Invoice, 'id'>({
 });
 
 test('undefined where filters are rejected instead of broadening the query', () => {
-	const dialect = postgresDialect;
-
-	expect(() =>
-		buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined, total: 5 }),
-	).toThrow(TypeError);
-	expect(() => buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined })).toThrow(
+	expect(() => buildWhereClause<Invoice>('invoices', { status: undefined, total: 5 })).toThrow(
 		TypeError,
 	);
+	expect(() => buildWhereClause<Invoice>('invoices', { status: undefined })).toThrow(TypeError);
 });
 
-test('PostgreSQL text column selections use the dialect text cast', () => {
-	const query = buildSelectQuery(postgresDialect, invoices, {
+test('PostgreSQL text column selections cast to text', () => {
+	const query = buildSelectQuery(invoices, {
 		select: [
 			{ kind: 'column', table: 'invoices', column: 'id' },
 			{ kind: 'textColumn', table: 'invoices', column: 'total', as: 'total_text' },

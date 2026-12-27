@@ -820,7 +820,7 @@ console.log(
 	JSON.stringify({
 		installedModelGenerator: true,
 		installedResourceGenerator: true,
-		dialects: passed,
+		databases: passed,
 		scopedModels: true,
 		noImplicitMigration: true,
 	}),

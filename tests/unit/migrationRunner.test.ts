@@ -9,7 +9,6 @@ import {
 	getAppliedMigrations,
 	getMigrationStatus,
 	loadMigrationsFromDirectory,
-	migrateDatabase,
 	rollbackDatabase,
 	runPendingMigrations,
 } from '#core/database/migrations/runner';
@@ -145,7 +144,7 @@ describe('migration runner', () => {
 
 		const names: string[] = [];
 
-		const count = await migrateDatabase(db, migrations, {
+		const count = await runPendingMigrations(db, migrations, {
 			onMigration: (name) => names.push(name),
 		});
 
@@ -158,8 +157,8 @@ describe('migration runner', () => {
 	test('migrateDatabase returns zero when nothing is pending', async () => {
 		const { db } = createMemoryDb();
 
-		await migrateDatabase(db, migrations);
-		expect(await migrateDatabase(db, migrations)).toBe(0);
+		await runPendingMigrations(db, migrations);
+		expect(await runPendingMigrations(db, migrations)).toBe(0);
 	});
 
 	test('rollbackDatabase returns zero when nothing has been applied', async () => {
@@ -183,7 +182,7 @@ describe('migration runner', () => {
 			{ name: '0002_add_widget_color', status: 'pending', batch: null },
 		]);
 
-		await migrateDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
 		applied.push({ name: 'newer_deployment', batch: 2 });
 		expect(await getMigrationStatus(db, migrations)).toEqual([
 			{ name: '0001_create_widgets', status: 'up', batch: 1 },
@@ -195,7 +194,7 @@ describe('migration runner', () => {
 	test('rollbackDatabase rolls back the latest batch', async () => {
 		const { db, applied, tables } = createMemoryDb();
 
-		await migrateDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
 
 		const rolledBack = await rollbackDatabase(db, migrations);
 
@@ -226,7 +225,7 @@ describe('migration runner', () => {
 			},
 		};
 
-		await migrateDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
 		expect(
 			await rollbackDatabase(transactional, migrations, {
 				onRolledBack(name) {
@@ -260,7 +259,7 @@ describe('migration runner', () => {
 				: migration,
 		);
 
-		await migrateDatabase(db, rollbackMigrations);
+		await runPendingMigrations(db, rollbackMigrations);
 		await expect(
 			rollbackDatabase(db, rollbackMigrations, {
 				onMigration: (name) => started.push(name),
@@ -282,8 +281,8 @@ describe('migration runner', () => {
 	test('freshDatabase resets and re-applies migrations', async () => {
 		const { db, applied } = createMemoryDb();
 
-		await migrateDatabase(db, migrations);
-		await freshDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
+		await freshDatabase(db, migrations, { environment: { APP_ENV: 'test' } });
 		expect(applied).toHaveLength(2);
 	});
 
@@ -313,7 +312,7 @@ describe('migration runner', () => {
 			},
 		};
 
-		await expect(migrateDatabase(db, migrations)).rejects.toMatchObject({
+		await expect(runPendingMigrations(db, migrations)).rejects.toMatchObject({
 			message: 'Migration 0001_create_widgets failed during up.',
 			cause: { message: 'Migration 0001_create_widgets was applied but not recorded.' },
 		});
@@ -352,7 +351,7 @@ describe('migration runner', () => {
 				return originalUnsafe<T>(query, params);
 			};
 
-			expect(await migrateDatabase(db, migrations.slice(0, 1))).toBe(1);
+			expect(await runPendingMigrations(db, migrations.slice(0, 1))).toBe(1);
 			expect(applied).toHaveLength(1);
 			expect(queries.some((query) => query.includes('name TEXT PRIMARY KEY'))).toBe(true);
 			expect(queries.some((query) => query.includes('VALUES ($1, $2)'))).toBe(true);
@@ -368,60 +367,41 @@ describe('fresh migration safeguards', () => {
 		const migration: Migration = {
 			name: 'protected',
 			async up() {},
-			async down(_db, context) {
-				if (context?.operation !== 'fresh') {
-					throw new Error('Protected history');
-				}
+			async down() {
+				throw new Error('Protected history');
 			},
 		};
 
-		await migrateDatabase(db, [migration]);
+		await runPendingMigrations(db, [migration]);
 		await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
 			cause: { message: 'Protected history' },
 		});
-		await freshDatabase(db, [migration]);
+		await freshDatabase(db, [migration], { environment: { APP_ENV: 'test' } });
 		expect(await getMigrationStatus(db, [migration])).toEqual([
 			{ name: 'protected', status: 'up', batch: 1 },
 		]);
 	});
 	test('production and staging fail before database access', async () => {
-		const previous = process.env.APP_ENV;
+		for (const [app, node] of [
+			['production', 'development'],
+			['staging', 'test'],
+			['unknown-environment', 'development'],
+			[' StAgInG ', 'development'],
+			['local', 'production'],
+			['test', ' PRODUCTION '],
+		]) {
+			const db: MigrationDatabase = {
+				unsafe() {
+					throw new Error('Database must not be touched');
+				},
+			};
 
-		const previousNode = process.env.NODE_ENV;
-
-		try {
-			for (const [app, node] of [
-				['production', 'development'],
-				['staging', 'test'],
-				['unknown-environment', 'development'],
-				[' StAgInG ', 'development'],
-				['local', 'production'],
-				['test', ' PRODUCTION '],
-			]) {
-				process.env.APP_ENV = app;
-				process.env.NODE_ENV = node;
-				const db: MigrationDatabase = {
-					unsafe() {
-						throw new Error('Database must not be touched');
-					},
-				};
-
-				await expect(freshDatabase(db, [])).rejects.toThrow('development/test');
-			}
-		} finally {
-			if (previous === undefined) {
-				delete process.env.APP_ENV;
-			} else {
-				process.env.APP_ENV = previous;
-			}
-
-			if (previousNode === undefined) {
-				delete process.env.NODE_ENV;
-			} else {
-				process.env.NODE_ENV = previousNode;
-			}
+			await expect(
+				freshDatabase(db, [], { environment: { APP_ENV: app, NODE_ENV: node } }),
+			).rejects.toThrow('development/test');
 		}
 	});
+
 	test('production and staging permit normal migrate/rollback without bypassing history guards', async () => {
 		const previous = process.env.APP_ENV;
 
@@ -438,8 +418,7 @@ describe('fresh migration safeguards', () => {
 				const protectedMigration: Migration = {
 					name: 'protected',
 					async up() {},
-					async down(_db, context) {
-						expect(context).toBeUndefined();
+					async down() {
 						historyChecks += 1;
 
 						throw new Error('Retain history');
@@ -449,18 +428,18 @@ describe('fresh migration safeguards', () => {
 				const ordinary: Migration = {
 					name: 'ordinary',
 					async up() {},
-					async down(_db, context) {
-						expect(context).toBeUndefined();
-					},
+					async down() {},
 				};
 
-				expect(await migrateDatabase(db, [protectedMigration])).toBe(1);
-				expect(await migrateDatabase(db, [ordinary])).toBe(1);
+				expect(await runPendingMigrations(db, [protectedMigration])).toBe(1);
+				expect(await runPendingMigrations(db, [ordinary])).toBe(1);
 				expect(await rollbackDatabase(db, [ordinary])).toBe(1);
 				await expect(rollbackDatabase(db, [protectedMigration])).rejects.toMatchObject({
 					cause: { message: 'Retain history' },
 				});
-				await expect(freshDatabase(db, [protectedMigration])).rejects.toThrow('development/test');
+				await expect(
+					freshDatabase(db, [protectedMigration], { environment: { APP_ENV: environment } }),
+				).rejects.toThrow('development/test');
 				expect(historyChecks).toBe(1);
 				expect(applied.map((row) => row.name)).toEqual(['protected']);
 			}
@@ -499,17 +478,17 @@ describe('fresh reset progress', () => {
 			{ name: 'later', async up() {}, async down() {} },
 		];
 
-		await migrateDatabase(db, definitions);
+		await runPendingMigrations(db, definitions);
 		await expect(rollbackDatabase(db, definitions)).rejects.toMatchObject({
 			cause: { message: 'Injected refusal' },
 		});
 		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
-		expect(await migrateDatabase(db, definitions)).toBe(0);
+		expect(await runPendingMigrations(db, definitions)).toBe(0);
 		blocked = false;
 		expect(await rollbackDatabase(db, definitions)).toBe(2);
 		expect(applied).toEqual([]);
 	});
-	test('completed down records use dialect placeholders', async () => {
+	test('completed down records use numbered placeholders', async () => {
 		try {
 			const { db } = createMemoryDb();
 
@@ -524,7 +503,7 @@ describe('fresh reset progress', () => {
 
 				return original<T>(sql, params);
 			};
-			await migrateDatabase(db, migrations);
+			await runPendingMigrations(db, migrations);
 			await rollbackDatabase(db, migrations);
 			expect(removals.map((row) => row.sql)).toEqual([
 				'DELETE FROM framework_migrations WHERE name = $1',
@@ -551,7 +530,7 @@ describe('fresh reset progress', () => {
 			{ name: 'later', async up() {}, async down() {} },
 		];
 
-		await migrateDatabase(db, definitions);
+		await runPendingMigrations(db, definitions);
 		const original = db.unsafe.bind(db);
 
 		db.unsafe = async <T = unknown>(sql: string, params: readonly unknown[] = []) => {
@@ -584,12 +563,14 @@ describe('fresh reset progress', () => {
 			},
 		];
 
-		await migrateDatabase(db, definitions);
+		await runPendingMigrations(db, definitions);
 		refuseUp = true;
-		await expect(freshDatabase(db, definitions)).rejects.toThrow('Injected up refusal');
+		await expect(
+			freshDatabase(db, definitions, { environment: { APP_ENV: 'test' } }),
+		).rejects.toThrow('Injected up refusal');
 		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
 		refuseUp = false;
-		await freshDatabase(db, definitions);
+		await freshDatabase(db, definitions, { environment: { APP_ENV: 'test' } });
 		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
 	});
 });
@@ -625,11 +606,11 @@ describe('migration preflight', () => {
 			const definitions: Migration[] = entries as Migration[];
 
 			for (const operation of [
-				() => migrateDatabase(denied, definitions, { onMigration: callback }),
 				() => runPendingMigrations(denied, definitions, { onMigration: callback }),
 				() => rollbackDatabase(denied, definitions, { onMigration: callback }),
 				() =>
 					freshDatabase(denied, definitions, {
+						environment: { APP_ENV: 'test' },
 						onMigration: callback,
 					}),
 				() => getMigrationStatus(denied, definitions),
@@ -638,30 +619,32 @@ describe('migration preflight', () => {
 			}
 		}
 
-		await expect(migrateDatabase(denied, JSON.parse('{}'))).rejects.toThrow('must be an array');
+		await expect(runPendingMigrations(denied, JSON.parse('{}'))).rejects.toThrow(
+			'must be an array',
+		);
 	});
 
 	test('missing applied definitions block rollback but do not prevent fresh', async () => {
 		const { db, applied } = createMemoryDb();
 
-		await migrateDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
 
 		await expect(rollbackDatabase(db, migrations.slice(0, 1))).rejects.toThrow(
 			'missing applied migration definitions',
 		);
 
-		await freshDatabase(db, migrations.slice(0, 1));
+		await freshDatabase(db, migrations.slice(0, 1), { environment: { APP_ENV: 'test' } });
 		expect(applied.map(({ name }) => name)).toEqual(['0001_create_widgets']);
 	});
 
 	test('forward migration and latest rollback allow older applied definitions outside the supplied set', async () => {
 		const { db, applied } = createMemoryDb();
 
-		await migrateDatabase(db, migrations.slice(0, 1));
-		expect(await migrateDatabase(db, migrations.slice(1))).toBe(1);
+		await runPendingMigrations(db, migrations.slice(0, 1));
+		expect(await runPendingMigrations(db, migrations.slice(1))).toBe(1);
 		expect(await rollbackDatabase(db, migrations.slice(1))).toBe(1);
 		expect(applied.map((row) => row.name)).toEqual(['0001_create_widgets']);
-		expect(await migrateDatabase(db, [])).toBe(0);
+		expect(await runPendingMigrations(db, [])).toBe(0);
 	});
 
 	test('fresh rebuilds the schema and never calls down', async () => {
@@ -676,8 +659,8 @@ describe('migration preflight', () => {
 			},
 		};
 
-		await migrateDatabase(db, [definition]);
-		await freshDatabase(db, [definition]);
+		await runPendingMigrations(db, [definition]);
+		await freshDatabase(db, [definition], { environment: { APP_ENV: 'test' } });
 		expect(applied.map((row) => row.name)).toEqual(['known']);
 	});
 
@@ -744,7 +727,7 @@ test('destructive reset follows its captured environment and retains the product
 		process.env.NODE_ENV = 'production';
 		const { db, tables } = createMemoryDb();
 
-		await migrateDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
 		await freshDatabase(db, migrations, { environment });
 		expect(tables.has('widgets')).toBe(true);
 		process.env.APP_ENV = 'local';
@@ -781,7 +764,7 @@ test('an applied migration is known by its name, whatever happens to its file', 
 		const valid = 'export default { name: "0001_fixture", async up() {}, async down() {} };';
 
 		await Bun.write(file, valid);
-		await migrateDatabase(db, await loadMigrationsFromDirectory(dir));
+		await runPendingMigrations(db, await loadMigrationsFromDirectory(dir));
 
 		await Bun.write(file, `${valid}\n// formatted or commented since it ran\n`);
 		const edited = await loadMigrationsFromDirectory(dir);
@@ -789,7 +772,7 @@ test('an applied migration is known by its name, whatever happens to its file', 
 		expect(await getMigrationStatus(db, edited)).toEqual([
 			{ name: '0001_fixture', status: 'up', batch: 1 },
 		]);
-		expect(await migrateDatabase(db, edited)).toBe(0);
+		expect(await runPendingMigrations(db, edited)).toBe(0);
 		expect(await rollbackDatabase(db, edited)).toBe(1);
 
 		await Bun.write(file, valid.replace('0001_fixture', 'different'));
@@ -817,7 +800,7 @@ test('migrate stops before later definitions when previously observed history di
 	};
 
 	await expect(
-		migrateDatabase(db, migrations, { onMigration: (name) => started.push(name) }),
+		runPendingMigrations(db, migrations, { onMigration: (name) => started.push(name) }),
 	).rejects.toMatchObject({
 		cause: { message: 'Applied migration history changed during migrate. Retry the command.' },
 	});
@@ -829,7 +812,7 @@ test('rollback step selects the newest definitions and skips a concurrent remova
 
 	const completed: string[] = [];
 
-	await migrateDatabase(db, migrations);
+	await runPendingMigrations(db, migrations);
 	await expect(rollbackDatabase(db, migrations, { step: 0 })).rejects.toThrow(
 		'Rollback step must be a positive integer.',
 	);
@@ -867,7 +850,7 @@ test('rollback aborts an older plan when a newer migration has been applied', as
 
 	const started: string[] = [];
 
-	await migrateDatabase(db, migrations);
+	await runPendingMigrations(db, migrations);
 	db.begin = async (work) => {
 		const result = await begin(work);
 
@@ -905,7 +888,7 @@ test('fresh verifies the database before resetting it and fails when history can
 
 	const destructiveStatements: string[] = [];
 
-	await migrateDatabase(db, migrations);
+	await runPendingMigrations(db, migrations);
 	db.unsafe = async <T>(query: string, params: readonly unknown[] = []) => {
 		if (query === 'SELECT current_database() AS name' && !verified) {
 			return [];
@@ -940,7 +923,7 @@ test('mixed fresh and rollback use a reservation for standalone migrations', asy
 
 	const definitions = [base, { ...later, transactional: false }];
 
-	await migrateDatabase(db, migrations);
+	await runPendingMigrations(db, migrations);
 	await expect(freshDatabase(db, definitions, { environment })).rejects.toThrow(
 		'Reset with nontransactional migrations requires reserve().',
 	);

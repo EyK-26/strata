@@ -8,7 +8,6 @@ import { normalizeEmail, resolveFieldEncryptionKeyring } from '#core/crypto/fiel
 import { defineFactory, Factory } from '#core/database/factory';
 import { op } from '#core/database/model';
 import { buildWhereClause } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { EventBus } from '#core/events/index';
 import { FailedJobService } from '#core/queue/failedJobService';
 import { Job } from '#core/queue/index';
@@ -103,13 +102,13 @@ describe('coverage gap helpers', () => {
 		expect(rule.integer({ minimum: 1 })('', 'count', {})).toBeUndefined();
 		expect(rule.pattern(/^[a-z]+$/)(42, 'slug', {})).toBeUndefined();
 
-		const { clause: nullClause } = buildWhereClause(postgresDialect, 'task', {
+		const { clause: nullClause } = buildWhereClause('task', {
 			status: op({ eq: null }),
 		});
 
 		expect(nullClause).toContain('IS NULL');
 
-		const { clause: valueClause } = buildWhereClause(postgresDialect, 'task', {
+		const { clause: valueClause } = buildWhereClause('task', {
 			status: op({ eq: 'active' }),
 		});
 
@@ -190,7 +189,6 @@ describe('coverage gap helpers', () => {
 
 	test('covers remaining security, queue, and policy branches', async () => {
 		const failedService = new FailedJobService({
-			dialect: { timestampValue: (date: Date) => date.toISOString() },
 			table: () => ({
 				create: async (input: {
 					jobName: string;

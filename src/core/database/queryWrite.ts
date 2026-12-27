@@ -6,20 +6,24 @@ import {
 } from './queryClauses.ts';
 import { assertIdentifierValue, queryOperands } from './queryExpression.ts';
 import { POSTGRES_MAX_PARAMETERS } from './queryMembership.ts';
-import { pushParam, qualifyColumn, quoteIdentifier, returningSuffix } from './querySql.ts';
+import {
+	pushParam,
+	qualifyColumn,
+	quoteIdentifier,
+	returningSuffix,
+	upsertSuffix,
+} from './querySql.ts';
 import {
 	appendSoftDeleteScope,
 	buildAdvancedWhereClause,
 	buildQueryWhereClause,
 	resolveSoftDeleteColumn,
 } from './queryWhere.ts';
-import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { MutationValues, QueryOptions, QueryWhere, UpdateValues } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 function buildInsertQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	values: MutationValues<TEntity>,
 ): { text: string; params: unknown[] } {
@@ -31,14 +35,14 @@ function buildInsertQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 
 	const params: unknown[] = [];
 
-	const columns = entries.map(([column]) => quoteIdentifier(dialect, column)).join(', ');
+	const columns = entries.map(([column]) => quoteIdentifier(column)).join(', ');
 
-	const placeholders = entries.map(([, value]) => pushParam(dialect, params, value)).join(', ');
+	const placeholders = entries.map(([, value]) => pushParam(params, value)).join(', ');
 
-	const returningColumns = buildReturningColumns(dialect, table);
+	const returningColumns = buildReturningColumns(table);
 
 	return {
-		text: `INSERT INTO ${quoteIdentifier(dialect, table.name)} (${columns}) VALUES (${placeholders})${returningSuffix(dialect, returningColumns)}`,
+		text: `INSERT INTO ${quoteIdentifier(table.name)} (${columns}) VALUES (${placeholders})${returningSuffix(returningColumns)}`,
 		params,
 	};
 }
@@ -59,7 +63,6 @@ function insertedRowCount(result: { count: number } | undefined): number {
 
 /** Preserve per-row column defaults in a bounded sequence of multi-row PostgreSQL INSERTs. */
 function* buildInsertManyQueries<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	records: readonly MutationValues<TEntity>[],
 ): Generator<{ text: string; params: unknown[] }> {
@@ -74,13 +77,13 @@ function* buildInsertManyQueries<TEntity extends object, PrimaryKey extends keyo
 
 		const names = [...columns];
 
-		const target = quoteIdentifier(dialect, table.name);
+		const target = quoteIdentifier(table.name);
 
-		const columnList = names.map((column) => quoteIdentifier(dialect, column)).join(', ');
+		const columnList = names.map((column) => quoteIdentifier(column)).join(', ');
 
 		const values = batch.map((row) => {
 			const cells = names.map((column) =>
-				row.has(column) ? pushParam(dialect, params, row.get(column)) : 'DEFAULT',
+				row.has(column) ? pushParam(params, row.get(column)) : 'DEFAULT',
 			);
 
 			return `(${cells.join(', ')})`;
@@ -125,7 +128,6 @@ function* buildInsertManyQueries<TEntity extends object, PrimaryKey extends keyo
 }
 
 function buildUpsertQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	values: MutationValues<TEntity>,
 	conflictColumns: readonly string[],
@@ -176,22 +178,21 @@ function buildUpsertQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 
 	const params: unknown[] = [];
 
-	const columns = entries.map(([column]) => quoteIdentifier(dialect, column)).join(', ');
+	const columns = entries.map(([column]) => quoteIdentifier(column)).join(', ');
 
-	const placeholders = entries.map(([, value]) => pushParam(dialect, params, value)).join(', ');
+	const placeholders = entries.map(([, value]) => pushParam(params, value)).join(', ');
 
-	const returningColumns = buildReturningColumns(dialect, table);
+	const returningColumns = buildReturningColumns(table);
 
-	const suffix = dialect.upsertSuffix(conflictColumns, updatable);
+	const suffix = upsertSuffix(conflictColumns, updatable);
 
 	return {
-		text: `INSERT INTO ${quoteIdentifier(dialect, table.name)} (${columns}) VALUES (${placeholders})${suffix}${returningSuffix(dialect, returningColumns)}`,
+		text: `INSERT INTO ${quoteIdentifier(table.name)} (${columns}) VALUES (${placeholders})${suffix}${returningSuffix(returningColumns)}`,
 		params,
 	};
 }
 
 function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 	column: keyof TEntity & string,
@@ -209,43 +210,41 @@ function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TE
 
 	const params: unknown[] = [];
 
-	const target = quoteIdentifier(dialect, column);
+	const target = quoteIdentifier(column);
 
-	const assignments = [`${target} = ${target} + ${pushParam(dialect, params, amount)}`];
+	const assignments = [`${target} = ${target} + ${pushParam(params, amount)}`];
 
 	for (const [name, value] of getDefinedColumnEntries(table, extra, {
 		exclude: [table.primaryKey, column],
 	})) {
-		assignments.push(`${quoteIdentifier(dialect, name)} = ${pushParam(dialect, params, value)}`);
+		assignments.push(`${quoteIdentifier(name)} = ${pushParam(params, value)}`);
 	}
 
-	const primaryKeyPlaceholder = pushParam(dialect, params, id);
+	const primaryKeyPlaceholder = pushParam(params, id);
 
-	const returningColumns = buildReturningColumns(dialect, table);
+	const returningColumns = buildReturningColumns(table);
 
-	const scopeSuffix = scopedKeySuffix(dialect, table, scope, params);
+	const scopeSuffix = scopedKeySuffix(table, scope, params);
 
 	return {
-		text: `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${assignments.join(', ')} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${primaryKeyPlaceholder}${scopeSuffix}${returningSuffix(dialect, returningColumns)}`,
+		text: `UPDATE ${quoteIdentifier(table.name)} SET ${assignments.join(', ')} WHERE ${quoteIdentifier(table.primaryKey)} = ${primaryKeyPlaceholder}${scopeSuffix}${returningSuffix(returningColumns)}`,
 		params,
 	};
 }
 
 function scopedKeySuffix<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	scope: QueryOptions<TEntity>,
 	params: unknown[],
 ): string {
 	assertWriteOptions(scope);
 
-	const { clause } = buildQueryWhereClause(dialect, table, scope, scope.whereNodes ?? [], params);
+	const { clause } = buildQueryWhereClause(table, scope, scope.whereNodes ?? [], params);
 
 	return clause ? ` AND (${clause.slice(' WHERE '.length)})` : '';
 }
 
 function buildUpdateQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 	changes: UpdateValues<TEntity, PrimaryKey>,
@@ -262,28 +261,25 @@ function buildUpdateQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 	const params: unknown[] = [];
 
 	const setClause = entries
-		.map(
-			([column, value]) =>
-				`${quoteIdentifier(dialect, column)} = ${pushParam(dialect, params, value)}`,
-		)
+		.map(([column, value]) => `${quoteIdentifier(column)} = ${pushParam(params, value)}`)
 		.join(', ');
 
-	const primaryKeyPlaceholder = pushParam(dialect, params, id);
+	const primaryKeyPlaceholder = pushParam(params, id);
 
-	const returningColumns = buildReturningColumns(dialect, table);
+	const returningColumns = buildReturningColumns(table);
 
 	const scopeClauses: string[] = [];
 
-	appendSoftDeleteScope(dialect, table, {}, scopeClauses);
+	appendSoftDeleteScope(table, {}, scopeClauses);
 
 	const scopeSuffix = scope
-		? scopedKeySuffix(dialect, table, scope, params)
+		? scopedKeySuffix(table, scope, params)
 		: scopeClauses.length > 0
 			? ` AND ${scopeClauses.join(' AND ')}`
 			: '';
 
 	return {
-		text: `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${setClause} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${primaryKeyPlaceholder}${scopeSuffix}${returningSuffix(dialect, returningColumns)}`,
+		text: `UPDATE ${quoteIdentifier(table.name)} SET ${setClause} WHERE ${quoteIdentifier(table.primaryKey)} = ${primaryKeyPlaceholder}${scopeSuffix}${returningSuffix(returningColumns)}`,
 		params,
 	};
 }
@@ -292,7 +288,6 @@ function buildSoftDeleteByIdQuery<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 	deletedAt: Date,
@@ -303,29 +298,28 @@ function buildSoftDeleteByIdQuery<
 		throw new Error(`Table ${table.name} does not support soft deletes.`);
 	}
 
-	const returningColumns = buildReturningColumns(dialect, table);
+	const returningColumns = buildReturningColumns(table);
 
 	const scopeClauses: string[] = [];
 
-	appendSoftDeleteScope(dialect, table, {}, scopeClauses);
+	appendSoftDeleteScope(table, {}, scopeClauses);
 	const scopeSuffix = scopeClauses.length > 0 ? ` AND ${scopeClauses.join(' AND ')}` : '';
 
 	const params: unknown[] = [];
 
-	const deletedAtPlaceholder = pushParam(dialect, params, deletedAt);
+	const deletedAtPlaceholder = pushParam(params, deletedAt);
 
 	assertIdentifierValue(id);
 
-	const idPlaceholder = pushParam(dialect, params, id);
+	const idPlaceholder = pushParam(params, id);
 
 	return {
-		text: `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${quoteIdentifier(dialect, deletedAtColumn)} = ${deletedAtPlaceholder} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${idPlaceholder}${scopeSuffix}${returningSuffix(dialect, returningColumns)}`,
+		text: `UPDATE ${quoteIdentifier(table.name)} SET ${quoteIdentifier(deletedAtColumn)} = ${deletedAtPlaceholder} WHERE ${quoteIdentifier(table.primaryKey)} = ${idPlaceholder}${scopeSuffix}${returningSuffix(returningColumns)}`,
 		params,
 	};
 }
 
 function buildRestoreByIdQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 ): { text: string; params: unknown[] } {
@@ -335,24 +329,23 @@ function buildRestoreByIdQuery<TEntity extends object, PrimaryKey extends keyof 
 		throw new Error(`Table ${table.name} does not support soft deletes.`);
 	}
 
-	const returningColumns = buildReturningColumns(dialect, table);
+	const returningColumns = buildReturningColumns(table);
 
 	const params: unknown[] = [];
 
-	const deletedAtPlaceholder = pushParam(dialect, params, null);
+	const deletedAtPlaceholder = pushParam(params, null);
 
 	assertIdentifierValue(id);
 
-	const idPlaceholder = pushParam(dialect, params, id);
+	const idPlaceholder = pushParam(params, id);
 
 	return {
-		text: `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${quoteIdentifier(dialect, deletedAtColumn)} = ${deletedAtPlaceholder} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${idPlaceholder} AND ${qualifyColumn(dialect, table.name, deletedAtColumn)} IS NOT NULL${returningSuffix(dialect, returningColumns)}`,
+		text: `UPDATE ${quoteIdentifier(table.name)} SET ${quoteIdentifier(deletedAtColumn)} = ${deletedAtPlaceholder} WHERE ${quoteIdentifier(table.primaryKey)} = ${idPlaceholder} AND ${qualifyColumn(table.name, deletedAtColumn)} IS NOT NULL${returningSuffix(returningColumns)}`,
 		params,
 	};
 }
 
 function buildDeleteByIdQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 ): { text: string; params: unknown[] } {
@@ -360,21 +353,19 @@ function buildDeleteByIdQuery<TEntity extends object, PrimaryKey extends keyof T
 
 	assertIdentifierValue(id);
 
-	const idPlaceholder = pushParam(dialect, params, id);
+	const idPlaceholder = pushParam(params, id);
 
 	const returning = returningSuffix(
-		dialect,
-		`${quoteIdentifier(dialect, table.primaryKey)} AS ${quoteIdentifier(dialect, 'deleted_id')}`,
+		`${quoteIdentifier(table.primaryKey)} AS ${quoteIdentifier('deleted_id')}`,
 	);
 
 	return {
-		text: `DELETE FROM ${quoteIdentifier(dialect, table.name)} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${idPlaceholder}${returning}`,
+		text: `DELETE FROM ${quoteIdentifier(table.name)} WHERE ${quoteIdentifier(table.primaryKey)} = ${idPlaceholder}${returning}`,
 		params,
 	};
 }
 
 function assertRestrictedWrite<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	where: QueryWhere<TEntity>,
 	nodes: readonly WhereNode<TEntity>[],
@@ -400,7 +391,7 @@ function assertRestrictedWrite<TEntity extends object>(
 	check(where);
 	visit(nodes);
 
-	if (!buildAdvancedWhereClause(dialect, tableName, where, nodes).clause) {
+	if (!buildAdvancedWhereClause(tableName, where, nodes).clause) {
 		throw new QueryInputError('Conditional writes require an explicit predicate.');
 	}
 }
@@ -427,24 +418,16 @@ function buildConditionalWriteQuery<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	operation: 'update' | 'delete',
 	changes: UpdateValues<TEntity, PrimaryKey>,
 	options: QueryOptions<TEntity>,
-	returning?: readonly (keyof TEntity & string)[],
 ): { text: string; params: unknown[] } {
 	assertWriteOptions(options);
 
 	const params: unknown[] = [];
 
-	assertRestrictedWrite(dialect, table.name, options.where ?? {}, options.whereNodes ?? []);
-
-	const columns = returning ?? [table.primaryKey];
-
-	if (!columns.length || columns.some((column) => !table.columns.includes(column))) {
-		throw new Error('RETURNING columns must be nonempty declared table columns.');
-	}
+	assertRestrictedWrite(table.name, options.where ?? {}, options.whereNodes ?? []);
 
 	const deletedAt = resolveSoftDeleteColumn(table);
 
@@ -465,33 +448,20 @@ function buildConditionalWriteQuery<
 		}
 
 		const assignments = entries.map(
-			([column, value]) =>
-				`${quoteIdentifier(dialect, column)} = ${pushParam(dialect, params, value)}`,
+			([column, value]) => `${quoteIdentifier(column)} = ${pushParam(params, value)}`,
 		);
 
-		prefix = `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${assignments.join(', ')}`;
+		prefix = `UPDATE ${quoteIdentifier(table.name)} SET ${assignments.join(', ')}`;
 	} else {
-		prefix = `DELETE FROM ${quoteIdentifier(dialect, table.name)}`;
+		prefix = `DELETE FROM ${quoteIdentifier(table.name)}`;
 	}
 
-	const { clause } = buildQueryWhereClause(
-		dialect,
-		table,
-		options,
-		options.whereNodes ?? [],
-		params,
-	);
+	const { clause } = buildQueryWhereClause(table, options, options.whereNodes ?? [], params);
 
 	assertParameterLimit(params.length);
 
 	return {
-		text:
-			prefix +
-			clause +
-			returningSuffix(
-				dialect,
-				columns.map((column) => quoteIdentifier(dialect, column)).join(', '),
-			),
+		text: prefix + clause + returningSuffix(quoteIdentifier(table.primaryKey)),
 		params,
 	};
 }

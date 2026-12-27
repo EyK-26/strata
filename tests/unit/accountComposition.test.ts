@@ -224,12 +224,6 @@ function fixture(rls = true, emailLookup = false, encryptEmail = false) {
 	};
 
 	const child = {
-		dialect: {
-			timestampValue: (d: Date) => d,
-			placeholder: (n: number) => `$${n}`,
-			returningClause: () => ' RETURNING id',
-			quoteIdentifier: (name: string) => name,
-		},
 		execute: async (query: unknown) => {
 			writes.push(query);
 
@@ -413,7 +407,7 @@ test('opaque tokens select the hash and account separately and compare the prior
 	);
 	expect(writes).toEqual([
 		{
-			values: { last_used_at: expect.any(Date) },
+			values: { last_used_at: expect.any(String) },
 			filter: { where: { id: 3, user_id: 7, token_hash: token.token_hash, last_used_at: null } },
 		},
 	]);

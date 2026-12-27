@@ -206,7 +206,7 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(schema).toContain('table.string("name", 255);');
 		expect(schema).toContain('table.timestamps();');
 		expect(schema).not.toContain('tenant_id');
-		expect(schema).toContain('schema.dropIfEmpty("shop_products", context);');
+		expect(schema).toContain('schema.dropIfEmpty("shop_products");');
 	}));
 
 test('make:model reads tenancy from the definition, however it is written', () =>
@@ -254,7 +254,7 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		// The method adds the tenant column, its default and the unique key.
 		expect(migration).not.toContain('tenant_id");');
 		expect(migration).not.toContain('table.unique(');
-		expect(migration).toContain('schema.dropIfEmpty("invoices", context);');
+		expect(migration).toContain('schema.dropIfEmpty("invoices");');
 		const controller = await readFile(
 			join(root, 'src/http/controllers/InvoiceController.ts'),
 			'utf8',

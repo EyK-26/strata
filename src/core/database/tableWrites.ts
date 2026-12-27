@@ -56,13 +56,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 		updateColumns &&= updateColumns.flatMap((column) => [column, ...lookupOf(column)]);
 	}
 
-	const statement = buildUpsertQuery(
-		binding.dialect,
-		binding.table,
-		transformed,
-		conflictColumns,
-		updateColumns,
-	);
+	const statement = buildUpsertQuery(binding.table, transformed, conflictColumns, updateColumns);
 
 	return await withDatabaseErrorHandling(async () => {
 		const [record] = await binding.session.execute<TEntity>(statement);
@@ -82,15 +76,13 @@ export async function incrementRowById<
 	extra: UpdateValues<TEntity, PrimaryKey>,
 	scope?: QueryOptions<TEntity>,
 ): Promise<TEntity | null> {
-	const dialect = binding.dialect;
-
 	assertDeclaredColumns(binding.table, extra, 'Increment values');
 	assertWriteData(extra);
 	binding.table.cipher?.refuse(column, 'increment');
 	extra = binding.table.cipher?.seal(extra) ?? extra;
 
 	return await withDatabaseErrorHandling(async () => {
-		const statement = buildIncrementQuery(dialect, binding.table, id, column, amount, extra, scope);
+		const statement = buildIncrementQuery(binding.table, id, column, amount, extra, scope);
 
 		const [record] = await binding.session.execute<TEntity>(statement);
 
@@ -102,15 +94,13 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 	binding: TableBinding<TEntity, PrimaryKey>,
 	values: MutationValues<TEntity>,
 ): Promise<TEntity> {
-	const dialect = binding.dialect;
-
 	getBindingPorts(binding).assertMutation('created');
 	assertDeclaredColumns(binding.table, values, 'Create values');
 	values = sealWrite(binding, values);
 
 	return await getBindingPorts(binding).mutation('created', (mutating) =>
 		withDatabaseErrorHandling(async () => {
-			const statement = buildInsertQuery(dialect, binding.table, values);
+			const statement = buildInsertQuery(binding.table, values);
 
 			const [record] = await mutating.session.execute<TEntity>(statement);
 
@@ -136,7 +126,7 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 		return 0;
 	}
 
-	const { dialect, table, session } = binding;
+	const { table, session } = binding;
 
 	for (const row of rows) {
 		assertDeclaredColumns(table, row, 'insertMany values');
@@ -148,7 +138,7 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 		session.transaction(async (tx) => {
 			let inserted = 0;
 
-			for (const statement of buildInsertManyQueries(dialect, table, rows)) {
+			for (const statement of buildInsertManyQueries(table, rows)) {
 				const [result] = await tx.execute<{ count: number }>(statement);
 
 				inserted += insertedRowCount(result);
@@ -159,39 +149,9 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 	);
 }
 
-export async function updateRowsWhereReturning<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
-	K extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	changes: UpdateValues<TEntity, PrimaryKey>,
-	columns: readonly K[],
-	options: QueryOptions<TEntity>,
-): Promise<Pick<TEntity, K>[]> {
-	const dialect = binding.dialect;
-
-	const statement = buildConditionalWriteQuery(
-		dialect,
-		binding.table,
-		'update',
-		sealChanges(binding, 'updateWhereReturning', changes),
-		options,
-		columns,
-	);
-
-	return withDatabaseErrorHandling(async () => {
-		const rows = [...(await binding.session.execute<Pick<TEntity, K>>(statement))];
-
-		const cipher = binding.table.cipher;
-
-		return cipher ? rows.map((row) => cipher.open(row)) : rows;
-	});
-}
-
 function sealChanges<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	binding: TableBinding<TEntity, PrimaryKey>,
-	operation: 'updateWhere' | 'updateWhereReturning' | 'updateById',
+	operation: 'updateWhere' | 'updateById',
 	changes: UpdateValues<TEntity, PrimaryKey>,
 ) {
 	assertDeclaredColumns(binding.table, changes, `${operation} values`);
@@ -210,10 +170,7 @@ export async function executeConditionalWrite<
 	changes: UpdateValues<TEntity, PrimaryKey>,
 	options: QueryOptions<TEntity>,
 ): Promise<number> {
-	const dialect = binding.dialect;
-
 	const statement = buildConditionalWriteQuery(
-		dialect,
 		binding.table,
 		operation,
 		operation === 'update' ? sealChanges(binding, 'updateWhere', changes) : changes,
@@ -232,14 +189,12 @@ export async function updateRowById<
 	changes: UpdateValues<TEntity, PrimaryKey>,
 	scope?: QueryOptions<TEntity>,
 ): Promise<TEntity | null> {
-	const dialect = binding.dialect;
-
 	getBindingPorts(binding).assertMutation('updated');
 	changes = sealChanges(binding, 'updateById', changes);
 
 	return await getBindingPorts(binding).mutation('updated', (mutating) =>
 		withDatabaseErrorHandling(async () => {
-			const statement = buildUpdateQuery(dialect, binding.table, id, changes, scope);
+			const statement = buildUpdateQuery(binding.table, id, changes, scope);
 
 			const [record] = await mutating.session.execute<TEntity>(statement);
 
@@ -294,13 +249,11 @@ export async function softDeleteReturning<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(binding: TableBinding<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<TEntity | null> {
-	const dialect = binding.dialect;
-
 	getBindingPorts(binding).assertMutation('deleted');
 
 	return await getBindingPorts(binding).mutation('deleted', (mutating) =>
 		withDatabaseErrorHandling(async () => {
-			const statement = buildSoftDeleteByIdQuery(dialect, binding.table, id, new Date());
+			const statement = buildSoftDeleteByIdQuery(binding.table, id, new Date());
 
 			const [record] = await mutating.session.execute<TEntity>(statement);
 
@@ -321,13 +274,11 @@ export async function forceDeleteRowById<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(binding: TableBinding<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<boolean> {
-	const dialect = binding.dialect;
-
 	getBindingPorts(binding).assertMutation('force-deleted');
 
 	return await getBindingPorts(binding).mutation('force-deleted', (mutating) =>
 		withDatabaseErrorHandling(async () => {
-			const statement = buildDeleteByIdQuery(dialect, binding.table, id);
+			const statement = buildDeleteByIdQuery(binding.table, id);
 
 			const [row] = await mutating.session.execute<DeletedRow>(statement);
 
@@ -346,13 +297,11 @@ export async function restoreRowById<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(binding: TableBinding<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<TEntity | null> {
-	const dialect = binding.dialect;
-
 	getBindingPorts(binding).assertMutation('restored');
 
 	return await getBindingPorts(binding).mutation('restored', (mutating) =>
 		withDatabaseErrorHandling(async () => {
-			const statement = buildRestoreByIdQuery(dialect, binding.table, id);
+			const statement = buildRestoreByIdQuery(binding.table, id);
 
 			const [record] = await mutating.session.execute<TEntity>(statement);
 

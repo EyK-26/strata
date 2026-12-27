@@ -16,27 +16,20 @@ import {
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-type NativeProvisioning = {
-	ensureRuntime: typeof ensurePostgresDatabaseAndAppRole;
-	grantRuntime: typeof grantPostgresAppRolePrivileges;
-	openAdmin: typeof openPostgresAdminConnection;
-};
-
 type RuntimeOptions = Parameters<typeof ensurePostgresDatabaseAndAppRole>[0];
 
 /** Internal orchestration; adapters retain the same native ownership and privilege contracts. */
 export async function provisionDatabaseRoles(
 	options: RuntimeOptions,
 	operations?: LocalOperationsRole,
-	native: Partial<NativeProvisioning> = {},
 ): Promise<void> {
-	await (native.ensureRuntime ?? ensurePostgresDatabaseAndAppRole)(options);
+	await ensurePostgresDatabaseAndAppRole(options);
 
 	if (!operations) {
 		return;
 	}
 
-	const admin = await (native.openAdmin ?? openPostgresAdminConnection)({
+	const admin = await openPostgresAdminConnection({
 		runtimeUrl: options.runtimeUrl,
 		migrationUrl: options.migrationUrl,
 		production: options.production,
@@ -86,13 +79,21 @@ export async function grantMigrationDatabaseRoles(
 	connection: Parameters<typeof grantPostgresAppRolePrivileges>[0],
 	runtimeUrl: string,
 	environment: Environment,
-	native: Partial<NativeProvisioning> = {},
-	runtimeGrants?: PostgresRuntimeGrants,
-	provision = true,
+	{
+		role = postgresUrlUsername(runtimeUrl) ?? undefined,
+		runtimeGrants,
+		provision = true,
+	}: {
+		/** The runtime role that receives the grants; the one the application connects with. */
+		readonly role?: string;
+		readonly runtimeGrants?: PostgresRuntimeGrants;
+		/** False leaves the local operations role as it is. */
+		readonly provision?: boolean;
+	},
 ): Promise<void> {
-	await (native.grantRuntime ?? grantPostgresAppRolePrivileges)(connection, {
+	await grantPostgresAppRolePrivileges(connection, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
-		role: postgresUrlUsername(runtimeUrl) ?? undefined,
+		role,
 		rls: environment.TENANCY_DRIVER === 'rls',
 		runtimeGrants,
 		unisolatedTables: { exempt: sharedPostgresRelations(environment) },

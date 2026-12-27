@@ -1,5 +1,6 @@
 import { Model } from './model';
-import { getModelBinding, holdModel } from './modelAccess';
+import { getModelBinding, holdModel, type ModelPort } from './modelAccess';
+import { getBindingPorts } from './ormInternal';
 import { BelongsToRelationQuery } from './relations/belongsTo';
 import { BelongsToManyRelationQuery } from './relations/belongsToMany';
 import { HasManyRelationQuery } from './relations/hasMany';
@@ -212,11 +213,53 @@ async function loadNested(
 	);
 }
 
+/** Load relations by method name (dot paths load nested) and remember them on the owner. */
+function loadRelations<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	Self extends Model<TEntity, PrimaryKey>,
+>(
+	owner: Self,
+	port: ModelPort<TEntity, PrimaryKey>,
+	names: RelationNameInput[],
+	missingOnly = false,
+): Promise<Self> {
+	let plan: Array<{ name: string; query: AnyRelationQuery }>;
+
+	try {
+		getBindingPorts(port.binding).assertEditable(owner);
+		plan = flattenRelationNames(names).map((name) => {
+			const root = name.split('.')[0] ?? name;
+
+			return { name, query: resolveModelRelation(owner, root).snapshot() };
+		});
+	} catch (error) {
+		return port.binding.run(() => {
+			throw error;
+		});
+	}
+
+	return port.binding.run(async () => {
+		for (const { name, query } of plan) {
+			if (name.includes('.')) {
+				// Erasure: the owner's row and key types are invariant in Model, so no generic
+				// owner is assignable to the erased loading surface it implements.
+				await loadNested(owner as LoadableModel, name, query);
+			} else if (!missingOnly || port.relations()[name] === undefined) {
+				port.relations()[name] = await query.get();
+			}
+		}
+
+		return owner;
+	});
+}
+
 export type { LoadableModel, RelationNameInput };
 export {
 	eagerLoadOnModels,
 	flattenRelationNames,
 	isLoadableModel,
 	loadNested,
+	loadRelations,
 	resolveModelRelation,
 };

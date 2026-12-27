@@ -8,7 +8,6 @@ import { defineModel, field } from '#core/database/model';
 import { quoteIdentifier } from '#core/database/query';
 import { hasMany } from '#core/database/relationships';
 import type { DatabaseSession } from '#core/database/session';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import { projectPluck, uniqueColumnSelect } from '#core/database/tableQuery';
 import { errorResponse } from '#core/http/response';
@@ -238,9 +237,7 @@ describe('TableQuery pluck and value', () => {
 			expect(connection.calls.at(-1)?.query).toContain('INNER JOIN');
 			expect(connection.calls.at(-1)?.query).toContain('SELECT "squad"."label" AS "label"');
 
-			expect(() => quoteIdentifier(postgresDialect, 'label;drop')).toThrow(
-				'Invalid SQL identifier',
-			);
+			expect(() => quoteIdentifier('label;drop')).toThrow('Invalid SQL identifier');
 			const callsBeforeInvalidIdentifier = connection.calls.length;
 
 			let identifierFailure: Error | undefined;

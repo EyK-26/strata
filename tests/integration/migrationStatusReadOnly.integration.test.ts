@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { getMigrationStatus, migrateDatabase } from '#core/database/migrations/runner';
+import { getMigrationStatus, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -49,7 +49,7 @@ test('migration status reads existing history under read-only admission', async 
 		};
 
 		try {
-			expect(await migrateDatabase(db, [first])).toBe(1);
+			expect(await runPendingMigrations(db, [first])).toBe(1);
 			// The single pooled connection stays read-only: any write by the status read would fail.
 			await db.unsafe('SET default_transaction_read_only = on');
 			expect(await getMigrationStatus(db, [first, pending])).toEqual([
@@ -91,7 +91,7 @@ test('a malformed migration ledger is rejected before any schema change or migra
 			await db.unsafe('SET default_transaction_read_only = on');
 			await expect(getMigrationStatus(db, [pending])).rejects.toThrow(diagnostic);
 			await db.unsafe('SET default_transaction_read_only = off');
-			await expect(migrateDatabase(db, [pending])).rejects.toThrow(diagnostic);
+			await expect(runPendingMigrations(db, [pending])).rejects.toThrow(diagnostic);
 			expect(calls).toBe(0);
 			expect(Array.from(await db.unsafe('SELECT * FROM framework_migrations'))).toEqual(before);
 		} finally {

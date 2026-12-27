@@ -337,7 +337,7 @@ test('soft-delete row effects guard only the affected model action and remain co
 				expect(await table.clone().where({ id: 1 }).delete()).toBe(1);
 				expect(await Shipment.count()).toBe(0);
 				expect(events).toEqual([]);
-				await table.restoreById(1);
+				await table.clone().onlyTrashed().where({ id: 1 }).update({ deleted_at: null });
 				await DB.transaction(async () => {
 					await (await Shipment.findOrFail(1)).delete();
 					expect(events).toEqual([]);

@@ -326,9 +326,6 @@ test('empty operators never reach SQL alongside a valid predicate', () =>
 
 		await expect(rows.clone().where(where).count()).rejects.toThrow(TypeError);
 		await expect(rows.clone().where(where).update({ label: 'new' })).rejects.toThrow(TypeError);
-		await expect(rows.clone().where(where).updateReturning({ label: 'new' }, 'id')).rejects.toThrow(
-			TypeError,
-		);
 		await expect(rows.clone().where(where).delete()).rejects.toThrow(TypeError);
 		await expect(database.model(Entry).query().where(where).get()).rejects.toThrow(TypeError);
 		await expect(rows.clone().where(where).first()).rejects.toThrow(TypeError);
@@ -376,19 +373,11 @@ test('every table and model write rejects undeclared keys before SQL', () =>
 				]),
 			upsert: (extra) => rows.upsert({ id: 2, label: 'next', ...extra }, ['id']),
 			updateById: (extra) => rows.updateById(2, { label: 'next', ...extra }),
-			updateByIdOrThrow: (extra) => rows.updateByIdOrThrow(2, { label: 'next', ...extra }),
 			updateWhere: (extra) =>
 				rows
 					.clone()
 					.where({ id: 2 })
 					.update({ label: 'next', ...extra }),
-			updateWhereReturning: (extra) =>
-				rows
-					.clone()
-					.where({ id: 2 })
-					.updateReturning({ label: 'next', ...extra }, 'id'),
-			incrementById: (extra: object) => rows.incrementById(2, 'id', 0, extra),
-			decrementById: (extra: object) => rows.decrementById(2, 'id', 0, extra),
 		};
 
 		for (const [method, write] of Object.entries(writes)) {

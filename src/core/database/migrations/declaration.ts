@@ -1,25 +1,20 @@
 import { Schema, type SchemaBuilder } from '../schema/schema';
 
-import type { Migration, MigrationDatabase, MigrationDownContext } from './types';
+import type { Migration, MigrationDatabase } from './types';
 
 export interface MigrationDeclaration {
 	readonly name: string;
 	/** Applies to both up and down. Defaults to one transaction per migration. */
 	readonly transactional?: boolean;
 	readonly up: (schema: SchemaBuilder, db: MigrationDatabase) => void | Promise<void>;
-	readonly down: (
-		schema: SchemaBuilder,
-		db: MigrationDatabase,
-		context?: MigrationDownContext,
-	) => void | Promise<void>;
+	readonly down: (schema: SchemaBuilder, db: MigrationDatabase) => void | Promise<void>;
 }
 
 /** The callback's database: the statements collected so far run before its own. */
 function inWrittenOrder(schema: SchemaBuilder, db: MigrationDatabase): MigrationDatabase {
-	const { begin, dialect } = db;
+	const { begin } = db;
 
 	return {
-		...(dialect ? { dialect } : {}),
 		async unsafe<T = unknown>(query: string, params?: readonly unknown[]) {
 			await schema.execute(db);
 
@@ -61,8 +56,8 @@ function defineMigration(declaration: MigrationDeclaration): Migration {
 		...(transactional === undefined ? {} : { transactional }),
 		up: async (db: MigrationDatabase) =>
 			Schema.run(db, (schema) => up(schema, inWrittenOrder(schema, db))),
-		down: async (db: MigrationDatabase, context?: MigrationDownContext) =>
-			Schema.run(db, (schema) => down(schema, inWrittenOrder(schema, db), context)),
+		down: async (db: MigrationDatabase) =>
+			Schema.run(db, (schema) => down(schema, inWrittenOrder(schema, db))),
 	});
 }
 

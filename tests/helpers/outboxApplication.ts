@@ -196,8 +196,6 @@ async function withOutboxes<T>(
 							const native = opened.value;
 
 							const pool: RawPool = {
-								dialect: native.dialect,
-								capabilities: native.capabilities,
 								execute: (statement) => native.execute(statement),
 								close: () => native.close(),
 								checkout: async (checkout) => {

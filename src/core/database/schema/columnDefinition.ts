@@ -14,8 +14,7 @@ type ColumnKind =
 	| 'enum'
 	| 'binary'
 	| 'timestamp'
-	| 'json'
-	| 'jsonb';
+	| 'json';
 
 export interface ForeignKeyOptions {
 	referencesTable: string;

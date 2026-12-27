@@ -1,18 +1,11 @@
 import { assertOwnedSession } from '../../database/ormInternal';
+import { upsertSuffix } from '../../database/querySql';
 import type { TransactionSession } from '../../database/session';
 import { stringifyForStorage } from '../../runtime/storedValues';
 import { currentTraceparent } from '../../tracing/traceContext';
 
 import type { OutboxContext } from './outboxContext';
-import {
-	clock,
-	identifier,
-	ownField,
-	placeholders,
-	positiveInteger,
-	rejected,
-	sql,
-} from './support';
+import { clock, identifier, ownField, positiveInteger, rejected, sql } from './support';
 import type { EventRow } from './types';
 
 type Publication = {
@@ -119,14 +112,12 @@ class OutboxPublisher {
 		await sql(
 			db,
 			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, traceparent, created_at, publication_token)
-      VALUES (${placeholders(db, 8).join(', ')})${db.dialect.upsertSuffix(['id'], [])}`,
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)${upsertSuffix(['id'], [])}`,
 			[id, name, version, tenantId, serialized, options.traceparent, now, token],
 		);
-		const [existing] = await sql<EventRow>(
-			db,
-			`SELECT * FROM strata_outbox_event WHERE id = ${placeholders(db, 1)[0]}`,
-			[id],
-		);
+		const [existing] = await sql<EventRow>(db, `SELECT * FROM strata_outbox_event WHERE id = $1`, [
+			id,
+		]);
 
 		if (
 			!existing ||
@@ -147,7 +138,7 @@ class OutboxPublisher {
 			await sql(
 				db,
 				`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
-        VALUES (${placeholders(db, 5).join(', ')})`,
+        VALUES ($1, $2, $3, $4, $5)`,
 				[id, listener.name, 'pending', this.context.maxAttempts, now],
 			);
 		}

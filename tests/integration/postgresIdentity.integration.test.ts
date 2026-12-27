@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { freshDatabase, migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
-import type { Migration } from '#core/database/migrations/types';
+import {
+	freshDatabase,
+	rollbackDatabase,
+	runPendingMigrations,
+} from '#core/database/migrations/runner';
+import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
 import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { createBunSqlPool } from '../../src/core/database/postgresNative';
@@ -48,10 +52,11 @@ test('administrative changes stay in the target database despite conflicting amb
 					};
 
 					for (const operation of [
-						migrateDatabase,
+						runPendingMigrations,
 						rollbackDatabase,
-						migrateDatabase,
-						freshDatabase,
+						runPendingMigrations,
+						(db: MigrationDatabase, migrations: readonly Migration[]) =>
+							freshDatabase(db, migrations, { environment: { APP_ENV: 'test' } }),
 					]) {
 						await withMigrationDatabase(
 							{ url: target.url },

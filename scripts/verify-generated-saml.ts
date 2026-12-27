@@ -312,7 +312,7 @@ try {
 	const replayCount = () =>
 		run(async ({ database }) => {
 			const [row] = await database.execute<{ count: number | string }>({
-				text: `SELECT COUNT(*) AS count FROM auth_saml_assertions WHERE assertion_id = ${database.dialect.placeholder(1)}`,
+				text: `SELECT COUNT(*) AS count FROM auth_saml_assertions WHERE assertion_id = $1`,
 				params: [assertionId],
 			});
 
@@ -599,7 +599,7 @@ console.log("SAML_NATIVE_REPLAY_RESULT:"+outcome);
 	assert.deepEqual(await replayGroup(racedId, 1), ['replay']);
 	await run(async ({ database }) => {
 		const [row] = await database.execute<{ count: number | string }>({
-			text: `SELECT COUNT(*) AS count FROM auth_saml_assertions WHERE assertion_id = ${database.dialect.placeholder(1)}`,
+			text: `SELECT COUNT(*) AS count FROM auth_saml_assertions WHERE assertion_id = $1`,
 			params: [racedId],
 		});
 

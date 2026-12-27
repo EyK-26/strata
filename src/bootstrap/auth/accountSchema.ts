@@ -472,7 +472,7 @@ export function createAccountSchemaMigration(
 				await db.unsafe(statement);
 			}
 		},
-		async down(db, context) {
+		async down(db) {
 			const drops = [
 				// In one statement: policies of these tables refer to one another.
 				`DROP TABLE ${schemaTables(rls, tenants).join(', ')}`,
@@ -485,14 +485,6 @@ export function createAccountSchemaMigration(
 						]
 					: []),
 			];
-
-			if (context?.operation === 'fresh') {
-				for (const statement of drops) {
-					await db.unsafe(statement);
-				}
-
-				return;
-			}
 
 			// Without row-level security the one workspace is the migration's own row. With it, the
 			// local workspace `migrate` creates does not count either.
@@ -529,20 +521,12 @@ export function createScimSchemaMigration(name: string): AccountSchemaMigration 
 				await db.unsafe(statement);
 			}
 		},
-		async down(db, context) {
+		async down(db) {
 			const drops = [
 				'DROP TABLE auth_scim_profiles',
 				'ALTER TABLE users DROP COLUMN tenant_id',
 				'DROP TABLE tenant',
 			];
-
-			if (context?.operation === 'fresh') {
-				for (const statement of drops) {
-					await db.unsafe(statement);
-				}
-
-				return;
-			}
 
 			await db.unsafe(
 				whileTablesEmptySql({

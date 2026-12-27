@@ -40,6 +40,12 @@ const crewMemberTable = defineTable<CrewMember, 'id'>({
 	defaultOrderBy: { column: 'id', direction: 'ASC' },
 });
 
+const squadTable = defineTable<Squad, 'id'>({
+	name: 'squad',
+	primaryKey: 'id',
+	columns: ['id', 'label'],
+});
+
 const squadHasManyCrewMembers = hasMany<Squad, CrewMember, 'id', 'squad_id'>({
 	name: 'crewMembers',
 	localKey: 'id',
@@ -229,24 +235,22 @@ describe('table operations', () => {
 	test('eager loads hasMany relations for multiple parents in one query', async () => {
 		const connection = new FakeConnection();
 
-		await withTables(connection, [crewMemberTable] as const, async ([table]) => {
-			const squads: Squad[] = [
-				{ id: 1, label: 'Alpha' },
-				{ id: 2, label: 'Beta' },
-			];
-
+		await withTables(connection, [squadTable, crewMemberTable] as const, async ([squads, crew]) => {
 			const crewMembers: CrewMember[] = [
 				{ id: 1, name: 'Arthur Dent', squad_id: 1, is_active: true },
 				{ id: 2, name: 'Ford Prefect', squad_id: 1, is_active: true },
 			];
 
+			connection.queue([
+				{ id: 1, label: 'Alpha' },
+				{ id: 2, label: 'Beta' },
+			]);
 			connection.queue(crewMembers);
 
-			const groups = await table.loadHasManyForParents(squads, squadHasManyCrewMembers);
+			const rows = await squads.withHasMany('crew', squadHasManyCrewMembers, crew).get();
 
-			expect(groups.get(1)).toEqual(crewMembers);
-			expect(groups.get(2)).toEqual([]);
-			expect(connection.calls[0]).toEqual({
+			expect(rows.map((row) => row.crew)).toEqual([crewMembers, []]);
+			expect(connection.calls[1]).toEqual({
 				query:
 					'SELECT "crew_member"."id", "crew_member"."name", "crew_member"."squad_id", "crew_member"."is_active" FROM "crew_member" WHERE "crew_member"."squad_id" IN ($1, $2) ORDER BY "crew_member"."id" ASC',
 				params: [1, 2],
@@ -258,6 +262,12 @@ describe('table operations', () => {
 		type Department = { id: number };
 
 		type Application = { id: number; position_id: number; title: string };
+
+		const departmentTable = defineTable<Department, 'id'>({
+			name: 'departments',
+			primaryKey: 'id',
+			columns: ['id'],
+		});
 
 		const applicationTable = defineTable<Application, 'id'>({
 			name: 'applications',
@@ -283,24 +293,28 @@ describe('table operations', () => {
 
 		const connection = new FakeConnection();
 
-		await withTables(connection, [applicationTable] as const, async ([table]) => {
-			connection.queue([
-				{ id: 10, position_id: 4, title: 'A', __through_parent_id: 1 },
-				{ id: 11, position_id: 5, title: 'B', __through_parent_id: 2 },
-			]);
+		await withTables(
+			connection,
+			[departmentTable, applicationTable] as const,
+			async ([departments, table]) => {
+				connection.queue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+				connection.queue([
+					{ id: 10, position_id: 4, title: 'A', __through_parent_id: 1 },
+					{ id: 11, position_id: 5, title: 'B', __through_parent_id: 2 },
+				]);
 
-			const grouped = await table.loadHasManyThroughForParents(
-				[{ id: 1 }, { id: 2 }, { id: 3 }],
-				relation,
-			);
+				const rows = await departments.withHasManyThrough('applications', relation, table).get();
 
-			expect(grouped.get(1)).toEqual([{ id: 10, position_id: 4, title: 'A' }]);
-			expect(grouped.get(2)).toEqual([{ id: 11, position_id: 5, title: 'B' }]);
-			expect(grouped.get(3)).toEqual([]);
-			expect(connection.calls[0]?.query).toContain('INNER JOIN "positions"');
-			expect(connection.calls[0]?.query).toContain('"positions"."department_id" IN ($1, $2, $3)');
-			expect(connection.calls[0]?.params).toEqual([1, 2, 3]);
-		});
+				expect(rows.map((row) => row.applications)).toEqual([
+					[{ id: 10, position_id: 4, title: 'A' }],
+					[{ id: 11, position_id: 5, title: 'B' }],
+					[],
+				]);
+				expect(connection.calls[1]?.query).toContain('INNER JOIN "positions"');
+				expect(connection.calls[1]?.query).toContain('"positions"."department_id" IN ($1, $2, $3)');
+				expect(connection.calls[1]?.params).toEqual([1, 2, 3]);
+			},
+		);
 	});
 
 	test('findHasManyThrough returns the matching far rows for one parent', async () => {
@@ -344,43 +358,6 @@ describe('table operations', () => {
 		});
 	});
 
-	test('loadHasManyThroughForParents returns an empty map without querying', async () => {
-		type Department = { id: number };
-
-		type Application = { id: number; position_id: number; title: string };
-
-		const applicationTable = defineTable<Application, 'id'>({
-			name: 'applications',
-			primaryKey: 'id',
-			columns: ['id', 'position_id', 'title'],
-		});
-
-		const relation = hasManyThrough<
-			Department,
-			Application,
-			'id',
-			'department_id',
-			'id',
-			'position_id'
-		>({
-			name: 'applications',
-			throughTable: 'positions',
-			localKey: 'id',
-			firstKey: 'department_id',
-			secondLocalKey: 'id',
-			secondKey: 'position_id',
-		});
-
-		const connection = new FakeConnection();
-
-		await withTables(connection, [applicationTable] as const, async ([table]) => {
-			const grouped = await table.loadHasManyThroughForParents([], relation);
-
-			expect(grouped.size).toBe(0);
-			expect(connection.calls).toHaveLength(0);
-		});
-	});
-
 	test('hasManyThrough respects soft-delete scopes', async () => {
 		type Department = { id: number };
 
@@ -413,16 +390,16 @@ describe('table operations', () => {
 
 		await withTables(connection, [applicationTable] as const, async ([table]) => {
 			connection.queue([]);
-			await table.loadHasManyThroughForParents([{ id: 1 }], relation);
+			await table.findHasManyThrough(1, relation);
 			expect(connection.calls.at(-1)?.query).toContain('"applications"."deleted_at" IS NULL');
 
 			connection.queue([]);
-			await table.loadHasManyThroughForParents([{ id: 1 }], relation, { withTrashed: true });
+			await table.findHasManyThrough(1, relation, { withTrashed: true });
 			expect(connection.calls.at(-1)?.query).not.toContain('IS NULL');
 			expect(connection.calls.at(-1)?.query).not.toContain('IS NOT NULL');
 
 			connection.queue([]);
-			await table.loadHasManyThroughForParents([{ id: 1 }], relation, { onlyTrashed: true });
+			await table.findHasManyThrough(1, relation, { onlyTrashed: true });
 			expect(connection.calls.at(-1)?.query).toContain('"applications"."deleted_at" IS NOT NULL');
 		});
 	});
@@ -437,35 +414,12 @@ describe('table operations', () => {
 		});
 	});
 
-	test('findByIds returns unique matching rows and skips empty id lists', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [crewMemberTable] as const, async ([table]) => {
-			expect(await table.findByIds([])).toEqual([]);
-			expect(connection.calls).toHaveLength(0);
-
-			connection.queue([{ id: 1, name: 'Arthur', squad_id: 1, is_active: true }]);
-			const rows = await table.findByIds([1, 1]);
-
-			expect(rows).toHaveLength(1);
-			expect(connection.calls[0]?.query).toContain('IN');
-		});
-	});
-
-	test('projects averages, grouped counts, and hasMany lookups', async () => {
+	test('projects averages as exact decimals', async () => {
 		const connection = new FakeConnection();
 
 		await withTables(connection, [crewMemberTable] as const, async ([table]) => {
 			connection.queue([{ value: '2.4' }]);
 			expect(await table.avg('squad_id')).toBe('2.4');
-
-			connection.queue([{ value: 1, count: '2' }]);
-			expect(await table.countGroupedBy('squad_id')).toEqual([{ value: 1, count: 2 }]);
-
-			connection.queue([{ id: 1, name: 'Arthur', squad_id: 1, is_active: true }]);
-			expect(await table.findByHasManyRelation(squadHasManyCrewMembers, 1)).toEqual([
-				{ id: 1, name: 'Arthur', squad_id: 1, is_active: true },
-			]);
 		});
 	});
 });
@@ -474,7 +428,6 @@ test('empty parent loads and invalid chunk/page bounds never query the database'
 	const connection = new FakeConnection();
 
 	await withTables(connection, [crewMemberTable] as const, async ([table]) => {
-		expect(await table.loadHasManyForParents([], squadHasManyCrewMembers)).toEqual(new Map());
 		for (const count of [0, -1, 1.5]) {
 			await expect(table.chunk(count, async () => undefined)).rejects.toThrow('Chunk size');
 			await expect(table.chunkById(count, async () => undefined)).rejects.toThrow('Chunk size');
@@ -515,13 +468,6 @@ test('missing writes and lookups preserve their documented absence results', asy
 		await expect(table.findByIdOrThrow(404, () => new Error('custom missing'))).rejects.toThrow(
 			'custom missing',
 		);
-		await expect(
-			table.updateByIdOrThrow(404, { name: 'missing' }, () => new Error('custom update missing')),
-		).rejects.toThrow('custom update missing');
-		await expect(table.updateByIdOrThrow(404, { name: 'missing' })).rejects.toMatchObject({
-			message: 'crew_member 404 not found.',
-			record: { model: 'crew_member', id: '404' },
-		});
 		expect(await table.deleteById(404)).toBe(false);
 		expect(await table.updateById(404, { name: 'absent' })).toBeNull();
 	});
@@ -537,14 +483,8 @@ test('unmatched children cannot attach to an unrelated supplied parent', () => {
 	expect(result).toEqual(new Map([[1, []]]));
 });
 
-test('empty belongs-to loads do not query related tables', async () => {
+test('an eager belongs-to over no rows does not query the related table', async () => {
 	const connection = new FakeConnection();
-
-	const squadTable = defineTable<Squad, 'id'>({
-		name: 'squad',
-		primaryKey: 'id',
-		columns: ['id', 'label'],
-	});
 
 	await withTables(connection, [crewMemberTable, squadTable] as const, async ([table, parent]) => {
 		const relation = belongsTo<CrewMember, Squad, 'squad_id', 'id'>({
@@ -553,8 +493,8 @@ test('empty belongs-to loads do not query related tables', async () => {
 			ownerKey: 'id',
 		});
 
-		expect(await table.loadBelongsToForParents([], relation, parent)).toEqual(new Map());
-		expect(connection.calls).toEqual([]);
+		expect(await table.withBelongsTo('squad', relation, parent).get()).toEqual([]);
+		expect(connection.calls).toHaveLength(1);
 	});
 });
 
@@ -597,12 +537,6 @@ test('row-locked chunk scans retain their query contract when there are no match
 
 test('eager tables must share the exact live session', async () => {
 	const connection = new FakeConnection();
-
-	const squadTable = defineTable<Squad, 'id'>({
-		name: 'squad',
-		primaryKey: 'id',
-		columns: ['id', 'label'],
-	});
 
 	await withBoundDatabase(
 		{
@@ -726,8 +660,8 @@ test('a table binding selected on a transaction follows that exact branch and ex
 			const first = tx.table(mutable);
 
 			mutable.name = 'other_crew';
-			expect(tx.table(mutable).getTable().name).toBe('other_crew');
-			expect(first.getTable().name).toBe(crewMemberTable.name);
+			expect(getTableBinding(tx.table(mutable)).table.name).toBe('other_crew');
+			expect(getTableBinding(first).table.name).toBe(crewMemberTable.name);
 
 			return { child: new TableQuery(binding), select: () => tx.table(crewMemberTable) };
 		});

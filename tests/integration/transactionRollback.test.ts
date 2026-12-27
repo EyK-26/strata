@@ -16,7 +16,6 @@ import type {
 	SqlStatement,
 	Terminal,
 } from '../../src/core/database/driverPorts';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { defaultTestTenant } from '../unit/testHelpers';
@@ -25,7 +24,7 @@ type SqlCall = { query: string; params: readonly unknown[] };
 
 async function fixture(
 	work: (ports: ExecutionPersistence, calls: string[], sql: SqlCall[]) => Promise<void>,
-	options: { wrapErrors?: boolean; sessionRow?: boolean; savepoints?: boolean } = {},
+	options: { wrapErrors?: boolean; sessionRow?: boolean } = {},
 ) {
 	const calls: string[] = [],
 		sql: SqlCall[] = [];
@@ -99,15 +98,6 @@ async function fixture(
 	};
 
 	const pool: RawPool = {
-		dialect: postgresDialect,
-		capabilities: {
-			transactions: true,
-			savepoints: options.savepoints !== false,
-			rowLocks: true,
-			postgresRls: true,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		},
 		execute: (statement) => raw.execute(statement),
 		async checkout() {
 			return { ok: true, value: pin };
@@ -282,19 +272,6 @@ describe('transaction rollback boundaries', () => {
 			expect(calls).toContain('rollback-savepoint');
 			expect(calls).toContain('commit');
 		}));
-	test('rejects unsupported canonical savepoints before SQL', async () =>
-		fixture(
-			async ({ database }, calls, sql) => {
-				await database.transaction(async (child) => {
-					await expect(child.transaction(async () => undefined)).rejects.toMatchObject({
-						code: 'DATABASE_UNSUPPORTED_CAPABILITY',
-					});
-				});
-				expect(calls).toEqual(['begin', 'commit']);
-				expect(sql).toEqual([]);
-			},
-			{ savepoints: false },
-		));
 	test('requestRollback rolls back an explicit identifier transaction', async () =>
 		fixture(async ({ database, policy }, calls) => {
 			const result = await policy.run(

@@ -21,7 +21,7 @@ test('a later batch of a chunked read seeks its index without sorting', async ()
 		},
 		async (database) => {
 			for (const text of [
-				'CREATE TABLE chunk_seek_rows (id INTEGER PRIMARY KEY, stamp TIMESTAMPTZ NOT NULL)',
+				'CREATE TABLE chunk_seek_rows (id INTEGER PRIMARY KEY, stamp TIMESTAMPTZ)',
 				"INSERT INTO chunk_seek_rows SELECT i, TIMESTAMPTZ '2026-01-01' + i * INTERVAL '1 second' FROM generate_series(1, 20000) i",
 				'CREATE INDEX chunk_seek_recent ON chunk_seek_rows (stamp DESC, id)',
 				'CREATE INDEX chunk_seek_oldest ON chunk_seek_rows (stamp, id)',

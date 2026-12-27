@@ -9,7 +9,7 @@ import {
 	grantPostgresAppRolePrivileges,
 } from '#core/tenant/enableTenantRls';
 
-import { migrateDatabase } from '../../src/core/database/migrations/runner';
+import { runPendingMigrations } from '../../src/core/database/migrations/runner';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { createNativePersistenceApplication } from './nativePersistenceApplication';
@@ -116,7 +116,7 @@ export async function observePostgresRuntimeGrants(
 			},
 		];
 
-		await migrateDatabase(migrationDb, migrations.slice(0, 1));
+		await runPendingMigrations(migrationDb, migrations.slice(0, 1));
 		await admin.unsafe(
 			"INSERT INTO notes(tenant_id,body) VALUES (1,'tenant-one-private'),(2,'tenant-two-private')",
 		);
@@ -353,7 +353,7 @@ export async function observePostgresRuntimeGrants(
 
 		const currentTruncate = await truncateProbe('notes');
 
-		await migrateDatabase(migrationDb, migrations);
+		await runPendingMigrations(migrationDb, migrations);
 		await admin.unsafe(
 			"INSERT INTO later_notes(tenant_id,body) VALUES (1,'later-one'),(2,'later-two')",
 		);

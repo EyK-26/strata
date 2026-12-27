@@ -59,9 +59,9 @@ export function numericAggregateValue(value: unknown): NumericAggregateValue {
 }
 
 /** MIN/MAX can also select text and timestamps; never reinterpret those as numeric columns. */
-export function scalarAggregateValue(value: unknown): ScalarAggregateValue {
+export function scalarAggregateValue(value: unknown): ScalarAggregateValue | null {
 	if (value === null || value === undefined) {
-		return 0;
+		return null;
 	}
 
 	if (typeof value === 'string' || value instanceof Date) {

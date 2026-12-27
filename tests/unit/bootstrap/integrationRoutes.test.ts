@@ -126,20 +126,17 @@ test('the webhook listener requires an event name and dispatches with the outbox
 
 describe('integration migrations roll back what they created', () => {
 	async function rolledBack(migration: {
-		down(db: MigrationDatabase, context?: { operation: 'fresh' }): Promise<void>;
+		down(db: MigrationDatabase): Promise<void>;
 	}): Promise<string> {
 		const statements: string[] = [];
 
-		await migration.down(
-			{
-				async unsafe<T>(query: string): Promise<T[]> {
-					statements.push(query);
+		await migration.down({
+			async unsafe<T>(query: string): Promise<T[]> {
+				statements.push(query);
 
-					return [];
-				},
+				return [];
 			},
-			{ operation: 'fresh' },
-		);
+		});
 
 		return statements.join('\n');
 	}

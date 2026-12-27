@@ -41,8 +41,6 @@ function gate() {
 
 test('actual PostgreSQL pool binds parameters and supports a real raw pin lifecycle', () =>
 	withRawPostgresPool(async (pool) => {
-		expect(pool.capabilities.isolatedDiscard).toBe(true);
-		expect(pool.capabilities.cancellableCheckout).toBe(true);
 		await pool.execute({ text: 'CREATE TABLE sample(value TIMESTAMPTZ)', params: [] });
 		const when = new Date('2026-11-10T12:34:56.000Z');
 

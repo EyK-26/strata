@@ -1,13 +1,54 @@
 import { fullTextVector } from '../../fullText.ts';
-import { postgresDialect } from '../../sqlDialects.ts';
+import { quoteIdentifier } from '../../querySql.ts';
 import type { Blueprint, IndexDefinition } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
 
-import { compileColumnType } from './grammar.ts';
+function compileColumnType(column: ColumnDefinition): string {
+	switch (column.kind) {
+		case 'bigId':
+			return 'BIGSERIAL';
+		case 'id':
+			return 'SERIAL';
+		case 'string':
+			return column.length ? `VARCHAR(${column.length})` : 'TEXT';
+		case 'uuid':
+			if (column.autoIncrement) {
+				throw new Error('UUID columns cannot auto-increment.');
+			}
+
+			return 'UUID';
+		case 'text':
+			return 'TEXT';
+		case 'boolean':
+			return 'BOOLEAN';
+		case 'integer':
+			return 'INTEGER';
+		case 'bigInteger':
+			return 'BIGINT';
+		case 'decimal':
+			return column.precision === undefined
+				? 'NUMERIC'
+				: `NUMERIC(${column.precision}, ${column.scale ?? 0})`;
+		case 'float':
+			return column.precision === undefined ? 'DOUBLE PRECISION' : `FLOAT(${column.precision})`;
+		case 'date':
+			return 'DATE';
+		case 'time':
+			return 'TIME';
+		case 'enum':
+			return 'TEXT';
+		case 'binary':
+			return 'BYTEA';
+		case 'timestamp':
+			return 'TIMESTAMPTZ';
+		case 'json':
+			return 'JSONB';
+		default:
+			throw new Error(`Unsupported column kind: ${column.kind satisfies never}`);
+	}
+}
 
 function compileTableConstraints(blueprint: Blueprint): string[] {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	const named = (name?: string) => (name ? `CONSTRAINT ${quoteIdentifier(name)} ` : '');
 
 	const columns = (names: readonly string[]) => names.map(quoteIdentifier).join(', ');
@@ -52,8 +93,6 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 }
 
 function compileCreateTable(blueprint: Blueprint): string[] {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	const table = quoteIdentifier(blueprint.table);
 
 	const parts = blueprint.columns.map((column) => compileColumn(column, 'create'));
@@ -93,8 +132,6 @@ function compileCreateTable(blueprint: Blueprint): string[] {
 }
 
 function compileAlterTable(blueprint: Blueprint): string[] {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	const statements: string[] = [];
 
 	const table = quoteIdentifier(blueprint.table);
@@ -128,8 +165,6 @@ function compileAlterTable(blueprint: Blueprint): string[] {
 }
 
 function compileDropTable(tableName: string): string[] {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	return [`DROP TABLE ${quoteIdentifier(tableName)}`];
 }
 
@@ -140,8 +175,6 @@ function postgresStringLiteral(value: string): string {
 }
 
 function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): string {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	const parts = [quoteIdentifier(column.name), compileColumnType(column)];
 
 	if (column.isPrimary && mode === 'create') {
@@ -190,8 +223,6 @@ function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): stri
 }
 
 function compileIndex(tableName: string, index: IndexDefinition): string {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	const indexName = indexIdentifier(
 		index.name ??
 			defaultIndexBaseName(tableName, index.columns, index.kind === 'unique' ? 'unique' : 'index'),
@@ -217,8 +248,6 @@ function compileIndex(tableName: string, index: IndexDefinition): string {
 }
 
 function compileSpecialIndex(tableName: string, index: IndexDefinition): string[] {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	const indexName = indexIdentifier(
 		index.name ?? defaultIndexBaseName(tableName, index.columns, index.kind),
 	);
@@ -287,8 +316,6 @@ function defaultIndexName(tableName: string, columns: string[], kind: string): s
 
 /** Drops the index created under `name`; a name over 63 bytes resolves to its hashed identifier. */
 function compileDropIndex(tableName: string, name: string): string {
-	const quoteIdentifier = postgresDialect.quoteIdentifier;
-
 	// Validates both identifiers, so a name the create path would refuse is refused here too.
 	quoteIdentifier(name);
 	quoteIdentifier(tableName);

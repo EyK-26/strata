@@ -13,9 +13,6 @@ export {
 	ForeignIdColumnDefinition,
 	inferReferencedTable,
 } from './columnDefinition.ts';
-export { UnsupportedSchemaFeatureError } from '../errors';
 export { compileBlueprint } from './grammars/compileStatements.ts';
-export type { Grammar } from './grammars/grammar.ts';
-export { PostgresGrammar } from './grammars/index.ts';
 export type { BlueprintCallback, SchemaCallback } from './schema.ts';
 export { Schema, SchemaBuilder } from './schema.ts';

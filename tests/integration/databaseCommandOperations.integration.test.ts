@@ -1,4 +1,4 @@
-import { expect } from 'bun:test';
+import { expect, spyOn } from 'bun:test';
 
 import {
 	grantMigrationDatabaseRoles,
@@ -8,11 +8,8 @@ import {
 	ensureLocalPostgresOperationsRole,
 	resolveLocalOperationsRole,
 } from '../../src/bootstrap/postgresOperationsRole';
-import {
-	ensurePostgresDatabaseAndAppRole,
-	grantPostgresAppRolePrivileges,
-	openPostgresAdminConnection,
-} from '../../src/core/tenant/postgresAppRole';
+import * as appRole from '../../src/core/tenant/enableTenantRls';
+import type { openPostgresAdminConnection } from '../../src/core/tenant/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import {
 	postgresIdentity,
@@ -74,38 +71,28 @@ postgresAdminTest(
 				runtimeUrl: runtime.href,
 				migrationUrl: migration.href,
 				password: f.password,
+				role: f.runtimeRole,
 			};
 
-			const ensureRuntime = (input: Parameters<typeof ensurePostgresDatabaseAndAppRole>[0]) =>
-				ensurePostgresDatabaseAndAppRole({ ...input, role: f.runtimeRole });
-
-			await provisionDatabaseRoles(runtimeOptions, undefined, { ensureRuntime });
-			expect(await f.admin.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [role])).toEqual(
-				[],
-			);
-			// Use the production native connection opener, then repeat with a captured close receipt.
-			await provisionDatabaseRoles(runtimeOptions, options, { ensureRuntime });
+			const open = appRole.openPostgresAdminConnection;
 
 			let retained: Awaited<ReturnType<typeof openPostgresAdminConnection>> | undefined;
 
-			await provisionDatabaseRoles(
-				{
-					production: false,
-					runtimeUrl: runtime.href,
-					migrationUrl: migration.href,
-					password: f.password,
-				},
-				options,
-				{
-					ensureRuntime: (input) =>
-						ensurePostgresDatabaseAndAppRole({ ...input, role: f.runtimeRole }),
-					openAdmin: async (input) => {
-						retained = await openPostgresAdminConnection(input);
+			using opened = spyOn(appRole, 'openPostgresAdminConnection').mockImplementation(
+				async (input) => {
+					retained = await open(input);
 
-						return retained;
-					},
+					return retained;
 				},
 			);
+
+			await provisionDatabaseRoles(runtimeOptions);
+			expect(await f.admin.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [role])).toEqual(
+				[],
+			);
+			// Twice: the second run finds the role it created. Each closes its connection.
+			await provisionDatabaseRoles(runtimeOptions, options);
+			await provisionDatabaseRoles(runtimeOptions, options);
 			expect(retained).toBeDefined();
 
 			if (!retained) {
@@ -117,58 +104,21 @@ postgresAdminTest(
 			expect((await postgresIdentity(f.connection(role))).rolbypassrls).toBe(true);
 			expect(await otherFixtureRoles()).toEqual(unchangedBefore);
 
-			const failure = new Error('runtime provisioning refused');
-
-			let opened = false;
-
+			// A refused runtime role stops before the privileged connection is opened.
+			opened.mockClear();
 			await expect(
 				provisionDatabaseRoles(
-					{
-						production: false,
-						runtimeUrl: runtime.href,
-						migrationUrl: migration.href,
-					},
+					{ ...runtimeOptions, production: true, password: undefined },
 					options,
-					{
-						ensureRuntime: async () => {
-							throw failure;
-						},
-						openAdmin: async () => {
-							opened = true;
-
-							return openPostgresAdminConnection({
-								production: false,
-								runtimeUrl: runtime.href,
-								migrationUrl: migration.href,
-							});
-						},
-					},
 				),
-			).rejects.toBe(failure);
-			expect(opened).toBe(false);
+			).rejects.toThrow('explicit runtime role password');
+			expect(opened).not.toHaveBeenCalled();
 
 			// The same production orchestration closes admin on a real role-validation refusal.
 			await f.admin.unsafe(`ALTER ROLE ${role} NOBYPASSRLS`);
-			await expect(
-				provisionDatabaseRoles(
-					{
-						production: false,
-						runtimeUrl: runtime.href,
-						migrationUrl: migration.href,
-						password: f.password,
-					},
-					options,
-					{
-						ensureRuntime: (input) =>
-							ensurePostgresDatabaseAndAppRole({ ...input, role: f.runtimeRole }),
-						openAdmin: async (input) => {
-							retained = await openPostgresAdminConnection(input);
-
-							return retained;
-						},
-					},
-				),
-			).rejects.toThrow('Existing local operations role has unsafe attributes');
+			await expect(provisionDatabaseRoles(runtimeOptions, options)).rejects.toThrow(
+				'Existing local operations role has unsafe attributes',
+			);
 			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
 			expect((await postgresIdentity(f.connection(role))).rolbypassrls).toBe(false);
 			expect(await otherFixtureRoles()).toEqual(unchangedBefore);
@@ -196,22 +146,17 @@ postgresAdminTest(
 				OPERATIONS_DATABASE_URL: operations.href,
 			};
 
-			const native = {
-				grantRuntime: (
-					connection: Parameters<typeof grantPostgresAppRolePrivileges>[0],
-					input: Parameters<typeof grantPostgresAppRolePrivileges>[1],
-				) => grantPostgresAppRolePrivileges(connection, { ...input, role: f.runtimeRole }),
-			};
+			const granted = { role: f.runtimeRole };
 
-			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, native);
-			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, native);
+			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, granted);
+			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, granted);
 			await f.admin.unsafe(
 				'CREATE TABLE future_command_items(id SERIAL PRIMARY KEY,value TEXT); ALTER TABLE future_command_items ENABLE ROW LEVEL SECURITY; ALTER TABLE future_command_items FORCE ROW LEVEL SECURITY; CREATE POLICY command_items ON future_command_items USING (true)',
 			);
 			await expect(
 				f.runtime.unsafe('SELECT value FROM future_command_items'),
 			).rejects.toMatchObject({ errno: '42501' });
-			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, native);
+			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, granted);
 			const operationsSql = f.connection(role);
 
 			for (const table of ['existing_command_items', 'future_command_items']) {
@@ -249,7 +194,7 @@ postgresAdminTest(
 					APP_ENV: 'production',
 					OPERATIONS_DATABASE_URL: externalUrl.href,
 				},
-				native,
+				granted,
 			);
 			expect(
 				await f.admin.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [absent]),

@@ -1,11 +1,9 @@
 import type { SqlStatement } from '../database/driverPorts';
 import { buildSelectQuery } from '../database/query';
-import type { SqlDialect } from '../database/sqlDialects';
 
 import { failedJobTable } from './failedJobTable';
 
 interface ReadOnlyObservationExecutor {
-	readonly dialect: SqlDialect;
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 }
 
@@ -93,7 +91,7 @@ function createFailedJobMetricsCollector(
 
 				remaining();
 				const rows = await database.execute<{ id: number }>(
-					buildSelectQuery(database.dialect, failedJobTable, {
+					buildSelectQuery(failedJobTable, {
 						select: [{ kind: 'column', table: failedJobTable.name, column: 'id' }],
 						orderBy: { column: 'id', direction: 'ASC' },
 						limit: sampleLimit + 1,

@@ -7,7 +7,7 @@ import { SQL } from 'bun';
 
 import { NAME_FIELD } from '#cli/scaffold/fields';
 import { renderTableMigration, type TableMigration } from '#cli/scaffold/renderTableMigration';
-import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import { rollbackDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
 import { RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
@@ -69,7 +69,7 @@ test('scaffolded table migrations apply, keep their rows on rollback and roll ba
 			for (const { migration, insert } of cases) {
 				const loaded = await load(directory, migration);
 
-				await migrateDatabase(db, [loaded]);
+				await runPendingMigrations(db, [loaded]);
 				await db.unsafe(insert);
 				await expect(rollbackDatabase(db, [loaded])).rejects.toThrow(
 					`Cannot roll back ${migration.table} while it contains data.`,

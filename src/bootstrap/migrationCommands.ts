@@ -2,8 +2,8 @@ import {
 	freshDatabase,
 	getMigrationStatus,
 	loadMigrationsFromDirectory,
-	migrateDatabase,
 	rollbackDatabase,
+	runPendingMigrations,
 } from '#core/database/migrations/runner';
 import type {
 	Migration,
@@ -131,14 +131,21 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		return connection;
 	}
 
-	async function withDatabase<T>(
-		environment: Environment,
-		provision: boolean,
-		operation: (db: MigrationDatabase) => Promise<T>,
-		grantRuntimePrivileges = true,
-		connection?: DatabaseConnectionOptions,
+	async function withDatabase<T>({
+		environment,
+		operation,
+		provision = false,
+		connection,
 		mayManageRoles = true,
-	): Promise<T> {
+	}: {
+		readonly environment: Environment;
+		readonly operation: (db: MigrationDatabase) => Promise<T>;
+		/** Create the local roles before the operation. */
+		readonly provision?: boolean;
+		readonly connection?: DatabaseConnectionOptions;
+		/** False leaves the local operations role as it is. */
+		readonly mayManageRoles?: boolean;
+	}): Promise<T> {
 		const resolved = resolvedConnection(environment, connection);
 
 		const localProvision = provision && !isProductionEnv(environment);
@@ -151,7 +158,6 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		return withMigrationDatabase(resolved, operation, {
 			environment,
-			grantRuntimePrivileges,
 			runtimeGrants,
 			provision: mayManageRoles,
 		});
@@ -235,11 +241,13 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		const selected = connection ?? database(environment);
 
-		return withDatabase(
+		return withDatabase({
 			environment,
-			report?.provision ?? true,
-			async (db) => {
-				const applied = await migrateDatabase(db, await loadInventory(), {
+			provision: report?.provision ?? true,
+			connection: selected,
+			mayManageRoles: report?.provision,
+			operation: async (db) => {
+				const applied = await runPendingMigrations(db, await loadInventory(), {
 					onMigration: (name) => log(`Migrating ${name}...`),
 					validate: validator(environment, selected.url),
 				});
@@ -248,10 +256,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 				return applied;
 			},
-			true,
-			selected,
-			report?.provision,
-		);
+		});
 	}
 
 	const custom = options.migrate;
@@ -287,13 +292,15 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 			const log = print(controls);
 
-			return withDatabase(environment, false, async (db) =>
-				rollbackDatabase(db, await load(), {
-					onMigration: (name) => log(`Rolling back ${name}...`),
-					onRolledBack: (name) => log(`Rolled back ${name}.`),
-					step: controls.step,
-				}),
-			);
+			return withDatabase({
+				environment,
+				operation: async (db) =>
+					rollbackDatabase(db, await load(), {
+						onMigration: (name) => log(`Rolling back ${name}...`),
+						onRolledBack: (name) => log(`Rolled back ${name}.`),
+						step: controls.step,
+					}),
+			});
 		},
 		async status(input: Environment) {
 			const environment = resolveEnvironment(input);
@@ -307,7 +314,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			);
 		},
 		withDatabase<T>(input: Environment, operation: (db: MigrationDatabase) => Promise<T>) {
-			return withDatabase(resolveEnvironment(input), false, operation);
+			return withDatabase({ environment: resolveEnvironment(input), operation });
 		},
 		async fresh(input: Environment, report?: MigrationReport) {
 			const environment = resolveEnvironment(input);
@@ -319,20 +326,19 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			// Report one completion after rebuilding the application schema.
 			const connection = database(environment);
 
-			await withDatabase(
+			await withDatabase({
 				environment,
-				report?.provision ?? true,
-				async (db) => {
+				provision: report?.provision ?? true,
+				connection,
+				mayManageRoles: report?.provision,
+				operation: async (db) => {
 					await freshDatabase(db, await load(), {
 						environment,
 						validate: validator(environment, connection.url),
 					});
 					await initializeWorkspace(db, environment);
 				},
-				true,
-				connection,
-				report?.provision,
-			);
+			});
 		},
 	});
 

@@ -76,7 +76,7 @@ function buildSampleBlueprint(): Blueprint {
 	return blueprint;
 }
 
-describe('PostgresGrammar', () => {
+describe('compileBlueprint', () => {
 	test('compiles create table blueprint', () => {
 		const sql = compileBlueprint(buildSampleBlueprint());
 

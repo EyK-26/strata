@@ -117,10 +117,8 @@ async function persistConsumedRecoveryHash(
 		throw invalidSecondFactor();
 	}
 
-	const dialect = sql.dialect;
-
 	const rows = await sql.execute({
-		text: `UPDATE users SET mfa_recovery_codes = ${dialect.placeholder(1)} WHERE id = ${dialect.placeholder(2)} AND mfa_recovery_codes = ${dialect.placeholder(3)}${dialect.returningClause('id')}`,
+		text: `UPDATE users SET mfa_recovery_codes = $1 WHERE id = $2 AND mfa_recovery_codes = $3 RETURNING id`,
 		params: [JSON.stringify(hashes.filter((hash) => hash !== consumedHash)), userId, currentRaw],
 	});
 
@@ -143,22 +141,8 @@ async function persistAcceptedTotpStep(
 		throw invalidSecondFactor();
 	}
 
-	const dialect = sql.dialect;
-
-	const table = dialect.quoteIdentifier('users');
-
-	const id = dialect.quoteIdentifier('id');
-
-	const secret = dialect.quoteIdentifier('mfa_secret');
-
-	const enabled = dialect.quoteIdentifier('mfa_enabled');
-
-	const step = dialect.quoteIdentifier('mfa_last_totp_step');
-
-	const value = dialect.placeholder(1);
-
 	const rows = await sql.execute({
-		text: `UPDATE ${table} SET ${step} = ${value} WHERE ${id} = ${dialect.placeholder(2)} AND ${secret} = ${dialect.placeholder(3)} AND ${enabled} = TRUE AND (${step} IS NULL OR ${step} < ${value})${dialect.returningClause(id)}`,
+		text: `UPDATE "users" SET "mfa_last_totp_step" = $1 WHERE "id" = $2 AND "mfa_secret" = $3 AND "mfa_enabled" = TRUE AND ("mfa_last_totp_step" IS NULL OR "mfa_last_totp_step" < $1) RETURNING "id"`,
 		params: [consumedStep, userId, currentSecret],
 	});
 

@@ -9,18 +9,13 @@ export async function aggregateValueContracts(records: TableQuery<Row, 'id'>) {
 
 	const total: NumericAggregateValue = await records.sum('decimal');
 
-	const average: NumericAggregateValue = await records.avg('decimal');
+	const average: NumericAggregateValue | null = await records.avg('decimal');
 
-	const first: ScalarAggregateValue = await records.min('recorded_at');
+	const first: ScalarAggregateValue | null = await records.min('recorded_at');
 
-	const last: ScalarAggregateValue = await records.max('label');
+	const last: ScalarAggregateValue | null = await records.max('label');
 
-	const grouped: Array<{ value: string | null; sum: string | null }> = await records.sumBy(
-		'label',
-		'decimal',
-	);
-
-	void [count, total, average, first, last, grouped];
+	void [count, total, average, first, last];
 	// @ts-expect-error Decimal and very large integer totals need explicit precision handling.
 	const rounded: number = await records.sum('decimal');
 

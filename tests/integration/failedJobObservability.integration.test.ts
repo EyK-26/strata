@@ -11,7 +11,6 @@ import {
 import { buildSelectQuery } from '#core/database/query';
 import { Schema } from '#core/database/schema/index';
 import type { DatabaseSession } from '#core/database/session';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { createOutboxMetricsCollector } from '#core/events/outbox/index';
 import { createFailedJobMetricsCollector, renderFailedJobMetrics } from '#core/queue/queueMetrics';
 
@@ -82,7 +81,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 				table.id();
 				table.string('job_name');
 				table.text('job_id').nullable();
-				table.jsonb('payload');
+				table.json('payload');
 				table.text('exception');
 				table.timestamp('failed_at').defaultRaw('NOW()');
 			});
@@ -136,7 +135,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			);
 
 			expect(source?.count).toBe(20000);
-			const query = buildSelectQuery(postgresDialect, failedJobTable, {
+			const query = buildSelectQuery(failedJobTable, {
 				limit: 3,
 				orderBy: { column: 'id', direction: 'ASC' },
 				select: [{ kind: 'column', table: 'failed_job', column: 'id' }],

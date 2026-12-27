@@ -3,12 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import { Blueprint, compileBlueprint } from '#core/database/schema/index';
 
 describe('PostgreSQL column types', () => {
-	test('compiles bigInteger and jsonb', () => {
+	test('compiles bigInteger and json', () => {
 		const build = () => {
 			const blueprint = new Blueprint('events', 'alter');
 
 			blueprint.bigInteger('total');
-			blueprint.jsonb('payload');
+			blueprint.json('payload');
 
 			return blueprint;
 		};

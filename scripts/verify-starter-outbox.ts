@@ -481,7 +481,7 @@ try{
   assert.equal(action,'observe');
   const rows=await selected.execute<{id:string;status:string;attempts:number;lease_until:number|string|null;created_at:number|string;completed_at:number|string|null;lease_token:string|null}>({text:'SELECT e.id,e.created_at,d.status,d.attempts,d.lease_until,d.completed_at,d.lease_token FROM strata_outbox_event e JOIN strata_outbox_delivery d ON d.event_id=e.id WHERE e.id IN ($1,$2,$3) AND e.tenant_id=$4 AND d.listener_name=$5 ORDER BY e.id',params:[...ids,1,${JSON.stringify(listenerName)}]});
   const notes=await selected.model(Note).where({tenant_id:1}).get();
-  const [clock]=await selected.execute<{now_ms:number|string}>({text:'SELECT '+selected.dialect.epochMillisecondsExpression()+' AS now_ms',params:[]});
+  const [clock]=await selected.execute<{now_ms:number|string}>({text:'SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS now_ms',params:[]});
   const nowMs=Number(clock?.now_ms);assert.ok(Number.isSafeInteger(nowMs));
   return {nowMs,deliveries:rows.map(row=>({id:row.id,status:row.status,attempts:Number(row.attempts),leaseUntil:row.lease_until===null?null:Number(row.lease_until),createdAt:Number(row.created_at),completedAt:row.completed_at===null?null:Number(row.completed_at),leaseToken:row.lease_token})),notes:notes.filter(note=>ids.some(id=>note.get('body')==='producer:'+id||note.get('body')==='effect:'+id)).map(note=>({id:note.get('id'),body:note.get('body'),tenant_id:note.get('tenant_id')}))};
  }));

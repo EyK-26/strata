@@ -32,10 +32,6 @@ export function runAuthTransaction<T>(
 	return ports.database.transaction((database) => work(withAuthDatabase(ports, database)));
 }
 
-export function authTimestamp(ports: AccountRequestPorts, value = new Date()): string {
-	return ports.database.dialect.timestampValue(value);
-}
-
 export async function deferAuthEffect(
 	ports: AccountRequestPorts,
 	work: () => void | Promise<void>,

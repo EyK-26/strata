@@ -24,7 +24,6 @@ import {
 	poolTimeoutMilliseconds,
 	sendBehindBegin,
 } from './postgresNative';
-import { postgresDialect } from './sqlDialects';
 
 type PostgresNativeRows = readonly unknown[] & { readonly command?: string | null };
 
@@ -473,15 +472,6 @@ function createRawPostgresPoolFromNative(
 
 	return Object.freeze({
 		metrics: Object.freeze({ snapshot: observation.snapshot }),
-		dialect: postgresDialect,
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: true,
-			postgresRls: true,
-			cancellableCheckout: true,
-			isolatedDiscard: true,
-		}),
 		async execute<Row>(
 			statement: SqlStatement,
 			options: Readonly<{ signal?: AbortSignal; cancel?: AbortSignal }> = {},

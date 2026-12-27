@@ -9,7 +9,6 @@ import type {
 import { QueryInputError } from '#core/database/errors';
 import { defineModel, field, modelEffects, op } from '#core/database/model';
 import { buildConditionalWriteQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
@@ -22,7 +21,6 @@ const table = defineTable<
 
 test('conditional mutation binding and RETURNING on PostgreSQL', () => {
 	const built = buildConditionalWriteQuery(
-		postgresDialect,
 		table,
 		'update',
 		{ stock: 9 },
@@ -78,9 +76,9 @@ test('empty predicates and unsupported selection options are rejected before mut
 		}
 
 		expect(writes).toBe(0);
-		expect(() =>
-			buildConditionalWriteQuery(postgresDialect, table, 'update', {}, { where: { id: 1 } }),
-		).toThrow('value');
+		expect(() => buildConditionalWriteQuery(table, 'update', {}, { where: { id: 1 } })).toThrow(
+			'value',
+		);
 		for (const [changes, message] of [
 			[JSON.parse('{"id":2}'), 'non-primary'],
 			[
@@ -89,22 +87,11 @@ test('empty predicates and unsupported selection options are rejected before mut
 			],
 		] as const) {
 			expect(() =>
-				buildConditionalWriteQuery(postgresDialect, table, 'update', changes, {
+				buildConditionalWriteQuery(table, 'update', changes, {
 					where: { id: 1 },
 				}),
 			).toThrow(message);
 		}
-
-		expect(() =>
-			buildConditionalWriteQuery(
-				postgresDialect,
-				table,
-				'update',
-				{ stock: 2 },
-				{ where: { id: 1 } },
-				[],
-			),
-		).toThrow('nonempty');
 	});
 });
 test('protected predicates survive OR, and deletes respect soft-deletion scopes', async () => {
@@ -117,7 +104,7 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 			},
 		},
 		[softTable] as const,
-		async ([stockQuery], database) => {
+		async ([stockQuery]) => {
 			const options = stockQuery
 				.clone()
 				.where({ owner: 'tenant-owner' })
@@ -126,21 +113,14 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 				.orWhere({ id: 2 })
 				.getOptions();
 
-			const query = buildConditionalWriteQuery(
-				database.dialect,
-				stockQuery.getTable(),
-				'delete',
-				{},
-				options,
-			);
+			const query = buildConditionalWriteQuery(softTable, 'delete', {}, options);
 
 			expect(query.text).toStartWith('UPDATE "stock" SET "deleted_at" = $1');
 			expect(query.text).toContain('"stock"."deleted_at" IS NULL');
 			expect(query.params.slice(1)).toEqual(['tenant-owner', 1, 2]);
 			expect(query.text).toContain('AND (');
 			expect(
-				buildConditionalWriteQuery(database.dialect, table, 'delete', {}, { where: { id: 1 } })
-					.text,
+				buildConditionalWriteQuery(table, 'delete', {}, { where: { id: 1 } }).text,
 			).toStartWith('DELETE FROM');
 		},
 	);

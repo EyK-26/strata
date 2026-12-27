@@ -38,6 +38,7 @@ import type {
 	QueryLockOptions,
 	QueryOptions,
 	QueryWhere,
+	ScalarAggregateValue,
 } from './types.ts';
 
 type AnyModel = Model<Record<string, unknown>, 'id'>;
@@ -939,6 +940,22 @@ class ModelQuery<
 		return this.terminal((plan) => plan.#query.exists());
 	}
 
+	sum(column: keyof ModelAttributes<TModel> & string): Promise<NumericAggregateValue> {
+		return this.terminal((plan, column) => plan.#query.sum(column), column);
+	}
+
+	avg(column: keyof ModelAttributes<TModel> & string): Promise<NumericAggregateValue | null> {
+		return this.terminal((plan, column) => plan.#query.avg(column), column);
+	}
+
+	min(column: keyof ModelAttributes<TModel> & string): Promise<ScalarAggregateValue | null> {
+		return this.terminal((plan, column) => plan.#query.min(column), column);
+	}
+
+	max(column: keyof ModelAttributes<TModel> & string): Promise<ScalarAggregateValue | null> {
+		return this.terminal((plan, column) => plan.#query.max(column), column);
+	}
+
 	async pluck(column: string): Promise<unknown[]>;
 	async pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
@@ -1119,7 +1136,7 @@ class ModelQuery<
 
 		getBindingPorts(statics.binding).ciphers.get(exists.target.name)?.refuse(column, 'aggregate');
 
-		const qualified = qualifyColumn(statics.binding.dialect, exists.target.name, column);
+		const qualified = qualifyColumn(exists.target.name, column);
 
 		this.#query.withSubqueryAggregate(
 			alias,

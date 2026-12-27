@@ -78,7 +78,7 @@ async function insertAccount(
 		name: account.name ?? 'Test User',
 		...accounts.bindEmails(environment).emailColumns(account.email),
 		password: account.passwordHash ?? (await hashPassword(account.password)),
-		email_verified_at: account.verified ? db.dialect.timestampValue(new Date()) : null,
+		email_verified_at: account.verified ? new Date().toISOString() : null,
 		...(accounts.schema.tenantColumn ? { tenant_id: tenantId } : {}),
 		...account.attributes,
 	};

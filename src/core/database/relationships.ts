@@ -586,23 +586,14 @@ function indexMorphToRelation<
 	TParent extends object,
 	MorphTypeKey extends keyof TChild & string,
 	MorphIdKey extends keyof TChild & string,
-	_OwnerKey extends keyof TParent & string = keyof TParent & string,
 >(
 	children: readonly TChild[],
-	parentsByType: ReadonlyMap<string, ReadonlyMap<unknown, TParent>>,
+	parents: ReadonlyMap<unknown, TParent>,
 	relation: MorphToRelation<TChild, MorphTypeKey, MorphIdKey>,
 ): Map<TChild[MorphIdKey], TParent> {
 	const result = new Map<TChild[MorphIdKey], TParent>();
 
 	for (const child of children) {
-		const morphType = String(child[relation.morphTypeKey]);
-
-		const parents = parentsByType.get(morphType);
-
-		if (!parents) {
-			continue;
-		}
-
 		const parent = getByRelationKey(parents, child[relation.morphIdKey]);
 
 		if (parent) {

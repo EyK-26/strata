@@ -23,7 +23,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-A controller queries the same way, without `withDatabase`. With workspaces, a command uses `withWorkspace(id, ...)`.
+Controllers query the same way, without `withDatabase`. With workspaces, a command uses `withWorkspace(id, ...)`.
 
 ## Filters
 
@@ -39,27 +39,31 @@ A controller queries the same way, without `withDatabase`. With workspaces, a co
 
 `op` combines comparisons for one column: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `notIn`, `isNull`, `ilike`, `tsMatch`, `json`, `array`. `escapeLike` makes user text safe inside an `ilike` pattern. `null` means `IS NULL`.
 
-Awaiting runs a query, so an `async` function that returns one returns its rows.
+Awaiting runs a query: an `async` function returning one returns rows.
 
 Never pass `undefined`: build optional filters with `when` or `if`. A missing workspace or owner id must fail the request, not widen the query.
 
 ## Order, limit and read
 
-| Call                                                          | Result                                                                                                              |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `orderBy({ id: "desc" })`, `orderByDesc("id")`                | Sorts.                                                                                                              |
-| `limit(n)`, `offset(n)`                                       | Bounds.                                                                                                             |
-| `get()`, `first()`, `sole()`                                  | Models. `sole` requires exactly one row.                                                                            |
-| `count()`, `exists()`, `value("name")`, `pluck("name", "id")` | Values without models.                                                                                              |
-| `select("id", "name")`                                        | Plain records, without `$hidden` filtering. Call it last, before `get`, `first` or `keysetPaginate`.                |
-| `paginate({ page, perPage })`                                 | `{ data, meta: { page, per_page, total, last_page } }`.                                                             |
-| `keysetPaginate({ perPage, orderBy, cursor })`                | `{ data, meta: { per_page, has_more, next_cursor, current_cursor } }`.                                              |
-| `chunkById(200, async (batch) => {})`                         | Batches by primary key. Return `false` to stop.                                                                     |
-| `chunk(200, fn)`, `lazy(200)`                                 | Batches, or rows one by one, in query order. No `groupBy`/JSON order.                                               |
-| `update(values)`, `delete()`                                  | One statement for all matches. Returns the count; no observers.                                                     |
-| `explain()`                                                   | The PostgreSQL plan. `explain({ analyze: true })` runs it in a rolled-back transaction. Do not show plans to users. |
+| Call                                                          | Result                                                                                                      |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `orderBy({ id: "desc" })`, `orderByDesc("id")`                | Sorts.                                                                                                      |
+| `limit(n)`, `offset(n)`                                       | Bounds.                                                                                                     |
+| `get()`, `first()`, `sole()`                                  | Models. `sole` requires exactly one row.                                                                    |
+| `count()`, `exists()`, `value("name")`, `pluck("name", "id")` | Values without models.                                                                                      |
+| `sum("price")`                                                | Total, or `0`. A string for decimal columns and huge totals.                                                |
+| `avg("price")`                                                | Decimal string (float column: number), or `null`.                                                           |
+| `min("price")`                                                | Smallest, or `null`.                                                                                        |
+| `max("price")`                                                | Largest, or `null`.                                                                                         |
+| `select("id", "name")`                                        | Plain records, without `$hidden` filtering. Call it just before `get`, `first` or `keysetPaginate`.         |
+| `paginate({ page, perPage })`                                 | `{ data, meta: { page, per_page, total, last_page } }`.                                                     |
+| `keysetPaginate({ perPage, orderBy, cursor })`                | `{ data, meta: { per_page, has_more, next_cursor, current_cursor } }`.                                      |
+| `chunkById(200, async (batch) => {})`                         | Batches by primary key. Return `false` to stop.                                                             |
+| `chunk(200, fn)`, `lazy(200)`                                 | Batches, or rows one by one, in query order. No `groupBy`/JSON order.                                       |
+| `update(values)`, `delete()`                                  | One statement for all matches. Returns the count; no observers.                                             |
+| `explain()`                                                   | The PostgreSQL plan. `explain({ analyze: true })` runs it in a rolled-back transaction. Keep plans private. |
 
-A loop may update or delete rows. Ordered by a column it writes it can run forever, and `save` writes `updated_at`: use `chunkById`. With a join, a batch can exceed its size, and `skipLocked` is refused.
+A loop may update or delete rows, but ordered by a column it writes (`save` writes `updated_at`) it can run forever: use `chunkById`. With a join, a batch holds all its records' joined rows, without limit; `skipLocked` is refused.
 
 `keysetPaginate` orders by columns that end with the primary key, ascending without a `direction`:
 
@@ -90,7 +94,7 @@ export default {
 
 ## Without a model
 
-`DB.table` queries a table that you describe:
+`DB.table` queries a table you describe:
 
 ```ts
 // src/commands/ProductNames.ts
@@ -101,6 +105,7 @@ const products = defineTable<{ id: number; name: string }>({
 	name: 'products',
 	primaryKey: 'id',
 	columns: ['id', 'name'],
+	notNull: ['id', 'name'],
 });
 
 export default {
@@ -114,6 +119,8 @@ export default {
 	},
 } satisfies NamedCommand;
 ```
+
+`notNull` lets deep keyset pages use indexes; NULLs there lose rows or fail pages.
 
 `DB.table` bypasses your model: casts, `$fillable` and observers. It shows soft-deleted rows unless the table declares `softDeletes: true`.
 
@@ -141,12 +148,12 @@ export default {
 } satisfies NamedCommand;
 ```
 
-- A record can be read before a transaction and saved inside it, or the reverse. It stays with its workspace: load it again in another one.
+- Records can be saved inside or outside the transaction that read them, but not in another workspace.
 - Build a query where you run it: one built before a transaction is refused inside it.
-- Type a helper's database as `Database` from `@getstrata/framework/database`, which covers commands, jobs and transactions: `async function rename(database: Database, name: string)`.
-- A failed statement rolls back its transaction even if you catch the error. To continue, put it in a nested `DB.transaction`, which is a savepoint.
+- `Database` from `@getstrata/framework/database` types a helper's database in commands, jobs and transactions: `async function rename(database: Database, name: string)`.
+- A failed statement rolls back its transaction, even when caught. To continue, use a nested `DB.transaction` (a savepoint).
 - `DB.transaction(work, { attempts: 3 })` retries after a serialization failure or a deadlock. Queries, after-commit work and dispatched jobs of a failed attempt are undone; an HTTP call is not. Only the outermost transaction takes `attempts`: with workspaces, a request or `withWorkspace` call already is one.
-- When `afterCommit` work fails, the data is already saved: do not repeat the write.
+- If `afterCommit` work fails, the data is saved: do not repeat the write.
 - `lockForUpdate({ wait: "skipLocked" })` and `sharedLock()` need a transaction.
 - For your own SQL: `tx.execute({ text: "SELECT ... WHERE id = $1", params: [id] })`. Never build the text from input.
 
@@ -171,7 +178,7 @@ try {
 
 ## Connections and timeouts
 
-`DB_POOL_MAX` (default 5) is the pool size of each process. A request waits up to 3 seconds for a free or new connection, then answers 503 ([capacity](performance.md#capacity)). Set query limits in PostgreSQL: `ALTER ROLE strata_app IN DATABASE shop SET statement_timeout = '5s'`, or `SET LOCAL` inside a transaction. An aborted request cancels its running statement.
+`DB_POOL_MAX` (default 5) is each process's pool size. A request waits up to 3 seconds for a free or new connection, then answers 503 ([capacity](performance.md#capacity)). Set query limits in PostgreSQL: `ALTER ROLE strata_app IN DATABASE shop SET statement_timeout = '5s'`, or `SET LOCAL` inside a transaction. An aborted request cancels its running statement.
 
 ## Check the queries
 
@@ -183,7 +190,6 @@ In tests, `DB.expectsDatabaseQueryCount(2, work)`, `DB.detectNPlusOne(work)` and
 | --------------------------------------------------- | -------------------------------------------------- |
 | `WHERE value for category_id must not be undefined` | Omit the filter or pass `null`.                    |
 | `Invalid or duplicate keyset ordering column.`      | Use each column once and end with the primary key. |
-| `Invalid ordering direction: expected asc or desc.` | Pass `'asc'` or `'desc'`.                          |
 | `Database transaction scope is not active.`         | Build the query where you run it.                  |
 | `Database operation failed.`                        | The error's `cause` is PostgreSQL's.               |
 | A number above `Number.MAX_SAFE_INTEGER` is refused | Pass a `bigint` or a decimal string.               |

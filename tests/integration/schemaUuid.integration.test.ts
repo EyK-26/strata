@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import { rollbackDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
 import { defineModel, field } from '#core/database/model';
 import { Schema } from '#core/database/schema/index';
@@ -96,7 +96,7 @@ for (const driver of ['pgsql'] as const) {
 						}),
 				};
 
-				expect(await migrateDatabase(pool, [initial])).toBe(1);
+				expect(await runPendingMigrations(pool, [initial])).toBe(1);
 
 				class DocumentModel extends defineModel({
 					table: 'uuid_documents',
@@ -176,7 +176,7 @@ for (const driver of ['pgsql'] as const) {
 							}),
 						).rejects.toThrow();
 
-						expect(await migrateDatabase(pool, [initial, addition])).toBe(1);
+						expect(await runPendingMigrations(pool, [initial, addition])).toBe(1);
 						expect(await rollbackDatabase(pool, [initial, addition])).toBe(1);
 						expect((await Document.find(id))?.toObject().id).toBe(id);
 						expect((await Document.find(id))?.toObject().title).toBe('Updated UUID record');

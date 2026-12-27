@@ -30,10 +30,8 @@ function withFixture(work: (db: MigrationDatabase, sql: SQL) => Promise<void>): 
 }
 
 describe('declarative migrations', () => {
-	test('executes PostgreSQL schema plans, supplies raw access, and forwards reset context', () =>
+	test('executes PostgreSQL schema plans, supplies raw access', () =>
 		withFixture(async (db) => {
-			let downContext: unknown;
-
 			const migration = defineMigration({
 				name: 'products',
 				async up(schema, selected) {
@@ -44,8 +42,7 @@ describe('declarative migrations', () => {
 					await selected.unsafe('CREATE TABLE migration_marker (value TEXT)');
 					await selected.unsafe('INSERT INTO migration_marker VALUES ($1)', ['raw']);
 				},
-				async down(schema, selected, context) {
-					downContext = context;
+				async down(schema, selected) {
 					schema.drop('products');
 					await selected.unsafe('DROP TABLE migration_marker');
 				},
@@ -55,10 +52,7 @@ describe('declarative migrations', () => {
 			await db.unsafe('INSERT INTO products (title) VALUES ($1)', ['Notebook']);
 			expect(await db.unsafe('SELECT title FROM products')).toEqual([{ title: 'Notebook' }]);
 			expect(await db.unsafe('SELECT value FROM migration_marker')).toEqual([{ value: 'raw' }]);
-			const context = { operation: 'fresh' } as const;
-
-			await migration.down(db, context);
-			expect(downContext).toBe(context);
+			await migration.down(db);
 			expect(
 				await db.unsafe(
 					"SELECT to_regclass('products') AS products, to_regclass('migration_marker') AS marker",
@@ -179,7 +173,7 @@ describe('declarative migrations', () => {
 			]);
 		}));
 
-	test('captures immutable callbacks and supports ordinary rollback without context', () =>
+	test('captures immutable callbacks and supports rollback', () =>
 		withFixture(async (db) => {
 			let called = 0;
 
@@ -188,8 +182,7 @@ describe('declarative migrations', () => {
 				up: () => {
 					called++;
 				},
-				down: (_schema: unknown, _db: unknown, context: unknown = undefined) => {
-					expect(context).toBeUndefined();
+				down: () => {
 					called++;
 				},
 			};

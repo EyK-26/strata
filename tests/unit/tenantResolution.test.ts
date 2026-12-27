@@ -16,7 +16,6 @@ import { errorResponse } from '#core/http/response';
 import { createApplication } from '#core/runtime/application';
 
 import { createPrivilegedTenantResolver } from '../../src/bootstrap/tenantResolution';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
@@ -88,7 +87,6 @@ describe('createPrivilegedTenantResolver', () => {
 
 			return work({
 				database: {
-					dialect: postgresDialect,
 					async execute(statement: { params: number[] }) {
 						calls.push(statement);
 

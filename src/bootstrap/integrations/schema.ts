@@ -86,11 +86,11 @@ export function createBillingSchemaMigration(
 				await db.unsafe(statement);
 			}
 		},
-		async down(db, context) {
+		async down(db) {
 			await Schema.run(db, (schema) => {
-				schema.dropIfEmpty('stripe_webhook_event', context);
-				schema.dropIfEmpty('subscription', context);
-				schema.dropIfEmpty('stripe_customer', context);
+				schema.dropIfEmpty('stripe_webhook_event');
+				schema.dropIfEmpty('subscription');
+				schema.dropIfEmpty('stripe_customer');
 			});
 		},
 	};
@@ -145,10 +145,10 @@ export function createWebhooksSchemaMigration(
 				});
 			});
 		},
-		async down(db, context) {
+		async down(db) {
 			await Schema.run(db, (schema) => {
-				schema.dropIfEmpty('webhook_deliveries', context);
-				schema.dropIfEmpty('webhooks', context);
+				schema.dropIfEmpty('webhook_deliveries');
+				schema.dropIfEmpty('webhooks');
 			});
 		},
 	};

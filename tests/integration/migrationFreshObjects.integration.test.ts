@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { createBunSqlPool } from '../../src/core/database/bunSql';
-import { freshDatabase, migrateDatabase } from '../../src/core/database/migrations/runner';
+import { freshDatabase, runPendingMigrations } from '../../src/core/database/migrations/runner';
 import { type IsolatedPostgres, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 const environment = { APP_ENV: 'test' };
@@ -72,7 +72,7 @@ async function freshTwice(url: string, statements: readonly string[]): Promise<s
 			},
 		];
 
-		await migrateDatabase(db, migrations);
+		await runPendingMigrations(db, migrations);
 		const contents = async () =>
 			(await db.unsafe<{ object: string }[]>(CONTENTS)).map(({ object }) => object);
 

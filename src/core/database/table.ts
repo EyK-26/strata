@@ -11,6 +11,8 @@ interface TableDefinition<
 	columns: readonly (keyof TEntity & string)[];
 	defaultOrderBy?: QueryOrder<TEntity> | QueryOrder<TEntity>[];
 	softDeletes?: boolean | { column?: keyof TEntity & string };
+	/** Columns that hold no NULL; a seeking read compares them without a NULL branch. */
+	notNull?: readonly (keyof TEntity & string)[];
 	/**
 	 * Columns stored as ciphertext. A binding of the application reads and writes them as
 	 * plaintext with `KMS_ENCRYPTION_KEYRING`.

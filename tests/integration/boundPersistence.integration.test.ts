@@ -468,8 +468,6 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 								// The native pool is frozen: delegate its actual operations through
 								// an explicit observation adapter rather than intercepting its properties.
 								const tracked: RawPool = {
-									dialect: original.dialect,
-									capabilities: original.capabilities,
 									execute,
 									checkout: (options) => original.checkout(options),
 									close: () => original.close(),

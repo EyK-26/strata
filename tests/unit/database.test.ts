@@ -4,7 +4,6 @@ import { op } from '#core/database/model';
 import {
 	buildCountQuery,
 	buildDeleteByIdQuery,
-	buildGroupedCountQuery,
 	buildInsertQuery,
 	buildProjectionQuery,
 	buildRestoreByIdQuery,
@@ -15,7 +14,6 @@ import {
 	quoteIdentifier,
 } from '#core/database/query';
 import { hasMany, indexHasManyRelation } from '#core/database/relationships';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 type Project = {
@@ -41,11 +39,11 @@ const projectHasManyTasks = hasMany<Project, Task, 'id', 'project_id'>({
 
 describe('database query helpers', () => {
 	test('rejects invalid SQL identifiers', () => {
-		expect(() => quoteIdentifier(postgresDialect, 'bad-name')).toThrow('Invalid SQL identifier');
+		expect(() => quoteIdentifier('bad-name')).toThrow('Invalid SQL identifier');
 	});
 
 	test('builds where clauses with equality, ranges, and IN filters', () => {
-		const { clause, params } = buildWhereClause<Task>(postgresDialect, 'task', {
+		const { clause, params } = buildWhereClause<Task>('task', {
 			status: 'todo',
 			priority: op({ gte: 1, lte: 5 }),
 			project_id: op({ in: [1, 2] }),
@@ -58,7 +56,7 @@ describe('database query helpers', () => {
 	});
 
 	test('builds where clauses with null checks and operator filters', () => {
-		const { clause, params } = buildWhereClause<Task>(postgresDialect, 'task', {
+		const { clause, params } = buildWhereClause<Task>('task', {
 			status: null,
 			priority: op({ gt: 0, lt: 10, gte: 1, lte: 5, in: [1, 2] }),
 		});
@@ -71,7 +69,7 @@ describe('database query helpers', () => {
 	});
 
 	test('buildInClause returns false guard for empty arrays', () => {
-		const { clause } = buildWhereClause<Task>(postgresDialect, 'task', {
+		const { clause } = buildWhereClause<Task>('task', {
 			project_id: op({ in: [] }),
 		});
 
@@ -79,25 +77,21 @@ describe('database query helpers', () => {
 	});
 
 	test('builds operator clauses for equality and nullability', () => {
-		const { clause: nullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
+		const { clause: nullClause } = buildWhereClause<Task>('task', {
 			priority: op({ isNull: true }),
 		});
 
-		const { clause: notNullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
+		const { clause: notNullClause } = buildWhereClause<Task>('task', {
 			priority: op({ isNull: false }),
 		});
 
-		const { clause: eqNullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
+		const { clause: eqNullClause } = buildWhereClause<Task>('task', {
 			priority: op({ eq: null }),
 		});
 
-		const { clause: eqValueClause, params: eqValueParams } = buildWhereClause<Task>(
-			postgresDialect,
-			'task',
-			{
-				priority: op({ eq: 3 }),
-			},
-		);
+		const { clause: eqValueClause, params: eqValueParams } = buildWhereClause<Task>('task', {
+			priority: op({ eq: 3 }),
+		});
 
 		expect(nullClause).toContain('IS NULL');
 		expect(notNullClause).toContain('IS NOT NULL');
@@ -113,14 +107,14 @@ describe('database query helpers', () => {
 			columns: ['id', 'name'],
 		});
 
-		expect(buildSelectQuery(postgresDialect, userTable, { limit: 0 }).text).toEndWith(' LIMIT 0');
+		expect(buildSelectQuery(userTable, { limit: 0 }).text).toEndWith(' LIMIT 0');
 		for (const limit of [-1, 1.5, 2 ** 53]) {
-			expect(() => buildSelectQuery(postgresDialect, userTable, { limit })).toThrow(
+			expect(() => buildSelectQuery(userTable, { limit })).toThrow(
 				'Query limit must be a non-negative safe integer.',
 			);
 		}
 
-		expect(() => buildSelectQuery(postgresDialect, userTable, { offset: -1 })).toThrow(
+		expect(() => buildSelectQuery(userTable, { offset: -1 })).toThrow(
 			'Query offset must be a non-negative safe integer.',
 		);
 	});
@@ -133,45 +127,31 @@ describe('database query helpers', () => {
 			softDeletes: { column: 'deleted_at' },
 		});
 
-		expect(buildInsertQuery(postgresDialect, userTable, { id: 1, name: 'Ada' }).text).toContain(
-			'INSERT INTO',
-		);
+		expect(buildInsertQuery(userTable, { id: 1, name: 'Ada' }).text).toContain('INSERT INTO');
 		expect(
-			buildInsertQuery(postgresDialect, userTable, {
+			buildInsertQuery(userTable, {
 				id: 1,
 				name: undefined as unknown as string,
 			}).text,
 		).toContain('INSERT INTO');
-		expect(() => buildInsertQuery(postgresDialect, userTable, {})).toThrow(
-			'Cannot insert into user_account',
+		expect(() => buildInsertQuery(userTable, {})).toThrow('Cannot insert into user_account');
+		expect(buildUpdateQuery(userTable, 1, { name: 'Grace' }).text).toContain('UPDATE');
+		expect(() => buildUpdateQuery(userTable, 1, {})).toThrow('Cannot update user_account');
+		expect(buildDeleteByIdQuery(userTable, 1).text).toContain('DELETE FROM');
+		expect(buildCountQuery(userTable, { name: 'Ada' }, { onlyTrashed: true }).text).toContain(
+			'COUNT(*)',
 		);
-		expect(buildUpdateQuery(postgresDialect, userTable, 1, { name: 'Grace' }).text).toContain(
-			'UPDATE',
-		);
-		expect(() => buildUpdateQuery(postgresDialect, userTable, 1, {})).toThrow(
-			'Cannot update user_account',
-		);
-		expect(buildDeleteByIdQuery(postgresDialect, userTable, 1).text).toContain('DELETE FROM');
 		expect(
-			buildCountQuery(postgresDialect, userTable, { name: 'Ada' }, { onlyTrashed: true }).text,
-		).toContain('COUNT(*)');
-		expect(
-			buildProjectionQuery(postgresDialect, userTable, 'COUNT(*)', 'total', {
+			buildProjectionQuery(userTable, 'COUNT(*)', 'total', {
 				where: { name: 'Ada' },
 			}).text,
 		).toContain('AS "total"');
-		expect(() =>
-			buildProjectionQuery(postgresDialect, userTable, 'AVG(name); DROP TABLE users;', 'total'),
-		).toThrow('Unsafe projection expression');
-		expect(buildGroupedCountQuery(postgresDialect, userTable, 'name').text).toContain('GROUP BY');
 		expect(
-			buildSoftDeleteByIdQuery(postgresDialect, userTable, 1, new Date('2026-01-01T00:00:00.000Z'))
-				.text,
+			buildSoftDeleteByIdQuery(userTable, 1, new Date('2026-01-01T00:00:00.000Z')).text,
 		).toContain('"deleted_at" = $1');
-		expect(buildRestoreByIdQuery(postgresDialect, userTable, 1).text).toContain('IS NOT NULL');
+		expect(buildRestoreByIdQuery(userTable, 1).text).toContain('IS NOT NULL');
 		expect(() =>
 			buildRestoreByIdQuery(
-				postgresDialect,
 				defineTable<{ id: number; name: string }, 'id'>({
 					name: 'plain',
 					primaryKey: 'id',
@@ -182,7 +162,6 @@ describe('database query helpers', () => {
 		).toThrow('does not support soft deletes');
 		expect(() =>
 			buildSoftDeleteByIdQuery(
-				postgresDialect,
 				defineTable<{ id: number; name: string }, 'id'>({
 					name: 'plain',
 					primaryKey: 'id',
@@ -202,7 +181,7 @@ describe('database query helpers', () => {
 			defaultOrderBy: { column: 'id', direction: 'DESC' },
 		});
 
-		const { text, params } = buildSelectQuery(postgresDialect, userTable, {
+		const { text, params } = buildSelectQuery(userTable, {
 			where: { id: op({ gte: 10 }) },
 			limit: 5,
 		});
@@ -221,7 +200,7 @@ describe('database query helpers', () => {
 			softDeletes: true,
 		});
 
-		const { text } = buildSelectQuery(postgresDialect, userTable, {});
+		const { text } = buildSelectQuery(userTable, {});
 
 		expect(text).toContain('"user_account"."deleted_at" IS NULL');
 	});
@@ -233,7 +212,7 @@ describe('database query helpers', () => {
 			columns: ['id', 'name'],
 		});
 
-		const { text } = buildSelectQuery(postgresDialect, userTable, {
+		const { text } = buildSelectQuery(userTable, {
 			limit: 15,
 			offset: 30,
 		});
@@ -289,20 +268,20 @@ describe('database relationship helpers', () => {
 			columns: ['id', 'project_id', 'title', 'status', 'priority'],
 		});
 
-		const explicit = buildSelectQuery(postgresDialect, table, {
+		const explicit = buildSelectQuery(table, {
 			orderBy: { column: 'priority', direction: 'desc' },
 		});
 
 		expect(explicit.text).toContain('"tasks"."priority" DESC');
 
-		const shorthand = buildSelectQuery(postgresDialect, table, {
+		const shorthand = buildSelectQuery(table, {
 			orderBy: { priority: 'desc', title: 'asc' },
 		});
 
 		expect(shorthand.text).toContain('"tasks"."priority" DESC');
 		expect(shorthand.text).toContain('"tasks"."title" ASC');
 
-		const arrayForm = buildSelectQuery(postgresDialect, table, {
+		const arrayForm = buildSelectQuery(table, {
 			orderBy: [
 				{ column: 'priority', direction: 'desc' },
 				{ column: 'title', direction: 'asc' },

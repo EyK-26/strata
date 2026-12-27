@@ -6,7 +6,7 @@ import { MIGRATION_LOCK_KEY } from '#core/database/migrations/advisoryLock';
 import {
 	freshDatabase,
 	getAppliedMigrations,
-	migrateDatabase,
+	runPendingMigrations,
 } from '#core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
@@ -56,9 +56,9 @@ test('migrate and fresh run each up step while holding the PostgreSQL migration 
 		try {
 			const ran: string[] = [];
 
-			expect(await migrateDatabase(db, migrations, { onMigration: (name) => ran.push(name) })).toBe(
-				1,
-			);
+			expect(
+				await runPendingMigrations(db, migrations, { onMigration: (name) => ran.push(name) }),
+			).toBe(1);
 			expect(observed).toEqual([true]);
 			expect(await holdsLock()).toBe(false);
 

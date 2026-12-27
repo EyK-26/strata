@@ -4,11 +4,16 @@ import { belongsToMany, hasManyThrough } from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 
 import { buildLimitedHasManyQuery } from '../../../src/core/database/querySelect';
-import { postgresDialect } from '../../../src/core/database/sqlDialects';
 import { withTables } from '../../helpers/boundTableHarness';
 import type { DatabaseConnection } from '../../helpers/databaseConnection';
 
 type Parent = { id: number };
+
+const parentTable = defineTable<Parent, 'id'>({
+	name: 'parent_rows',
+	primaryKey: 'id',
+	columns: ['id'],
+});
 
 type Far = {
 	id: number;
@@ -57,7 +62,6 @@ test('pivot window rejects a declared column that would collide with its owner a
 
 	expect(() =>
 		buildLimitedHasManyQuery(
-			postgresDialect,
 			conflictingTable,
 			{ limit: 1 },
 			{ table: 'parent_far', column: 'parent_id', ownerAlias },
@@ -87,23 +91,38 @@ test('unbounded through reads preserve real row-number columns and bounded throu
 
 	const connection = new RecordingConnection();
 
-	await withTables(connection, [rankedTable, table] as const, async ([ranked, farQuery]) => {
-		const row = { id: 20, bridge_id: 30, [rank]: 42 };
+	await withTables(
+		connection,
+		[parentTable, rankedTable, table] as const,
+		async ([parents, ranked, farQuery]) => {
+			const row = { id: 20, bridge_id: 30, [rank]: 42 };
 
-		connection.responses.push([{ ...row, source_parent: 2 }]);
-		expect((await ranked.loadHasManyThroughForParents([{ id: 2 }], through)).get(2)).toEqual([row]);
-		await expect(
-			ranked.loadHasManyThroughForParents([{ id: 2 }], through, { limit: 1 }),
-		).rejects.toThrow(`Reserved eager relation column: ${rank}`);
-		await expect(
-			farQuery.loadHasManyThroughForParents(
-				[{ id: 2 }],
-				{ ...through, throughParentKey: rank },
-				{ limit: 1 },
-			),
-		).rejects.toThrow(`Reserved eager relation column: ${rank}`);
-		expect(connection.calls).toHaveLength(1);
-	});
+			connection.responses.push([{ id: 2 }], [{ ...row, source_parent: 2 }]);
+			const read = await parents
+				.clone()
+				.withHasManyThrough('far', through, ranked as unknown as typeof farQuery)
+				.get();
+
+			expect(read[0]?.far).toEqual([row]);
+
+			connection.responses.push([{ id: 2 }]);
+			await expect(
+				parents
+					.clone()
+					.withHasManyThrough('far', through, ranked as unknown as typeof farQuery, { limit: 1 })
+					.get(),
+			).rejects.toThrow(`Reserved eager relation column: ${rank}`);
+			connection.responses.push([{ id: 2 }]);
+			await expect(
+				parents
+					.clone()
+					.withHasManyThrough('far', { ...through, throughParentKey: rank }, farQuery, { limit: 1 })
+					.get(),
+			).rejects.toThrow(`Reserved eager relation column: ${rank}`);
+
+			expect(connection.calls.filter((call) => call.text.includes('"far_rows"'))).toHaveLength(1);
+		},
+	);
 });
 
 for (const driver of ['pgsql'] as const) {
@@ -111,7 +130,7 @@ for (const driver of ['pgsql'] as const) {
 		test('through reads preserve parent deduplication, scoped joins, parameter order and aliases', async () => {
 			const connection = new RecordingConnection();
 
-			await withTables(connection, [table] as const, async ([farQuery]) => {
+			await withTables(connection, [parentTable, table] as const, async ([parents, farQuery]) => {
 				const child: Far = {
 					id: 20,
 					bridge_id: 30,
@@ -120,13 +139,14 @@ for (const driver of ['pgsql'] as const) {
 					deleted_at: null,
 				};
 
-				connection.responses.push([{ ...child, source_parent: 2 }]);
-
-				const grouped = await farQuery.loadHasManyThroughForParents(
+				connection.responses.push(
 					[{ id: 2 }, { id: 2 }, { id: 5 }],
-					through,
-					{
-						where: { tenant_id: 7 },
+					[{ ...child, source_parent: 2 }],
+				);
+
+				const read = await parents
+					.clone()
+					.withHasManyThrough('far', through, farQuery.where({ tenant_id: 7 }), {
 						whereNodes: [{ kind: 'and', where: { name: 'visible' } }],
 						joins: [
 							{
@@ -140,13 +160,12 @@ for (const driver of ['pgsql'] as const) {
 								],
 							},
 						],
-					},
-				);
+					})
+					.get();
 
-				expect(grouped.get(2)).toEqual([child]);
-				expect(grouped.get(5)).toEqual([]);
-				expect(connection.calls).toHaveLength(1);
-				const call = connection.calls[0];
+				expect(read.map((row) => row.far)).toEqual([[child], [child], []]);
+				expect(connection.calls).toHaveLength(2);
+				const call = connection.calls[1];
 
 				expect(call?.params).toEqual([2, 5, 7, 'visible']);
 				const quote = '"';
@@ -167,14 +186,19 @@ for (const driver of ['pgsql'] as const) {
 		test('empty through input and a duplicate through join never execute SQL', async () => {
 			const connection = new RecordingConnection();
 
-			await withTables(connection, [table] as const, async ([farQuery]) => {
-				expect(await farQuery.loadHasManyThroughForParents([], through)).toEqual(new Map());
+			await withTables(connection, [parentTable, table] as const, async ([parents, farQuery]) => {
+				const owners = () => parents.clone();
+
+				expect(await owners().withHasManyThrough('far', through, farQuery).get()).toEqual([]);
+				connection.responses.push([{ id: 2 }]);
 				await expect(
-					farQuery.loadHasManyThroughForParents([{ id: 2 }], through, {
-						joins: [{ type: 'inner', table: 'bridges', on: [] }],
-					}),
+					owners()
+						.withHasManyThrough('far', through, farQuery, {
+							joins: [{ type: 'inner', table: 'bridges', on: [] }],
+						})
+						.get(),
 				).rejects.toThrow('joins the through table twice');
-				expect(connection.calls).toHaveLength(0);
+				expect(connection.calls.filter((call) => call.text.includes('"far_rows"'))).toHaveLength(0);
 			});
 		});
 
@@ -183,10 +207,18 @@ for (const driver of ['pgsql'] as const) {
 
 			await withTables(
 				connection,
-				[table, table] as const,
-				async ([farQuery, related], database) => {
+				[parentTable, table] as const,
+				async ([parents, related], database) => {
 					related.where({ tenant_id: 7 }).protectWhere();
 					const scope = database.table(table).where({ name: 'visible' }).getOptions();
+
+					const load = async (rows: Parent[]) => {
+						connection.responses.unshift(rows);
+
+						return (
+							await parents.clone().withBelongsToMany('far', pivot, related, scope).get()
+						).map((row) => row.far);
+					};
 
 					const child: Far = {
 						id: 20,
@@ -204,42 +236,29 @@ for (const driver of ['pgsql'] as const) {
 						[child],
 					);
 
-					const grouped = await farQuery.loadBelongsToManyForParents(
-						[{ id: 2 }, { id: 5 }, { id: 2 }],
-						pivot,
-						related,
-						scope,
-					);
-
-					expect(grouped.get(2)).toEqual([child]);
-					expect(grouped.get(5)).toEqual([child]);
-					expect(connection.calls[0]).toEqual({
+					expect(await load([{ id: 2 }, { id: 5 }, { id: 2 }])).toEqual([
+						[child],
+						[child],
+						[child],
+					]);
+					expect(connection.calls[1]).toEqual({
 						text: 'SELECT * FROM "parent_far" WHERE "parent_id" IN ($1, $2)',
 						params: [2, 5],
 					});
-					expect(connection.calls[1]?.params).toEqual([20, 7, 'visible']);
-					expect(connection.calls[1]?.text).toContain('"far_rows"."name" = $3');
-					expect(connection.calls[1]?.text).toContain('"far_rows"."id" IN ($1)');
-					expect(connection.calls[1]?.text).toContain('"far_rows"."tenant_id" = $2');
+					expect(connection.calls[2]?.params).toEqual([20, 7, 'visible']);
+					expect(connection.calls[2]?.text).toContain('"far_rows"."name" = $3');
+					expect(connection.calls[2]?.text).toContain('"far_rows"."id" IN ($1)');
+					expect(connection.calls[2]?.text).toContain('"far_rows"."tenant_id" = $2');
 					expect(database.table(table).getOptions().where).toEqual({});
 
 					const count = connection.calls.length;
 
-					expect(await farQuery.loadBelongsToManyForParents([], pivot, related, scope)).toEqual(
-						new Map(),
-					);
-					expect(connection.calls).toHaveLength(count);
-					connection.responses.push([]);
-					const empty = await farQuery.loadBelongsToManyForParents(
-						[{ id: 2 }],
-						pivot,
-						related,
-						scope,
-					);
-
-					expect(empty.get(2)).toEqual([]);
+					expect(await load([])).toEqual([]);
 					expect(connection.calls).toHaveLength(count + 1);
-					expect(connection.calls[count]?.text).not.toContain('far_rows');
+					connection.responses.push([]);
+					expect(await load([{ id: 2 }])).toEqual([[]]);
+					expect(connection.calls).toHaveLength(count + 3);
+					expect(connection.calls.at(-1)?.text).not.toContain('far_rows');
 				},
 			);
 		});

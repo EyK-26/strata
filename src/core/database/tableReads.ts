@@ -8,14 +8,19 @@ import {
 import { numericAggregateValue, safeAggregateCount } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
 import { QueryInputError, withDatabaseErrorHandling } from './errors';
-import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
+import {
+	holdsNoNull,
+	KEYSET_ALIAS_PREFIX,
+	seekAfter,
+	seekColumn,
+	seekOrder,
+	validateKeyset,
+} from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
-import { capQueryLimit, normalizeOrderBy } from './queryClauses.ts';
-import { assertIdentifierValue, membership, op } from './queryExpression.ts';
+import { capQueryLimit } from './queryClauses.ts';
+import { assertIdentifierValue, op } from './queryExpression.ts';
 import { WITH_TIES } from './querySelect.ts';
-import { normalizeDirection } from './querySql.ts';
 import { attachNested } from './relationPlan.ts';
-import type { TableDefinition } from './table.ts';
 import { countRowsWhere } from './tableAggregates.ts';
 import {
 	type ErrorFactory,
@@ -25,7 +30,7 @@ import {
 	RELATION_WINDOW,
 	type RelationWindowOptions,
 } from './tablePorts.ts';
-import type { QueryOptions, QueryOrder, QueryWhere } from './types.ts';
+import type { QueryOptions, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 /** Row reads and pagination: findAll, count, offset/cursor/keyset pages and chunking. */
@@ -46,26 +51,6 @@ export async function findRowByIdOrThrow<
 	}
 
 	throw errorFactory?.(id) ?? new Error(`${binding.table.name} ${String(id)} was not found.`);
-}
-
-export async function findRowsByIds<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	ids: readonly TEntity[PrimaryKey][],
-	options: QueryOptions<TEntity>,
-): Promise<TEntity[]> {
-	const uniqueIds = [...new Set(ids)];
-
-	if (uniqueIds.length === 0) {
-		return [];
-	}
-
-	return findAllRows(
-		binding,
-		restrictRows(options, keyWhere<TEntity>({ [binding.table.primaryKey]: membership(uniqueIds) })),
-	);
 }
 
 export async function findRowById<R extends object, K extends keyof R & string>(
@@ -153,7 +138,7 @@ export async function explainRows<
 
 		const { whereNodes, ...queryOptions } = options;
 
-		const select = buildSelectQuery(binding.dialect, binding.table, queryOptions, whereNodes ?? []);
+		const select = buildSelectQuery(binding.table, queryOptions, whereNodes ?? []);
 
 		const statement = {
 			text: `EXPLAIN ${analyze ? '(ANALYZE) ' : ''}${select.text}`,
@@ -209,16 +194,9 @@ export async function findAllRows<
 
 		const { whereNodes, [RELATION_WINDOW]: relationWindow, ...queryOptions } = windowed;
 
-		const dialect = binding.dialect;
-
 		const statement = relationWindow
-			? buildLimitedHasManyQuery(
-					dialect,
-					binding.table,
-					{ ...queryOptions, whereNodes },
-					relationWindow,
-				)
-			: buildSelectQuery(dialect, binding.table, queryOptions, whereNodes ?? []);
+			? buildLimitedHasManyQuery(binding.table, { ...queryOptions, whereNodes }, relationWindow)
+			: buildSelectQuery(binding.table, queryOptions, whereNodes ?? []);
 
 		// Compile first so an empty result still goes through query input validation.
 		if (queryOptions.limit === 0) {
@@ -347,122 +325,38 @@ export async function paginateRows<
 	};
 }
 
-interface SeekColumn<TEntity> {
-	readonly column: QueryOrder<TEntity>['column'];
-	readonly direction: 'asc' | 'desc';
-	/** Whether NULLs sort before the values; otherwise they follow them. */
-	readonly nullsFirst: boolean;
-}
+/** The first `limit` rows of the conditions, read in turn, that also pass the filters. */
+async function findRowsAfter<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+	options: QueryOptions<R>,
+	filters: WhereNode<R>[],
+	conditions: readonly WhereNode<R>[],
+	limit: number,
+): Promise<R[]> {
+	let rows: R[] = [];
 
-/** The requested order, ending with the primary key unless it already names it. */
-function seekOrder<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	table: TableDefinition<TEntity, PrimaryKey>,
-	options: QueryOptions<TEntity>,
-): SeekColumn<TEntity>[] {
-	const key: SeekColumn<TEntity> = { column: table.primaryKey, direction: 'asc', nullsFirst: true };
+	for (const condition of conditions) {
+		rows = rows.concat(
+			await findAllRows(binding, {
+				...options,
+				whereNodes: [{ kind: 'and', group: filters }, condition],
+				limit: limit - rows.length,
+			}),
+		);
 
-	const columns = normalizeOrderBy(options.orderBy ?? table.defaultOrderBy).map(
-		({ column, direction, nulls }): SeekColumn<TEntity> => {
-			const ascending = normalizeDirection(direction) === 'ASC';
+		if (rows.length >= limit) {
+			break;
+		}
+	}
 
-			const primary = column === table.primaryKey || column === `${table.name}.${table.primaryKey}`;
-
-			return {
-				column: primary ? table.primaryKey : column,
-				direction: ascending ? 'asc' : 'desc',
-				// PostgreSQL sorts NULL above every value. The key has none.
-				nullsFirst: primary || (nulls === undefined ? !ascending : nulls === 'first'),
-			};
-		},
-	);
-
-	return columns.some(({ column }) => column === table.primaryKey) ? columns : [...columns, key];
-}
-
-/** The rows that sort after the row whose order columns read `values`. */
-function seekBoundary<TEntity extends object>(
-	order: readonly SeekColumn<TEntity>[],
-	values: readonly (string | null)[],
-): WhereNode<TEntity> {
-	const [first] = order;
-
-	const [start] = values;
-
-	// The branches below are alternatives, which no index can seek to. One bound on the first
-	// column can. NULLs that follow the values stay inside it as a second alternative, which
-	// PostgreSQL drops for a NOT NULL column.
-	const bound: WhereNode<TEntity>[] =
-		first && typeof start === 'string' && order.length > 1
-			? [
-					{
-						kind: 'and',
-						group: [
-							{
-								kind: 'and',
-								where: keyWhere<TEntity>({
-									[first.column]:
-										first.direction === 'asc' ? op({ gte: start }) : op({ lte: start }),
-								}),
-							},
-							...(first.nullsFirst
-								? []
-								: [{ kind: 'or' as const, where: keyWhere<TEntity>({ [first.column]: null }) }]),
-						],
-					},
-				]
-			: [];
-
-	const branches = order.flatMap(
-		({ column, direction, nullsFirst }, index): WhereNode<TEntity>[] => {
-			const value = values[index];
-
-			const after: Record<string, unknown>[] = [];
-
-			if (typeof value !== 'string') {
-				if (nullsFirst) {
-					after.push({ [column]: op({ isNull: false }) });
-				}
-			} else {
-				after.push({ [column]: direction === 'asc' ? op({ gt: value }) : op({ lt: value }) });
-
-				if (!nullsFirst) {
-					after.push({ [column]: null });
-				}
-			}
-
-			if (after.length === 0) {
-				return [];
-			}
-
-			const ties = order.slice(0, index).map((tie, i): WhereNode<TEntity> => ({
-				kind: 'and',
-				where: keyWhere<TEntity>({ [tie.column]: values[i] }),
-			}));
-
-			return [
-				{
-					kind: 'or',
-					group: [
-						...ties,
-						{
-							kind: 'and',
-							group: after.map((where) => ({ kind: 'or', where: keyWhere<TEntity>(where) })),
-						},
-					],
-				},
-			];
-		},
-	);
-
-	return { kind: 'and', group: [...bound, { kind: 'and', group: branches }] };
+	return rows;
 }
 
 /**
  * One bounded batch at a time; a consumer break admits no subsequent query. Each batch seeks past
  * the last row of the one before it, so rows the consumer deletes or takes out of the filter shift
- * nothing; a row whose order columns it writes can be visited again. The seek is an index condition
- * unless the first order column is nullable and sorts its NULLs last, the default for `asc`: a late
- * batch then also reads the rows before it, and so does one that starts among NULLs sorted first.
+ * nothing; a row whose order columns it writes can be visited again. The batch that reaches or
+ * leaves the NULLs of the first order column takes a second statement.
  *
  * A join can repeat the key, so a joined batch also takes the rows that tie with its last one.
  */
@@ -561,16 +455,24 @@ export async function* iterateRowChunks<
 	do {
 		const size = Math.min(count, remaining);
 
-		const found = await findAllRows(binding, {
-			...read,
-			// The first batch tells the types.
-			select: [...columns, ...(after ? texts : extra)],
-			whereNodes: after
-				? [{ kind: 'and', group: filters }, seekBoundary<TEntity>(order, after)]
-				: filters,
-			offset: after ? undefined : offset,
-			limit: size,
-		});
+		// The first batch tells the types.
+		const select = [...columns, ...(after ? texts : extra)];
+
+		const found = after
+			? await findRowsAfter(
+					binding,
+					{ ...read, select },
+					filters,
+					seekAfter<TEntity>(order, after),
+					size,
+				)
+			: await findAllRows(binding, {
+					...read,
+					select,
+					whereNodes: filters,
+					offset,
+					limit: size,
+				});
 
 		// Ties can carry a joined batch past the overall limit.
 		const batch = found.length > remaining ? found.slice(0, remaining) : found;
@@ -746,15 +648,10 @@ export async function keysetPaginateRows<
 		filters.push({ kind: 'and', where: options.where });
 	}
 
-	const rows = await findAllRows(binding, {
+	const read: QueryOptions<TEntity> = {
 		...options,
 		where: {},
-		whereNodes: [
-			{ kind: 'and', group: filters },
-			...keysetBoundary<TEntity>(order, options.cursor),
-		],
 		orderBy: order,
-		limit: options.perPage + 1,
 		select: [
 			...(options.select?.length
 				? options.select
@@ -770,21 +667,46 @@ export async function keysetPaginateRows<
 				as: `${KEYSET_ALIAS_PREFIX}${i}`,
 			})),
 		],
-	});
+	};
+
+	const limit = options.perPage + 1;
+
+	const rows = options.cursor
+		? await findRowsAfter(
+				binding,
+				read,
+				filters,
+				seekAfter<TEntity>(
+					order.map(({ column, direction }) => seekColumn(binding.table, column, direction)),
+					options.cursor.values,
+				),
+				limit,
+			)
+		: await findAllRows(binding, {
+				...read,
+				whereNodes: [{ kind: 'and', group: filters }],
+				limit,
+			});
 
 	const entries = rows.map((row) => {
 		// A fresh copy of the row; the keyset alias columns are removed from it below.
 		const record = openRow(row);
 
-		const values = order.map((_, i) => {
+		const values = order.map(({ column }, i) => {
 			const key = `${KEYSET_ALIAS_PREFIX}${i}`;
 
 			const value = record[key];
 
 			delete record[key];
 
-			if (typeof value !== 'string' || value.length > 4096) {
-				throw new TypeError('Keyset columns must contain non-null bounded scalar values.');
+			if (value !== null && (typeof value !== 'string' || value.length > 4096)) {
+				throw new TypeError('Keyset columns must contain bounded scalar values.');
+			}
+
+			if (value === null && holdsNoNull(binding.table, column)) {
+				throw new TypeError(
+					`Keyset column ${column} is declared without NULL, but a row of ${binding.table.name} holds one.`,
+				);
 			}
 
 			return value;

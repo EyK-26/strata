@@ -12,7 +12,6 @@ import {
 import { buildInClause } from './queryMembership.ts';
 import { pushParam, qualifyColumn, quoteIdentifier } from './querySql.ts';
 import { buildQueryWhereClause, remapExistsSql } from './queryWhere.ts';
-import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryOptions, QuerySelectItem, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
@@ -21,58 +20,56 @@ import type { WhereNode } from './whereBuilder.ts';
 const WITH_TIES = Symbol('withTies');
 
 function buildSelectList<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	select?: QuerySelectItem[],
 	params: unknown[] = [],
 ): string {
 	if (!select || select.length === 0) {
-		return buildReturningColumns(dialect, table);
+		return buildReturningColumns(table);
 	}
 
 	return select
 		.map((item) => {
 			if (item.kind === 'column') {
-				const column = qualifyColumn(dialect, item.table, item.column);
+				const column = qualifyColumn(item.table, item.column);
 
-				return item.as ? `${column} AS ${quoteIdentifier(dialect, item.as)}` : column;
+				return item.as ? `${column} AS ${quoteIdentifier(item.as)}` : column;
 			}
 
 			if (item.kind === 'textColumn') {
-				const column = qualifyColumn(dialect, item.table, item.column);
+				const column = qualifyColumn(item.table, item.column);
 
-				return `${dialect.castToText(column)} AS ${quoteIdentifier(dialect, item.as)}`;
+				return `${column}::text AS ${quoteIdentifier(item.as)}`;
 			}
 
 			if (item.kind === 'columnType') {
-				const type = `pg_typeof(${qualifyColumn(dialect, item.table, item.column)})`;
+				const type = `pg_typeof(${qualifyColumn(item.table, item.column)})`;
 
-				return `${dialect.castToText(type)} AS ${quoteIdentifier(dialect, item.as)}`;
+				return `${type}::text AS ${quoteIdentifier(item.as)}`;
 			}
 
 			if (item.kind === 'literalText') {
-				return `${dialect.castToText(pushParam(dialect, params, item.value))} AS ${quoteIdentifier(dialect, item.as)}`;
+				return `${pushParam(params, item.value)}::text AS ${quoteIdentifier(item.as)}`;
 			}
 
 			if (item.kind === 'subqueryCount') {
 				const body = remapExistsSql(item.sql, item.params, params);
 
-				return `(${body}) AS ${quoteIdentifier(dialect, item.as)}`;
+				return `(${body}) AS ${quoteIdentifier(item.as)}`;
 			}
 
-			const column = qualifyColumn(dialect, item.table, item.column);
+			const column = qualifyColumn(item.table, item.column);
 
 			const { query, config } = textSearchQuery({ query: item.query, config: item.config });
 
-			const placeholder = pushParam(dialect, params, query);
+			const placeholder = pushParam(params, query);
 
-			return `ts_rank(${column}, plainto_tsquery('${config}', ${placeholder})) AS ${quoteIdentifier(dialect, item.as)}`;
+			return `ts_rank(${column}, plainto_tsquery('${config}', ${placeholder})) AS ${quoteIdentifier(item.as)}`;
 		})
 		.join(', ');
 }
 
 function buildSelectLock<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
 ): string {
@@ -103,7 +100,7 @@ function buildSelectLock<TEntity extends object>(
 			throw new TypeError('Row lock targets must name tables in this query.');
 		}
 
-		target = ` OF ${lock.of.map((column) => quoteIdentifier(dialect, column)).join(', ')}`;
+		target = ` OF ${lock.of.map((column) => quoteIdentifier(column)).join(', ')}`;
 	}
 
 	const wait =
@@ -113,24 +110,23 @@ function buildSelectLock<TEntity extends object>(
 }
 
 function buildSelectQuery<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity> = {},
 	whereNodes: readonly WhereNode<TEntity>[] = [],
 ): { text: string; params: unknown[] } {
 	const params: unknown[] = [];
 
-	const columns = buildSelectList(dialect, table, options.select, params);
+	const columns = buildSelectList(table, options.select, params);
 
-	const { clause } = buildQueryWhereClause(dialect, table, options, whereNodes, params);
+	const { clause } = buildQueryWhereClause(table, options, whereNodes, params);
 
-	const joins = buildJoinClause(dialect, options.joins);
+	const joins = buildJoinClause(options.joins);
 
-	const groupBy = buildGroupByClause(dialect, table.name, options.groupBy);
+	const groupBy = buildGroupByClause(table.name, options.groupBy);
 
-	const havingClause = buildHavingClause(dialect, table.name, options.having, params);
+	const havingClause = buildHavingClause(table.name, options.having, params);
 
-	const orderBy = buildOrderByClause(dialect, table.name, options.orderBy ?? table.defaultOrderBy);
+	const orderBy = buildOrderByClause(table.name, options.orderBy ?? table.defaultOrderBy);
 
 	const tied: QueryOptions<TEntity> & { [WITH_TIES]?: true } = options;
 
@@ -141,10 +137,10 @@ function buildSelectQuery<TEntity extends object>(
 
 	const offset = buildOffsetClause(options.offset);
 
-	const lock = buildSelectLock(dialect, table, options);
+	const lock = buildSelectLock(table, options);
 
 	return {
-		text: `SELECT ${columns} FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}${groupBy}${havingClause}${orderBy}${limit}${offset}${lock}`,
+		text: `SELECT ${columns} FROM ${quoteIdentifier(table.name)}${joins}${clause}${groupBy}${havingClause}${orderBy}${limit}${offset}${lock}`,
 		params,
 	};
 }
@@ -181,7 +177,6 @@ function assertEagerColumns<TEntity extends object>(
 
 /** Database-side per-owner bounds; never fetch an unbounded batch to slice in JS. */
 function buildRelationWindow<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
 	partition: RelationPartition,
@@ -215,7 +210,7 @@ function buildRelationWindow<TEntity extends object>(
 		order.push({ column: table.primaryKey, direction: 'ASC' });
 	}
 
-	const ordering = buildOrderByClause(dialect, table.name, order);
+	const ordering = buildOrderByClause(table.name, order);
 
 	const params: unknown[] = [];
 
@@ -226,37 +221,35 @@ function buildRelationWindow<TEntity extends object>(
 	const upper =
 		options.limit === undefined
 			? ''
-			: ` AND ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)} <= ${offset + options.limit}`;
+			: ` AND ${quoteIdentifier(EAGER_ROW_NUMBER)} <= ${offset + options.limit}`;
 
 	return {
-		text: `SELECT * FROM (${sql}) AS ${quoteIdentifier(dialect, '__strata_eager')} WHERE ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)} > ${offset}${upper} ORDER BY ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)}`,
+		text: `SELECT * FROM (${sql}) AS ${quoteIdentifier('__strata_eager')} WHERE ${quoteIdentifier(EAGER_ROW_NUMBER)} > ${offset}${upper} ORDER BY ${quoteIdentifier(EAGER_ROW_NUMBER)}`,
 		params,
 	};
 }
 
 function buildLimitedRelationQuery<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
 	partition: RelationPartition,
 	source: (columns: string, rank: string, params: unknown[]) => string,
 ): { text: string; params: unknown[] } {
-	return buildRelationWindow(dialect, table, options, partition, (ordering, params) => {
-		const columns = buildSelectList(dialect, table, options.select, params);
+	return buildRelationWindow(table, options, partition, (ordering, params) => {
+		const columns = buildSelectList(table, options.select, params);
 
-		const rank = `ROW_NUMBER() OVER (PARTITION BY ${qualifyColumn(dialect, partition.table, partition.column)}${ordering}) AS ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)}`;
+		const rank = `ROW_NUMBER() OVER (PARTITION BY ${qualifyColumn(partition.table, partition.column)}${ordering}) AS ${quoteIdentifier(EAGER_ROW_NUMBER)}`;
 
 		return source(columns, rank, params);
 	});
 }
 
 function buildLimitedJoinedPivotQuery<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
 	partition: JoinedPivotWindow,
 ): { text: string; params: unknown[] } {
-	return buildRelationWindow(dialect, table, options, partition, (ordering, params) => {
+	return buildRelationWindow(table, options, partition, (ordering, params) => {
 		const target = '__strata_pivot_target';
 
 		const pivot = '__strata_pivot_membership';
@@ -269,59 +262,57 @@ function buildLimitedJoinedPivotQuery<TEntity extends object>(
 
 		assertEagerColumns(table, options.select, [key, ordinal, occurrence]);
 
-		const columns = buildReturningColumns(dialect, table);
+		const columns = buildReturningColumns(table);
 
-		const output = table.columns.map((column) => qualifyColumn(dialect, target, column)).join(', ');
+		const output = table.columns.map((column) => qualifyColumn(target, column)).join(', ');
 
-		const { clause } = buildQueryWhereClause(dialect, table, options, options.whereNodes, params);
+		const { clause } = buildQueryWhereClause(table, options, options.whereNodes, params);
 
-		const relatedKey = qualifyColumn(dialect, table.name, partition.pivot.relatedKey);
+		const relatedKey = qualifyColumn(table.name, partition.pivot.relatedKey);
 
-		const joins = buildJoinClause(dialect, options.joins);
+		const joins = buildJoinClause(options.joins);
 
 		// A user's joins can repeat targets. Keep the first ordered occurrence of each
 		// target before bringing in the loader's pivot rows, which represent memberships.
-		const orderedTargets = `SELECT ${columns}, ${relatedKey} AS ${quoteIdentifier(dialect, key)}, DENSE_RANK() OVER (${ordering.trimStart()}) AS ${quoteIdentifier(dialect, ordinal)}, ROW_NUMBER() OVER (PARTITION BY ${relatedKey}${ordering}) AS ${quoteIdentifier(dialect, occurrence)} FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}`;
+		const orderedTargets = `SELECT ${columns}, ${relatedKey} AS ${quoteIdentifier(key)}, DENSE_RANK() OVER (${ordering.trimStart()}) AS ${quoteIdentifier(ordinal)}, ROW_NUMBER() OVER (PARTITION BY ${relatedKey}${ordering}) AS ${quoteIdentifier(occurrence)} FROM ${quoteIdentifier(table.name)}${joins}${clause}`;
 
-		const owner = qualifyColumn(dialect, pivot, partition.column);
+		const owner = qualifyColumn(pivot, partition.column);
 
-		const membership = buildInClause(dialect, owner, partition.pivot.parentIds, params);
+		const membership = buildInClause(owner, partition.pivot.parentIds, params);
 
-		const targetOrder = qualifyColumn(dialect, target, ordinal);
+		const targetOrder = qualifyColumn(target, ordinal);
 
-		const rank = `ROW_NUMBER() OVER (PARTITION BY ${owner} ORDER BY ${targetOrder}) AS ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)}`;
+		const rank = `ROW_NUMBER() OVER (PARTITION BY ${owner} ORDER BY ${targetOrder}) AS ${quoteIdentifier(EAGER_ROW_NUMBER)}`;
 
-		const on = `${qualifyColumn(dialect, target, key)} = ${qualifyColumn(dialect, pivot, partition.pivot.relatedPivotKey)}`;
+		const on = `${qualifyColumn(target, key)} = ${qualifyColumn(pivot, partition.pivot.relatedPivotKey)}`;
 
-		const first = `${qualifyColumn(dialect, target, occurrence)} = 1`;
+		const first = `${qualifyColumn(target, occurrence)} = 1`;
 
-		return `SELECT ${output}, ${owner} AS ${quoteIdentifier(dialect, partition.ownerAlias)}, ${rank} FROM (${orderedTargets}) AS ${quoteIdentifier(dialect, target)} INNER JOIN ${quoteIdentifier(dialect, partition.table)} AS ${quoteIdentifier(dialect, pivot)} ON ${on} WHERE ${first} AND ${membership}`;
+		return `SELECT ${output}, ${owner} AS ${quoteIdentifier(partition.ownerAlias)}, ${rank} FROM (${orderedTargets}) AS ${quoteIdentifier(target)} INNER JOIN ${quoteIdentifier(partition.table)} AS ${quoteIdentifier(pivot)} ON ${on} WHERE ${first} AND ${membership}`;
 	});
 }
 
 function buildLimitedHasManyQuery<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
 	partition: RelationWindow,
 ): { text: string; params: unknown[] } {
 	if (partition.pivot) {
-		return buildLimitedJoinedPivotQuery(dialect, table, options, partition);
+		return buildLimitedJoinedPivotQuery(table, options, partition);
 	}
 
-	return buildLimitedRelationQuery(dialect, table, options, partition, (columns, rank, params) => {
-		const { clause } = buildQueryWhereClause(dialect, table, options, options.whereNodes, params);
+	return buildLimitedRelationQuery(table, options, partition, (columns, rank, params) => {
+		const { clause } = buildQueryWhereClause(table, options, options.whereNodes, params);
 
 		const owner = partition.ownerAlias
-			? `, ${qualifyColumn(dialect, partition.table, partition.column)} AS ${quoteIdentifier(dialect, partition.ownerAlias)}`
+			? `, ${qualifyColumn(partition.table, partition.column)} AS ${quoteIdentifier(partition.ownerAlias)}`
 			: '';
 
-		return `SELECT ${columns}${owner}, ${rank} FROM ${quoteIdentifier(dialect, table.name)}${buildJoinClause(dialect, options.joins)}${clause}`;
+		return `SELECT ${columns}${owner}, ${rank} FROM ${quoteIdentifier(table.name)}${buildJoinClause(options.joins)}${clause}`;
 	});
 }
 
 function buildCountQuery<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	where: QueryWhere<TEntity> = {},
 	options: Pick<
@@ -333,163 +324,51 @@ function buildCountQuery<TEntity extends object>(
 	const params: unknown[] = [];
 
 	const { clause, params: whereParams } = buildQueryWhereClause(
-		dialect,
 		table,
 		{ ...options, where },
 		whereNodes,
 	);
 
 	params.push(...whereParams);
-	const joins = buildJoinClause(dialect, options.joins);
+	const joins = buildJoinClause(options.joins);
 
-	const groupBy = buildGroupByClause(dialect, table.name, options.groupBy);
+	const groupBy = buildGroupByClause(table.name, options.groupBy);
 
-	const having = buildHavingClause(dialect, table.name, options.having, params);
+	const having = buildHavingClause(table.name, options.having, params);
 
-	const source = `FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}`;
+	const source = `FROM ${quoteIdentifier(table.name)}${joins}${clause}`;
 
 	return {
 		text:
 			groupBy || having
-				? `SELECT COUNT(*) AS count FROM (SELECT 1 ${source}${groupBy}${having}) AS ${quoteIdentifier(dialect, '__strata_count')}`
+				? `SELECT COUNT(*) AS count FROM (SELECT 1 ${source}${groupBy}${having}) AS ${quoteIdentifier('__strata_count')}`
 				: `SELECT COUNT(*) AS count ${source}`,
 		params,
 	};
 }
 
 function buildProjectionQuery<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	expression: string,
 	alias: string,
 	options: QueryOptions<TEntity> = {},
 	whereNodes: readonly WhereNode<TEntity>[] = [],
 ): { text: string; params: unknown[] } {
-	assertSafeProjectionExpression(expression, dialect);
 	const params: unknown[] = [];
 
-	const { clause, params: whereParams } = buildQueryWhereClause(
-		dialect,
-		table,
-		options,
-		whereNodes,
-	);
+	const { clause, params: whereParams } = buildQueryWhereClause(table, options, whereNodes);
 
 	params.push(...whereParams);
-	const joins = buildJoinClause(dialect, options.joins);
+	const joins = buildJoinClause(options.joins);
 
-	const groupBy = buildGroupByClause(dialect, table.name, options.groupBy);
+	const groupBy = buildGroupByClause(table.name, options.groupBy);
 
-	const orderBy = buildOrderByClause(dialect, table.name, options.orderBy);
+	const orderBy = buildOrderByClause(table.name, options.orderBy);
 
 	const limit = buildLimitClause(options.limit);
 
 	return {
-		text: `SELECT ${expression} AS ${quoteIdentifier(dialect, alias)} FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}${groupBy}${orderBy}${limit}`,
-		params,
-	};
-}
-
-type IdentifierQuoting = Pick<SqlDialect, 'quoteIdentifier'>;
-
-const safeProjectionPatterns = new WeakMap<IdentifierQuoting, RegExp>();
-
-function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Derives the accepted projection grammar from the dialect's own identifier quoting,
- * so every engine (double quotes, future dialects) validates the
- * expressions the framework itself compiles for it.
- */
-function safeProjectionPattern(dialect: IdentifierQuoting): RegExp {
-	const cached = safeProjectionPatterns.get(dialect);
-
-	if (cached) {
-		return cached;
-	}
-
-	const sentinel = 'x';
-
-	const quoted = dialect.quoteIdentifier(sentinel);
-
-	const sentinelAt = quoted.indexOf(sentinel);
-
-	const open = escapeRegExp(quoted.slice(0, sentinelAt));
-
-	const close = escapeRegExp(quoted.slice(sentinelAt + sentinel.length));
-
-	const identifier = `${open}\\w+${close}`;
-
-	const column = `${identifier}(?:\\.${identifier})?`;
-
-	const pattern = new RegExp(`^(COUNT\\(\\*\\)|${column}|(?:AVG|SUM|MIN|MAX)\\(${column}\\))$`);
-
-	safeProjectionPatterns.set(dialect, pattern);
-
-	return pattern;
-}
-
-/** Validates a projection using the supplied dialect for identifier quoting. */
-function assertSafeProjectionExpression(expression: string, dialect: IdentifierQuoting): void {
-	if (!safeProjectionPattern(dialect).test(expression.trim())) {
-		throw new Error(`Unsafe projection expression: ${expression}`);
-	}
-}
-
-/** Fixed aliases and textual totals avoid driver-dependent JavaScript precision loss. */
-function buildGroupedSumQuery<TEntity extends object, K extends keyof TEntity & string>(
-	dialect: SqlDialect,
-	table: TableDefinition<TEntity>,
-	groupColumn: K,
-	column: keyof TEntity & string,
-	options: QueryOptions<TEntity> = {},
-	whereNodes: readonly WhereNode<TEntity>[] = options.whereNodes ?? [],
-): { text: string; params: unknown[] } {
-	if (!table.columns.includes(groupColumn) || !table.columns.includes(column)) {
-		throw new TypeError('Grouped sums require declared columns.');
-	}
-
-	for (const key of Object.keys(options)) {
-		if (!['where', 'whereNodes', 'withTrashed', 'onlyTrashed'].includes(key)) {
-			throw new TypeError(
-				'Grouped sums do not support joins, selection, ordering, pagination, grouping or locks.',
-			);
-		}
-	}
-
-	const group = qualifyColumn(dialect, table.name, groupColumn);
-
-	const total = dialect.castToText(`SUM(${qualifyColumn(dialect, table.name, column)})`);
-
-	const { clause, params } = buildQueryWhereClause(dialect, table, options, whereNodes);
-
-	return {
-		text: `SELECT ${group} AS ${quoteIdentifier(dialect, 'value')}, ${total} AS ${quoteIdentifier(dialect, 'sum')} FROM ${quoteIdentifier(dialect, table.name)}${clause} GROUP BY ${group} ORDER BY ${group} ASC`,
-		params,
-	};
-}
-
-function buildGroupedCountQuery<TEntity extends object, K extends keyof TEntity & string>(
-	dialect: SqlDialect,
-	table: TableDefinition<TEntity>,
-	column: K,
-	where: QueryWhere<TEntity> = {},
-	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed'> = {},
-	whereNodes: readonly WhereNode<TEntity>[] = [],
-): { text: string; params: unknown[] } {
-	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
-
-	const { clause, params } = buildQueryWhereClause(
-		dialect,
-		table,
-		{ where, ...options },
-		whereNodes,
-	);
-
-	return {
-		text: `SELECT ${qualifiedColumn} AS ${quoteIdentifier(dialect, 'value')}, COUNT(*) AS ${quoteIdentifier(dialect, 'count')} FROM ${quoteIdentifier(dialect, table.name)}${clause} GROUP BY ${qualifiedColumn} ORDER BY ${qualifiedColumn} ASC`,
+		text: `SELECT ${expression} AS ${quoteIdentifier(alias)} FROM ${quoteIdentifier(table.name)}${joins}${clause}${groupBy}${orderBy}${limit}`,
 		params,
 	};
 }
@@ -498,10 +377,7 @@ export {
 	EAGER_ROW_NUMBER,
 	WITH_TIES,
 	assertEagerColumns,
-	assertSafeProjectionExpression,
 	buildCountQuery,
-	buildGroupedCountQuery,
-	buildGroupedSumQuery,
 	buildLimitedHasManyQuery,
 	buildLimitedRelationQuery,
 	buildProjectionQuery,

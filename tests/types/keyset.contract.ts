@@ -56,7 +56,7 @@ async function contracts(database: DatabaseSession) {
 
 	tableQuery
 		.clone()
-		// @ts-expect-error Nullable ordering keys are unsupported.
+		// A nullable column orders too: its NULLs sort above every value.
 		.keysetPaginate({ perPage: 10, orderBy: [{ column: 'nullable', direction: 'asc' }] });
 	bound
 		.query()

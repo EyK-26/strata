@@ -6,7 +6,10 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { loadMigrationsFromDirectory, migrateDatabase } from '#core/database/migrations/runner';
+import {
+	loadMigrationsFromDirectory,
+	runPendingMigrations,
+} from '#core/database/migrations/runner';
 
 import { authLabel } from '../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';
@@ -148,7 +151,7 @@ for (const [frontend, auth, tenancy] of [
 				await installQualificationNotes(app, tenancy);
 				const migrations = await loadMigrationsFromDirectory(join(app, 'src/db/migrations'));
 
-				await migrateDatabase(owner, migrations);
+				await runPendingMigrations(owner, migrations);
 
 				// A note belongs to a workspace that exists.
 				if (tenancy === 'rls') {

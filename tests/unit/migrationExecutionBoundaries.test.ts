@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { defineMigration } from '#core/database/migrations/declaration';
-import { loadMigrationsFromDirectory, migrateDatabase } from '#core/database/migrations/runner';
+import {
+	loadMigrationsFromDirectory,
+	runPendingMigrations,
+} from '#core/database/migrations/runner';
 import type { MigrationDatabase } from '#core/database/migrations/types';
 
 test('migration import errors identify the file while preserving the original private cause', async () => {
@@ -45,7 +48,7 @@ test('migration execution never emulates a transaction on an unpinned unsafe-onl
 	};
 
 	await expect(
-		migrateDatabase(db, [
+		runPendingMigrations(db, [
 			{
 				name: 'needs_native_transaction',
 				async up() {
@@ -82,7 +85,7 @@ test('nontransactional work requires a reservation and preserves single failures
 		},
 	};
 
-	await expect(migrateDatabase(adapter, [migration])).rejects.toMatchObject({
+	await expect(runPendingMigrations(adapter, [migration])).rejects.toMatchObject({
 		cause: { message: expect.stringContaining('reserve()') },
 	});
 
@@ -95,7 +98,7 @@ test('nontransactional work requires a reservation and preserves single failures
 		},
 	});
 
-	await expect(migrateDatabase(adapter, [migration])).rejects.toMatchObject({ cause });
+	await expect(runPendingMigrations(adapter, [migration])).rejects.toMatchObject({ cause });
 	expect(releases).toBe(1);
 });
 
@@ -138,7 +141,7 @@ test('nontransactional work preserves callback, unlock and connection release fa
 		down() {},
 	});
 
-	const error = await migrateDatabase(db, [migration]).catch((failure: unknown) => failure);
+	const error = await runPendingMigrations(db, [migration]).catch((failure: unknown) => failure);
 
 	expect(error).toBeInstanceOf(Error);
 

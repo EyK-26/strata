@@ -79,7 +79,7 @@ function text(value:unknown):string {
 function sql<Row>(db:SelectedSession,template:string,params:readonly unknown[]=[]):Promise<readonly Row[]> {
   let index=0;
 
-  return db.execute<Row>({text:template.replace(/\\?/g,()=>db.dialect.placeholder(++index)),params});
+  return db.execute<Row>({text:template.replace(/\\?/g,()=>'$'+(++index)),params});
 }
 
 class WorkPolicy extends Policy {
@@ -225,7 +225,7 @@ export function createWorkTracker(database:SelectedSession,publisher:WorkPublish
 export const workTrackerListener:DurableListener={name:"work.notification",event:"work.changed",async handle(event,{database}){
   const payload=event.payload as {organizationId:string;action:string;entityId:string};
 
-  await sql(database,"INSERT INTO work_notifications (event_id,tenant_id,organization_id,action,entity_id) VALUES (?,?,?,?,?)"+database.dialect.upsertSuffix(["event_id"],[]),[event.id,event.tenantId,payload.organizationId,payload.action,payload.entityId]);
+  await sql(database,"INSERT INTO work_notifications (event_id,tenant_id,organization_id,action,entity_id) VALUES (?,?,?,?,?)"+" ON CONFLICT (event_id) DO NOTHING",[event.id,event.tenantId,payload.organizationId,payload.action,payload.entityId]);
 }};
 `;
 }

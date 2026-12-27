@@ -44,7 +44,7 @@ describe('oneTimeToken', () => {
 		expect(AUTH_ONE_TIME_PURPOSES.emailVerify).toBe('email_verify');
 	});
 
-	test('postgres token consumption and revocation bind dialect-compatible timestamps', async () => {
+	test('postgres token consumption and revocation bind ISO timestamps', async () => {
 		const now = new Date('2026-10-19T09:25:53.338Z');
 
 		const calls: { query: string; params: readonly unknown[] }[] = [];

@@ -113,12 +113,6 @@ async function qualify(
 		});
 	});
 	await expect(migration.down(db)).rejects.toThrow('while there are users');
-	await migration.down(db, { operation: 'fresh' });
-	const rows = await db.unsafe<Record<string, unknown>>('SELECT * FROM users ORDER BY id');
-
-	expect(rows.map((row) => row.name)).toEqual(['existing', 'old writer']);
-	expect(Object.hasOwn(rows[0] ?? {}, 'is_active')).toBe(false);
-	expect(Object.hasOwn(rows[0] ?? {}, 'auth_version')).toBe(false);
 }
 
 test('account-state additive migration and transactional revocation on Postgres', async () => {
@@ -170,7 +164,6 @@ test('account-state migration defaults do not require cookie storage', () =>
 			expect(await connection.unsafe('SELECT is_active,auth_version FROM users')).toEqual([
 				{ is_active: true, auth_version: 0 },
 			]);
-			await migration.down(connection, { operation: 'fresh' });
 		} finally {
 			await connection.close();
 		}

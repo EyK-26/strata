@@ -1,10 +1,7 @@
 /** SQL builders for reads and writes; the implementation lives in the query* modules. */
 import { buildJoinClause, buildOrderByClause } from './queryClauses.ts';
 import {
-	assertSafeProjectionExpression,
 	buildCountQuery,
-	buildGroupedCountQuery,
-	buildGroupedSumQuery,
 	buildLimitedHasManyQuery,
 	buildLimitedRelationQuery,
 	buildProjectionQuery,
@@ -35,13 +32,10 @@ import {
 } from './queryWrite.ts';
 
 export {
-	assertSafeProjectionExpression,
 	buildAdvancedWhereClause,
 	buildConditionalWriteQuery,
 	buildCountQuery,
 	buildDeleteByIdQuery,
-	buildGroupedCountQuery,
-	buildGroupedSumQuery,
 	buildIncrementQuery,
 	buildInsertQuery,
 	buildJoinClause,

@@ -1,13 +1,6 @@
 import { numericAggregateValue, safeAggregateCount, scalarAggregateValue } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
-import { withDatabaseErrorHandling } from './errors';
-import {
-	buildCountQuery,
-	buildGroupedCountQuery,
-	buildGroupedSumQuery,
-	buildProjectionQuery,
-	qualifyColumn,
-} from './query.ts';
+import { buildCountQuery, buildProjectionQuery, qualifyColumn } from './query.ts';
 import type {
 	NumericAggregateValue,
 	QueryOptions,
@@ -16,11 +9,9 @@ import type {
 } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
-/** Scalar and grouped aggregates: counts, SUM/AVG/MIN/MAX, projections and grouped totals. */
+/** Scalar aggregates: counts and SUM/AVG/MIN/MAX. */
 
 type CountRow = { count: unknown };
-
-type ValueCountRow<TValue> = { value: TValue | null; count: unknown };
 
 export async function countRowsWhere<
 	TEntity extends object,
@@ -34,9 +25,7 @@ export async function countRowsWhere<
 	>,
 	whereNodes: readonly WhereNode<TEntity>[],
 ): Promise<number> {
-	const dialect = binding.dialect;
-
-	const statement = buildCountQuery(dialect, binding.table, where, options, [...whereNodes]);
+	const statement = buildCountQuery(binding.table, where, options, [...whereNodes]);
 
 	const [row] = await binding.session.execute<CountRow>(statement);
 
@@ -45,25 +34,33 @@ export async function countRowsWhere<
 
 export function aggregateColumn<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
-	fn: 'SUM' | 'AVG',
+	fn: 'SUM',
 	column: keyof R & string,
 	options: QueryOptions<R>,
 ): Promise<NumericAggregateValue>;
 
 export function aggregateColumn<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
+	fn: 'AVG',
+	column: keyof R & string,
+	options: QueryOptions<R>,
+): Promise<NumericAggregateValue | null>;
+
+export function aggregateColumn<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
 	fn: 'MIN' | 'MAX',
 	column: keyof R & string,
 	options: QueryOptions<R>,
-): Promise<ScalarAggregateValue>;
+): Promise<ScalarAggregateValue | null>;
 
+/** Over no rows SUM is 0 and the others are null, as for a column that only holds NULL. */
 export async function aggregateColumn<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
 	fn: 'SUM' | 'AVG' | 'MIN' | 'MAX',
 	column: keyof R & string,
 	options: QueryOptions<R>,
-): Promise<ScalarAggregateValue> {
-	const { dialect, table } = binding;
+): Promise<ScalarAggregateValue | null> {
+	const { table } = binding;
 
 	const { lock, groupBy, having, where, joins, whereNodes, withTrashed, onlyTrashed } = options;
 
@@ -73,104 +70,21 @@ export async function aggregateColumn<R extends object, K extends keyof R & stri
 
 	table.cipher?.refuse(column, 'aggregate');
 
-	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
-
-	const value = await projectAverage(binding, `${fn}(${qualifiedColumn})`, 'value', {
-		where,
-		joins,
-		whereNodes,
-		withTrashed,
-		onlyTrashed,
-	});
-
-	return fn === 'SUM' || fn === 'AVG' ? numericAggregateValue(value) : value;
-}
-
-export async function projectAverage<R extends object, K extends keyof R & string>(
-	binding: TableBinding<R, K>,
-	expression: string,
-	alias: string,
-	options: QueryOptions<R> = {},
-): Promise<ScalarAggregateValue> {
 	const statement = buildProjectionQuery(
-		binding.dialect,
-		binding.table,
-		expression,
-		alias,
-		options,
-		options.whereNodes,
+		table,
+		`${fn}(${qualifyColumn(table.name, column)})`,
+		'value',
+		{ where, joins, withTrashed, onlyTrashed },
+		whereNodes,
 	);
 
-	const [row] = await binding.session.execute<Record<string, unknown>>(statement);
+	const [row] = await binding.session.execute<{ value: unknown }>(statement);
 
-	return scalarAggregateValue(row?.[alias]);
-}
+	const value = scalarAggregateValue(row?.value);
 
-export async function sumRowsBy<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
-	K extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	groupColumn: K,
-	column: keyof TEntity & string,
-	options: QueryOptions<TEntity>,
-): Promise<Array<{ value: TEntity[K] | null; sum: string | null }>> {
-	const dialect = binding.dialect;
-
-	binding.table.cipher?.refuse(groupColumn, 'group by');
-	binding.table.cipher?.refuse(column, 'sum');
-
-	const { whereNodes, ...queryOptions } = options;
-
-	const statement = buildGroupedSumQuery(
-		dialect,
-		binding.table,
-		groupColumn,
-		column,
-		queryOptions,
-		whereNodes ?? [],
-	);
-
-	return withDatabaseErrorHandling(async () => [
-		...(await binding.session.execute<{ value: TEntity[K] | null; sum: string | null }>(statement)),
-	]);
-}
-
-export async function countRowsGroupedBy<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
-	K extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	column: K,
-	options: QueryOptions<TEntity>,
-): Promise<Array<{ value: TEntity[K] | null; count: number }>> {
-	const dialect = binding.dialect;
-
-	binding.table.cipher?.refuse(column, 'group by');
-
-	const { where, whereNodes, withTrashed, onlyTrashed, ...rest } = options;
-
-	if (Object.keys(rest).length) {
-		throw new TypeError(
-			'Grouped counts do not support joins, selection, ordering, pagination, grouping or locks.',
-		);
+	if (fn === 'SUM') {
+		return numericAggregateValue(value);
 	}
 
-	const statement = buildGroupedCountQuery(
-		dialect,
-		binding.table,
-		column,
-		where,
-		{ withTrashed, onlyTrashed },
-		whereNodes,
-	);
-
-	const rows = await binding.session.execute<ValueCountRow<TEntity[K]>>(statement);
-
-	return rows.map(({ value, count }) => ({
-		value,
-		count: safeAggregateCount(count),
-	}));
+	return fn === 'AVG' && value !== null ? numericAggregateValue(value) : value;
 }

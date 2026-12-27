@@ -280,7 +280,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 	}));
 
 test('bulk insert validates driver counts and PostgreSQL parameter limits', () =>
-	fixture(async (database) => {
+	fixture(async () => {
 		for (const result of [undefined, { count: -1 }, { count: Number.NaN }]) {
 			expect(() => insertedRowCount(result)).toThrow('valid inserted row count');
 		}
@@ -295,10 +295,8 @@ test('bulk insert validates driver counts and PostgreSQL parameter limits', () =
 
 		const row = Object.fromEntries(columns.map((key) => [key, 1]));
 
-		expect(() => buildInsertManyQueries(database.dialect, wide, [row]).next()).toThrow('65535');
-		expect(() => buildInsertManyQueries(database.dialect, table, [{}]).next()).toThrow(
-			'without any column values',
-		);
+		expect(() => buildInsertManyQueries(wide, [row]).next()).toThrow('65535');
+		expect(() => buildInsertManyQueries(table, [{}]).next()).toThrow('without any column values');
 	}));
 
 test('model write preconditions and observer veto leave the stored row unchanged', () =>

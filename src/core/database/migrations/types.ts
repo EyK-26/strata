@@ -5,13 +5,7 @@ interface MigrationDatabase {
 	reserve?(options: {
 		signal?: AbortSignal;
 	}): Promise<MigrationDatabase & { release(): void | Promise<void> }>;
-	readonly dialect?: import('../sqlDialects.ts').SqlDialect;
 	unsafe<T = unknown>(query: string, params?: readonly unknown[]): Promise<T[]>;
-}
-
-/** Explicit destructive reset is distinct from an ordinary rollback. */
-interface MigrationDownContext {
-	operation: 'fresh';
 }
 
 interface Migration {
@@ -19,7 +13,7 @@ interface Migration {
 	/** Set false for PostgreSQL operations such as CREATE/DROP INDEX CONCURRENTLY. */
 	readonly transactional?: boolean;
 	up(db: MigrationDatabase): Promise<void>;
-	down(db: MigrationDatabase, context?: MigrationDownContext): Promise<void>;
+	down(db: MigrationDatabase): Promise<void>;
 }
 
 type MigrationStatus = {
@@ -28,4 +22,4 @@ type MigrationStatus = {
 	batch: number | null;
 };
 
-export type { Migration, MigrationDatabase, MigrationDownContext, MigrationStatus };
+export type { Migration, MigrationDatabase, MigrationStatus };

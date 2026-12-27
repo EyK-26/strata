@@ -335,7 +335,7 @@ export function defineAccountDirectory({
 								last_used_at: tokenRow.get('last_used_at'),
 							})
 							.update({
-								last_used_at: database.dialect.timestampValue(new Date()),
+								last_used_at: new Date().toISOString(),
 							});
 					}
 

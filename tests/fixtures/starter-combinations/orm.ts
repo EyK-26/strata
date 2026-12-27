@@ -103,69 +103,72 @@ try {
 				orderBy: { score: 'DESC' as const },
 				whereNodes: [{ kind: 'and' as const, where: { kind: 'keep' } }],
 			};
-			const parents = [{ id: 1 }, { id: 2 }, { id: 3 }];
+			const owners = () => orders.clone().orderBy({ id: 'asc' });
 			const result =
 				relation === 'many'
-					? await lines.loadHasManyForParents(
-							parents,
-							{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'order_id' },
-							options,
-						)
-					: relation === 'morph'
-						? await lines.loadMorphManyForParents(
-								parents,
-								{
-									type: 'morphMany',
-									name: 'items',
-									localKey: 'id',
-									morphTypeKey: 'kind',
-									morphIdKey: 'order_id',
-									morphType: 'keep',
-								},
+					? await owners()
+							.withHasMany(
+								'items',
+								{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'order_id' },
+								lines,
 								options,
 							)
-						: relation === 'through'
-							? await lines.loadHasManyThroughForParents(
-									parents,
+							.get()
+					: relation === 'morph'
+						? await owners()
+								.withMorphMany(
+									'items',
 									{
-										type: 'hasManyThrough',
+										type: 'morphMany',
 										name: 'items',
 										localKey: 'id',
-										throughTable: 'combination_pivot',
-										firstKey: 'owner_id',
-										secondLocalKey: 'child_id',
-										secondKey: 'id',
-									},
-									options,
-								)
-							: await lines.loadBelongsToManyForParents<
-									{ id: number },
-									LineRow,
-									Pivot,
-									'id',
-									'id',
-									'owner_id',
-									'child_id'
-								>(
-									parents,
-									{
-										type: 'belongsToMany',
-										name: 'items',
-										pivotTable: 'combination_pivot',
-										parentKey: 'id',
-										relatedKey: 'id',
-										foreignPivotKey: 'owner_id',
-										relatedPivotKey: 'child_id',
+										morphTypeKey: 'kind',
+										morphIdKey: 'order_id',
+										morphType: 'keep',
 									},
 									lines,
 									options,
-								);
+								)
+								.get()
+						: relation === 'through'
+							? await owners()
+									.withHasManyThrough(
+										'items',
+										{
+											type: 'hasManyThrough',
+											name: 'items',
+											localKey: 'id',
+											throughTable: 'combination_pivot',
+											firstKey: 'owner_id',
+											secondLocalKey: 'child_id',
+											secondKey: 'id',
+										},
+										lines,
+										options,
+									)
+									.get()
+							: await owners()
+									.withBelongsToMany<LineRow, Pivot, 'id', 'id', 'owner_id', 'child_id', 'items'>(
+										'items',
+										{
+											type: 'belongsToMany',
+											name: 'items',
+											pivotTable: 'combination_pivot',
+											parentKey: 'id',
+											relatedKey: 'id',
+											foreignPivotKey: 'owner_id',
+											relatedPivotKey: 'child_id',
+										},
+										lines,
+										options,
+									)
+									.get();
 			assert.deepEqual(
-				parents.map((parent) => result.get(parent.id)?.map((line) => line.id)),
+				result.map((owner) => (owner.items as LineRow[]).map((line) => line.id)),
 				[[1], [4], []],
 			);
-			for (const rows of result.values())
-				for (const row of rows)
+			for (const owner of result)
+				for (const row of owner.items as LineRow[])
 					assert.ok(
 						!Object.keys(row).some(
 							(key) => key.startsWith('__strata_') || key === '__through_parent_id',

@@ -74,7 +74,7 @@ describe('makeModuleCommand', () => {
 			expect(source).toContain(
 				'    schema.create("billing_widgets", (table) => {\n      table.id();\n      table.string("name", 255);\n    });',
 			);
-			expect(source).toContain('schema.dropIfEmpty("billing_widgets", context);');
+			expect(source).toContain('schema.dropIfEmpty("billing_widgets");');
 			expect(source).not.toContain('tenant_id');
 			expect(output.logs.some((line) => line.includes('&& strata migrate'))).toBe(false);
 		});

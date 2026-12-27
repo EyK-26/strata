@@ -4,8 +4,8 @@ import { SQL } from 'bun';
 
 import {
 	freshDatabase,
-	migrateDatabase,
 	rollbackDatabase,
+	runPendingMigrations,
 	whileTablesEmptySql,
 } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
@@ -28,26 +28,22 @@ test('guarded application history survives rollback; a fresh reset reapplies', a
 					});
 				});
 			},
-			async down(connection, context) {
-				const drop = 'DROP TABLE application_history';
-
+			async down(connection) {
 				await connection.unsafe(
-					context?.operation === 'fresh'
-						? drop
-						: whileTablesEmptySql({
-								tables: ['application_history'],
-								message: 'Retain application audit history',
-								statements: [drop],
-							}),
+					whileTablesEmptySql({
+						tables: ['application_history'],
+						message: 'Retain application audit history',
+						statements: ['DROP TABLE application_history'],
+					}),
 				);
 			},
 		};
 
 		try {
-			await migrateDatabase(db, [migration]);
+			await runPendingMigrations(db, [migration]);
 			// Empty history still permits an ordinary rollback.
 			await rollbackDatabase(db, [migration]);
-			await migrateDatabase(db, [migration]);
+			await runPendingMigrations(db, [migration]);
 			await db.unsafe('INSERT INTO application_history (note) VALUES ($1)', ['Retained effect']);
 			await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
 				message:
@@ -57,8 +53,8 @@ test('guarded application history survives rollback; a fresh reset reapplies', a
 				{ note: 'Retained effect' },
 			]);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
-			await freshDatabase(db, [migration]);
-			await freshDatabase(db, [migration]);
+			await freshDatabase(db, [migration], { environment: { APP_ENV: 'test' } });
+			await freshDatabase(db, [migration], { environment: { APP_ENV: 'test' } });
 			expect(Array.from(await db.unsafe('SELECT note FROM application_history'))).toEqual([]);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
 		} finally {
@@ -106,7 +102,7 @@ test('a guard that refuses late in a batch leaves every earlier down undone', as
 		try {
 			const batch = [table('t1_base'), refusing, table('t3_later'), table('t4_model')];
 
-			await migrateDatabase(db, batch);
+			await runPendingMigrations(db, batch);
 			const rolledBack: string[] = [];
 
 			await expect(

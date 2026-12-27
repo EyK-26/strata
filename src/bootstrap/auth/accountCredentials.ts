@@ -10,12 +10,7 @@ import {
 import { hashApiToken, readApiToken } from '#core/auth/tokenHash';
 import { ValidationError } from '#core/errors/http';
 
-import {
-	authTimestamp,
-	type createAccountAccess,
-	deferAuthEffect,
-	establishedTenantId,
-} from './accountAccess';
+import { type createAccountAccess, deferAuthEffect, establishedTenantId } from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -82,7 +77,7 @@ export function createAccountCredentials(
 				name: token.name,
 				token_hash: hashApiToken(plain, pepper),
 				abilities: JSON.stringify(token.abilities),
-				expires_at: authTimestamp(child, expiresAt),
+				expires_at: expiresAt.toISOString(),
 			});
 		});
 

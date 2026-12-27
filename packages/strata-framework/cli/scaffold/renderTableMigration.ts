@@ -62,9 +62,9 @@ function renderTableMigration(migration: TableMigration): string {
 ${columns.map((line) => `      ${line}`).join('\n')}
     });
   },`,
-		`  down(schema, _db, context) {
+		`  down(schema) {
     // Refuses while ${table} holds rows; migrate:fresh drops it.
-    schema.dropIfEmpty("${table}", context);
+    schema.dropIfEmpty("${table}");
   },`,
 	);
 }

@@ -20,7 +20,6 @@ import {
 } from '../membershipService';
 
 import {
-	authTimestamp,
 	type createAccountAccess,
 	deferAuthEffect,
 	establishedTenantId,
@@ -162,7 +161,7 @@ export function createAccountInvitations(
 							name: input.name,
 							password,
 							...accounts.emailColumns(email),
-							email_verified_at: authTimestamp(child),
+							email_verified_at: new Date().toISOString(),
 							is_admin: false,
 							...(tenantColumn ? { tenant_id: tenantId } : {}),
 						},
@@ -406,7 +405,7 @@ export function createAccountInvitations(
 
 					const account = await child.database.model(User).findOrFail(record.id);
 
-					await account.set('email_verified_at', authTimestamp(child, emailVerifiedAt)).save();
+					await account.set('email_verified_at', emailVerifiedAt.toISOString()).save();
 					identity.recordSuccess(child, 'email-verification', 'signed-link');
 				}
 

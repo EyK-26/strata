@@ -2,7 +2,7 @@ import { expect } from 'bun:test';
 
 import type { SQL } from 'bun';
 
-import { migrateDatabase } from '../../src/core/database/migrations/runner';
+import { runPendingMigrations } from '../../src/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
 import {
 	grantPostgresAppRolePrivileges,
@@ -42,7 +42,7 @@ function migrationDatabase(sql: SQL): MigrationDatabase {
 }
 
 async function migrate(sql: SQL, migrations: readonly Migration[]) {
-	await migrateDatabase(migrationDatabase(sql), [...migrations]);
+	await runPendingMigrations(migrationDatabase(sql), [...migrations]);
 }
 
 type TableRow = { relname: string; forced: boolean; tenantOwned: boolean };

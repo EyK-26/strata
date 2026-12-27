@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import { rollbackDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -39,9 +39,9 @@ test('rollback steps use application history across backfilled batches', () =>
 		const inventory = [base, early, later];
 
 		try {
-			expect(await migrateDatabase(db, [base])).toBe(1);
-			expect(await migrateDatabase(db, [base, later])).toBe(1);
-			expect(await migrateDatabase(db, inventory)).toBe(1);
+			expect(await runPendingMigrations(db, [base])).toBe(1);
+			expect(await runPendingMigrations(db, [base, later])).toBe(1);
+			expect(await runPendingMigrations(db, inventory)).toBe(1);
 			expect(await rollbackDatabase(db, inventory, { step: 2 })).toBe(2);
 			expect(down).toEqual(['002_early', '003_later']);
 			expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([
@@ -94,7 +94,7 @@ test('ordinary rollback reverses a batch with mixed transaction modes and tied t
 		const definitions = [index, child, parent];
 
 		try {
-			expect(await migrateDatabase(db, [parent, index, child])).toBe(3);
+			expect(await runPendingMigrations(db, [parent, index, child])).toBe(3);
 			await db.unsafe("UPDATE framework_migrations SET run_on = '2025-01-01T00:00:00Z'");
 			expect(await rollbackDatabase(db, definitions, { step: 1 })).toBe(1);
 			expect(down).toEqual(['002_child']);

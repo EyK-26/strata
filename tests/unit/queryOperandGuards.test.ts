@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { QueryInputError } from '#core/database/errors';
 import { escapeLike, op } from '#core/database/model';
 
-import { keysetBoundary } from '../../src/core/database/keyset';
+import { seekAfter } from '../../src/core/database/keyset';
 import { buildOrderByClause } from '../../src/core/database/queryClauses';
 import { membership } from '../../src/core/database/queryExpression';
 import { pushParam } from '../../src/core/database/querySql';
@@ -12,13 +12,10 @@ import {
 	buildWhereClause,
 	remapExistsSql,
 } from '../../src/core/database/queryWhere';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
-
-const dialect = postgresDialect;
 
 describe('ordering directions', () => {
 	test.each(['asc', 'ASC', 'Asc', 'desc', 'DESC', 'dEsC'])('accepts %p', (direction) => {
-		expect(buildOrderByClause(dialect, 'task', [{ column: 'id', direction } as never])).toBe(
+		expect(buildOrderByClause('task', [{ column: 'id', direction } as never])).toBe(
 			` ORDER BY "task"."id" ${direction.toUpperCase()}`,
 		);
 	});
@@ -26,17 +23,15 @@ describe('ordering directions', () => {
 	test.each(['descending', 'DESC ', ' asc', 'desc; drop table tasks', '', 'up', 1, null])(
 		'refuses %p instead of ordering ascending',
 		(direction) => {
-			expect(() =>
-				buildOrderByClause(dialect, 'task', [{ column: 'id', direction } as never]),
-			).toThrow(new TypeError('Invalid ordering direction: expected asc or desc.'));
-			expect(() => buildOrderByClause(dialect, 'task', { id: direction } as never)).toThrow(
-				TypeError,
+			expect(() => buildOrderByClause('task', [{ column: 'id', direction } as never])).toThrow(
+				new TypeError('Invalid ordering direction: expected asc or desc.'),
 			);
+			expect(() => buildOrderByClause('task', { id: direction } as never)).toThrow(TypeError);
 		},
 	);
 
 	test('an omitted direction still orders ascending', () => {
-		expect(buildOrderByClause(dialect, 'task', [{ column: 'id' } as never])).toBe(
+		expect(buildOrderByClause('task', [{ column: 'id' } as never])).toBe(
 			' ORDER BY "task"."id" ASC',
 		);
 	});
@@ -52,7 +47,7 @@ describe('null membership follows the scalar null rule', () => {
 		[op({ in: [1, 2] }), '"t"."c" IN ($1, $2)', [1, 2]],
 		[op({ notIn: [1] }), '"t"."c" NOT IN ($1)', [1]],
 	])('%j', (filter, sql, params) => {
-		expect(buildWhereClause(dialect, 't', { c: filter } as never)).toEqual({
+		expect(buildWhereClause('t', { c: filter } as never)).toEqual({
 			clause: ` WHERE ${sql}`,
 			params,
 		});
@@ -61,7 +56,7 @@ describe('null membership follows the scalar null rule', () => {
 	test('a large list strips null members from the bound array', () => {
 		const values = [null, ...Array.from({ length: 1000 }, (_, index) => index)];
 
-		const { clause, params } = buildWhereClause(dialect, 't', {
+		const { clause, params } = buildWhereClause('t', {
 			c: op({ notIn: values }),
 		} as never);
 
@@ -74,24 +69,24 @@ describe('exact operands', () => {
 	test.each([2 ** 53, -(2 ** 53), 2 ** 60, 1e300, Number.NaN, Number.NEGATIVE_INFINITY])(
 		'refuses %p as a filter, a raw subquery parameter and a bound value',
 		(value) => {
-			expect(() => buildWhereClause(dialect, 't', { big: value } as never)).toThrow(
+			expect(() => buildWhereClause('t', { big: value } as never)).toThrow(
 				`WHERE value for big is not an exact number (${String(value)})`,
 			);
-			expect(() => buildWhereClause(dialect, 't', { big: op({ gte: value }) } as never)).toThrow(
+			expect(() => buildWhereClause('t', { big: op({ gte: value }) } as never)).toThrow(
 				'WHERE gte operand for big is not an exact number',
 			);
+			expect(() => buildWhereClause('t', { big: op({ notIn: [value] }) } as never)).toThrow(
+				'WHERE notIn values for big is not an exact number',
+			);
 			expect(() =>
-				buildWhereClause(dialect, 't', { big: op({ notIn: [value] }) } as never),
-			).toThrow('WHERE notIn values for big is not an exact number');
-			expect(() =>
-				buildAdvancedWhereClause(dialect, 't', {}, [
+				buildAdvancedWhereClause('t', {}, [
 					{ kind: 'and', compareRow: { columns: ['big'], operator: 'gt', values: [value] } },
 				]),
 			).toThrow('Query parameter is not an exact number');
 			expect(() => remapExistsSql('SELECT $1', [value], [])).toThrow(
 				'Raw subquery parameter is not an exact number',
 			);
-			expect(() => pushParam(dialect, [], value)).toThrow('Pass a bigint or a string instead.');
+			expect(() => pushParam([], value)).toThrow('Pass a bigint or a string instead.');
 		},
 	);
 
@@ -108,16 +103,16 @@ describe('exact operands', () => {
 	])('accepts %p', (value) => {
 		const params: unknown[] = [];
 
-		expect(pushParam(dialect, params, value)).toBe('$1');
+		expect(pushParam(params, value)).toBe('$1');
 		expect(params).toEqual([value]);
-		expect(buildWhereClause(dialect, 't', { big: value } as never).params).toEqual([value]);
+		expect(buildWhereClause('t', { big: value } as never).params).toEqual([value]);
 	});
 
 	test('refuses a NUL character in any bound string', () => {
-		expect(() => buildWhereClause(dialect, 't', { title: op({ eq: 'a\0' }) } as never)).toThrow(
+		expect(() => buildWhereClause('t', { title: op({ eq: 'a\0' }) } as never)).toThrow(
 			new TypeError('WHERE eq operand for title cannot contain a NUL character (U+0000).'),
 		);
-		expect(() => pushParam(dialect, [], '\0')).toThrow(
+		expect(() => pushParam([], '\0')).toThrow(
 			new TypeError('Query parameter cannot contain a NUL character (U+0000).'),
 		);
 	});
@@ -185,7 +180,7 @@ describe('raw subquery placeholders', () => {
 
 describe('explicit query expressions', () => {
 	test('binds literal scalar input and requires an explicit expression for structured values', () => {
-		expect(buildWhereClause(dialect, 'rows', { label: 'a%_b' })).toEqual({
+		expect(buildWhereClause('rows', { label: 'a%_b' })).toEqual({
 			clause: ' WHERE "rows"."label" = $1',
 			params: ['a%_b'],
 		});
@@ -194,9 +189,7 @@ describe('explicit query expressions', () => {
 			['draft'],
 			{ ...op({ eq: 'draft' }) },
 		]) {
-			expect(() => buildWhereClause(dialect, 'rows', { label: value as never })).toThrow(
-				QueryInputError,
-			);
+			expect(() => buildWhereClause('rows', { label: value as never })).toThrow(QueryInputError);
 		}
 	});
 
@@ -211,7 +204,7 @@ describe('explicit query expressions', () => {
 
 		members[0] = 'later';
 		value.stage.names.push('later');
-		expect(buildWhereClause(dialect, 'rows', { settings: json, labels: array })).toEqual({
+		expect(buildWhereClause('rows', { settings: json, labels: array })).toEqual({
 			clause: ' WHERE "rows"."settings" = $1::text::jsonb AND "rows"."labels" = $2',
 			params: ['{"stage":{"names":["posted"]},"count":2}', '{"first","two, parts",NULL}'],
 		});
@@ -220,42 +213,38 @@ describe('explicit query expressions', () => {
 			op({ json: { '\ud800': 'invalid key' } }),
 			op({ array: ['\ud800'] }),
 		]) {
-			expect(() => buildWhereClause(dialect, 'rows', { settings: operand })).toThrow(
-				QueryInputError,
-			);
+			expect(() => buildWhereClause('rows', { settings: operand })).toThrow(QueryInputError);
 		}
 	});
 
 	test('escapes PostgreSQL pattern metacharacters for literal searches', () => {
 		const needle = escapeLike('price%_\\');
 
-		expect(
-			buildWhereClause(dialect, 'rows', { label: op({ ilike: `%${needle}%` }) }).params,
-		).toEqual(['%price\\%\\_\\\\%']);
+		expect(buildWhereClause('rows', { label: op({ ilike: `%${needle}%` }) }).params).toEqual([
+			'%price\\%\\_\\\\%',
+		]);
 	});
 });
 
 test('malformed operator, filter and cursor containers cannot become unrestricted queries', () => {
 	for (const value of [null, [], 7, new Date()]) {
 		expect(() => op(value as never)).toThrow(QueryInputError);
-		expect(() => buildWhereClause(dialect, 'orders', value as never)).toThrow(QueryInputError);
+		expect(() => buildWhereClause('orders', value as never)).toThrow(QueryInputError);
 	}
 
 	expect(() => membership({} as never)).toThrow('require an array');
 	expect(() => membership([1, {}])).toThrow('require scalar values');
-	expect(() => buildWhereClause(dialect, 'orders', { created_at: new Date(NaN) })).toThrow(
-		'valid Date',
-	);
-	const order = [{ column: 'id', direction: 'asc' as const }];
+	expect(() => buildWhereClause('orders', { created_at: new Date(NaN) })).toThrow('valid Date');
+	const order = [
+		{ column: 'id' as never, direction: 'asc' as const, nullsFirst: true, notNull: true },
+	];
 
-	expect(() => keysetBoundary(order, { version: 1, order, values: [] })).toThrow(
-		'missing a boundary value',
-	);
+	expect(() => seekAfter(order, [])).toThrow('missing a boundary value');
 });
 
 test('explicit JSON equality preserves nulls and booleans but rejects cycles or non-data objects', () => {
 	const json = (value: unknown) =>
-		buildWhereClause(dialect, 'items', { metadata: op({ json: value as never }) });
+		buildWhereClause('items', { metadata: op({ json: value as never }) });
 
 	const nested = Object.assign(Object.create(null), { enabled: true, children: [null, false] });
 

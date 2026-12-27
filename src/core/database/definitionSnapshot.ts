@@ -131,6 +131,12 @@ function snapshotTable<R, K extends keyof R & string>(
 		throw new TypeError('Invalid table columns.');
 	}
 
+	const notNull = v.notNull === undefined ? undefined : array(v.notNull);
+
+	if (notNull?.some((column) => !columns.includes(column))) {
+		throw new TypeError('A notNull column must be one of the table columns.');
+	}
+
 	const encrypted =
 		v.encrypted === undefined ? undefined : snapshotEncrypted(v.encrypted, columns, v.primaryKey);
 
@@ -138,6 +144,7 @@ function snapshotTable<R, K extends keyof R & string>(
 		...v,
 		...(encrypted === undefined ? {} : { encrypted }),
 		columns: Object.freeze(columns),
+		...(notNull === undefined ? {} : { notNull: Object.freeze(notNull) }),
 		...(v.defaultOrderBy === undefined
 			? {}
 			: {

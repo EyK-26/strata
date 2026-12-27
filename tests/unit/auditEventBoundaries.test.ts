@@ -5,19 +5,9 @@ import { type AuditExportSql, createAuditExporter } from '../../src/core/audit/e
 import { writeAuditEvent } from '../../src/core/audit/writeAuditEvent';
 import { runWithAuthUser } from '../../src/core/auth/authContext';
 import type { DatabaseSession, SqlStatement } from '../../src/core/database/session';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
 
 function rejectingSession(onExecute: (statement: SqlStatement) => never): DatabaseSession {
 	return {
-		dialect: postgresDialect,
-		capabilities: {
-			transactions: true,
-			savepoints: true,
-			rowLocks: true,
-			postgresRls: true,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		},
 		async execute(statement) {
 			return onExecute(statement);
 		},

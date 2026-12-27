@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { defineModel, field } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 import { tablePlan } from '../../../src/core/database/modelQuery';
@@ -29,8 +28,8 @@ const definition = {
 
 describe('typed row locks', () => {
 	test('compiles PostgreSQL locks after ordering/limit and keeps bindings', () =>
-		((dialect) => {
-			const query = buildSelectQuery(dialect, table, {
+		(() => {
+			const query = buildSelectQuery(table, {
 				where: { id: 7 },
 				orderBy: { column: 'id' },
 				limit: 1,
@@ -41,12 +40,12 @@ describe('typed row locks', () => {
 				'ORDER BY "stock"."id" ASC LIMIT 1 FOR UPDATE OF "stock" SKIP LOCKED',
 			);
 			expect(query.params).toEqual([7]);
-			expect(
-				buildSelectQuery(dialect, table, { lock: { mode: 'share', wait: 'nowait' } }).text,
-			).toEndWith(' FOR SHARE NOWAIT');
-		})(postgresDialect));
+			expect(buildSelectQuery(table, { lock: { mode: 'share', wait: 'nowait' } }).text).toEndWith(
+				' FOR SHARE NOWAIT',
+			);
+		})());
 	test('PostgreSQL lock targets may name joined tables', () =>
-		((dialect) => {
+		(() => {
 			const joins = [
 				{
 					type: 'inner' as const,
@@ -61,35 +60,31 @@ describe('typed row locks', () => {
 			];
 
 			expect(
-				buildSelectQuery(dialect, table, {
+				buildSelectQuery(table, {
 					joins,
 					lock: { mode: 'update', of: ['stock', 'warehouse'] },
 				}).text,
 			).toEndWith(' FOR UPDATE OF "stock", "warehouse"');
 			expect(() =>
-				buildSelectQuery(dialect, table, { joins, lock: { mode: 'update', of: ['other'] } }),
+				buildSelectQuery(table, { joins, lock: { mode: 'update', of: ['other'] } }),
 			).toThrow('targets');
-		})(postgresDialect));
+		})());
 	test('invalid targets, modes, waits and grouped locks fail', () =>
-		((dialect) => {
+		(() => {
 			for (const of of [[], ['missing'], ['stock;DROP TABLE stock']]) {
-				expect(() => buildSelectQuery(dialect, table, { lock: { mode: 'update', of } })).toThrow(
-					'targets',
-				);
+				expect(() => buildSelectQuery(table, { lock: { mode: 'update', of } })).toThrow('targets');
 			}
 
+			expect(() => buildSelectQuery(table, { lock: JSON.parse('{"mode":"bad"}') })).toThrow('mode');
 			expect(() =>
-				buildSelectQuery(dialect, table, { lock: JSON.parse('{"mode":"bad"}') }),
-			).toThrow('mode');
-			expect(() =>
-				buildSelectQuery(dialect, table, {
+				buildSelectQuery(table, {
 					lock: JSON.parse('{"mode":"update","wait":"bad"}'),
 				}),
 			).toThrow('wait');
-			expect(() =>
-				buildSelectQuery(dialect, table, { groupBy: 'id', lock: { mode: 'update' } }),
-			).toThrow('aggregate');
-		})(postgresDialect));
+			expect(() => buildSelectQuery(table, { groupBy: 'id', lock: { mode: 'update' } })).toThrow(
+				'aggregate',
+			);
+		})());
 	test('models preserve concrete query results and snapshot lock options', async () =>
 		withIsolatedBoundDatabase('b1_rowlocks', { definition }, async (database) => {
 			await database.execute({
@@ -130,7 +125,7 @@ describe('typed row locks', () => {
 		withBoundDatabase(
 			{ definition: { ...definition, connections: { test: UNOPENED_POSTGRES } } },
 			(database) => {
-				expect(buildSelectQuery(database.dialect, table).text).not.toInclude(' FOR ');
+				expect(buildSelectQuery(table).text).not.toInclude(' FOR ');
 				const stockQuery = database.table(table);
 
 				expect(stockQuery.clone().lockForUpdate().getOptions().lock?.mode).toBe('update');

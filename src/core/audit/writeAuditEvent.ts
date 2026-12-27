@@ -141,7 +141,7 @@ async function writeAuditEvent(
 	const [row] = await selected.execute<{ id: string }>({
 		text: `INSERT INTO audit_log
       (user_id,action,subject_type,subject_id,payload,previous_payload,ip_address,user_agent,checksum,tenant_id,trace_id)
-      VALUES (${values.map((_, index) => selected.dialect.placeholder(index + 1)).join(',')})
+      VALUES (${values.map((_, index) => `$${index + 1}`).join(',')})
       RETURNING id::text AS id`,
 		params: values,
 	});

@@ -4,8 +4,8 @@ import {
 } from '#core/crypto/fieldEncryption';
 import { type EncryptedStore, encryptedStores } from '#core/database/encryptedStores';
 import { op } from '#core/database/queryExpression';
+import { quoteIdentifier } from '#core/database/querySql';
 import type { TransactionSession } from '#core/database/session';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable, type TableDefinition } from '#core/database/table';
 import { isTransactionConflict, runTransactionAttempts } from '#core/database/transactionAttempts';
 import type { QueryWhere } from '#core/database/types';
@@ -213,7 +213,7 @@ async function assertUniqueKey(invoke: Invoke, store: EncryptedStore): Promise<v
 				WHERE i.indrelid = to_regclass($1) AND a.attname = $2
 					AND i.indisunique AND i.indisvalid AND i.indnkeyatts = 1 AND i.indpred IS NULL
 			) AS usable`,
-			params: [postgresDialect.quoteIdentifier(store.table), store.primaryKey],
+			params: [quoteIdentifier(store.table), store.primaryKey],
 		}),
 	);
 
@@ -322,11 +322,11 @@ async function reportStale(
 ): Promise<void> {
 	const name = `${store.table}.${store.column}`;
 
-	const table = postgresDialect.quoteIdentifier(store.table);
+	const table = quoteIdentifier(store.table);
 
-	const column = `t.${postgresDialect.quoteIdentifier(store.column)}`;
+	const column = `t.${quoteIdentifier(store.column)}`;
 
-	const key = `t.${postgresDialect.quoteIdentifier(store.primaryKey)}`;
+	const key = `t.${quoteIdentifier(store.primaryKey)}`;
 
 	const rows = await invoke((transaction) =>
 		transaction.execute<{ total: number; id: string }>({

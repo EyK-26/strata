@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 
-import { defineModel, field } from '#core/database/model';
+import { DB, defineModel, field } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 
-import { projectAverage } from '../../src/core/database/tableAggregates';
-import { getTableBinding } from '../../src/core/database/tableQuery';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
@@ -109,8 +107,6 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 
 			const entries = database.table(entryTable);
 
-			const binding = getTableBinding(entries);
-
 			const [raw] = await database.execute<{
 				count: unknown;
 				average: string;
@@ -134,13 +130,8 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 				.paginate({ page: 1, perPage: 1 });
 
 			expect(groupedPage.meta.total).toBe(2);
-			expect(await entries.countGroupedBy('parent_id')).toEqual([
-				{ value: 1, count: 2 },
-				{ value: 2, count: 1 },
-			]);
 			expect(await entries.sum('quantity')).toBe(6);
 			expect(await entries.avg('quantity')).toBe(raw.average);
-			expect(await projectAverage(binding, 'AVG("quantity")', 'value')).toBe(raw.average);
 			expect(await entries.clone().where({ parent_id: 1 }).sum('total')).toBe(
 				'0.300000000000000003',
 			);
@@ -151,19 +142,12 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect(await entries.min('label')).toBe('001');
 			expect(await entries.max('big_value')).toBe('9007199254740993');
 			expect(await entries.min('recorded_at')).toEqual(raw.earliest);
-			expect(await entries.sumBy('parent_id', 'total')).toEqual([
-				{ value: 1, sum: '0.300000000000000003' },
-				{ value: 2, sum: null },
-			]);
-			expect(await entries.clone().where({ parent_id: 1 }).sumBy('parent_id', 'total')).toEqual([
-				{ value: 1, sum: '0.300000000000000003' },
-			]);
 			expect((await entries.findById(1))?.total).toBe('0.100000000000000001');
 			expect((await entries.findById(1))?.label).toBe('001');
 			expect(await entries.clone().where({ parent_id: 99 }).sum('total')).toBe(0);
-			expect(await entries.clone().where({ parent_id: 99 }).avg('total')).toBe(0);
-			expect(await entries.clone().where({ parent_id: 99 }).min('total')).toBe(0);
-			expect(await entries.clone().where({ parent_id: 99 }).max('total')).toBe(0);
+			expect(await entries.clone().where({ parent_id: 99 }).avg('total')).toBeNull();
+			expect(await entries.clone().where({ parent_id: 99 }).min('total')).toBeNull();
+			expect(await entries.clone().where({ parent_id: 99 }).max('total')).toBeNull();
 			expect(await entries.clone().where({ parent_id: 99 }).count()).toBe(0);
 
 			for (const definition of incompatibleCounts) {
@@ -193,6 +177,30 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect(rows.map((row) => row.toObject().children_count)).toEqual([2, 1, 0]);
 			expect(rows[0]?.get('label')).toBe('001');
 			expect(await ParentModel.count()).toBe(3);
+			const BoundEntry = database.model(Entry);
+
+			expect(await BoundEntry.sum('quantity')).toBe(6);
+			expect(await BoundEntry.avg('quantity')).toBe(raw.average);
+			expect(await BoundEntry.min('label')).toBe('001');
+			expect(await BoundEntry.max('big_value')).toBe('9007199254740993');
+			expect(await BoundEntry.query().where({ parent_id: 1 }).sum('quantity')).toBe(3);
+			await DB.run(database, async () => {
+				expect([
+					await Entry.sum('quantity'),
+					await Entry.avg('quantity'),
+					await Entry.min('quantity'),
+					await Entry.max('quantity'),
+				]).toEqual([6, raw.average, 1, 3]);
+
+				const nothing = Entry.where({ parent_id: 99 });
+
+				expect([
+					await nothing.sum('quantity'),
+					await nothing.avg('quantity'),
+					await nothing.min('quantity'),
+					await nothing.max('quantity'),
+				]).toEqual([0, null, null, null]);
+			});
 			const first = await ParentModel.query().withCount('children', 'total').findOrFail(1);
 
 			const count: number = first.get('total');

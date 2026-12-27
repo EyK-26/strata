@@ -41,15 +41,17 @@ function buildPaginationMeta(input: {
 export type { CursorPaginatedResult, CursorPaginationMeta, PaginatedResult, PaginationMeta };
 export { buildPaginationMeta };
 
-/** Ordering columns must be non-null scalar fields in the underlying schema. */
+/** Ordering columns are scalar fields; a NULL sorts above every value. */
 type KeysetColumn<TEntity> = {
-	[K in keyof TEntity & string]: TEntity[K] extends string | number | bigint | Date ? K : never;
+	[K in keyof TEntity & string]: NonNullable<TEntity[K]> extends string | number | bigint | Date
+		? K
+		: never;
 }[keyof TEntity & string];
 
 interface KeysetCursor {
 	version: 1;
 	order: Array<{ column: string; direction: 'asc' | 'desc' }>;
-	values: string[];
+	values: (string | null)[];
 }
 
 interface KeysetOptions<TEntity> {

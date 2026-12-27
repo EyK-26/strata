@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import { rollbackDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -77,7 +77,7 @@ test('migrate refuses a removed dependency before applying its next migration', 
 			},
 		};
 
-		const migrating = migrateDatabase(pauseAfterFirstCommit(first, committed, resume), [
+		const migrating = runPendingMigrations(pauseAfterFirstCommit(first, committed, resume), [
 			parent,
 			child,
 		]);
@@ -143,7 +143,7 @@ test.each([1, 2])(
 
 			const migrations = [base, child];
 
-			expect(await migrateDatabase(first, migrations)).toBe(2);
+			expect(await runPendingMigrations(first, migrations)).toBe(2);
 			const rollingBack = rollbackDatabase(
 				pauseAfterFirstCommit(first, planned, resume),
 				migrations,
@@ -155,10 +155,10 @@ test.each([1, 2])(
 				expect(await rollbackDatabase(second, migrations)).toBe(2);
 
 				if (batch === 1) {
-					expect(await migrateDatabase(second, migrations)).toBe(2);
+					expect(await runPendingMigrations(second, migrations)).toBe(2);
 				} else {
-					expect(await migrateDatabase(second, [base])).toBe(1);
-					expect(await migrateDatabase(second, migrations)).toBe(1);
+					expect(await runPendingMigrations(second, [base])).toBe(1);
+					expect(await runPendingMigrations(second, migrations)).toBe(1);
 				}
 
 				expect(
@@ -212,7 +212,7 @@ test('rollback skips history already removed by a completed competing rollback',
 			},
 		};
 
-		expect(await migrateDatabase(first, [migration])).toBe(1);
+		expect(await runPendingMigrations(first, [migration])).toBe(1);
 		const rollingBack = rollbackDatabase(pauseAfterFirstCommit(first, planned, resume), [
 			migration,
 		]);

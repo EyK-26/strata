@@ -57,7 +57,7 @@ async function readPendingAuditLogs(
 			}
 		>({
 			text: `SELECT id::text AS id,user_id,action,subject_type,subject_id,payload,ip_address,user_agent,checksum,tenant_id,trace_id,created_at
-        FROM audit_log WHERE exported_at IS NULL ORDER BY audit_log.id LIMIT ${selected.dialect.placeholder(1)}`,
+        FROM audit_log WHERE exported_at IS NULL ORDER BY audit_log.id LIMIT $1`,
 			params: [batchSize],
 		});
 
@@ -83,8 +83,8 @@ async function acknowledgeAuditLogs(
 
 	await runSql(async (selected) => {
 		await selected.execute({
-			text: `UPDATE audit_log SET exported_at = ${selected.dialect.nowExpression()}
-        WHERE exported_at IS NULL AND id IN (${ids.map((_, index) => selected.dialect.placeholder(index + 1)).join(',')})`,
+			text: `UPDATE audit_log SET exported_at = NOW()
+        WHERE exported_at IS NULL AND id IN (${ids.map((_, index) => `$${index + 1}`).join(',')})`,
 			params: ids,
 		});
 	}, signal);

@@ -110,6 +110,10 @@ interface AuthoredModelClass<R extends object, K extends keyof R & string, M ext
 	readonly create: typeof Model.create;
 	readonly all: typeof Model.all;
 	readonly count: typeof Model.count;
+	readonly sum: typeof Model.sum;
+	readonly avg: typeof Model.avg;
+	readonly min: typeof Model.min;
+	readonly max: typeof Model.max;
 	readonly firstWhere: typeof Model.firstWhere;
 	readonly firstOrNew: typeof Model.firstOrNew;
 	readonly firstOrCreate: typeof Model.firstOrCreate;
@@ -254,6 +258,7 @@ function declareModel<F extends ModelFields, K extends keyof F & string>(
 		name: values.table,
 		primaryKey,
 		columns,
+		notNull: columns.filter((column) => !declared[column]?.nullable),
 		defaultOrderBy: values.defaultOrderBy,
 		softDeletes: values.softDeletes,
 		...(Object.keys(sealed).length > 0 ? { encrypted: sealed } : {}),

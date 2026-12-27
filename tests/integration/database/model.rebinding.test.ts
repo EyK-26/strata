@@ -6,7 +6,7 @@ import { modelEffects } from '#core/database/definitions';
 import type { AfterCommitModelListener } from '#core/database/definitions';
 import { defineModel, field } from '#core/database/model';
 import { defineTable } from '#core/database/table';
-import type { TableQuery } from '#core/database/tableQuery';
+import { getTableBinding, type TableQuery } from '#core/database/tableQuery';
 
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
 import type { DatabaseConnection } from '../../helpers/databaseConnection';
@@ -61,7 +61,7 @@ test('table queries have independent plans and retain their original session', a
 
 	await withTables(reboundConnection, [table] as const, async ([rebound], database) => {
 		expect(rebound).not.toBe(original);
-		expect(rebound.getTable()).toEqual(original.getTable());
+		expect(getTableBinding(rebound).table).toEqual(getTableBinding(original).table);
 		expect(database.table(table)).not.toBe(rebound);
 		expect(await rebound.findById(2)).toEqual({ id: 2, scope: 'rebound' });
 		await expect(original.findById(1)).rejects.toThrow();

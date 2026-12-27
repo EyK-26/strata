@@ -178,8 +178,6 @@ console.log("fixture.provisioned");`,
 
 	const adminLiteral = 'TRUE';
 
-	const ph = '$1';
-
 	if (rls) {
 		const missingOperations = await command(
 			'missing-operations@example.test',
@@ -270,7 +268,7 @@ console.log("fixture.provisioned");`,
 	expect(injected.stderr).not.toContain('fixture failure');
 	expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
 	// A completed claim rejects admission independently of the admin account's existence.
-	await db.unsafe(`INSERT INTO ${claims} (id,email) VALUES (1,${ph})`, ['prior@example.test']);
+	await db.unsafe(`INSERT INTO ${claims} (id,email) VALUES (1,$1)`, ['prior@example.test']);
 	const completed = await command('blocked@example.test');
 
 	expect(completed.code).not.toBe(0);

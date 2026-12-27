@@ -119,32 +119,29 @@ describe('hasMany eager loading', () => {
 	test('preserves empty parent groups', async () => {
 		const connection = new FakeConnection();
 
-		await withTables(connection, [crewTable, squadTable] as const, async ([crew]) => {
-			const squads: Squad[] = [
+		await withTables(connection, [crewTable, squadTable] as const, async ([crew, squads]) => {
+			connection.queue([
 				{ id: 10, label: 'Alpha' },
 				{ id: 20, label: 'Beta' },
-			];
-
+			]);
 			connection.queue([]);
 
-			const grouped = await crew.loadHasManyForParents(squads, squadHasManyCrewMembers);
+			const rows = await squads.withHasMany('crew', squadHasManyCrewMembers, crew).get();
 
-			expect(grouped.get(10)).toEqual([]);
-			expect(grouped.get(20)).toEqual([]);
+			expect(rows.map((row) => row.crew)).toEqual([[], []]);
 		});
 	});
 
 	test('matches int4 parent keys to int8 child foreign keys', async () => {
 		const connection = new FakeConnection();
 
-		await withTables(connection, [crewTable, squadTable] as const, async ([crew]) => {
-			const squads: Squad[] = [{ id: 10, label: 'Alpha' }];
-
+		await withTables(connection, [crewTable, squadTable] as const, async ([crew, squads]) => {
+			connection.queue([{ id: 10, label: 'Alpha' }]);
 			connection.queue([{ id: 1, name: 'Ripley', squad_id: 10n }]);
 
-			const grouped = await crew.loadHasManyForParents(squads, squadHasManyCrewMembers);
+			const rows = await squads.withHasMany('crew', squadHasManyCrewMembers, crew).get();
 
-			expect(grouped.get(10)).toEqual([
+			expect(rows[0]?.crew).toEqual([
 				{ id: 1, name: 'Ripley', squad_id: 10n as unknown as number },
 			]);
 		});

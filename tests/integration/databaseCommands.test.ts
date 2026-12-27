@@ -169,7 +169,7 @@ test('provisioning validates administrative credentials and identifiers before c
 	).rejects.toThrow('distinct from the migration login');
 });
 
-test('PostgreSQL migration execution selects the dialect and closes its own connection on success and failure', () =>
+test('PostgreSQL migration execution closes its own connection on success and failure', () =>
 	withIsolatedPostgres(async (database) => {
 		const options = { url: database.url };
 

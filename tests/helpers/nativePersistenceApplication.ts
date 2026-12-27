@@ -70,8 +70,6 @@ async function createNativePersistenceApplication(
 									return {
 										ok: true,
 										value: {
-											dialect: raw.dialect,
-											capabilities: raw.capabilities,
 											execute: <R>(statement: SqlStatement) => {
 												observe?.(statement);
 

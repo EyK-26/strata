@@ -1,7 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test';
 
 import type { ReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { createOutboxMetricsCollector, renderOutboxMetrics } from '#core/events/outbox/index';
 
 const states = [
@@ -26,7 +25,6 @@ beforeEach(() => {
 	observeReadOnly = async (_timeout, work) =>
 		work(
 			{
-				dialect: postgresDialect,
 				execute: async <R>({ text }: import('#core/database/driverPorts').SqlStatement) =>
 					(text.includes('WITH snapshot_clock') ? rows : []) as R[],
 			},

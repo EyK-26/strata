@@ -1,12 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
-import {
-	assertSafeProjectionExpression,
-	buildProjectionQuery,
-	qualifyColumn,
-} from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
+
+import { withTables } from '../../helpers/boundTableHarness';
 
 type Invoice = { id: number; amount: number };
 
@@ -16,47 +12,57 @@ const invoiceTable = defineTable<Invoice, 'id'>({
 	columns: ['id', 'amount'],
 });
 
-describe('projection expression safety', () => {
-	test('PostgreSQL accepts the aggregates compiled by the query builder', () => {
-		const dialect = postgresDialect;
+test('a column name with a quote or a semicolon is refused before SQL', async () => {
+	const statements: string[] = [];
 
-		const column = qualifyColumn(dialect, invoiceTable.name, 'amount');
+	await withTables(
+		{
+			async unsafe<T>(text: string) {
+				statements.push(text);
 
-		for (const fn of ['SUM', 'AVG', 'MIN', 'MAX'] as const) {
-			const { text } = buildProjectionQuery(dialect, invoiceTable, `${fn}(${column})`, 'value');
+				return [] as T[];
+			},
+		},
+		[invoiceTable] as const,
+		async ([invoices]) => {
+			for (const name of ['amount"', 'amount;', 'amount"; DROP TABLE invoices; --']) {
+				const column = name as 'amount';
 
-			expect(text).toContain(`${fn}(${column})`);
-		}
+				const reads = {
+					where: () => invoices.clone().where({ [column]: 1 }),
+					orderBy: () => invoices.clone().orderBy({ [column]: 'asc' }),
+					select: () => invoices.clone().select(['id', column]),
+					groupBy: () => invoices.clone().groupBy(column),
+					join: () => invoices.clone().join(`invoices.${name}`, 'lines.invoice_id'),
+				};
 
-		expect(() => assertSafeProjectionExpression('COUNT(*)', dialect)).not.toThrow();
-		expect(() =>
-			assertSafeProjectionExpression(dialect.quoteIdentifier('amount'), dialect),
-		).not.toThrow();
-	});
+				const calls: Record<string, () => Promise<unknown>> = {
+					...Object.fromEntries(
+						Object.entries(reads).map(([clause, build]) => [clause, async () => build().get()]),
+					),
+					create: async () => invoices.create({ id: 1, amount: 1, ...{ [name]: 1 } }),
+					upsertValues: async () => invoices.upsert({ id: 1, [column]: 1 }, ['id']),
+					upsertConflict: async () => invoices.upsert({ id: 1, amount: 1 }, [column]),
+					upsertUpdate: async () => invoices.upsert({ id: 1, amount: 1 }, ['id'], [column]),
+				};
 
-	test('PostgreSQL rejects injected or foreign-quoted projections', () => {
-		const dialect = postgresDialect;
+				for (const [clause, call] of Object.entries(calls)) {
+					const outcome = await call().then(
+						() => 'resolved',
+						(error: unknown) => String(error),
+					);
 
-		const foreign = '`invoices`.`amount`';
+					expect({ clause, name, outcome }).toEqual({
+						clause,
+						name,
+						outcome: expect.stringMatching(
+							/Invalid SQL identifier|Invalid qualified column|undeclared column|Unknown (projection )?column/,
+						),
+					});
+				}
+			}
 
-		for (const expression of [
-			'AVG(amount); DROP TABLE invoices;',
-			`SUM(${foreign})`,
-			'SUM(1)',
-			`${dialect.quoteIdentifier('amount')} OR 1=1`,
-		]) {
-			expect(() => buildProjectionQuery(dialect, invoiceTable, expression, 'value')).toThrow(
-				'Unsafe projection expression',
-			);
-		}
-	});
-
-	test('direct validation follows the supplied identifier quoting', () => {
-		expect(() =>
-			assertSafeProjectionExpression('SUM("invoices"."amount")', postgresDialect),
-		).not.toThrow();
-		expect(() =>
-			assertSafeProjectionExpression('SUM(`invoices`.`amount`)', postgresDialect),
-		).toThrow('Unsafe projection expression');
-	});
+			expect(statements).toEqual([]);
+		},
+	);
 });

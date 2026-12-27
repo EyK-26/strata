@@ -149,13 +149,11 @@ export async function loadHasManyThrough<
 		);
 	}
 
-	const dialect = binding.dialect;
-
 	const ownerAlias = relation.throughParentKey ?? THROUGH_PARENT_ALIAS;
 
 	assertRelationOwnerAlias(options, ownerAlias);
 
-	const statement = buildHasManyThroughQuery(dialect, binding.table, relation, parentIds, options);
+	const statement = buildHasManyThroughQuery(binding.table, relation, parentIds, options);
 
 	if (options.limit === 0) {
 		return indexHasManyThroughRelation(parents, [], relation);
@@ -300,64 +298,38 @@ export async function loadMorphTo<
 	binding: TableBinding<TEntity, PrimaryKey>,
 	children: readonly TChild[],
 	relation: MorphToRelation<TChild, MorphTypeKey, MorphIdKey>,
-	bindingsByType: ReadonlyMap<string, TableBinding<TParent, OwnerKey>>,
-	options: ReadonlyMap<string, QueryOptions<TParent>>,
+	parentBinding: TableBinding<TParent, OwnerKey>,
+	options: QueryOptions<TParent>,
 ): Promise<Map<TChild[MorphIdKey], TParent>> {
-	for (const related of bindingsByType.values()) {
-		assertRelatedTable(binding, related);
-	}
+	assertRelatedTable(binding, parentBinding);
+	const ids = [
+		...new Set(
+			children
+				.map((child) => child[relation.morphIdKey])
+				.filter((id) => id !== null && id !== undefined),
+		),
+	];
 
-	if (children.length === 0) {
+	if (ids.length === 0) {
 		return new Map();
 	}
 
-	const idsByType = new Map<string, Set<TChild[MorphIdKey]>>();
+	const ownerKey = parentBinding.table.primaryKey;
 
-	for (const child of children) {
-		const morphType = String(child[relation.morphTypeKey]);
-
-		const morphId = child[relation.morphIdKey];
-
-		if (morphId === null || morphId === undefined) {
-			continue;
-		}
-
-		const ids = idsByType.get(morphType) ?? new Set<TChild[MorphIdKey]>();
-
-		ids.add(morphId);
-		idsByType.set(morphType, ids);
-	}
-
-	const parentsByType = new Map<string, Map<string, TParent>>();
-
-	await Promise.all(
-		[...idsByType.entries()].map(async ([morphType, ids]) => {
-			const parentBinding = bindingsByType.get(morphType);
-
-			if (!parentBinding) {
-				return;
-			}
-
-			const ownerKey = parentBinding.table.primaryKey;
-
-			const parents = await findRelationRows(
-				parentBinding,
-				keyWhere<TParent>({ [ownerKey]: membership([...ids]) }),
-				options.get(morphType) ?? {},
-				ownerKey,
-			);
-
-			const indexed = new Map<string, TParent>();
-
-			for (const parent of parents) {
-				indexed.set(relationMatchKey(parent[ownerKey]), parent);
-			}
-
-			parentsByType.set(morphType, indexed);
-		}),
+	const parents = await findRelationRows(
+		parentBinding,
+		keyWhere<TParent>({ [ownerKey]: membership(ids) }),
+		options,
+		ownerKey,
 	);
 
-	return indexMorphToRelation(children, parentsByType, relation);
+	const indexed = new Map<string, TParent>();
+
+	for (const parent of parents) {
+		indexed.set(relationMatchKey(parent[ownerKey]), parent);
+	}
+
+	return indexMorphToRelation(children, indexed, relation);
 }
 
 export async function loadBelongsToMany<
@@ -406,9 +378,7 @@ export async function loadBelongsToMany<
 		assertRelationOwnerAlias(options, ownerAlias);
 	}
 
-	const dialect = binding.dialect;
-
-	const statement = buildPivotLookupQuery(dialect, relation, parentIds);
+	const statement = buildPivotLookupQuery(relation, parentIds);
 
 	const pivotRows = await binding.session.execute<Pivot>(statement);
 

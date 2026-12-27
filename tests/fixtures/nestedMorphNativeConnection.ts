@@ -22,8 +22,6 @@ interface NativePin {
 	discard(): Promise<unknown>;
 }
 interface NativePool {
-	readonly dialect: DatabaseSession['dialect'];
-	readonly capabilities: DatabaseSession['capabilities'];
 	execute: DatabaseSession['execute'];
 	checkout(options: unknown): Promise<OpenOutcome<NativePin>>;
 	close(): unknown;
@@ -90,8 +88,6 @@ export async function withIsolatedBoundDatabase<T>(
 							return {
 								ok: true,
 								value: {
-									dialect: native.dialect,
-									capabilities: native.capabilities,
 									execute: <R>(statement: SqlStatement) => {
 										fixture.observe?.(statement);
 										// The unchanged consumer owns its Schema.run call. Only DDL uses

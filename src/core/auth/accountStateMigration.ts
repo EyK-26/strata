@@ -35,19 +35,11 @@ function createAccountStateMigration(
 				}
 			});
 		},
-		async down(db, context) {
+		async down(db) {
 			const drops = [
 				'ALTER TABLE users DROP COLUMN auth_version, DROP COLUMN is_active',
 				...(options.sessions ? ['ALTER TABLE sessions DROP COLUMN auth_version'] : []),
 			];
-
-			if (context?.operation === 'fresh') {
-				for (const statement of drops) {
-					await db.unsafe(statement);
-				}
-
-				return;
-			}
 
 			await db.unsafe(
 				whileTablesEmptySql({

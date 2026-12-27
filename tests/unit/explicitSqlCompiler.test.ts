@@ -10,7 +10,6 @@ import {
 	quoteIdentifier,
 } from '#core/database/query';
 import { buildHasManyThroughQuery, buildPivotLookupQuery } from '#core/database/relationQueries';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import type { QueryOptions } from '#core/database/types';
 
@@ -33,10 +32,8 @@ test('explicit PostgreSQL descriptor determines exact SQL without ambient contex
 		limit: 2,
 	};
 
-	const dialect = postgresDialect;
-
 	assert.deepEqual(
-		buildSelectQuery(dialect, widgets, options),
+		buildSelectQuery(widgets, options),
 		{
 			text: 'SELECT $1::text AS "kind", "widgets"."id" FROM "widgets" WHERE "widgets"."label" ILIKE $2 ORDER BY "widgets"."label" ASC NULLS LAST LIMIT 2',
 			params: ['marker', 'a%'],
@@ -44,7 +41,7 @@ test('explicit PostgreSQL descriptor determines exact SQL without ambient contex
 		'The descriptor determines the SELECT and ordered parameters',
 	);
 	assert.deepEqual(
-		buildInsertQuery(dialect, widgets, { label: 'alpha', owner_id: 4 }),
+		buildInsertQuery(widgets, { label: 'alpha', owner_id: 4 }),
 		{
 			text: 'INSERT INTO "widgets" ("label", "owner_id") VALUES ($1, $2) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
 			params: ['alpha', 4],
@@ -54,8 +51,6 @@ test('explicit PostgreSQL descriptor determines exact SQL without ambient contex
 });
 
 test('limited, through and pivot queries preserve nested parameters', () => {
-	const pg = postgresDialect;
-
 	const options: QueryOptions<Widget> = {
 		select: [
 			{ kind: 'literalText', value: 'entry', as: 'kind' },
@@ -79,16 +74,15 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 	let sourceCalls = 0;
 
 	const limited = buildLimitedRelationQuery(
-		pg,
 		widgets,
 		options,
 		{ table: 'widgets', column: 'owner_id' },
 		(columns, rank, params) => {
 			sourceCalls++;
 
-			const where = buildQueryWhereClause(pg, widgets, options, options.whereNodes, params);
+			const where = buildQueryWhereClause(widgets, options, options.whereNodes, params);
 
-			return `SELECT ${columns}, ${rank} FROM ${quoteIdentifier(pg, 'widgets')}${where.clause}`;
+			return `SELECT ${columns}, ${rank} FROM ${quoteIdentifier('widgets')}${where.clause}`;
 		},
 	);
 
@@ -103,7 +97,6 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 	);
 	assert.deepEqual(
 		buildHasManyThroughQuery(
-			pg,
 			widgets,
 			{
 				throughTable: 'owners',
@@ -135,11 +128,7 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 		'The through callback accumulates parent and filter values in order',
 	);
 	assert.deepEqual(
-		buildPivotLookupQuery(
-			pg,
-			{ pivotTable: 'group_widget', foreignPivotKey: 'group_id' },
-			[31, 32],
-		),
+		buildPivotLookupQuery({ pivotTable: 'group_widget', foreignPivotKey: 'group_id' }, [31, 32]),
 		{ text: 'SELECT * FROM "group_widget" WHERE "group_id" IN ($1, $2)', params: [31, 32] },
 	);
 });
@@ -147,7 +136,6 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 test('the limited-relation compiler rejects unsafe windows before calling the SQL source', () => {
 	function compile(options: QueryOptions<Widget>) {
 		return buildLimitedRelationQuery(
-			postgresDialect,
 			widgets,
 			{ limit: 1, ...options },
 			{ table: 'widgets', column: 'owner_id' },

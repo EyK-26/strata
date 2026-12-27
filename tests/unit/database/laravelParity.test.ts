@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { applyCasts, dehydrateValue, filterMassAssignable, op } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 import { isAllowedMimeType } from '../../../src/core/http/uploads';
@@ -14,7 +13,7 @@ const notes = defineTable<{ id: number; status: string | null }, 'id'>({
 });
 
 function whereSql(where: unknown): string {
-	const { text } = buildSelectQuery(postgresDialect, notes, { where } as never);
+	const { text } = buildSelectQuery(notes, { where } as never);
 
 	return text.replace(/\s+/g, ' ').split(' WHERE ')[1] ?? '';
 }

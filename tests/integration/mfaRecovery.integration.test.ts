@@ -27,10 +27,8 @@ async function verify(database: DatabaseSession) {
 	});
 	const original = JSON.stringify(['used-hash', 'keep-hash']);
 
-	const placeholder = (index: number) => database.dialect.placeholder(index);
-
 	await database.execute({
-		text: `INSERT INTO users VALUES(1,${placeholder(1)}),(2,${placeholder(2)})`,
+		text: `INSERT INTO users VALUES(1,$1),(2,$2)`,
 		params: [original, original],
 	});
 	const claims = await Promise.allSettled(

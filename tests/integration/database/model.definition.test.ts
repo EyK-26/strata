@@ -25,6 +25,7 @@ const table = defineTable<Row, 'sku'>({
 	name: 'definition_products',
 	primaryKey: 'sku',
 	columns: ['sku', 'title'],
+	notNull: ['sku', 'title'],
 });
 
 class Product extends defineModel({

@@ -46,8 +46,8 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 
 	await framework.up(sql);
 	await schema.up(sql);
-	await schema.down(sql, { operation: 'fresh' });
-	await framework.down(sql, { operation: 'fresh' });
+	await schema.down(sql);
+	await framework.down(sql);
 	await framework.up(sql);
 	await schema.up(sql);
 	await createBillingSchemaMigration('0005_billing_schema', { rls }).up(sql);

@@ -540,7 +540,7 @@ test('retrieved observers can invalidate a present morph target before nested tr
 test('retrieved observers can materialize an initially absent morph target', async () => {
 	await fixture(
 		async (f) => {
-			await f.database.table(f.Article.definition.table).forceDeleteById(2);
+			await f.database.execute({ text: 'DELETE FROM nested_articles WHERE id = 2', params: [] });
 			f.observers.CommentModel = {
 				async retrieved(model) {
 					if (Number(model.id) === 3) {

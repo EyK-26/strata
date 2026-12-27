@@ -4,7 +4,7 @@ import { assertOwnedSession, runOwnedSession } from '../../database/ormInternal'
 
 import { isDeliveryFailureCode } from './diagnostics';
 import type { OutboxContext } from './outboxContext';
-import { clock, identifier, placeholders, rejected, sql } from './support';
+import { clock, identifier, rejected, sql } from './support';
 import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOwner } from './types';
 
 const MAX_FAILED_OUTBOX_DELIVERIES = 100;
@@ -73,15 +73,13 @@ class OutboxOperations {
 		eventId: string,
 		listenerName: string,
 	): Promise<OutboxDeliverySnapshot | null> {
-		const p = placeholders(db, 2);
-
 		const [row] = await sql<{
 			status: string;
 			attempts: number | string;
 			max_attempts: number | string;
 		}>(
 			db,
-			`SELECT status, attempts, max_attempts FROM strata_outbox_delivery WHERE event_id = ${p[0]} AND listener_name = ${p[1]} LIMIT 1`,
+			`SELECT status, attempts, max_attempts FROM strata_outbox_delivery WHERE event_id = $1 AND listener_name = $2 LIMIT 1`,
 			[eventId, listenerName],
 		);
 
@@ -131,7 +129,7 @@ class OutboxOperations {
 				`SELECT event_id, listener_name, attempts, max_attempts, error_code
         FROM strata_outbox_delivery WHERE status = 'failed'
         ORDER BY available_at DESC, event_id DESC, listener_name DESC
-        LIMIT ${db.dialect.placeholder(1)}`,
+        LIMIT $1`,
 				[limit],
 			);
 
@@ -163,19 +161,17 @@ class OutboxOperations {
 		return this.context.privileged('prune', async (db) => {
 			const cutoff = (await clock(db)) - retentionDays * 86_400_000;
 
-			const [cutoffParameter, limitParameter] = placeholders(db, 2);
-
 			const deleted = await sql<{ id: string }>(
 				db,
 				`WITH candidates AS (
           SELECT event.id FROM strata_outbox_event AS event
-          WHERE event.created_at < ${cutoffParameter} AND EXISTS (
+          WHERE event.created_at < $1 AND EXISTS (
             SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
           ) AND NOT EXISTS (
             SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
-              AND (delivery.status <> 'completed' OR delivery.completed_at IS NULL OR delivery.completed_at >= ${cutoffParameter})
+              AND (delivery.status <> 'completed' OR delivery.completed_at IS NULL OR delivery.completed_at >= $1)
           )
-          ORDER BY event.created_at, event.id LIMIT ${limitParameter} FOR UPDATE OF event SKIP LOCKED
+          ORDER BY event.created_at, event.id LIMIT $2 FOR UPDATE OF event SKIP LOCKED
         )
         DELETE FROM strata_outbox_event AS event USING candidates
         WHERE event.id = candidates.id RETURNING event.id`,
@@ -208,13 +204,11 @@ class OutboxOperations {
 				return this.context.privileged('replay', async (db) => {
 					const now = await clock(db);
 
-					const p = placeholders(db, 3);
-
 					const changed = await sql<{ event_id: string }>(
 						db,
-						`UPDATE strata_outbox_delivery SET status = 'pending', attempts = 0, available_at = ${p[0]},
+						`UPDATE strata_outbox_delivery SET status = 'pending', attempts = 0, available_at = $1,
         lease_token = NULL, lease_until = NULL, completed_at = NULL, error_code = NULL, error_message = NULL
-        WHERE event_id = ${p[1]} AND listener_name = ${p[2]} AND status = 'failed' RETURNING event_id`,
+        WHERE event_id = $2 AND listener_name = $3 AND status = 'failed' RETURNING event_id`,
 						[now, eventId, listenerName],
 					);
 

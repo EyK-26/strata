@@ -15,7 +15,6 @@ import type {
 	RawTransaction,
 	Terminal,
 } from '../../src/core/database/driverPorts';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
 import type { TableDefinition } from '../../src/core/database/table';
 import type { TableQuery } from '../../src/core/database/tableQuery';
 
@@ -104,15 +103,6 @@ function syntheticTablePool(connection: SqlFixture): RawPool {
 	};
 
 	return {
-		dialect: postgresDialect,
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: true,
-			postgresRls: true,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		}),
 		execute: (statement) => connection.unsafe(statement.text, statement.params),
 		async checkout() {
 			return { ok: true, value: pin };
@@ -198,8 +188,6 @@ async function withBoundDatabase<T>(
 										}
 
 										const observed: RawPool = {
-											dialect: pool.dialect,
-											capabilities: pool.capabilities,
 											execute: (statement) => {
 												observe(statement);
 

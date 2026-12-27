@@ -2,7 +2,6 @@ import type { ServiceDeclaration } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type {
-	DatabaseCapabilities,
 	DatabaseDefinition,
 	DatabaseSession,
 	SqlStatement,
@@ -32,8 +31,6 @@ export function databaseSessionContracts(
 	const transaction: Promise<number> = db.transaction(async (tx) => {
 		const child: TransactionSession = tx;
 
-		const capabilities: DatabaseCapabilities = child.capabilities;
-
 		// biome-ignore lint/suspicious/noConfusingVoidType: asserts the public return type is exactly void.
 		const registration: void = child.afterCommit(async () => {});
 
@@ -42,7 +39,7 @@ export function databaseSessionContracts(
 
 		const nested: Promise<string> = child.transaction(() => 'child');
 
-		void [capabilities, registration, rollback, nested];
+		void [registration, rollback, nested];
 		// @ts-expect-error Transactions cannot switch connection/pool.
 		tx.connection('other');
 		// @ts-expect-error Transactions expose no physical release authority.
@@ -66,10 +63,6 @@ export function databaseSessionContracts(
 	db.close();
 	// @ts-expect-error Execution session has no rollback outside a transaction branch.
 	db.requestRollback();
-	// @ts-expect-error Dialect snapshot is readonly.
-	db.dialect = named.dialect;
-	// @ts-expect-error Capabilities are driver proof, never mutable caller assertions.
-	db.capabilities.savepoints = false;
 	db.transaction(() => 1, { isolation: 'serializable', readOnly: true });
 	// @ts-expect-error Only PostgreSQL transaction isolation levels are accepted.
 	db.transaction(() => 1, { isolation: 'snapshot' });

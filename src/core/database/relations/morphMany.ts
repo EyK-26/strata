@@ -114,10 +114,7 @@ class MorphManyRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = relationBinding(this.parent).dialect;
-
 		const extra = relatedConditions(
-			dialect,
 			this.related,
 			[
 				asWhere<TChild>({ [this.relation.morphTypeKey]: this.relation.morphType }),
@@ -128,7 +125,7 @@ class MorphManyRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.morphIdKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} WHERE ${qualifyColumn(extra.target.name, this.relation.morphIdKey)} = ${qualifyColumn(parentTable, this.relation.localKey)}${extra.sql}`;
 
 		return { sql, params: extra.params, target: extra.target };
 	}

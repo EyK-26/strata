@@ -8,7 +8,6 @@ import {
 	qualifyColumn,
 	resolveQualifiedColumn,
 } from './querySql.ts';
-import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryOperator, QueryOptions, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
@@ -72,7 +71,6 @@ function assertScalarOperands(
  * excludes it, instead of SQL's three-valued `IN (..., NULL)` that never matches a null row.
  */
 function buildMembershipFilter(
-	dialect: SqlDialect,
 	column: string,
 	values: readonly unknown[],
 	params: unknown[],
@@ -81,7 +79,7 @@ function buildMembershipFilter(
 	const members = values.filter((value) => value !== null);
 
 	if (members.length === values.length) {
-		return buildInClause(dialect, column, values, params, negated);
+		return buildInClause(column, values, params, negated);
 	}
 
 	const nullTest = `${column} ${negated ? 'IS NOT NULL' : 'IS NULL'}`;
@@ -90,7 +88,7 @@ function buildMembershipFilter(
 		return nullTest;
 	}
 
-	const membership = buildInClause(dialect, column, members, params, negated);
+	const membership = buildInClause(column, members, params, negated);
 
 	return `(${membership} ${negated ? 'AND' : 'OR'} ${nullTest})`;
 }
@@ -240,7 +238,6 @@ function assertDefinedWhere<TEntity extends object>(where: QueryWhere<TEntity>):
 }
 
 function buildOperatorClauses(
-	dialect: SqlDialect,
 	column: string,
 	operator: QueryOperator,
 	params: unknown[],
@@ -259,7 +256,7 @@ function buildOperatorClauses(
 		if (operator.eq === null) {
 			clauses.push(`${column} IS NULL`);
 		} else {
-			clauses.push(`${column} = ${pushParam(dialect, params, operator.eq)}`);
+			clauses.push(`${column} = ${pushParam(params, operator.eq)}`);
 		}
 	}
 
@@ -267,61 +264,58 @@ function buildOperatorClauses(
 		if (operator.ne === null) {
 			clauses.push(`${column} IS NOT NULL`);
 		} else {
-			clauses.push(`${column} <> ${pushParam(dialect, params, operator.ne)}`);
+			clauses.push(`${column} <> ${pushParam(params, operator.ne)}`);
 		}
 	}
 
 	if (operator.in !== undefined) {
-		clauses.push(buildMembershipFilter(dialect, column, operator.in, params));
+		clauses.push(buildMembershipFilter(column, operator.in, params));
 	}
 
 	if (operator.notIn !== undefined) {
-		clauses.push(buildMembershipFilter(dialect, column, operator.notIn, params, true));
+		clauses.push(buildMembershipFilter(column, operator.notIn, params, true));
 	}
 
 	if (operator.gt !== undefined) {
-		clauses.push(`${column} > ${pushParam(dialect, params, operator.gt)}`);
+		clauses.push(`${column} > ${pushParam(params, operator.gt)}`);
 	}
 
 	if (operator.gte !== undefined) {
-		clauses.push(`${column} >= ${pushParam(dialect, params, operator.gte)}`);
+		clauses.push(`${column} >= ${pushParam(params, operator.gte)}`);
 	}
 
 	if (operator.lt !== undefined) {
-		clauses.push(`${column} < ${pushParam(dialect, params, operator.lt)}`);
+		clauses.push(`${column} < ${pushParam(params, operator.lt)}`);
 	}
 
 	if (operator.lte !== undefined) {
-		clauses.push(`${column} <= ${pushParam(dialect, params, operator.lte)}`);
+		clauses.push(`${column} <= ${pushParam(params, operator.lte)}`);
 	}
 
 	if (operator.ilike !== undefined) {
-		clauses.push(
-			`${column} ${dialect.ilikeOperator()} ${pushParam(dialect, params, operator.ilike)}`,
-		);
+		clauses.push(`${column} ILIKE ${pushParam(params, operator.ilike)}`);
 	}
 
 	if (operator.tsMatch !== undefined) {
 		const { query, config } = textSearchQuery(operator.tsMatch);
 
-		clauses.push(`${column} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`);
+		clauses.push(`${column} @@ plainto_tsquery('${config}', ${pushParam(params, query)})`);
 	}
 
 	if (operator.json !== undefined) {
-		const placeholder = pushParam(dialect, params, JSON.stringify(operator.json));
+		const placeholder = pushParam(params, JSON.stringify(operator.json));
 
 		clauses.push(`${column} = ${placeholder}::text::jsonb`);
 	}
 
 	if (operator.array !== undefined) {
-		clauses.push(`${column} = ${pushParam(dialect, params, postgresArrayText(operator.array))}`);
+		clauses.push(`${column} = ${pushParam(params, postgresArrayText(operator.array))}`);
 	}
 
 	return clauses;
 }
 
 function appendWhereParts<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	where: QueryWhere<TEntity>,
 	params: unknown[],
@@ -333,10 +327,10 @@ function appendWhereParts<TEntity extends object>(
 
 		assertDefinedFilter(columnName, filterValue, operator);
 
-		const column = resolveQualifiedColumn(dialect, tableName, columnName);
+		const column = resolveQualifiedColumn(tableName, columnName);
 
 		if (operator) {
-			clauses.push(...buildOperatorClauses(dialect, column, operator, params));
+			clauses.push(...buildOperatorClauses(column, operator, params));
 			continue;
 		}
 
@@ -345,20 +339,19 @@ function appendWhereParts<TEntity extends object>(
 			continue;
 		}
 
-		clauses.push(`${column} = ${pushParam(dialect, params, filterValue)}`);
+		clauses.push(`${column} = ${pushParam(params, filterValue)}`);
 	}
 
 	return clauses.join(' AND ');
 }
 
 function buildWhereClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	where: QueryWhere<TEntity> = {},
 ): { clause: string; params: unknown[] } {
 	const params: unknown[] = [];
 
-	const body = appendWhereParts(dialect, tableName, where, params);
+	const body = appendWhereParts(tableName, where, params);
 
 	return {
 		clause: body.length > 0 ? ` WHERE ${body}` : '',
@@ -498,7 +491,6 @@ function remapExistsSql(sql: string, existsParams: readonly unknown[], params: u
 }
 
 function buildWhereNodeClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	node: WhereNode<TEntity>,
 	params: unknown[],
@@ -510,10 +502,10 @@ function buildWhereNodeClause<TEntity extends object>(
 		});
 
 		const vector = fullTextVector(node.fullText.columns, config, (column) =>
-			qualifyColumn(dialect, tableName, column),
+			qualifyColumn(tableName, column),
 		);
 
-		return `${vector} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`;
+		return `${vector} @@ plainto_tsquery('${config}', ${pushParam(params, query)})`;
 	}
 
 	if ('compareRow' in node) {
@@ -532,7 +524,7 @@ function buildWhereNodeClause<TEntity extends object>(
 
 		assertDefinedValues(values);
 
-		return `(${columns.map((column) => qualifyColumn(dialect, tableName, column)).join(', ')}) ${operator === 'lt' ? '<' : '>'} (${values.map((value) => pushParam(dialect, params, value)).join(', ')})`;
+		return `(${columns.map((column) => qualifyColumn(tableName, column)).join(', ')}) ${operator === 'lt' ? '<' : '>'} (${values.map((value) => pushParam(params, value)).join(', ')})`;
 	}
 
 	if ('exists' in node) {
@@ -542,10 +534,10 @@ function buildWhereNodeClause<TEntity extends object>(
 	}
 
 	if ('where' in node) {
-		return appendWhereParts(dialect, tableName, node.where, params);
+		return appendWhereParts(tableName, node.where, params);
 	}
 
-	const grouped = buildWhereGroupClause(dialect, tableName, node.group, params);
+	const grouped = buildWhereGroupClause(tableName, node.group, params);
 
 	if (!grouped) {
 		return '';
@@ -555,7 +547,6 @@ function buildWhereNodeClause<TEntity extends object>(
 }
 
 function buildWhereGroupClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	nodes: readonly WhereNode<TEntity>[],
 	params: unknown[],
@@ -563,7 +554,7 @@ function buildWhereGroupClause<TEntity extends object>(
 	let result = '';
 
 	for (const node of nodes) {
-		const part = buildWhereNodeClause(dialect, tableName, node, params);
+		const part = buildWhereNodeClause(tableName, node, params);
 
 		if (!part) {
 			continue;
@@ -585,7 +576,6 @@ function buildWhereGroupClause<TEntity extends object>(
 }
 
 function buildAdvancedWhereClause<TEntity extends object>(
-	dialect: SqlDialect,
 	tableName: string,
 	where: QueryWhere<TEntity> = {},
 	whereNodes: readonly WhereNode<TEntity>[] = [],
@@ -601,7 +591,7 @@ function buildAdvancedWhereClause<TEntity extends object>(
 
 	nodes.push(...whereNodes);
 
-	const combined = buildWhereGroupClause(dialect, tableName, nodes, params);
+	const combined = buildWhereGroupClause(tableName, nodes, params);
 
 	return {
 		clause: combined ? ` WHERE ${combined}` : '',
@@ -622,7 +612,6 @@ function resolveSoftDeleteColumn<TEntity>(table: TableDefinition<TEntity>): stri
 }
 
 function appendSoftDeleteScope<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed'>,
 	clauses: string[],
@@ -633,7 +622,7 @@ function appendSoftDeleteScope<TEntity extends object>(
 		return;
 	}
 
-	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
+	const qualifiedColumn = qualifyColumn(table.name, column);
 
 	if (options.onlyTrashed) {
 		clauses.push(`${qualifiedColumn} IS NOT NULL`);
@@ -647,7 +636,6 @@ function appendSoftDeleteScope<TEntity extends object>(
 }
 
 function buildQueryWhereClause<TEntity extends object>(
-	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: Pick<QueryOptions<TEntity>, 'where' | 'withTrashed' | 'onlyTrashed'> = {},
 	whereNodes: readonly WhereNode<TEntity>[] = [],
@@ -661,7 +649,6 @@ function buildQueryWhereClause<TEntity extends object>(
 		: { where: options.where, whereNodes };
 
 	const { clause, params: whereParams } = buildAdvancedWhereClause(
-		dialect,
 		table.name,
 		filters.where,
 		filters.whereNodes,
@@ -670,7 +657,7 @@ function buildQueryWhereClause<TEntity extends object>(
 
 	const softDeleteClauses: string[] = [];
 
-	appendSoftDeleteScope(dialect, table, options, softDeleteClauses);
+	appendSoftDeleteScope(table, options, softDeleteClauses);
 
 	if (softDeleteClauses.length === 0) {
 		return { clause, params: whereParams };

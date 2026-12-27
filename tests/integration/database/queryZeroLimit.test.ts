@@ -129,21 +129,19 @@ test('table reads preserve zero even with a projection cap or eager loads', () =
 	populated(async (db, selects) => {
 		const query = db.table(workspaces).orderBy({ id: 'asc' }).limit(0);
 
-		const [rows, first, found, foundMany, exists, value, projected] = await Promise.all([
+		const [rows, first, found, exists, value, projected] = await Promise.all([
 			query.get(),
 			query.first(),
 			query.findById(1),
-			query.findByIds([1, 2]),
 			query.exists(),
 			query.value('name'),
 			query.project(['name'], 1),
 		]);
 
-		expect({ rows, first, found, foundMany, exists, value, projected }).toEqual({
+		expect({ rows, first, found, exists, value, projected }).toEqual({
 			rows: [],
 			first: null,
 			found: null,
-			foundMany: [],
 			exists: false,
 			value: null,
 			projected: [],

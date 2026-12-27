@@ -59,7 +59,7 @@ test('a later SCIM migration adds what the base schema left out', async () => {
 	expect(sql).toContain('CREATE TABLE auth_scim_profiles (');
 });
 
-test('the account migrations roll back in one guarded statement, or directly on a fresh reset', async () => {
+test('the account migrations roll back in one guarded statement', async () => {
 	for (const [written, guard] of [
 		[createAccountSchemaMigration('0001'), 'IF EXISTS (SELECT 1 FROM "users") OR'],
 		[createScimSchemaMigration('0002'), 'IF EXISTS (SELECT 1 FROM "auth_scim_profiles") THEN'],
@@ -71,11 +71,6 @@ test('the account migrations roll back in one guarded statement, or directly on 
 		await written.down(db);
 		expect(recorded).toHaveLength(1);
 		expect(recorded[0]).toContain(guard);
-
-		recorded.length = 0;
-		await written.down(db, { operation: 'fresh' });
-		expect(recorded.every((sql) => /^(DROP|ALTER TABLE) /.test(sql))).toBe(true);
-		expect(recorded.length).toBeGreaterThan(1);
 	}
 });
 

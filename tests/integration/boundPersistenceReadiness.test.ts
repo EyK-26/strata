@@ -7,7 +7,6 @@ import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { CheckoutOptions, RawPool, SqlStatement } from '#core/database/driverPorts';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { createApplication } from '#core/runtime/application';
 import {
 	grantPostgresAppRolePrivileges,
@@ -150,15 +149,6 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 	assert.ok(resource);
 	// Explicit synthetic native rejection; startup graph and journal ownership remain real.
 	const pool: RawPool = {
-		dialect: postgresDialect,
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: false,
-			postgresRls: false,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		}),
 		async execute<Row>(
 			_statement: SqlStatement,
 			options?: Pick<CheckoutOptions, 'signal'>,
@@ -238,15 +228,6 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 	assert.ok(resource);
 	// Synthetic server version: no PostgreSQL 18 or 20 server runs in the test environment.
 	const pool: RawPool = {
-		dialect: postgresDialect,
-		capabilities: Object.freeze({
-			transactions: true,
-			savepoints: true,
-			rowLocks: false,
-			postgresRls: false,
-			cancellableCheckout: false,
-			isolatedDiscard: false,
-		}),
 		async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
 			statements.push(statement.text);
 

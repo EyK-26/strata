@@ -56,6 +56,6 @@ test('scalar extrema preserve nonnumeric domains and empty aggregate behavior', 
 	expect(scalarAggregateValue('001')).toBe('001');
 	expect(scalarAggregateValue('label')).toBe('label');
 	expect(scalarAggregateValue(7)).toBe(7);
-	expect(scalarAggregateValue(null)).toBe(0);
-	expect(scalarAggregateValue(undefined)).toBe(0);
+	expect(scalarAggregateValue(null)).toBeNull();
+	expect(scalarAggregateValue(undefined)).toBeNull();
 });

@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { quoteIdentifier } from '#core/database/querySql';
 import { Schema } from '#core/database/schema/index';
-import { postgresDialect } from '#core/database/sqlDialects';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import type { DatabaseConnection } from '../helpers/databaseConnection';
@@ -25,7 +25,7 @@ for (const driver of ['pgsql'] as const) {
 
 			const name = `big_id_${crypto.randomUUID().replaceAll('-', '')}`;
 
-			const quote = postgresDialect.quoteIdentifier;
+			const quote = quoteIdentifier;
 
 			const table = quote(name);
 

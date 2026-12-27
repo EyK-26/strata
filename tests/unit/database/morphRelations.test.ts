@@ -31,6 +31,12 @@ const reactionTable = defineTable<Reaction, 'id'>({
 	columns: ['id', 'user_id', 'reactable_type', 'reactable_id', 'kind'],
 });
 
+const threadTable = defineTable<Thread, 'id'>({
+	name: 'forum_threads',
+	primaryKey: 'id',
+	columns: ['id', 'title'],
+});
+
 const threadHasReactions = morphMany<Thread, Reaction, 'id', 'reactable_type', 'reactable_id'>({
 	name: 'reactions',
 	localKey: 'id',
@@ -98,100 +104,40 @@ describe('morph relation indexing', () => {
 		expect(grouped.get(1)).toHaveLength(1);
 	});
 
-	test('indexMorphToRelation resolves parent by morph map', () => {
+	test('indexMorphToRelation matches children to the parents of their type', () => {
 		const threads = new Map<number, Thread>([[1, { id: 1, title: 'Thread' }]]);
-
-		const episodes = new Map<number, Episode>([[5, { id: 5, title: 'Episode' }]]);
-
-		const parentsByType = new Map<string, Map<number, Thread | Episode>>([
-			['forum_thread', threads],
-			['learn_episode', episodes],
-		]);
 
 		const indexed = indexMorphToRelation(
 			[
 				{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-				{ id: 11, user_id: 2, reactable_type: 'learn_episode', reactable_id: 5, kind: 'like' },
+				{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 5, kind: 'like' },
 			],
-			parentsByType,
+			threads,
 			reactionMorphTo,
 		);
 
-		expect(indexed.get(1)).toEqual({ id: 1, title: 'Thread' });
-		expect(indexed.get(5)).toEqual({ id: 5, title: 'Episode' });
+		expect([...indexed]).toEqual([[1, { id: 1, title: 'Thread' }]]);
 	});
 });
 
 describe('morph relation eager loading', () => {
-	test('loadMorphManyForParents filters by morph type', async () => {
+	test('withMorphMany sends no relation statement for no parents', async () => {
 		const connection = new FakeConnection();
 
-		await withTables(connection, [reactionTable] as const, async ([reactions]) => {
-			connection.queue([
-				{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-				{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-			]);
-
-			const grouped = await reactions.loadMorphManyForParents(
-				[{ id: 1, title: 'Thread' }],
-				threadHasReactions,
-			);
-
-			expect(grouped.get(1)).toHaveLength(2);
-			expect(connection.calls[0]?.params).toContain('forum_thread');
-		});
-	});
-
-	test('loadMorphManyForParents returns empty groups for no parents', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [reactionTable] as const, async ([reactions]) => {
-			const grouped = await reactions.loadMorphManyForParents([], threadHasReactions);
-
-			expect(grouped.size).toBe(0);
-			expect(connection.calls).toHaveLength(0);
-		});
-	});
-
-	test('loadMorphOneForParents returns the first matching child', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [reactionTable] as const, async ([reactions]) => {
-			const relation = morphOne<Thread, Reaction, 'id', 'reactable_type', 'reactable_id'>({
-				name: 'featured_reaction',
-				localKey: 'id',
-				morphTypeKey: 'reactable_type',
-				morphIdKey: 'reactable_id',
-				morphType: 'forum_thread',
-			});
-
-			connection.queue([
-				{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-				{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-				{ id: 12, user_id: 3, reactable_type: 'forum_thread', reactable_id: 2, kind: 'like' },
-			]);
-
-			const grouped = await reactions.loadMorphOneForParents(
-				[
-					{ id: 1, title: 'Thread' },
-					{ id: 2, title: 'Other' },
-				],
-				relation,
-			);
-
-			expect(grouped.get(1)?.id).toBe(10);
-			expect(grouped.get(2)?.id).toBe(12);
-		});
+		await withTables(
+			connection,
+			[reactionTable, threadTable] as const,
+			async ([reactions, threads]) => {
+				expect(
+					await threads.clone().withMorphMany('reactions', threadHasReactions, reactions).get(),
+				).toEqual([]);
+				expect(connection.calls).toHaveLength(1);
+			},
+		);
 	});
 
 	test('withMorphMany attaches reactions on parent query', async () => {
 		const connection = new FakeConnection();
-
-		const threadTable = defineTable<Thread, 'id'>({
-			name: 'forum_threads',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		});
 
 		await withTables(
 			connection,
@@ -208,6 +154,7 @@ describe('morph relation eager loading', () => {
 					.get();
 
 				expect(rows[0]?.reactions).toHaveLength(1);
+				expect(connection.calls[1]?.params).toContain('forum_thread');
 			},
 		);
 	});
@@ -223,20 +170,18 @@ describe('morph relation eager loading', () => {
 			morphType: 'forum_thread',
 		});
 
-		const threadTable = defineTable<Thread, 'id'>({
-			name: 'forum_threads',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		});
-
 		await withTables(
 			connection,
 			[reactionTable, threadTable] as const,
 			async ([reactions, threads]) => {
-				connection.queue([{ id: 1, title: 'Thread' }]);
+				connection.queue([
+					{ id: 1, title: 'Thread' },
+					{ id: 2, title: 'Other' },
+				]);
 				connection.queue([
 					{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
 					{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
+					{ id: 12, user_id: 3, reactable_type: 'forum_thread', reactable_id: 2, kind: 'like' },
 				]);
 
 				const rows = await threads
@@ -251,18 +196,13 @@ describe('morph relation eager loading', () => {
 					reactable_id: 1,
 					kind: 'like',
 				});
+				expect(rows[1]?.featured_reaction).toMatchObject({ id: 12 });
 			},
 		);
 	});
 
 	test('withMorphTo attaches polymorphic parent', async () => {
 		const connection = new FakeConnection();
-
-		const threadTable = defineTable<Thread, 'id'>({
-			name: 'forum_threads',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		});
 
 		const episodeTable = defineTable<Episode, 'id'>({
 			name: 'learn_episodes',
@@ -322,26 +262,14 @@ test('orphaned and unknown morph rows cannot attach to supplied parents', async 
 	);
 	const unknown = { ...orphan, reactable_type: 'unknown' };
 
-	expect(
-		indexMorphToRelation([unknown], new Map<string, Map<number, Thread>>(), reactionMorphTo),
-	).toEqual(new Map());
-	let calls = 0;
+	const connection = new FakeConnection();
 
-	const connection = {
-		async unsafe<T>() {
-			calls++;
+	await withTables(connection, [reactionTable] as const, async ([reactions]) => {
+		const load = () => reactions.clone().withMorphTo('reactable', reactionMorphTo, new Map()).get();
 
-			return [] as T[];
-		},
-	};
-
-	await withTables(connection, [reactionTable] as const, async ([reactionQuery]) => {
-		expect(await reactionQuery.loadMorphToForChildren([], reactionMorphTo, new Map())).toEqual(
-			new Map(),
-		);
-		expect(
-			await reactionQuery.loadMorphToForChildren([unknown], reactionMorphTo, new Map()),
-		).toEqual(new Map());
-		expect(calls).toBe(0);
+		expect(await load()).toEqual([]);
+		connection.queue([unknown]);
+		expect(await load()).toEqual([unknown]);
+		expect(connection.calls).toHaveLength(2);
 	});
 });

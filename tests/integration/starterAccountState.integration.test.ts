@@ -443,11 +443,11 @@ for (const tenancy of ['rls'] as const) {
 
 					const neighbor = await run(async (database) => {
 						await database.execute({
-							text: `INSERT INTO tenant (slug) VALUES (${database.dialect.placeholder(1)})`,
+							text: `INSERT INTO tenant (slug) VALUES ($1)`,
 							params: ['one'],
 						});
 						await database.execute({
-							text: `INSERT INTO tenant (slug) VALUES (${database.dialect.placeholder(1)})`,
+							text: `INSERT INTO tenant (slug) VALUES ($1)`,
 							params: ['two'],
 						});
 						const neighbor = await selectedUsers(database).create(

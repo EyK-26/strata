@@ -8,9 +8,7 @@ import { resourceService, type ServiceDeclaration } from '#core/contracts/servic
 import type { ServiceToken } from '#core/contracts/token';
 import type { RawPool, RawTransaction, SqlStatement } from '#core/database/driverPorts';
 
-import { postgresDialect } from '../../src/core/database/sqlDialects';
-
-const clockProjection = `${postgresDialect.epochMillisecondsExpression()} AS now_ms`;
+const clockProjection = `CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS now_ms`;
 
 /** Freeze both lease clocks while exercising native SQL and listener scope checks. */
 function createOutboxTestClock() {
@@ -54,7 +52,7 @@ function createOutboxTestClock() {
 					return raw.execute<Row>(statement);
 				}
 
-				const bind = postgresDialect.placeholder(statement.params.length + 1);
+				const bind = `$${statement.params.length + 1}`;
 
 				return raw.execute<Row>({
 					text: statement.text.replace(clockProjection, `${bind}::bigint AS now_ms`),

@@ -8,8 +8,8 @@ import {
 	ensureMigrationsTable,
 	freshDatabase,
 	getMigrationStatus,
-	migrateDatabase,
 	rollbackDatabase,
+	runPendingMigrations,
 } from '#core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 import type { SchemaBuilder } from '#core/database/schema/index';
@@ -54,8 +54,9 @@ test('migration failure rolls back only its own schema, writes and history and r
 			async down() {},
 		};
 
-		// Supplying the old ambient dialect lets the baseline reach the atomicity regression.
-		const error = await migrateDatabase(db, [base, failing]).catch((failure: unknown) => failure);
+		const error = await runPendingMigrations(db, [base, failing]).catch(
+			(failure: unknown) => failure,
+		);
 
 		expect(error).toBeInstanceOf(Error);
 
@@ -87,7 +88,7 @@ test('a failed history admission rolls back a successful migration body', () =>
 			async down() {},
 		};
 
-		await expect(migrateDatabase(db, [migration])).rejects.toMatchObject({
+		await expect(runPendingMigrations(db, [migration])).rejects.toMatchObject({
 			message: 'Migration history_collision failed during up.',
 			cause: { message: 'Migration history_collision was applied but not recorded.' },
 		});
@@ -113,7 +114,7 @@ test('rollback rolls back a failed down together with its history deletion', () 
 			},
 		};
 
-		await migrateDatabase(db, [migration]);
+		await runPendingMigrations(db, [migration]);
 		await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
 			message: 'Migration protected_down failed during down.',
 			cause,
@@ -139,7 +140,7 @@ test('fresh preserves the original schema and history when transactional reappli
 			},
 		};
 
-		await migrateDatabase(db, [migration]);
+		await runPendingMigrations(db, [migration]);
 		const reapplication: Migration = {
 			...migration,
 			async up(selected) {
@@ -207,11 +208,13 @@ for (const transactional of [true, false]) {
 				const [backend] = await second.unsafe('SELECT pg_backend_pid() AS pid');
 
 				if (direction === 'down') {
-					await migrateDatabase(first, [migration]);
+					await runPendingMigrations(first, [migration]);
 				}
 
 				const run = (db: SQL) =>
-					direction === 'up' ? migrateDatabase(db, [migration]) : rollbackDatabase(db, [migration]);
+					direction === 'up'
+						? runPendingMigrations(db, [migration])
+						: rollbackDatabase(db, [migration]);
 
 				const a = run(first);
 
@@ -272,7 +275,7 @@ test('nontransactional declarations permit concurrent index creation and removal
 		});
 
 		expect(Object.isFrozen(migration)).toBe(true);
-		expect(await migrateDatabase(db, [migration])).toBe(1);
+		expect(await runPendingMigrations(db, [migration])).toBe(1);
 		expect(await rollbackDatabase(db, [migration])).toBe(1);
 		expect(await db.unsafe("SELECT to_regclass('indexed_rows_id') AS name")).toEqual([
 			{ name: null },
@@ -302,7 +305,7 @@ test('a nontransactional migration keeps what it did before it failed, and is no
 		});
 
 		const attempt = (migrations: Migration[]) =>
-			migrateDatabase(db, migrations).catch(({ cause }: Error) => cause);
+			runPendingMigrations(db, migrations).catch(({ cause }: Error) => cause);
 
 		expect(await attempt([mixed])).toMatchObject({ errno: '23505' });
 		expect(await attempt([mixed])).toMatchObject({
@@ -345,7 +348,7 @@ test('concurrent index DDL without the opt-out is rejected and leaves history pe
 			async down() {},
 		};
 
-		await expect(migrateDatabase(db, [migration])).rejects.toMatchObject({
+		await expect(runPendingMigrations(db, [migration])).rejects.toMatchObject({
 			message:
 				'Migration needs_opt_out failed during up. PostgreSQL 25001: CREATE INDEX CONCURRENTLY cannot run inside a transaction block',
 			cause: { errno: '25001' },
@@ -355,21 +358,21 @@ test('concurrent index DDL without the opt-out is rejected and leaves history pe
 		]);
 	}));
 
-test('runner and declaration obtain PostgreSQL behavior without ambient SQL dialect state', () =>
+test('a declared migration runs through the runner and by itself', () =>
 	postgres(async (db) => {
 		const migration = defineMigration({
-			name: 'owned_dialect',
+			name: 'declared_table',
 			up(schema) {
-				schema.create('owned_dialect', (table) => {
+				schema.create('declared_table', (table) => {
 					table.id();
 				});
 			},
 			down(schema) {
-				schema.drop('owned_dialect');
+				schema.drop('declared_table');
 			},
 		});
 
-		expect(await migrateDatabase(db, [migration])).toBe(1);
+		expect(await runPendingMigrations(db, [migration])).toBe(1);
 		expect(await rollbackDatabase(db, [migration])).toBe(1);
 		await migration.up(db);
 		await migration.down(db);
@@ -462,14 +465,20 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 			},
 		];
 
-		const a = migrateDatabase(pauseAfterCommit(first, 1, firstCommitted, resumeFirst), migrations);
+		const a = runPendingMigrations(
+			pauseAfterCommit(first, 1, firstCommitted, resumeFirst),
+			migrations,
+		);
 
 		void a.catch(() => {});
 		let b: Promise<number> | undefined;
 
 		try {
 			await bounded(firstCommitted.promise);
-			b = migrateDatabase(pauseAfterCommit(second, 2, secondCommitted, resumeSecond), migrations);
+			b = runPendingMigrations(
+				pauseAfterCommit(second, 2, secondCommitted, resumeSecond),
+				migrations,
+			);
 			void b.catch(() => {});
 			await bounded(secondCommitted.promise);
 			resumeFirst.resolve();
@@ -551,7 +560,7 @@ for (const [does, sqlState, up] of inexact) {
 				down() {},
 			});
 
-			await expect(migrateDatabase(db, [base, inexactMigration])).rejects.toMatchObject({
+			await expect(runPendingMigrations(db, [base, inexactMigration])).rejects.toMatchObject({
 				message: expect.stringContaining('Migration 002_inexact failed during up.'),
 				cause: { errno: sqlState },
 			});

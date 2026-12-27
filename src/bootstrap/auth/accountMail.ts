@@ -10,12 +10,7 @@ import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 import { frameworkText, visitorText } from '#core/language/language';
 import type { FrameworkText } from '#core/language/translate';
 
-import {
-	authTimestamp,
-	type createAccountAccess,
-	deferAuthEffect,
-	runAuthTransaction,
-} from './accountAccess';
+import { type createAccountAccess, deferAuthEffect, runAuthTransaction } from './accountAccess';
 import { deliverAccountMail } from './accountDelivery';
 import { type AccountDirectoryDefinition, readStored } from './accountDirectory';
 import type {
@@ -126,7 +121,7 @@ export function createAccountMail(
 							purpose: token.purpose,
 							user_id: token.userId,
 							token_hash: token.hash,
-							expires_at: authTimestamp(child, token.expiresAt),
+							expires_at: token.expiresAt.toISOString(),
 							// What a verification link proves, and a change of address sets.
 							...(purpose === AUTH_ONE_TIME_PURPOSES.emailVerify
 								? { email: accounts.storedEmailColumns(to).email }
@@ -370,7 +365,7 @@ export function createAccountMail(
 								await account
 									.mergeAttributes({
 										...(changed ? accounts.emailColumns(address) : {}),
-										email_verified_at: authTimestamp(child),
+										email_verified_at: new Date().toISOString(),
 									})
 									.save();
 

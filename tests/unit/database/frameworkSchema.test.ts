@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createFrameworkSchemaMigration } from '../../../src/core/database/migrations/frameworkSchema';
-import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 
 type Database = Parameters<ReturnType<typeof createFrameworkSchemaMigration>['up']>[0];
 
@@ -41,18 +40,6 @@ describe('framework schema migration', () => {
 		const [guarded] = await statements((database) => schema.down(database));
 
 		expect(guarded).toContain('RAISE EXCEPTION');
-		expect(await statements((database) => schema.down(database, { operation: 'fresh' }))).toEqual([
-			'DROP TABLE strata_outbox_delivery, strata_outbox_event, audit_log, failed_job',
-		]);
-	});
-
-	test('the outbox alone drops its tables directly on a reset', async () => {
-		const outbox = createOutboxMigration('0005_outbox');
-
-		expect(await statements((database) => outbox.down(database, { operation: 'fresh' }))).toEqual([
-			'DROP TABLE strata_outbox_delivery',
-			'DROP TABLE strata_outbox_event',
-		]);
 	});
 
 	test('a setting that is not a boolean is refused', () => {

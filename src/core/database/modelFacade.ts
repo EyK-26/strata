@@ -38,7 +38,14 @@ import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { assertWhereObject } from './queryWhere.ts';
 import type { RelatedModelClass } from './relations/shared.ts';
 import { TableQuery } from './tableQuery.ts';
-import type { ModelMatch, ModelWhere, ModelWriteValues, QueryWhere } from './types.ts';
+import type {
+	ModelMatch,
+	ModelWhere,
+	ModelWriteValues,
+	NumericAggregateValue,
+	QueryWhere,
+	ScalarAggregateValue,
+} from './types.ts';
 
 /*
  * The static/query facade bound to one model definition: attribute metadata, hydration,
@@ -551,6 +558,22 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 	value(this: object, column: string): Promise<unknown> {
 		return modelStatics(this).query().value(column);
+	}
+
+	sum(this: object, column: string): Promise<NumericAggregateValue> {
+		return modelStatics(this).query().sum(column);
+	}
+
+	avg(this: object, column: string): Promise<NumericAggregateValue | null> {
+		return modelStatics(this).query().avg(column);
+	}
+
+	min(this: object, column: string): Promise<ScalarAggregateValue | null> {
+		return modelStatics(this).query().min(column);
+	}
+
+	max(this: object, column: string): Promise<ScalarAggregateValue | null> {
+		return modelStatics(this).query().max(column);
 	}
 
 	firstWhere<TModel extends object>(

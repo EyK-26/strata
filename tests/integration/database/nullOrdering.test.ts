@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { defineModel, field, op } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 import type { QueryOrder } from '#core/database/types';
@@ -30,12 +29,12 @@ class ReceiptModel extends defineModel({
 test('PostgreSQL keeps omitted placement, compiles explicit placement and rejects malformed options', () => {
 	const reference = '"null_order_receipts"."attempted"';
 
-	expect(
-		buildSelectQuery(postgresDialect, table, { orderBy: { attempted: 'asc' } }).text,
-	).toEndWith(`${reference} ASC`);
+	expect(buildSelectQuery(table, { orderBy: { attempted: 'asc' } }).text).toEndWith(
+		`${reference} ASC`,
+	);
 	for (const direction of ['ASC', 'DESC'] as const) {
 		for (const nulls of ['first', 'last'] as const) {
-			const query = buildSelectQuery(postgresDialect, table, {
+			const query = buildSelectQuery(table, {
 				where: { id: op({ gt: 0 }) },
 				orderBy: [{ column: 'attempted', direction, nulls }, { column: 'id' }],
 				limit: 2,
@@ -49,7 +48,7 @@ test('PostgreSQL keeps omitted placement, compiles explicit placement and reject
 
 	for (const nulls of [null, 'FIRST', 'last; DROP TABLE receipts', 1, {}]) {
 		expect(() =>
-			buildSelectQuery(postgresDialect, table, {
+			buildSelectQuery(table, {
 				orderBy: JSON.parse(JSON.stringify({ column: 'attempted', nulls })),
 			}),
 		).toThrow('null ordering');

@@ -15,17 +15,9 @@ export async function writeContracts(database: DatabaseSession): Promise<void> {
 		.where({ id: 1, owner: 'expected' })
 		.update({ stock: 1 });
 
-	const rows: { stock: number }[] = await tableQuery
-		.clone()
-		.where({ id: 1 })
-		.updateReturning({ stock: 1 }, 'stock');
-
 	void count;
-	void rows;
 	// @ts-expect-error Primary keys cannot be updated through conditional writes.
 	tableQuery.clone().where({ id: 1 }).update({ id: 2 });
 	// @ts-expect-error Values keep their declared types.
 	tableQuery.clone().where({ id: 1 }).update({ stock: 'bad' });
-	// @ts-expect-error Projections must be declared columns.
-	tableQuery.clone().where({ id: 1 }).updateReturning({ stock: 1 }, 'missing');
 }

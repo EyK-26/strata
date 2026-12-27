@@ -185,7 +185,13 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(1);
 		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2, challenges: 1 });
 
-		await schema.down(admin, { operation: 'fresh' });
+		for (const table of tables) {
+			await admin.unsafe(`DELETE FROM ${table}`);
+		}
+
+		await admin.unsafe('TRUNCATE users, tenant CASCADE');
+
+		await schema.down(admin);
 		const remainingIndexes = (await readIndexes()).map(({ indexname }) => indexname);
 
 		for (const table of tables) {

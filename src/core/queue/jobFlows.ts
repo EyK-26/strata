@@ -35,17 +35,13 @@ export function createJobFlowMigration(name: string): Migration {
 			await db.unsafe(`CREATE POLICY strata_job_flow_scope ON strata_job_flow USING
 				(tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id',true),'')::bigint)`);
 		},
-		async down(db, context) {
-			const drop = 'DROP TABLE strata_job_flow';
-
+		async down(db) {
 			await db.unsafe(
-				context?.operation === 'fresh'
-					? drop
-					: whileTablesEmptySql({
-							tables: [{ name: 'strata_job_flow', holding: 'finished_at IS NULL' }],
-							message: 'Cannot drop job flows while outstanding work remains.',
-							statements: [drop],
-						}),
+				whileTablesEmptySql({
+					tables: [{ name: 'strata_job_flow', holding: 'finished_at IS NULL' }],
+					message: 'Cannot drop job flows while outstanding work remains.',
+					statements: ['DROP TABLE strata_job_flow'],
+				}),
 			);
 		},
 	};

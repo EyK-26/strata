@@ -115,7 +115,7 @@ try{
  const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
  ${tenancy === 'rls' ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
  if(process.argv[2]==='prepare')await invoke(envelope,async({database})=>{
-  const row=await database.table(tenants).updateByIdOrThrow(1,{unrelated_marker:'preserve-me'});assert.deepEqual(row,{id:1,slug:'default',unrelated_marker:'preserve-me'});
+  const row=await database.table(tenants).updateById(1,{unrelated_marker:'preserve-me'});assert.deepEqual(row,{id:1,slug:'default',unrelated_marker:'preserve-me'});
  });
  else if(process.argv[2]==='present')await invoke(envelope,async({database})=>{
   assert.equal(await database.table(subscriptions).count(),0);assert.equal(await database.table(events).count(),0);

@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import { defineModel, field, op } from '#core/database/model';
 import { buildSelectQuery } from '#core/database/query';
 import { Schema } from '#core/database/schema/index';
-import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 import { WhereBuilder } from '#core/database/whereBuilder';
 
@@ -141,7 +140,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					await transaction.execute({ text: 'SET LOCAL enable_seqscan = off', params: [] });
 					const where = new WhereBuilder<Row>().whereFullText(['title', 'body'], 'running');
 
-					const query = buildSelectQuery(postgresDialect, table, { orderBy: [] }, where.nodes);
+					const query = buildSelectQuery(table, { orderBy: [] }, where.nodes);
 
 					const plan = await transaction.execute({
 						text: `EXPLAIN (FORMAT JSON) ${query.text}`,
@@ -189,7 +188,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 					columns: ['id', 'vector'],
 				});
 
-				const query = buildSelectQuery(postgresDialect, stored, {
+				const query = buildSelectQuery(stored, {
 					select: [
 						{
 							kind: 'tsRank',
@@ -208,7 +207,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 				expect(ranked?.rank).toBeGreaterThan(0);
 				expect(
 					await selected.execute(
-						buildSelectQuery(postgresDialect, stored, {
+						buildSelectQuery(stored, {
 							where: { vector: op({ tsMatch: 'the' }) },
 						}),
 					),

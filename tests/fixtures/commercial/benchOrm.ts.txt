@@ -219,9 +219,9 @@ export async function measureOrm(ctx: Context) {
 								const stats = await measure(`orm-${label}-${size}`, work, 1, n);
 								assert.equal(stats.sqlPerOp, calls, `orm-${label}-${size} SQL queries per sample`);
 							};
-							const compile = () => buildSelectQuery(tx.dialect, table, { orderBy, limit: size });
+							const compile = () => buildSelectQuery(table, { orderBy, limit: size });
 							const statement = compile();
-							const countStatement = buildCountQuery(tx.dialect, table);
+							const countStatement = buildCountQuery(table);
 							const nativeRows = () => sql.unsafe<Row[]>(statement.text, statement.params);
 							const nativeValues = () =>
 								sql.unsafe<Values[]>(statement.text, statement.params).values();

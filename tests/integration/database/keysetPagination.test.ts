@@ -312,7 +312,7 @@ test('invalid options and cursor shapes fail before database access', async ({ p
 			{},
 			{ ...valid, version: 2 },
 			{ ...valid, values: [] },
-			{ ...valid, values: [null, '1'] },
+			{ ...valid, values: [1, '1'] },
 			{ ...valid, values: ['x'.repeat(4097), '1'] },
 			{ ...valid, values: Array(2) },
 			{
@@ -344,8 +344,9 @@ test('invalid options and cursor shapes fail before database access', async ({ p
 	).rejects.toThrow();
 });
 
-test('hostile cursor values are bound; null source keys and oversized keys fail explicitly', async ({
+test('hostile cursor values are bound; a NULL key and an oversized value fail explicitly', async ({
 	pageQuery,
+	Visible,
 	db,
 }) => {
 	const cursor = requireCursor(
@@ -358,10 +359,21 @@ test('hostile cursor values are bound; null source keys and oversized keys fail 
 		cursor: { ...cursor, values: ["' OR 1=1 --", '1'] },
 	});
 	expect(await pageQuery.count()).toBe(4);
-	await db.unsafe('UPDATE keyset_rows SET stamp=NULL WHERE id=1');
-	await expect(pageQuery.keysetPaginate({ perPage: 10, orderBy: order })).rejects.toThrow(
-		'non-null',
-	);
+	await expect(
+		pageQuery.keysetPaginate({
+			perPage: 1,
+			orderBy: order,
+			cursor: { ...cursor, values: ['2030-01-01', null] },
+		}),
+	).rejects.toThrow('Invalid keyset cursor');
+	// The model declares that stamp holds no NULL.
+	await expect(
+		Visible.query().keysetPaginate({
+			perPage: 1,
+			orderBy: order,
+			cursor: { ...cursor, values: [null, '1'] },
+		}),
+	).rejects.toThrow('Invalid keyset cursor');
 	await db.unsafe('UPDATE keyset_rows SET stamp=$1 WHERE id=1', ['x'.repeat(4097)]);
 	await expect(pageQuery.keysetPaginate({ perPage: 1, orderBy: order })).rejects.toThrow('bounded');
 });
@@ -532,4 +544,36 @@ test('projection page inputs cannot replace a captured filter or soft-delete sco
 	const page = await pageQuery.where({ active: 1 }).projectKeyset(['id'], options);
 
 	expect(page.data).toEqual([{ id: 8 }, { id: 2 }, { id: 10 }]);
+});
+
+test('columns that hold no NULL are compared as one row, without a NULL branch', async ({
+	Visible,
+	statements,
+}) => {
+	const walked: number[] = [];
+
+	statements.length = 0;
+	await Visible.query()
+		.orderBy({ score: 'asc', active: 'asc' })
+		.chunk(2, async (rows) => {
+			walked.push(...rows.map((row) => row.get('id')));
+		});
+
+	expect(walked).toEqual([10, 2, 8]);
+	// The short second batch ends the walk: no read for NULLs follows it.
+	expect(statements).toHaveLength(2);
+	expect(statements[1]?.text).toContain(
+		'("keyset_rows"."score", "keyset_rows"."active", "keyset_rows"."id") >',
+	);
+});
+
+test('a NULL in a column declared without one fails the page that reads it', async ({
+	Visible,
+	db,
+}) => {
+	await db.unsafe('UPDATE keyset_rows SET stamp = NULL WHERE id = 8');
+
+	await expect(Visible.query().keysetPaginate({ perPage: 1, orderBy: order })).rejects.toThrow(
+		'Keyset column stamp is declared without NULL, but a row of keyset_rows holds one.',
+	);
 });

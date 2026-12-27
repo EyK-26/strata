@@ -296,28 +296,6 @@ describe('TableQuery', () => {
 		});
 	});
 
-	test('grouped counts apply explicit and protected predicates', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [squadTable], async ([squads]) => {
-			const secured = squads
-				.withOptions({ whereNodes: [{ kind: 'and', where: { id: 2 } }] })
-				.protectWhere()
-				.where({ label: 'Alpha' })
-				.orWhere({ label: 'Beta' });
-
-			connection.queue([{ value: 'Alpha', count: '1' }]);
-			expect(await secured.countGroupedBy('label')).toEqual([{ value: 'Alpha', count: 1 }]);
-			expect(connection.calls[0]?.params).toEqual([2, 'Alpha', 'Beta']);
-			expect(connection.calls[0]?.query).toContain('"squad"."id" = $1 AND (');
-
-			await expect(secured.limit(1).countGroupedBy('label')).rejects.toThrow(
-				'Grouped counts do not support',
-			);
-			expect(connection.calls).toHaveLength(1);
-		});
-	});
-
 	test('checks existence with one bounded query per call', async () => {
 		const connection = new FakeConnection();
 

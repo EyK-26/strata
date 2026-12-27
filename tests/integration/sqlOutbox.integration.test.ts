@@ -37,7 +37,6 @@ import { currentTenant } from '#core/tenant/tenantContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { snapshotQuery } from '../../src/core/events/outbox/metrics';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
@@ -389,7 +388,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		} finally {
 			await admin.unsafe("DELETE FROM effects WHERE event_id='flow.clock'");
 			await admin.unsafe('DELETE FROM strata_outbox_event WHERE name=$1', [flows.listener.event]);
-			await flowMigration.down(admin, { operation: 'fresh' });
+			await admin.unsafe('DROP TABLE strata_job_flow');
 		}
 	});
 
@@ -873,8 +872,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 								return {
 									ok: true,
 									value: {
-										dialect: raw.dialect,
-										capabilities: raw.capabilities,
 										execute: (statement) => raw.execute(statement),
 										close: () => raw.close(),
 										async checkout(options) {
@@ -1271,7 +1268,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			expect(interrupted).toEqual({ status: 'processing', attempts: 1 });
 			// The child could renew until it died, so use the deadline it left in PostgreSQL.
 			await admin.unsafe(`SELECT pg_sleep(GREATEST(0, lease_until -
-				${postgresDialect.epochMillisecondsExpression()} + 1) / 1000.0)
+				CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) + 1) / 1000.0)
 				FROM strata_outbox_delivery WHERE event_id = 'crash'`);
 			expect(await clock.hold(admin, () => outbox.processNext())).toBe(true);
 			const [row] = await admin.unsafe<{ status: string; attempts: number }[]>(
@@ -1474,8 +1471,6 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 										return {
 											ok: true as const,
 											value: {
-												dialect: native.dialect,
-												capabilities: native.capabilities,
 												execute: native.execute.bind(native),
 												close: native.close.bind(native),
 												async checkout(options) {
