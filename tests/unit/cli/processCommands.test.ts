@@ -8,7 +8,6 @@ import { devCommand } from '#cli/commands/dev';
 import { runCommand } from '#cli/commands/run';
 import { startCommand } from '#cli/commands/start';
 import * as loader from '#cli/loadApplication';
-import type { StrataAppConfig } from '#cli/types';
 
 import type { ComposedApplication } from '../../../src/bootstrap/application';
 
@@ -67,10 +66,9 @@ for (const [name, command] of [
 		const previous = process.exitCode;
 
 		try {
-			await expect(command({ root }, ['--unknown'])).rejects.toThrow(
+			await expect(command({ root }, 'server.ts', ['--unknown'])).rejects.toThrow(
 				`${name} supports only --migrate`,
 			);
-			await expect(command({ root })).rejects.toThrow('No src/app.ts here');
 			const migrated: string[] = [];
 
 			const loaded = spyOn(loader, 'loadApplication').mockResolvedValue({
@@ -83,8 +81,7 @@ for (const [name, command] of [
 
 			const calls: (readonly string[])[] = [];
 
-			const launch = async (config: StrataAppConfig, args: readonly string[]) => {
-				expect(config.root).toBe(root);
+			const launch = async (args: readonly string[]) => {
 				// The migration runs before the launch that asked for it.
 				expect(migrated).toHaveLength(calls.length);
 				calls.push(args);
@@ -92,18 +89,32 @@ for (const [name, command] of [
 				return calls.length === 2 ? 23 : 0;
 			};
 
-			const app = { root, server: 'server.ts', application: join(root, 'src/app.ts') };
+			const app = { root, application: join(root, 'src/app.ts') };
+
+			// `start` hands over the application, `dev` its root.
+			const run = (options: string[]) =>
+				name === 'start'
+					? startCommand(app, 'server.ts', options, async (config, args) => {
+							expect(config.root).toBe(root);
+
+							return await launch(args);
+						})
+					: devCommand(app, 'server.ts', options, async (directory, args) => {
+							expect(directory).toBe(root);
+
+							return await launch(args);
+						});
 
 			try {
-				await command(app, [], launch);
+				await run([]);
 				expect(process.exitCode).toBe(previous);
-				await command(app, ['--migrate'], launch);
+				await run(['--migrate']);
 			} finally {
 				loaded.mockRestore();
 			}
 
 			// No --no-orphans: it would kill the server before its graceful shutdown runs.
-			expect(calls).toEqual([[app.server], [app.server]]);
+			expect(calls).toEqual([['server.ts'], ['server.ts']]);
 			expect(process.exitCode).toBe(23);
 		} finally {
 			process.exitCode = previous ?? 0;
@@ -111,3 +122,33 @@ for (const [name, command] of [
 		}
 	});
 }
+
+test('STRATA_WATCH=poll makes dev poll for changes, and no other value is taken', async () => {
+	const polled: (boolean | undefined)[] = [];
+
+	const previous = process.env.STRATA_WATCH;
+
+	const run = () =>
+		devCommand({ root: '/app' }, 'server.ts', ['--no-typecheck'], async (_root, _args, options) => {
+			polled.push(options?.poll);
+
+			return 0;
+		});
+
+	try {
+		delete process.env.STRATA_WATCH;
+		await run();
+		process.env.STRATA_WATCH = 'poll';
+		await run();
+		process.env.STRATA_WATCH = 'polling';
+		await expect(run()).rejects.toThrow('STRATA_WATCH must be poll');
+	} finally {
+		if (previous === undefined) {
+			delete process.env.STRATA_WATCH;
+		} else {
+			process.env.STRATA_WATCH = previous;
+		}
+	}
+
+	expect(polled).toEqual([false, true]);
+});

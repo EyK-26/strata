@@ -119,11 +119,6 @@ function validatedTimeout(timeoutMs: number): number {
 	return timeoutMs;
 }
 
-/** Headroom for parents whose own application deadline must fit one native timer. */
-function shutdownTimeoutWithMargin(timeoutMs: number): number {
-	return Math.min(validatedTimeout(timeoutMs) + SHUTDOWN_MARGIN_MS, MAX_TIMER_MS);
-}
-
 class LifecycleCoordinator {
 	private readonly handlers = new Map<string, Registration>();
 	private running?: Promise<ShutdownResult>;
@@ -455,5 +450,4 @@ export {
 	lifecycleEnvSchema,
 	resolveShutdownTimeoutMs,
 	resolveSupervisorPid,
-	shutdownTimeoutWithMargin,
 };

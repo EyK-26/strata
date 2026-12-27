@@ -73,11 +73,13 @@ test('every command, argument and option is described, and every example is acce
 test('strata.config.ts entries register the commands that need them', () => {
 	const root = '/app';
 
-	const withoutApplication = ['build', 'dev', 'env:init', 'install', 'run', 'start'];
+	const withoutApplication = ['build', 'env:init', 'install', 'run'];
 
 	expect(Object.keys(cliCommands({ root })).sort()).toEqual(withoutApplication);
 	expect(Object.keys(cliCommands({ root, application: '' })).sort()).toEqual(withoutApplication);
-	expect(Object.keys(cliCommands({ root, application: '/app/commands.ts' })).sort()).toEqual([
+	expect(
+		Object.keys(cliCommands({ root, application: '/app/commands.ts', server: 's.ts' })).sort(),
+	).toEqual([
 		'about',
 		'auth:provision-admin',
 		'auth:reset-mfa',
@@ -115,13 +117,15 @@ test('strata.config.ts entries register the commands that need them', () => {
 });
 
 test('the CLI handlers pass their arguments to the commands they wrap', async () => {
-	const commands = cliCommands({ root: '/app', application: '/app/commands.ts' });
+	const commands = cliCommands({
+		root: '/app',
+		application: '/app/commands.ts',
+		server: '/app/server.ts',
+	});
 
-	await expect(run(commands, 'dev')).rejects.toThrow('No src/app.ts here.');
 	await expect(run(commands, 'dev', '--seed')).rejects.toThrow(
 		'dev supports only --migrate and --no-typecheck.',
 	);
-	await expect(run(commands, 'start')).rejects.toThrow('No src/app.ts here.');
 	await expect(run(commands, 'start', '--seed')).rejects.toThrow('start supports only --migrate.');
 	await expect(run(commands, 'run')).rejects.toThrow('run requires a file path.');
 	await expect(run(commands, 'migrate:fresh', '--force')).rejects.toThrow(

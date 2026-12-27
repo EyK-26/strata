@@ -29,7 +29,7 @@ import type {
 } from './types.ts';
 
 /** An application file whose presence registers a command; the handler receives its path. */
-type CommandEntry = 'application';
+type CommandEntry = 'application' | 'server';
 
 /**
  * One command of the published CLI: its name, help text and argument contract, how it runs and
@@ -312,11 +312,12 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'Adding, editing or removing application files restarts the server. Workers run separately. With typescript and a tsconfig.json, type errors are printed as you edit; they never stop the server.',
 		guide: 'commands.md',
 		mode: 'cli',
+		entry: 'server',
 		handler:
-			(app) =>
+			(app, server) =>
 			async () =>
 			async (...args) => {
-				await devCommand(app, args);
+				await devCommand(app, server, args);
 			},
 	},
 	{
@@ -329,11 +330,12 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		notes: 'Workers run separately.',
 		guide: 'deployment.md',
 		mode: 'cli',
+		entry: 'server',
 		handler:
-			(app) =>
+			(app, server) =>
 			async () =>
 			async (...args) => {
-				await startCommand(app, args);
+				await startCommand(app, server, args);
 			},
 	},
 	{

@@ -10,6 +10,7 @@ const READY_TIMEOUT_MS = 10_000;
 
 async function devCommand(
 	app: StrataAppConfig,
+	server: string,
 	options: string[] = [],
 	launch = runDevServer,
 	typecheck = startTypecheck,
@@ -19,8 +20,10 @@ async function devCommand(
 		throw new Error('dev supports only --migrate and --no-typecheck.');
 	}
 
-	if (!app.server) {
-		throw new Error('No src/app.ts here. Run this inside a Strata application.');
+	const watching = process.env.STRATA_WATCH;
+
+	if (watching && watching !== 'poll') {
+		throw new Error('STRATA_WATCH must be poll, or unset to use file events.');
 	}
 
 	if (options.includes('--migrate')) {
@@ -29,7 +32,7 @@ async function devCommand(
 
 	// STRATA_SUPERVISOR_PID lets the server notice this wrapper's death, even by SIGKILL, and
 	// stop through its graceful shutdown. Bun's --no-orphans would kill it before it drains.
-	const args = [app.server];
+	const args = [server];
 
 	// The compiler competes with the server's start, so it waits until the server listens.
 	let pending = !options.includes('--no-typecheck');
@@ -48,7 +51,11 @@ async function devCommand(
 	let code: number;
 
 	try {
-		code = await launch(app, args, { ready: check, forward: forwardAddress(process.env) });
+		code = await launch(app.root, args, {
+			ready: check,
+			forward: forwardAddress(process.env),
+			poll: watching === 'poll',
+		});
 	} finally {
 		pending = false;
 		clearTimeout(fallback);

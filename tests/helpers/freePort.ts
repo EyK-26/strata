@@ -33,6 +33,17 @@ export async function bootOnFreePort<T>(
 	}
 }
 
+/** A port nothing listens on, for a process that has to be told one before it starts. */
+export function unusedPort(): number {
+	const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const { port } = probe;
+
+	probe.stop(true);
+
+	return port;
+}
+
 export function isListenConflict(error: unknown): boolean {
 	return (
 		typeof error === 'object' &&

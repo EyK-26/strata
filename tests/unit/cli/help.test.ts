@@ -327,7 +327,7 @@ test('a command the directory cannot run says so, and is still described', async
 			expect(output.logs[0]).toContain('Usage:');
 		}
 
-		for (const command of ['test', 'queue:work', 'schedule:run']) {
+		for (const command of ['dev', 'start', 'test', 'queue:work', 'schedule:run']) {
 			expect(await run(command)).toBe(1);
 			expect(output.errors.at(-1)).toBe(
 				`bun strata ${command} runs inside an application: there is no src/app.ts here.`,

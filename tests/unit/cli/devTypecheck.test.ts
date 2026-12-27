@@ -263,7 +263,7 @@ test('the guard answers with the exit code of a compiler that ends by itself', a
 	expect(await guardCompiler(process.ppid, [process.execPath, '-e', 'process.exit(3)'])).toBe(3);
 });
 
-const app = () => ({ root, server: 'server.ts' });
+const app = () => ({ root });
 
 function recordingCheck(events: string[]) {
 	return () => {
@@ -289,11 +289,11 @@ test('dev checks types only once the server listens, and stops with it', async (
 		return 0;
 	};
 
-	await devCommand(app(), [], serve, recordingCheck(events));
+	await devCommand(app(), 'server.ts', [], serve, recordingCheck(events));
 	expect(events).toEqual(['server starting', 'check started', 'server ran', 'check stopped']);
 
 	events.length = 0;
-	await devCommand(app(), ['--no-typecheck'], serve, recordingCheck(events));
+	await devCommand(app(), 'server.ts', ['--no-typecheck'], serve, recordingCheck(events));
 	expect(events).toEqual(['server starting', 'server ran']);
 
 	events.length = 0;
@@ -302,7 +302,7 @@ test('dev checks types only once the server listens, and stops with it', async (
 		throw new Error('server failed');
 	};
 
-	await expect(devCommand(app(), [], failing, recordingCheck(events))).rejects.toThrow(
+	await expect(devCommand(app(), 'server.ts', [], failing, recordingCheck(events))).rejects.toThrow(
 		'server failed',
 	);
 	expect(events).toEqual(['check started', 'check stopped']);
@@ -324,7 +324,7 @@ test('dev checks types of a server that never reports after a while, never after
 			started = () => resolve(0);
 		});
 
-	await devCommand(app(), [], silent, check, 1);
+	await devCommand(app(), 'server.ts', [], silent, check, 1);
 	expect(events).toEqual(['check started', 'check stopped']);
 
 	events.length = 0;
@@ -336,7 +336,7 @@ test('dev checks types of a server that never reports after a while, never after
 		return 0;
 	};
 
-	await devCommand(app(), [], quick, recordingCheck(events));
+	await devCommand(app(), 'server.ts', [], quick, recordingCheck(events));
 	late?.();
 	expect(events).toEqual([]);
 });
@@ -351,7 +351,7 @@ test('the dev server hears that its child listens, and that a child ended withou
 		'process.disconnect()',
 	].join(';');
 
-	expect(await runDevServer({ root }, ['--eval', child], { ready: () => ready++ })).toBe(0);
+	expect(await runDevServer(root, ['--eval', child], { ready: () => ready++ })).toBe(0);
 	// Once from the message, once from the exit.
 	expect(ready).toBe(2);
 });

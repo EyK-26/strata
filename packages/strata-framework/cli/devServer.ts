@@ -1,16 +1,11 @@
-import { createShutdownSignalPolicy } from '#core/lifecycle/gracefulShutdown';
+import { join } from 'node:path';
+import { parseEnv } from 'node:util';
 
-import {
-	type BunChildSupervisor,
-	createBunChildSupervisor,
-	defaultSupervision,
-	type NativeHost,
-	type ParentSignal,
-	type SignalHost,
-} from './bunChildResource.ts';
-import { type DevDiscoveryWatcher, watchDevDiscovery } from './devDiscovery.ts';
-import { createDevForwarder, type DevForwarder, type ForwardAddress } from './devForwarder.ts';
-import type { StrataAppConfig } from './types.ts';
+import { resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
+
+import { createDevForwarder, type ForwardAddress } from './devForwarder.ts';
+import { type BunChild, onStopRequest, startBunChild } from './spawnBun.ts';
+import { ENVIRONMENT_FILES, watchApplication } from './watchApplication.ts';
 
 /**
  * How long a changed file waits for the requests the server already has: one it has not begun
@@ -18,222 +13,161 @@ import type { StrataAppConfig } from './types.ts';
  */
 const SETTLE_MS = 100;
 
-interface DevHost extends NativeHost {
-	readonly watch?: typeof watchDevDiscovery;
+interface DevServerOptions {
 	/** Own this address and hold requests while the server behind it restarts. */
 	readonly forward?: ForwardAddress;
-	readonly settleMs?: number;
+	/** Called when a server listens, or ends without having done so. */
+	readonly ready?: () => void;
+	/** Poll the files for changes. */
+	readonly poll?: boolean;
 }
 
-/** Restart only after the previous child's resources and signal relays have joined. */
+/** What the environment files say now. */
+async function fileValues(root: string): Promise<Record<string, string | undefined>> {
+	const values: Record<string, string | undefined> = {};
+
+	for (const file of ENVIRONMENT_FILES) {
+		const text = await Bun.file(join(root, file))
+			.text()
+			.catch(() => '');
+
+		Object.assign(values, parseEnv(text));
+	}
+
+	return values;
+}
+
+/** Runs the server, and a new one for each change, until it exits cleanly or a stop request. */
 async function runDevServer(
-	app: StrataAppConfig,
+	root: string,
 	args: readonly string[],
-	host: DevHost = {},
+	{ forward, ready, poll }: DevServerOptions = {},
 ): Promise<number> {
-	const signals: SignalHost = host.signals ?? process;
+	const original = await fileValues(root);
 
-	const watch = host.watch ?? watchDevDiscovery;
+	/**
+	 * This process's environment without each value that it has from an environment file and that
+	 * has changed there since, so that the next server reads the new one.
+	 */
+	const inherited = async () => {
+		const current = await fileValues(root);
 
-	const exit = host.exit ?? process.exit.bind(process);
+		return Object.fromEntries(
+			Object.entries(process.env).filter(
+				([name, value]) => original[name] !== value || current[name] === value,
+			),
+		);
+	};
 
-	const controller = new AbortController();
+	const forwarder = forward && (await createDevForwarder(forward));
 
-	let watcher: DevDiscoveryWatcher | undefined;
+	let child: BunChild | undefined;
 
-	let child: BunChildSupervisor | undefined;
-
-	let forwarder: DevForwarder | undefined;
-
-	let generation = 0;
-
-	let resume: (() => void) | undefined;
-
-	const wake = () => resume?.();
+	let changes = 0;
 
 	let stopping = false;
 
-	let firstSignal: ParentSignal | undefined;
+	let wake = () => {};
 
-	let primary: { error: unknown } | undefined;
+	let failure: { error: unknown } | undefined;
 
-	let discoveryFailure: { error: unknown } | undefined;
-
-	let code = 0;
-
-	const stopReadyChild = (selected: BunChildSupervisor | undefined) => {
-		if (selected?.application.state.phase === 'ready') {
-			void selected.application.stop({ reason: 'DEV_RESTART' });
-		}
-	};
-
-	const classifySignal = createShutdownSignalPolicy(host.now);
-
-	const signal = (received: ParentSignal) => {
-		const decision = classifySignal();
-
-		if (decision === 'repeat') {
-			return;
-		}
-
-		if (decision === 'force') {
-			// An active child's supervisor owns forced delivery. There is no child in a gap.
-			if (!child || child.application.state.phase === 'stopped') {
-				exit(1);
+	const release = onStopRequest(
+		resolveSupervisorPid(process.env, process.ppid),
+		(signal) => {
+			stopping = true;
+			wake();
+			// Also a child started after the runner's loss, which cannot notice it itself.
+			void child?.stop(signal);
+		},
+		// A running child is killed by its own relay, which then exits.
+		() => {
+			if (!child) {
+				process.exit(1);
 			}
-
-			return;
-		}
-
-		firstSignal = received;
-		stopping = true;
-		controller.abort();
-		wake();
-
-		if (child?.application.state.phase === 'ready') {
-			void child.application.stop({ reason: received });
-		}
-	};
-
-	const sigint = () => signal('SIGINT');
-
-	const sigterm = () => signal('SIGTERM');
+		},
+	);
 
 	try {
-		signals.on('SIGINT', sigint);
-		signals.on('SIGTERM', sigterm);
-
-		if (host.forward) {
-			forwarder = await createDevForwarder(host.forward);
-		}
-
-		watcher = await watch(
-			app,
+		const unwatch = await watchApplication(
+			root,
 			() => {
-				generation++;
+				changes++;
 				wake();
+				const changed = child;
 
 				if (!forwarder) {
-					stopReadyChild(child);
+					void changed?.stop();
 
 					return;
 				}
 
-				const changed = child;
-
 				forwarder.hold();
-				void forwarder.settled(host.settleMs ?? SETTLE_MS).then(() => stopReadyChild(changed));
+				void forwarder.settled(SETTLE_MS).then(() => changed?.stop());
 			},
-			controller.signal,
+			{
+				poll,
+				failed: (error) => {
+					failure ??= { error };
+					stopping = true;
+					wake();
+					void child?.stop();
+				},
+			},
 		);
 
-		void watcher.completion.catch((error: unknown) => {
-			discoveryFailure = { error };
-			stopping = true;
-			wake();
-			stopReadyChild(child);
-		});
+		let code = 0;
 
-		while (!stopping) {
-			const observed = generation;
+		try {
+			for (;;) {
+				// A port of its own, so nothing reaches the server that is stopping.
+				const address = forwarder && {
+					HOST: '127.0.0.1',
+					PORT: String(await forwarder.next()),
+					STRATA_DEV_PORT: String(forwarder.port),
+				};
 
-			const owned = createBunChildSupervisor(
-				app,
-				args,
-				forwarder
-					? {
-							...host,
-							// A port of its own, so nothing reaches the server that is stopping.
-							env: {
-								HOST: '127.0.0.1',
-								PORT: String(await forwarder.next()),
-								STRATA_DEV_PORT: String(forwarder.port),
-							},
-						}
-					: host,
-			);
+				const environment = { ...(await inherited()), ...address };
 
-			child = owned;
-			const running = owned.run();
-
-			// A discovery edit during boot is remembered, without cancelling partial startup.
-			void owned.application.start().then(
-				() => {
-					if (stopping || generation !== observed) {
-						void owned.application.stop({ reason: firstSignal ?? 'DEV_RESTART' });
-					}
-				},
-				() => {},
-			);
-
-			code = await running;
-			child = undefined;
-			// A server that ended without listening has finished starting too.
-			host.ready?.();
-
-			if (generation === observed && !stopping) {
-				if (!app.server || code === 0) {
+				// A stop request, also one that arrived while the port was chosen, starts no server.
+				if (stopping) {
 					break;
 				}
 
-				forwarder?.fail();
-				console.error(
-					'Development server stopped. Waiting for an application file change to restart.',
-				);
-				const {
-					supervisorPid,
-					parentPid,
-					every: monitorParent,
-				} = host.supervision ?? defaultSupervision();
+				// The server reads the files when it starts, so only a later change concerns it.
+				const started = changes;
 
-				const edited = new Promise<void>((done) => {
-					resume = done;
-				});
+				child = startBunChild(args, { cwd: root, environment, ready });
+				code = await child.exited;
+				child = undefined;
+				ready?.();
 
-				const stopMonitoring =
-					supervisorPid === undefined
-						? undefined
-						: monitorParent(() => {
-								if (parentPid() !== supervisorPid) {
-									signal('SIGTERM');
-								}
-							});
+				if (changes === started && !stopping) {
+					if (code === 0) {
+						break;
+					}
 
-				try {
-					await edited;
-				} finally {
-					stopMonitoring?.();
-					resume = undefined;
+					forwarder?.fail();
+					console.error(
+						'Development server stopped. Waiting for an application file change to restart.',
+					);
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
 				}
 			}
-		}
-	} catch (error) {
-		primary = { error };
-	} finally {
-		stopping = true;
-		controller.abort();
-		try {
-			await watcher?.close();
-			await forwarder?.close();
 		} finally {
-			signals.off('SIGTERM', sigterm);
-			signals.off('SIGINT', sigint);
+			unwatch();
 		}
-	}
 
-	if (primary && discoveryFailure && primary.error !== discoveryFailure.error) {
-		throw new AggregateError([primary.error, discoveryFailure.error], 'Dev server failed.');
-	}
+		if (failure) {
+			throw failure.error;
+		}
 
-	if (primary) {
-		throw primary.error;
+		return code;
+	} finally {
+		release();
+		await forwarder?.close();
 	}
-
-	if (discoveryFailure) {
-		throw discoveryFailure.error;
-	}
-
-	return code;
 }
 
 export { runDevServer };

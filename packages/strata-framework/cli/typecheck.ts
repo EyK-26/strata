@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { bunExecutable } from './bunChildResource.ts';
 import { escapeTerminal } from './scaffold/literals.ts';
+import { bunExecutable } from './spawnBun.ts';
 
 /** Bun runs TypeScript without checking it, so `bun strata dev` runs the compiler beside it. */
 

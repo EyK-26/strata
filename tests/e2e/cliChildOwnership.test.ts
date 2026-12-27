@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
+import { unusedPort } from '../helpers/freePort';
 import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 async function ready(path: string) {
@@ -97,7 +98,11 @@ test('installed CLI start, run and dev supervise real children through candidate
 
 			const parent = Bun.spawn([process.execPath, '--no-env-file', cli, ...argv], {
 				cwd: root,
-				env: { ...process.env, STRATA_CHILD_OWNERSHIP_MARKER: marker },
+				env: {
+					...process.env,
+					PORT: String(unusedPort()),
+					STRATA_CHILD_OWNERSHIP_MARKER: marker,
+				},
 				stdin: 'ignore',
 				stdout: 'pipe',
 				stderr: 'pipe',

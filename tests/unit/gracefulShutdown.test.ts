@@ -5,7 +5,6 @@ import {
 	LifecycleCoordinator,
 	REPEATED_SIGNAL_WINDOW_MS,
 	resolveSupervisorPid,
-	shutdownTimeoutWithMargin,
 } from '#core/lifecycle/gracefulShutdown';
 
 const signalCleanups: (() => void)[] = [];
@@ -890,12 +889,6 @@ test('late owner budget wins even when the process timeout is invalid at signal 
 			process.env.SHUTDOWN_TIMEOUT_MS = previous;
 		}
 	}
-});
-
-test('shutdown margin preserves headroom within the native timer range', () => {
-	expect(shutdownTimeoutWithMargin(4567)).toBe(4817);
-	expect(shutdownTimeoutWithMargin(2147483647)).toBe(2147483647);
-	expect(() => shutdownTimeoutWithMargin(0)).toThrow(RangeError);
 });
 
 describe('the supervisor a long-running command watches', () => {

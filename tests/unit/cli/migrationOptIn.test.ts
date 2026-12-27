@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { unusedPort } from '../../helpers/freePort.ts';
+
 import { writeFakeApplication } from './fakeApplication';
 
 const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
@@ -45,6 +47,7 @@ await Bun.write('ready','ready');
 					[process.execPath, '--no-env-file', cli, command, ...(migrate ? ['--migrate'] : [])],
 					{
 						cwd: root,
+						env: { ...process.env, PORT: String(unusedPort()) },
 						stdin: 'ignore',
 						stdout: 'pipe',
 						stderr: 'pipe',

@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { unusedPort } from '../../helpers/freePort';
 import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
 const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
@@ -213,7 +214,7 @@ await serveApplication(async () => ({
 
 			const wrapper = Bun.spawn([process.execPath, cli, 'dev'], {
 				cwd: root,
-				env: { ...shell, APP_ENV: 'local' },
+				env: { ...shell, APP_ENV: 'local', PORT: String(unusedPort()) },
 				stdin: 'ignore',
 				stdout: 'pipe',
 				stderr: 'ignore',
@@ -301,7 +302,7 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 
 		const wrapper = Bun.spawn([process.execPath, cli, command], {
 			cwd: root,
-			env: { ...shell, APP_ENV: 'local' },
+			env: { ...shell, APP_ENV: 'local', PORT: String(unusedPort()) },
 			stdin: 'ignore',
 			stdout: 'ignore',
 			stderr: 'ignore',

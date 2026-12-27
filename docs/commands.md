@@ -143,6 +143,10 @@ helper that creates accounts once per email.
 | `bun run check`                            | Type check.                                            |
 | `bun run format`                           | Format.                                                |
 
+`bun strata dev` watches `src`, `resources`, `.env` and `.env.local`; where no change events arrive,
+as in a folder mounted into a container or WSL, set `STRATA_WATCH=poll` to read the files once a second.
+Start it again after changing `HOST`, `PORT`, a value written with `$`, or one that such a value uses.
+
 ## Typed API client
 
 `bun strata openapi:generate --sdk` writes `docs/openapi.json` and `sdk/typescript/client.ts`;
