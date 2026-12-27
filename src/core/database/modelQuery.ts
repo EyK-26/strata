@@ -28,15 +28,7 @@ import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { BelongsToRelationQuery } from './relations/belongsTo.ts';
 import type { AnyRelationQuery } from './relations/shared.ts';
-import type {
-	BelongsToManyRelation,
-	BelongsToRelation,
-	HasManyRelation,
-	HasManyThroughRelation,
-	MorphManyRelation,
-	MorphOneRelation,
-	MorphToRelation,
-} from './relationships.ts';
+import { openRow } from './tablePorts.ts';
 import { type SelectedFields, snapshotTableQuery, TableQuery } from './tableQuery.ts';
 import type {
 	ModelInput,
@@ -659,172 +651,6 @@ class ModelQuery<
 		return this;
 	}
 
-	// Parameters<generic method> erases related records and turns their keys into never.
-	// Named argument tuples retain inference and preserve exact runtime forwarding.
-	withHasMany<
-		TChild extends object,
-		LocalKey extends keyof Record<string, unknown> & string,
-		ForeignKey extends keyof TChild & string,
-		Alias extends string,
-		ChildKey extends keyof TChild & string = keyof TChild & string,
-	>(
-		...args: [
-			as: Alias,
-			relation: HasManyRelation<Record<string, unknown>, TChild, LocalKey, ForeignKey>,
-			childTable: TableQuery<TChild, ChildKey>,
-			options?: Omit<QueryOptions<TChild>, 'where'>,
-		]
-	): this {
-		this.#query.withHasMany(...args);
-
-		return this;
-	}
-
-	withBelongsTo<
-		TParent extends object,
-		ForeignKey extends keyof Record<string, unknown> & string,
-		OwnerKey extends keyof TParent & string,
-		Alias extends string,
-	>(
-		...args: [
-			as: Alias,
-			relation: BelongsToRelation<Record<string, unknown>, TParent, ForeignKey, OwnerKey>,
-			parentTable: TableQuery<TParent, OwnerKey>,
-			options?: Omit<QueryOptions<TParent>, 'where'>,
-		]
-	): this {
-		this.#query.withBelongsTo(...args);
-
-		return this;
-	}
-
-	withBelongsToMany<
-		TRelated extends object,
-		Pivot extends object,
-		ParentKey extends keyof Record<string, unknown> & string,
-		RelatedKey extends keyof TRelated & string,
-		ForeignPivotKey extends keyof Pivot & string,
-		RelatedPivotKey extends keyof Pivot & string,
-		Alias extends string,
-	>(
-		...args: [
-			as: Alias,
-			relation: BelongsToManyRelation<
-				Record<string, unknown>,
-				TRelated,
-				Pivot,
-				ParentKey,
-				RelatedKey,
-				ForeignPivotKey,
-				RelatedPivotKey
-			>,
-			relatedTable: TableQuery<TRelated, RelatedKey>,
-			options?: Omit<QueryOptions<TRelated>, 'where'>,
-		]
-	): this {
-		this.#query.withBelongsToMany(...args);
-
-		return this;
-	}
-
-	withMorphMany<
-		TChild extends object,
-		LocalKey extends keyof Record<string, unknown> & string,
-		MorphTypeKey extends keyof TChild & string,
-		MorphIdKey extends keyof TChild & string,
-		Alias extends string,
-		ChildKey extends keyof TChild & string = keyof TChild & string,
-	>(
-		...args: [
-			as: Alias,
-			relation: MorphManyRelation<
-				Record<string, unknown>,
-				TChild,
-				LocalKey,
-				MorphTypeKey,
-				MorphIdKey
-			>,
-			childTable: TableQuery<TChild, ChildKey>,
-			options?: Omit<QueryOptions<TChild>, 'where'>,
-		]
-	): this {
-		this.#query.withMorphMany(...args);
-
-		return this;
-	}
-
-	withMorphOne<
-		TChild extends object,
-		LocalKey extends keyof Record<string, unknown> & string,
-		MorphTypeKey extends keyof TChild & string,
-		MorphIdKey extends keyof TChild & string,
-		Alias extends string,
-		ChildKey extends keyof TChild & string = keyof TChild & string,
-	>(
-		...args: [
-			as: Alias,
-			relation: MorphOneRelation<
-				Record<string, unknown>,
-				TChild,
-				LocalKey,
-				MorphTypeKey,
-				MorphIdKey
-			>,
-			childTable: TableQuery<TChild, ChildKey>,
-			options?: Omit<QueryOptions<TChild>, 'where'>,
-		]
-	): this {
-		this.#query.withMorphOne(...args);
-
-		return this;
-	}
-
-	withMorphTo<
-		TParent extends object,
-		MorphTypeKey extends keyof Record<string, unknown> & string,
-		MorphIdKey extends keyof Record<string, unknown> & string,
-		Alias extends string,
-		ParentKey extends keyof TParent & string = keyof TParent & string,
-	>(
-		...args: [
-			as: Alias,
-			relation: MorphToRelation<Record<string, unknown>, MorphTypeKey, MorphIdKey>,
-			tablesByType: ReadonlyMap<string, TableQuery<TParent, ParentKey>>,
-			options?: Omit<QueryOptions<TParent>, 'where'>,
-			optionsByType?: ReadonlyMap<string, QueryOptions<TParent>>,
-		]
-	): this {
-		this.#query.withMorphTo(...args);
-
-		return this;
-	}
-
-	withHasManyThrough<
-		TFar extends object,
-		LocalKey extends keyof Record<string, unknown> & string,
-		SecondKey extends keyof TFar & string,
-		Alias extends string,
-		FarKey extends keyof TFar & string = keyof TFar & string,
-	>(
-		...args: [
-			as: Alias,
-			relation: HasManyThroughRelation<
-				Record<string, unknown>,
-				TFar,
-				LocalKey,
-				string,
-				string,
-				SecondKey
-			>,
-			farTable: TableQuery<TFar, FarKey>,
-			options?: Omit<QueryOptions<TFar>, 'where'>,
-		]
-	): this {
-		this.#query.withHasManyThrough(...args);
-
-		return this;
-	}
-
 	withTrashed(): this {
 		this.#query.withTrashed();
 
@@ -993,19 +819,29 @@ class ModelQuery<
 		}
 
 		for (const row of rows) {
-			const model = statics.newFromRecord(row, true);
+			// Loaded rows become relations of the record, never attributes of it.
+			const attributes = openRow(row);
+
+			for (const { name } of eager) {
+				delete attributes[name];
+			}
+
+			const model = statics.newFromRecord(attributes, true);
 
 			let absentMorphRoots: Set<string> | undefined;
 
 			for (const { name, relationQuery } of eager) {
-				const traverse = nestedRoots.has(name);
-
-				const value = relationQuery.hydrateEager(row, name, traverse);
+				const value = relationQuery.hydrateEager(row, name);
 
 				model.setLoaded(name, value);
 
 				// Observers may invalidate a loaded relation before nested traversal.
-				if (traverse && !hasObservers && relationQuery.kind === 'morphTo' && value === undefined) {
+				if (
+					nestedRoots.has(name) &&
+					!hasObservers &&
+					relationQuery.kind === 'morphTo' &&
+					value === undefined
+				) {
 					absentMorphRoots ??= new Set();
 					absentMorphRoots.add(name);
 				} else {

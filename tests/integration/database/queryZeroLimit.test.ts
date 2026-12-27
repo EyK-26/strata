@@ -25,6 +25,9 @@ class Workspace extends defineModel({
 	noProjects() {
 		return this.projects().limit(0);
 	}
+	noTasks() {
+		return this.tasks().limit(0);
+	}
 	noFirstProject() {
 		return this.hasOne(EmptyProject, 'workspace_id');
 	}
@@ -212,7 +215,11 @@ test('relationship terminals preserve zero without changing reusable relation bu
 			throughValue: null,
 		});
 		expect(selects).toEqual([]);
-		expect((await Workspace.with('noProjects').findOrFail(1)).loaded('noProjects')).toEqual([]);
+		const eager = await Workspace.with('noProjects', 'noTasks').findOrFail(1);
+
+		expect([eager.loaded('noProjects'), eager.loaded('noTasks')]).toEqual([[], []]);
+		// Neither relation asks the database for rows it must not return.
+		expect(selects).toHaveLength(1);
 	}));
 
 test('hasOne keeps a zero limit from the related model scope', () =>

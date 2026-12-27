@@ -42,7 +42,7 @@ async function withModuleServer(
 	let stopServer: (() => Promise<void>) | undefined;
 
 	try {
-		const built = buildModuleRoutes(dependencies, { apiPrefix: '/api', modules: [module] });
+		const built = buildModuleRoutes(dependencies, { modules: [module] });
 
 		const server = Bun.serve({
 			hostname: '127.0.0.1',
@@ -82,7 +82,7 @@ for (const tagged of [false, true]) {
 		});
 
 		await withModuleServer(routes, async (url, cache) => {
-			const path = new URL('/api/cached', url);
+			const path = new URL('/api/v1/cached', url);
 
 			const first = await fetch(path);
 
@@ -140,7 +140,7 @@ test('a cached read does not answer another language', async () => {
 			] as const) {
 				setLanguages({ files: [german, czech], fixed: language, vary: [] });
 
-				const response = await fetch(new URL('/api/greeting', url));
+				const response = await fetch(new URL('/api/v1/greeting', url));
 
 				expect(await response.json()).toEqual({ text });
 			}
@@ -168,7 +168,7 @@ test('a cached read propagates a handler failure without storing it', async () =
 	});
 
 	await withModuleServer(routes, async (url) => {
-		const path = new URL('/api/failure', url);
+		const path = new URL('/api/v1/failure', url);
 
 		const failed = await fetch(path);
 
@@ -208,7 +208,7 @@ test('a cached read stays on the replaced cache backend, under the policy read a
 		routes,
 		async (url) => {
 			process.env.FEATURE_ETAG = 'false';
-			const response = await fetch(new URL('/api/cached', url));
+			const response = await fetch(new URL('/api/v1/cached', url));
 
 			expect(response.status).toBe(200);
 			expect(response.headers.get('etag')).toBeTruthy();

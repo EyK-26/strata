@@ -76,11 +76,6 @@ test('native fullText indexes match nullable text queries, language and cursor s
 						}),
 					);
 				});
-				await Schema.run(sessionSql(selected), (schema) => {
-					schema.table('documents', (columns) =>
-						columns.fullText(['title', 'body'], 'documents_english'),
-					);
-				});
 				const records = selected.table(documents);
 
 				const ids = (rows: Row[]) => rows.map((row) => row.id);

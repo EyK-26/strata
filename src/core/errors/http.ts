@@ -129,6 +129,15 @@ class PreconditionFailedError extends HttpError {
 	}
 }
 
+/** What failed was never started, for want of a free resource: the request can be sent again shortly. */
+class ServiceUnavailableError extends HttpError {
+	readonly retryAfterSeconds = 1;
+
+	constructor(message: string = 'Service Unavailable') {
+		super(503, message);
+	}
+}
+
 class InternalServerError extends HttpError {
 	constructor(message: string = defaultHttpMessage(500), details?: unknown, code?: string) {
 		super(500, message, details, code);
@@ -222,6 +231,7 @@ export {
 	PayloadTooLargeError,
 	PreconditionFailedError,
 	policyRefusal,
+	ServiceUnavailableError,
 	toHttpError,
 	UnauthorizedError,
 	UnprocessableEntityError,

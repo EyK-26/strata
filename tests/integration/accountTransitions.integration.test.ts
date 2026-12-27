@@ -163,18 +163,21 @@ function accountFixture(
 			},
 		},
 		runInTenant: async () => {},
-		dispatchPasswordReset: (tenantId, work) => {
-			dispatched.push(
-				invoke(
-					{
-						kind: 'command',
-						tenant: { id: tenantId },
-						actor: { kind: 'system', policy: 'integration.account-recovery' },
-					},
-					work,
-				),
-			);
-		},
+		dispatchAccountMail: Object.assign(
+			(tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>) => {
+				dispatched.push(
+					invoke(
+						{
+							kind: 'command',
+							tenant: { id: tenantId },
+							actor: { kind: 'system', policy: 'integration.account-recovery' },
+						},
+						work,
+					),
+				);
+			},
+			{ send: (work: () => Promise<unknown>) => void dispatched.push(work()) },
+		),
 	};
 
 	function run<T>(
@@ -218,7 +221,12 @@ function accountFixture(
 
 	async function register(address = email) {
 		const created = await run((ports) =>
-			tokens.workflows.register(ports, { ...login, email: address }, { outcome: 'detailed' }),
+			tokens.workflows.register(
+				ports,
+				request,
+				{ ...login, email: address },
+				{ outcome: 'detailed' },
+			),
 		);
 
 		if (created.status !== 'created') {
@@ -377,20 +385,22 @@ test('detailed registration atomically issues an identity credential and a verif
 			token: { expiresInDays: 2 },
 		} as const;
 
-		await expect(run((ports) => flows.register(ports, login, { token: {} }))).rejects.toThrow(
-			'detailed',
-		);
-		await expect(run((ports) => single.workflows.register(ports, login, invite))).rejects.toThrow(
-			'workspace application',
-		);
+		await expect(
+			run((ports) => flows.register(ports, request, login, { token: {} })),
+		).rejects.toThrow('detailed');
+		await expect(
+			run((ports) => single.workflows.register(ports, request, login, invite)),
+		).rejects.toThrow('workspace application');
 		for (const profile of [{ is_admin: true }, { arbitrary: 'Unsupported' }]) {
 			await expect(
-				run((ports) => flows.register(ports, login, { ...invite, profile })),
+				run((ports) => flows.register(ports, request, login, { ...invite, profile })),
 			).rejects.toBeInstanceOf(ValidationError);
 		}
 
 		await expect(
-			run((ports) => flows.register(ports, login, { ...invite, token: { expiresInDays: 8 } })),
+			run((ports) =>
+				flows.register(ports, request, login, { ...invite, token: { expiresInDays: 8 } }),
+			),
 		).rejects.toThrow('token expiry');
 		expect(await admin.unsafe('SELECT id FROM users')).toEqual([]);
 		expect(await admin.unsafe('SELECT user_id FROM workspace_memberships')).toEqual([]);
@@ -399,7 +409,7 @@ test('detailed registration atomically issues an identity credential and a verif
 		expect(mails).toEqual([]);
 
 		const created = await run(
-			(ports) => flows.register(ports, login, invite),
+			(ports) => flows.register(ports, request, login, invite),
 			1,
 			'community.example.test',
 		);
@@ -476,7 +486,7 @@ test('detailed registration atomically issues an identity credential and a verif
 		expect(
 			await admin.unsafe('SELECT tenant_id, user_id, role, status FROM workspace_memberships'),
 		).toEqual([{ tenant_id: 1, user_id: user.id, role: 'member', status: 'active' }]);
-		expect(await run((ports) => flows.register(ports, login, invite))).toEqual({
+		expect(await run((ports) => flows.register(ports, request, login, invite))).toEqual({
 			status: 'duplicate',
 		});
 	});
@@ -723,7 +733,10 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 		const other = await register('other@example.test');
 
 		const registered = await run((ports) =>
-			flows.register(ports, login, { outcome: 'detailed', token: { name: 'Initial token' } }),
+			flows.register(ports, request, login, {
+				outcome: 'detailed',
+				token: { name: 'Initial token' },
+			}),
 		);
 
 		if (registered.status !== 'created' || !registered.token) {

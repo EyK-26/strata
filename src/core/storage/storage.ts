@@ -1,5 +1,5 @@
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { mkdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 
 import { S3Client } from 'bun';
 
@@ -272,10 +272,7 @@ class LocalStorageDriver implements StorageDriver {
 		const key = normalizeStorageKey(path);
 
 		options?.signal?.throwIfAborted();
-		const absolutePath = this.resolvePath(key);
-
-		await mkdir(dirname(absolutePath), { recursive: true });
-		await writeFile(absolutePath, contents, { signal: options?.signal });
+		await this.replace(key, (file) => writeFile(file, contents, { signal: options?.signal }));
 
 		return key;
 	}
@@ -335,16 +332,45 @@ class LocalStorageDriver implements StorageDriver {
 		const key = normalizeStorageKey(path);
 
 		options?.signal?.throwIfAborted();
-		const absolutePath = this.resolvePath(key);
+		await this.replace(key, async (file) => {
+			const source = options?.signal
+				? signalStream(contents instanceof Blob ? contents.stream() : contents, options.signal)
+				: contents;
 
-		await mkdir(dirname(absolutePath), { recursive: true });
-		const source = options?.signal
-			? signalStream(contents instanceof Blob ? contents.stream() : contents, options.signal)
-			: contents;
-
-		await Bun.write(absolutePath, source);
+			await Bun.write(file, source);
+		});
 
 		return key;
+	}
+
+	/**
+	 * Write beside the object and rename over it, so that a reader sees either the previous
+	 * contents or the whole new ones, and a failed write leaves the previous ones.
+	 */
+	private async replace(key: string, write: (file: string) => Promise<unknown>): Promise<void> {
+		const path = this.resolvePath(key);
+
+		await mkdir(dirname(path), { recursive: true });
+
+		// A symbolic link stays one: what it points at is replaced.
+		const target = await realpath(path).catch((error: unknown) => {
+			if (hasErrorCode(error, 'ENOENT')) {
+				return path;
+			}
+
+			throw error;
+		});
+
+		// Not derived from the object's name, which may already be as long as a name can be.
+		const temporary = join(dirname(target), `.${crypto.randomUUID()}.tmp`);
+
+		try {
+			await write(temporary);
+			await rename(temporary, target);
+		} catch (error) {
+			await rm(temporary, { force: true });
+			throw error;
+		}
 	}
 
 	async delete(path: string, options?: StorageOperationOptions): Promise<void> {

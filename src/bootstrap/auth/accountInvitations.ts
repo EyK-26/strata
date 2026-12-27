@@ -2,6 +2,7 @@ import type { AuthUser } from '#core/auth/authContext';
 import { hashPassword } from '#core/auth/password';
 import { isUniqueConstraintError } from '#core/database/errors';
 import { ConflictError, NotFoundError } from '#core/errors/http';
+import { API_PREFIX } from '#core/http/apiPrefix';
 import { absoluteTemporarySignedUrl, hasValidSignature } from '#core/http/signedUrl';
 import { frameworkText } from '#core/language/language';
 import { appLogger } from '#core/logging/logger';
@@ -270,9 +271,9 @@ export function createAccountInvitations(
 
 				const route = (path: string) => `POST ${new URL(`${path}${link.search}`, link)}`;
 
-				const join = route('/api/v1/auth/workspace-invitation');
+				const join = route(`${API_PREFIX}/auth/workspace-invitation`);
 
-				const register = route('/api/v1/auth/register');
+				const register = route(`${API_PREFIX}/auth/register`);
 
 				const days = WORKSPACE_INVITATION_DAYS;
 

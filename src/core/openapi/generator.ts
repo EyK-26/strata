@@ -1,6 +1,6 @@
 import { CSRF_HEADER } from '../http/csrfToken';
 import { checksModelPrecondition, mayApplyModelEtag } from '../http/securedRouteModelBinding';
-import { apiPrefix, appDisplayName } from '../runtime/appKeyPrefix';
+import { appDisplayName } from '../runtime/appKeyPrefix';
 
 import type {
 	OpenApiOperation,
@@ -12,14 +12,12 @@ import { renderTypeScriptSdk } from './sdk';
 
 interface OpenApiConfig {
 	readonly appName: string;
-	readonly apiPrefix: string;
 }
 
 /** Environment adapter: call once at the application's composition boundary. */
 function resolveOpenApiConfig(env: Readonly<Record<string, string | undefined>>): OpenApiConfig {
 	return Object.freeze({
 		appName: appDisplayName(env),
-		apiPrefix: apiPrefix(env),
 	});
 }
 

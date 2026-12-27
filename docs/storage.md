@@ -42,9 +42,13 @@ export default defineRoutes({
 });
 ```
 
-The default body limit is 1 MiB, so set `maxBodyBytes` above the file limit. Choose the storage
-key yourself; never use the client's file name as a path. Keep the key and type in your own
-table, and check the user's rights before you serve the file.
+The default body limit is 1 MiB, so set `maxBodyBytes` above the file limit. A server needs about
+three times `maxBodyBytes` of memory for each upload it receives at the same time: 20 uploads of
+5 MB take 300 MB. JSON and forms arrive before the handler takes a database connection; a handler
+that streams another content type on such a route holds its connection until the body has arrived.
+
+Choose the storage key yourself; never use the client's file name as a path. Keep the key and type
+in your own table, and check the user's rights before you serve the file.
 
 ## Validate with a request class
 

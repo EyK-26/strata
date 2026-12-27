@@ -3,6 +3,7 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
 import type { AppRouteDeclarations } from '#core/contracts/di';
+import { API_PREFIX } from '#core/http/apiPrefix';
 import { privateJsonResponse, refusalResponse } from '#core/http/response';
 import type {
 	OpenApiParameter,
@@ -13,12 +14,14 @@ import type {
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRequestPorts } from '../persistenceContracts';
 
+import { deferAuthEffect } from './accountAccess';
 import type { AccountRecord } from './accountDirectory';
 import type { AccountRouteFeatures } from './accountRoutes';
+import { MISSING_ACCOUNT_LOCK_ID } from './accountWorkflows';
 import type { AccountConfig, AccountServices } from './accounts';
 import { passkeyBrowserScript } from './passkeyBrowserScript';
 import { passkeyOrigin } from './passkeyOrigin';
-import { passkeyAccount } from './passkeys';
+import { passkeyAccount, passkeySignInOptions } from './passkeys';
 
 type Kernel = ReturnType<typeof createHttpKernel>;
 
@@ -112,6 +115,9 @@ export function passkeyRoutes(
 		return isInput(body) ? body : null;
 	}
 
+	const workspaceOf = (ports: BusinessRequestPorts) =>
+		rls ? String(ports.established.tenant.id) : 'default';
+
 	async function account(request: Request, ports: BusinessRequestPorts, record: AccountRecord) {
 		if (!record.email || !record.is_active || !record.email_verified_at) {
 			return null;
@@ -122,7 +128,7 @@ export function passkeyRoutes(
 			services.config,
 			ports.database,
 			{ ...record, email: record.email },
-			rls ? String(ports.established.tenant.id) : 'default',
+			workspaceOf(ports),
 			// Every caller has read its body through `input`, or asks for no ceremony.
 			passkeyOrigin(appUrl, request, rls) ?? '',
 		);
@@ -270,7 +276,11 @@ export function passkeyRoutes(
 				return deny();
 			}
 
-			const refused = await services.credentialAdmission(request, candidate.email);
+			let refund: () => Promise<void> = async () => {};
+
+			const refused = await services.credentialAdmission(request, candidate.email, (release) => {
+				refund = release;
+			});
 
 			if (refused) {
 				return refused;
@@ -278,11 +288,15 @@ export function passkeyRoutes(
 
 			// A passwordless browser session proves itself with a fresh confirmation instead.
 			if (cookie && !candidate.password && services.workflows.hasFreshConfirmation(request, user)) {
-				return services.workflows.withAccount(ports, id, async (record, child) =>
-					record && !record.password && record.auth_version === authVersion
-						? applyMutation(request, child, record, body)
-						: deny(),
-				);
+				return services.workflows.withAccount(ports, id, async (record, child) => {
+					if (!record || record.password || record.auth_version !== authVersion) {
+						return deny();
+					}
+
+					await deferAuthEffect(child, refund);
+
+					return applyMutation(request, child, record, body);
+				});
 			}
 
 			if (typeof password !== 'string' || !password) {
@@ -306,7 +320,13 @@ export function passkeyRoutes(
 						verification,
 					);
 
-					return result.ok ? applyMutation(request, child, record, body) : deny();
+					if (!result.ok) {
+						return deny();
+					}
+
+					await deferAuthEffect(child, refund);
+
+					return applyMutation(request, child, record, body);
 				},
 			);
 		},
@@ -380,6 +400,8 @@ export function passkeyRoutes(
 	const signIn = kernel.route(
 		async function signInWithPasskey(request, ports) {
 			if (services.config.enterpriseSsoRequired(ports.established.tenant.id)) {
+				services.events.record('login', 'denied', 'passkey');
+
 				return deny();
 			}
 
@@ -403,81 +425,122 @@ export function passkeyRoutes(
 
 			const purpose = mode === 'session' ? 'session' : 'token';
 
-			const refused = await services.credentialAdmission(request, email);
+			let refund: () => Promise<void> = async () => {};
+
+			const refused = await services.credentialAdmission(
+				request,
+				email,
+				(release) => {
+					refund = release;
+				},
+				'passkey',
+			);
 
 			if (refused) {
+				services.workflows.recordAuthRefusal(refused, 'passkey');
+
 				return refused;
 			}
 
 			const candidate = await services.accounts.directory(ports).findByEmail(email);
 
-			// An unknown address gets options like a known one, so it cannot be told apart.
-			const unknownAccount = async () =>
-				assertion
-					? deny()
-					: privateJsonResponse(
-							await (
-								await protocol()
-							).generateAuthenticationOptions({
-								rpID: new URL(appUrl).hostname,
-								userVerification: 'required',
-							}),
+			// Signed in, or refused with an event of its own.
+			let recorded = false;
+
+			// An unknown address takes the same locked read and gets options like a known one.
+			const response = await services.workflows.withAccount(
+				ports,
+				candidate?.id ?? MISSING_ACCOUNT_LOCK_ID,
+				async (record, child) => {
+					const keys =
+						candidate && record?.email === email && (await account(request, child, record));
+
+					if (!record || !keys) {
+						return assertion
+							? deny()
+							: privateJsonResponse(
+									await passkeySignInOptions(
+										await protocol(),
+										services.config,
+										child.database,
+										null,
+										purpose,
+										workspaceOf(child),
+									),
+								);
+					}
+
+					if (!assertion) {
+						return privateJsonResponse(await keys.begin(purpose));
+					}
+
+					if (!(await keys.authenticate(purpose, assertion))) {
+						return deny();
+					}
+
+					let refundCode: () => Promise<void> = async () => {};
+
+					// A code can be guessed, so it counts against the account across addresses. Only
+					// the holder of the passkey gets this far.
+					if (record.mfa_enabled && body.mfa_code) {
+						const limited = await services.credentialAdmission(
+							request,
+							email,
+							(release) => {
+								refundCode = release;
+							},
+							'passkey-code',
 						);
 
-			if (!candidate) {
-				return unknownAccount();
-			}
+						if (limited) {
+							services.workflows.recordAuthRefusal(limited, 'passkey');
+							recorded = true;
 
-			return services.workflows.withAccount(ports, candidate.id, async (record, child) => {
-				if (!record || record.email !== email) {
-					return unknownAccount();
-				}
+							return limited;
+						}
+					}
 
-				const keys = await account(request, child, record);
+					const mfa = services.workflows.checkSecondFactor(record, body.mfa_code);
 
-				if (!keys) {
-					return unknownAccount();
-				}
+					if (!mfa.ok) {
+						return deny();
+					}
 
-				if (!assertion) {
-					return privateJsonResponse(await keys.begin(purpose));
-				}
+					await services.workflows.persistSecondFactor(child, record, mfa);
+					recorded = true;
+					await deferAuthEffect(child, refund);
+					await deferAuthEffect(child, refundCode);
 
-				if (!(await keys.authenticate(purpose, assertion))) {
-					return deny();
-				}
+					if (purpose === 'session') {
+						const setCookie = await services.workflows.startSession(child, request, record);
 
-				const mfa = services.workflows.checkSecondFactor(record, body.mfa_code);
+						const response = privateJsonResponse({ ok: true });
 
-				if (!mfa.ok) {
-					return deny();
-				}
+						response.headers.append('set-cookie', setCookie);
+						services.workflows.recordSuccess(child, 'login', 'passkey');
 
-				await services.workflows.persistSecondFactor(child, record, mfa);
+						return services.workflows.rotateBrowserCsrf(response);
+					}
 
-				if (purpose === 'session') {
-					const setCookie = await services.workflows.startSession(child, request, record);
+					const issued = await services.workflows.createApiToken(child, record, {
+						name: 'Passkey',
+						abilities: [],
+					});
 
-					const response = privateJsonResponse({ ok: true });
-
-					response.headers.append('set-cookie', setCookie);
 					services.workflows.recordSuccess(child, 'login', 'passkey');
 
-					return services.workflows.rotateBrowserCsrf(response);
-				}
+					return privateJsonResponse({
+						token: issued.token,
+						expires_at: issued.expiresAt.toISOString(),
+					});
+				},
+			);
 
-				const issued = await services.workflows.createApiToken(child, record, {
-					name: 'Passkey',
-					abilities: [],
-				});
+			if (assertion && !recorded) {
+				services.events.record('login', 'denied', 'passkey');
+			}
 
-				services.workflows.recordSuccess(child, 'login', 'passkey');
-
-				return privateJsonResponse({
-					token: issued.token,
-					expires_at: issued.expiresAt.toISOString(),
-				});
-			});
+			return response;
 		},
 		{
 			identity: true,
@@ -511,8 +574,8 @@ export function passkeyRoutes(
 	);
 
 	return {
-		'/api/v1/auth/passkeys': { GET: list, POST: manage },
-		'/api/v1/auth/passkeys/login': { POST: signIn },
+		[`${API_PREFIX}/auth/passkeys`]: { GET: list, POST: manage },
+		[`${API_PREFIX}/auth/passkeys/login`]: { POST: signIn },
 	};
 }
 

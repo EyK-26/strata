@@ -368,7 +368,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		let selectedRequest: Request | undefined;
 
 		const nativeRoute = ownedHttpRoute(
-			async (request, ports) => {
+			openingRoute(async (request, ports) => {
 				nativeCalls++;
 				assert.equal(request, selectedRequest);
 				assert.equal(
@@ -385,15 +385,15 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				assert.equal(rows[0]?.value, 1);
 
 				return new Response('native owned ports');
-			},
-			(request, work) => {
+			}),
+			(request, entry) => {
 				nativeEntries++;
 
 				return kernel.run(request, (sameRequest, ports) => {
 					selectedRequest = sameRequest;
 					selectedPorts = ports;
 
-					return work(sameRequest, ports);
+					return entry(sameRequest, async (work) => work(sameRequest, ports));
 				});
 			},
 		);
@@ -508,34 +508,37 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 	try {
 		const request = new Request('http://example.test/profile');
 
-		const response = await http(request, async (_request, ports) => {
-			user.name = 'Changed';
-			user.email = 'changed@example.test';
-			user.role = 'admin';
-			user.authVersion = 99;
-			user.abilities.push('*');
-			verifiedAt.setUTCFullYear(2040);
-			const snapshot = await ports.auth.requireUser(request);
+		const response = await http(
+			request,
+			openingRoute(async (_request, ports) => {
+				user.name = 'Changed';
+				user.email = 'changed@example.test';
+				user.role = 'admin';
+				user.authVersion = 99;
+				user.abilities.push('*');
+				verifiedAt.setUTCFullYear(2040);
+				const snapshot = await ports.auth.requireUser(request);
 
-			assert.deepEqual(snapshot, {
-				id: 7,
-				name: 'Profile Name',
-				email: 'profile@example.test',
-				role: 'member',
-				isActive: true,
-				authVersion: 3,
-				tokenId: 11,
-				abilities: ['notes:read'],
-				emailVerifiedAt: '2026-01-02T03:04:05.000Z',
-			});
-			assert.equal(Object.isFrozen(snapshot), true);
-			assert.equal(Object.isFrozen(snapshot.abilities), true);
-			assert.equal('password' in snapshot, false);
-			assert.equal(ports.established.auth.user, snapshot);
-			assert.equal((await ports.auth.resolveWithSource(request)).credentialSource, 'session');
+				assert.deepEqual(snapshot, {
+					id: 7,
+					name: 'Profile Name',
+					email: 'profile@example.test',
+					role: 'member',
+					isActive: true,
+					authVersion: 3,
+					tokenId: 11,
+					abilities: ['notes:read'],
+					emailVerifiedAt: '2026-01-02T03:04:05.000Z',
+				});
+				assert.equal(Object.isFrozen(snapshot), true);
+				assert.equal(Object.isFrozen(snapshot.abilities), true);
+				assert.equal('password' in snapshot, false);
+				assert.equal(ports.established.auth.user, snapshot);
+				assert.equal((await ports.auth.resolveWithSource(request)).credentialSource, 'session');
 
-			return new Response('profile');
-		});
+				return new Response('profile');
+			}),
+		);
 
 		assert.equal(response.status, 200);
 		assert.equal(await response.text(), 'profile');
@@ -1176,6 +1179,8 @@ test('owned HTTP business admission carries detached principal claims and never 
 import { currentTenant } from '#core/tenant/tenantContext';
 import { DEFAULT_TENANT } from '#core/tenant/tenantMiddleware';
 
+import { openingRoute } from '../helpers/openingRoute';
+
 test('malformed public SCIM metadata never admits business work or substitutes a default tenant', async () => {
 	const invalid: unknown[] = [
 		null,
@@ -1580,6 +1585,17 @@ for (const scenario of [
 		status: 500,
 	},
 	{
+		name: 'session lookup without a free connection',
+		outcome: {
+			status: 'error',
+			user: null,
+			credentialSource: 'session',
+			error: { code: 'ERR_POSTGRES_POOL_TIMEOUT' },
+		},
+		cookie: 'owner_session=valid',
+		status: 503,
+	},
+	{
 		name: 'valid session with business authorization denial',
 		outcome: {
 			status: 'authenticated',
@@ -1621,6 +1637,7 @@ for (const scenario of [
 			);
 
 			assert.equal(response.status, scenario.status);
+			assert.equal(response.headers.get('retry-after'), scenario.status === 503 ? '1' : null);
 			assert.equal(
 				response.headers.getSetCookie().some((value) => value.startsWith('owner_session=')),
 				false,

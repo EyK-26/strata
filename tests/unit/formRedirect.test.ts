@@ -409,7 +409,6 @@ test('the test client reads the errors of a form that was sent back', async () =
 	const client = createClient(
 		() => ({
 			origin: 'https://example.test',
-			apiPrefix: '/api/v1',
 			csrf: csrfTokenOptionsFromEnvironment(process.env),
 			url: (name) => name,
 			dispatch: handle,

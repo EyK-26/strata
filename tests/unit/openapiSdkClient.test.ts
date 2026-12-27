@@ -131,7 +131,7 @@ const spec = generateOpenApiSpec([
 	}),
 ]);
 
-const sdk = renderTypeScriptSdk(spec, '/api/v1');
+const sdk = renderTypeScriptSdk(spec);
 
 function members(value: object, prefix = ''): string[] {
 	return Object.entries(value).flatMap(([key, member]) =>
@@ -139,8 +139,8 @@ function members(value: object, prefix = ''): string[] {
 	);
 }
 
-async function names(routes: RegisteredRoute[], prefix = '/api/v1') {
-	const { module } = await load(renderTypeScriptSdk(generateOpenApiSpec(routes), prefix));
+async function names(routes: RegisteredRoute[]) {
+	const { module } = await load(renderTypeScriptSdk(generateOpenApiSpec(routes)));
 
 	return members(module.createClient())
 		.filter((name) => name !== 'request')
@@ -237,7 +237,7 @@ describe('SDK operation names', () => {
 			'a reserved client member are both named api.jobs.then',
 		],
 	])('refuses %s', (_, routes, message) => {
-		expect(() => renderTypeScriptSdk(generateOpenApiSpec(routes), '/api/v1')).toThrow(message);
+		expect(() => renderTypeScriptSdk(generateOpenApiSpec(routes))).toThrow(message);
 	});
 });
 
@@ -568,7 +568,6 @@ describe('the generated client at run time', () => {
 						}),
 					),
 				),
-				'/api/v1',
 			),
 		);
 

@@ -336,13 +336,18 @@ function passkeyStatements(rls: boolean): string[] {
 	return [
 		'CREATE TABLE auth_passkeys (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name VARCHAR(80) NOT NULL, public_key TEXT NOT NULL, counter BIGINT NOT NULL, device_type TEXT NOT NULL, backed_up BOOLEAN NOT NULL)',
 		'CREATE INDEX auth_passkeys_owner ON auth_passkeys(user_id)',
-		'CREATE TABLE auth_passkey_challenges (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, purpose TEXT NOT NULL, workspace TEXT NOT NULL, auth_version INTEGER NOT NULL, challenge TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (user_id,purpose))',
+		// The id is the hash of the challenge. A sign-in asked for an unknown address has no owner.
+		'CREATE TABLE auth_passkey_challenges (id TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, purpose TEXT NOT NULL, workspace TEXT NOT NULL, auth_version INTEGER NOT NULL, expires_at TIMESTAMPTZ NOT NULL)',
 		...(rls
-			? passkeyTables.flatMap((table) => [
-					`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
-					`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
-					`CREATE POLICY ${table}_owner ON ${table} USING (user_id::text = app_bypass_identifier()) WITH CHECK (user_id::text = app_bypass_identifier())`,
-				])
+			? passkeyTables
+					.flatMap((table) => [
+						`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+						`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+						`CREATE POLICY ${table}_owner ON ${table} USING (user_id::text = app_bypass_identifier()) WITH CHECK (user_id::text = app_bypass_identifier())`,
+					])
+					.concat(
+						'CREATE POLICY auth_passkey_challenges_unowned ON auth_passkey_challenges FOR INSERT WITH CHECK (user_id IS NULL)',
+					)
 			: []),
 	];
 }
@@ -407,7 +412,9 @@ function workspaceInvitationSql(): string[] {
 }
 
 function credentialIndexes(): string[] {
-	return ['auth_one_time_tokens', 'sessions', 'api_tokens'].flatMap((table) => [
+	const expiring = ['auth_one_time_tokens', 'sessions', 'api_tokens', 'auth_passkey_challenges'];
+
+	return expiring.flatMap((table) => [
 		`CREATE INDEX idx_${table}_user_id ON ${table} (user_id)`,
 		`CREATE INDEX idx_${table}_expiry ON ${table} (expires_at, id) WHERE expires_at IS NOT NULL`,
 	]);
@@ -430,7 +437,7 @@ function schemaStatements(rls: boolean, tenants: boolean): string[] {
 	];
 }
 
-/** Every table of the schema, children before the tables they reference. */
+/** Every table of the schema. */
 function schemaTables(rls: boolean, tenants: boolean): string[] {
 	return [
 		'initial_admin_provisioning',
@@ -467,11 +474,16 @@ export function createAccountSchemaMigration(
 		},
 		async down(db, context) {
 			const drops = [
-				...schemaTables(rls, tenants).map((table) => `DROP TABLE IF EXISTS ${table} CASCADE`),
-				'DROP FUNCTION IF EXISTS strata_touch_updated_at()',
-				'DROP FUNCTION IF EXISTS strata_credential_home_tenant()',
-				'DROP FUNCTION IF EXISTS strata_create_workspace(text, integer)',
-				'DROP FUNCTION IF EXISTS strata_workspace_members()',
+				// In one statement: policies of these tables refer to one another.
+				`DROP TABLE ${schemaTables(rls, tenants).join(', ')}`,
+				'DROP FUNCTION strata_touch_updated_at()',
+				...(rls
+					? [
+							'DROP FUNCTION strata_credential_home_tenant()',
+							'DROP FUNCTION strata_create_workspace(text, integer)',
+							'DROP FUNCTION strata_workspace_members()',
+						]
+					: []),
 			];
 
 			if (context?.operation === 'fresh') {

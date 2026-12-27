@@ -1069,11 +1069,6 @@ describe('an invitation to an address that registered first', () => {
 
 		(await app.post(`${workspace.base}/forgot-password`, form({ email }))).assertStatus(302);
 
-		// The reset is mailed after the response.
-		while (!app.mail.sent().some((sent) => /Reset/.test(sent.subject))) {
-			await Bun.sleep(5);
-		}
-
 		const mine = `${password}-mine`;
 
 		(await app.post(mailed(app, email, /Reset/), form({ password: mine }))).assertRedirect(
@@ -1117,7 +1112,6 @@ describe('the generated client', () => {
 			path,
 			renderTypeScriptSdk(
 				generateOpenApiSpec(inventory.filter((route) => !route.path.includes('*'))),
-				'/api/v1',
 			),
 		);
 
@@ -1183,11 +1177,6 @@ describe('the generated client', () => {
 
 		expect(await auth.forgotPassword({ email })).toMatchObject({ status: 200 });
 
-		// The reset is mailed after the response.
-		while (!app.mail.sent().some((sent) => sent.to === email && /Reset/.test(sent.subject))) {
-			await Bun.sleep(5);
-		}
-
 		expect(
 			await auth.resetPassword(
 				{ password: `${password}-new` },
@@ -1234,16 +1223,9 @@ describe.each([
 			browser.patch(url('/api/v1/auth/email'), { email: address, current_password: password });
 
 		const reset = async (address: string, next: string) => {
-			const sent = app.mail.sent().length;
-
 			const visitor = app.visiting(workspace.id);
 
 			(await visitor.post(url('/forgot-password'), form({ email: address }))).assertStatus(302);
-
-			// The reset is mailed after the response.
-			while (app.mail.sent().length === sent) {
-				await Bun.sleep(5);
-			}
 
 			(await visitor.post(mailed(app, address, /Reset/), form({ password: next }))).assertRedirect(
 				'/login',

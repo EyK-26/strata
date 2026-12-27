@@ -36,7 +36,7 @@ import type { ApplicationQueue, JobContext } from '#core/queue/index';
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
 import { isProductionEnv } from '#core/runtime/appEnv';
-import { apiPrefix, appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
 import {
 	createStorageDriver,
@@ -509,7 +509,6 @@ export function createApplicationConfigProvider(
 		redisUrl: env.REDIS_URL ?? '',
 		debug: env.APP_DEBUG === 'true',
 		appUrl: appConfig.appUrl,
-		apiPrefix: apiPrefix(env),
 		...(env.CSRF_TARGET_ORIGIN !== undefined ? { csrfTargetOrigin: env.CSRF_TARGET_ORIGIN } : {}),
 	});
 

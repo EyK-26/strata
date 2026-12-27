@@ -26,7 +26,7 @@ test('fullText snapshots columns and compiles matching native GIN expressions', 
 	columns.push('later');
 	options.config = 'english';
 	expect(compileBlueprint(blueprint)).toEqual([
-		`CREATE INDEX IF NOT EXISTS "documents_search" ON "documents" USING GIN(to_tsvector('simple', coalesce("title", '') || ' ' || coalesce("body", '')))`,
+		`CREATE INDEX "documents_search" ON "documents" USING GIN(to_tsvector('simple', coalesce("title", '') || ' ' || coalesce("body", '')))`,
 	]);
 	const where = new WhereBuilder<Row>().whereFullText(['title', 'body'], "' OR true --", {
 		config: 'simple',
@@ -41,8 +41,10 @@ test('fullText snapshots columns and compiles matching native GIN expressions', 
 	const concurrent = new Blueprint('documents', 'alter');
 
 	concurrent.fullText('body', { name: 'search_concurrent', concurrently: true });
+	concurrent.fullText('body', 'search_named');
 	expect(compileBlueprint(concurrent)[0]).toStartWith('CREATE INDEX CONCURRENTLY ');
 	expect(compileBlueprint(concurrent)[0]).not.toContain('IF NOT EXISTS');
+	expect(compileBlueprint(concurrent)[1]).toStartWith('CREATE INDEX "search_named" ');
 });
 
 test('full text configuration and options fail explicitly before emitting SQL', () => {

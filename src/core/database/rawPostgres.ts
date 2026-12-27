@@ -17,6 +17,7 @@ import type {
 	TransactionCharacteristics,
 } from './driverPorts';
 import { driverRows, nativeTransaction } from './nativeTransactions';
+import { postgresPoolTimeout } from './postgresCodes';
 import {
 	createBunSqlPool,
 	isPostgresRollbackReply,
@@ -39,16 +40,31 @@ interface PostgresNativeReserved extends PostgresNativeExecutable {
 }
 
 // Keep Bun's handle for queries and commit evidence. Track disposal through the lease.
-interface PostgresLease extends Pick<PostgresNativeReserved, 'release' | 'close'> {
+interface PostgresLease {
 	readonly native: PostgresNativeReserved;
+	release(): Promise<void>;
+	close(options?: { timeout?: number }): Promise<void>;
 	/** Set once a cancel request may still be on its way to this connection. */
 	tainted: boolean;
+	/**
+	 * Close the connection unless the returned function is called within `ms`: what waits for its
+	 * reply then fails as on a lost connection, and the pool gets the slot back.
+	 */
+	expectReply(ms: number): () => void;
 }
 
 interface PostgresNativePool extends PostgresNativeExecutable {
 	reserve(options?: { signal?: AbortSignal }): Promise<PostgresNativeReserved>;
 	close(): void | Promise<void>;
 }
+
+/** How long PostgreSQL may take to answer the cancellation of a statement. */
+const CANCEL_REPLY_MS = 2_000;
+
+/** How long transaction control may take. COMMIT also waits for synchronous replicas. */
+const CONTROL_REPLY_MS = 5_000;
+
+const COMMIT_REPLY_MS = 30_000;
 
 type PoolAcquisitionOutcome = (typeof DATABASE_POOL_ACQUISITION_OUTCOMES)[number];
 
@@ -139,7 +155,7 @@ function isCancelledReply(error: unknown): boolean {
  * The rows of a sent query, cancelled on the server if `signal` aborts first, which then rejects
  * with the signal's reason. Unless the server answered the cancellation, the request may still be
  * on its way, and Bun holds the connection's next statement back only for a few seconds: the
- * connection is marked as one that must not serve anyone else.
+ * connection is marked as one that must not serve anyone else. Without any answer it is closed.
  */
 async function cancelledOnAbort(
 	query: PostgresNativeQuery,
@@ -150,9 +166,12 @@ async function cancelledOnAbort(
 
 	let answered = false;
 
+	let replied: (() => void) | undefined;
+
 	const cancel = () => {
 		requested = true;
 		query.cancel?.();
+		replied = lease.expectReply(CANCEL_REPLY_MS);
 	};
 
 	signal.addEventListener('abort', cancel, { once: true });
@@ -173,6 +192,7 @@ async function cancelledOnAbort(
 		throw error;
 	} finally {
 		signal.removeEventListener('abort', cancel);
+		replied?.();
 
 		if (requested && !answered) {
 			lease.tainted = true;
@@ -199,7 +219,15 @@ function postgresPin(lease: PostgresLease): RawPin {
 	let aborted = false;
 
 	const confirmed = async (sql: string, sent: PromiseLike<PostgresNativeRows>) => {
-		const reply = await sent;
+		const replied = lease.expectReply(sql === 'COMMIT' ? COMMIT_REPLY_MS : CONTROL_REPLY_MS);
+
+		let reply: PostgresNativeRows;
+
+		try {
+			reply = await sent;
+		} finally {
+			replied();
+		}
 
 		const expected = sql.startsWith('ROLLBACK')
 			? ['ROLLBACK']
@@ -317,6 +345,8 @@ function createRawPostgresPoolFromNative(
 ): RawPool {
 	const timeoutMs = poolTimeoutMilliseconds(options.poolTimeout);
 
+	const schedule = options.scheduleDeadline ?? scheduleDeadline;
+
 	const observation = createPoolObservation();
 
 	let closed = false;
@@ -362,11 +392,10 @@ function createRawPostgresPoolFromNative(
 
 			waiting.add(abandon);
 			signal?.addEventListener('abort', abort, { once: true });
-			cancelDeadline = (options.scheduleDeadline ?? scheduleDeadline)(() => {
+			cancelDeadline = schedule(() => {
 				const error = new Error(`PostgreSQL pool acquisition timed out after ${timeoutMs}ms.`);
 
-				error.name = 'DatabasePoolTimeoutError';
-				abandon(error, 'timed_out');
+				abandon(Object.assign(error, { code: postgresPoolTimeout }), 'timed_out');
 			}, timeoutMs);
 
 			// A native checkout may ignore cancellation. Keep ownership of its eventual
@@ -392,6 +421,12 @@ function createRawPostgresPoolFromNative(
 							await native.close(options);
 							acknowledge();
 						},
+						expectReply: (ms) =>
+							schedule(() => {
+								lease.tainted = true;
+								// Whoever holds the lease disposes of it, and reports a failure to close.
+								void lease.close({ timeout: 0 }).catch(() => {});
+							}, ms),
 					};
 
 					return lease;

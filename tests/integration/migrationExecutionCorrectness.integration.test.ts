@@ -12,6 +12,7 @@ import {
 	rollbackDatabase,
 } from '#core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
+import type { SchemaBuilder } from '#core/database/schema/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -278,6 +279,60 @@ test('nontransactional declarations permit concurrent index creation and removal
 		]);
 	}));
 
+test('a nontransactional migration keeps what it did before it failed, and is not recorded', () =>
+	postgres(async (db) => {
+		const things = (schema: SchemaBuilder) => {
+			schema.create('things', (table) => {
+				table.id();
+				table.text('name');
+			});
+			schema.raw("INSERT INTO things (name) VALUES ('same'), ('same')");
+		};
+
+		const index = 'CREATE UNIQUE INDEX CONCURRENTLY things_name ON things (name)';
+
+		const mixed = defineMigration({
+			name: '001_things',
+			transactional: false,
+			up(schema) {
+				things(schema);
+				schema.raw(index);
+			},
+			down() {},
+		});
+
+		const attempt = (migrations: Migration[]) =>
+			migrateDatabase(db, migrations).catch(({ cause }: Error) => cause);
+
+		expect(await attempt([mixed])).toMatchObject({ errno: '23505' });
+		expect(await attempt([mixed])).toMatchObject({
+			errno: '42P07',
+			message: 'relation "things" already exists',
+		});
+		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([]);
+
+		// Alone in its migration, only the invalid index is left to drop.
+		await db.unsafe('DROP TABLE things');
+		const apart = [
+			defineMigration({ name: '001_things', up: things, down() {} }),
+			defineMigration({
+				name: '002_things_name',
+				transactional: false,
+				up: (schema) => void schema.raw(index),
+				down() {},
+			}),
+		];
+
+		expect(await attempt(apart)).toMatchObject({ errno: '23505' });
+		expect(await attempt(apart)).toMatchObject({
+			errno: '42P07',
+			message: 'relation "things_name" already exists',
+		});
+		await db.unsafe('DROP INDEX things_name');
+		await db.unsafe('DELETE FROM things WHERE id = 2');
+		expect(await attempt(apart)).toBe(1);
+	}));
+
 test('concurrent index DDL without the opt-out is rejected and leaves history pending', () =>
 	postgres(async (db) => {
 		await ensureMigrationsTable(db);
@@ -439,3 +494,69 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 			await second.close();
 		}
 	}));
+
+const inexact: [string, string, (schema: SchemaBuilder) => unknown][] = [
+	[
+		// Both indexes get the default name idx_order_line_sku_uniquePartial.
+		'creates an index under a name that is taken',
+		'42P07',
+		(schema) =>
+			schema.table('order_line', (table) =>
+				table.partialIndex('sku', 'sku IS NOT NULL', { unique: true }),
+			),
+	],
+	[
+		'adds a column twice',
+		'42701',
+		(schema) => schema.table('order', (table) => table.text('note')),
+	],
+	[
+		'drops a column that does not exist',
+		'42703',
+		(schema) => schema.table('order', (table) => table.dropColumn('nope')),
+	],
+	[
+		'drops an index that does not exist',
+		'42704',
+		(schema) => schema.table('order', (table) => table.dropIndex('nope')),
+	],
+	['drops a table that does not exist', '42P01', (schema) => schema.drop('nope')],
+	['drops a table that another references', '2BP01', (schema) => schema.drop('order')],
+];
+
+for (const [does, sqlState, up] of inexact) {
+	test(`a migration that ${does} fails and is not recorded`, () =>
+		postgres(async (db) => {
+			const base = defineMigration({
+				name: '001_orders',
+				up(schema) {
+					schema.create('order', (table) => {
+						table.id();
+						table.text('line_sku');
+						table.text('note');
+						table.partialIndex('line_sku', 'line_sku IS NOT NULL', { unique: true });
+					});
+					schema.create('order_line', (table) => {
+						table.id();
+						table.foreignId('order_id').constrained('order');
+						table.text('sku');
+					});
+				},
+				down() {},
+			});
+
+			const inexactMigration = defineMigration({
+				name: '002_inexact',
+				up: (schema) => void up(schema),
+				down() {},
+			});
+
+			await expect(migrateDatabase(db, [base, inexactMigration])).rejects.toMatchObject({
+				message: expect.stringContaining('Migration 002_inexact failed during up.'),
+				cause: { errno: sqlState },
+			});
+			expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([
+				{ name: '001_orders' },
+			]);
+		}));
+}

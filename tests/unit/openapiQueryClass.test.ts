@@ -85,7 +85,7 @@ test('a query class is documented as the query parameters of its route and SDK m
 		expect(operation.responses['422']).toBeDefined();
 	}
 
-	expect(renderTypeScriptSdk(spec, '/api/v1')).toContain(
+	expect(renderTypeScriptSdk(spec)).toContain(
 		'query: { "term"?: string; "limit": number; "tags"?: (string)[]; "status"?: "open" | "closed"; "on"?: string; "free"?: string; "short"?: string; "code"?: string; "page"?: number',
 	);
 });

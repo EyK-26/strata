@@ -9,6 +9,7 @@ type BodyGuard = {
 	consumed: number;
 	exceeded: boolean;
 	readonly streaming: boolean;
+	receive(): Promise<void> | undefined;
 	dispose(reason?: unknown, retainedBody?: ReadableStream | null): void;
 };
 
@@ -68,20 +69,28 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 
 	let bounded: Request | undefined;
 
+	// A body that arrived before anything asked for it. A Blob: a clone and a form's file share its
+	// bytes.
+	let received: Blob | undefined;
+
 	let buffering = false;
 
 	let closedReason: unknown;
 
 	// Enforce the same cumulative limit before either consumer sees a chunk.
-	const count = (value: Uint8Array | string): Uint8Array => {
-		const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-
-		state.consumed += bytes.byteLength;
+	const count = (bytes: number): void => {
+		state.consumed += bytes;
 
 		if (state.consumed > state.maxBytes) {
 			state.exceeded = true;
 			throw tooLargeError(state.maxBytes);
 		}
+	};
+
+	const counted = (value: Uint8Array | string): Uint8Array => {
+		const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+
+		count(bytes.byteLength);
 
 		return bytes;
 	};
@@ -117,10 +126,21 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 		get streaming() {
 			return bounded !== undefined;
 		},
+		receive() {
+			// Read to its end, closed, or in the hands of a reader.
+			if (stopped || buffering || bounded) {
+				return;
+			}
+
+			return collect().then((body) => {
+				received = body;
+				buffering = false;
+			});
+		},
 		dispose(reason, retainedBody) {
 			// A fully consumed body has nothing to abort. Avoid constructing a
 			// DOMException and stack for every successful JSON request.
-			if (stopped && (!branches || branches.size <= 1)) {
+			if (!received && stopped && (!branches || branches.size <= 1)) {
 				branches = undefined;
 
 				return;
@@ -128,6 +148,11 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 
 			const cause =
 				reason === undefined ? new DOMException('Request body is closed.', 'AbortError') : reason;
+
+			if (received) {
+				received = undefined;
+				closedReason = cause;
+			}
 
 			if (!stopped && !retainedBody) {
 				streamController?.error(cause);
@@ -148,33 +173,25 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 		},
 	};
 
-	// Direct JSON and validation reads need neither a second Request nor a
-	// forwarding stream. Lock the source synchronously, then copy chunks into
-	// a bounded native buffer. Never use a declared length for allocation.
-	const buffer = async (): Promise<ArrayBuffer> => {
-		if (buffering) {
-			throw new TypeError('Body already used');
-		}
-
-		if (stopped) {
-			throw closedReason;
-		}
-
+	// Reads the source without a second Request or a forwarding stream. Lock it
+	// synchronously, then copy chunks into a bounded native buffer. Never use a
+	// declared length for allocation.
+	const collect = async (): Promise<Blob> => {
 		// A declared length within the limit is read natively: the server delivers no more.
 		if (declared !== undefined && declared <= state.maxBytes) {
 			buffering = true;
 
 			try {
-				const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+				const bytes = await new Promise<Blob>((resolve, reject) => {
 					interrupt = reject;
-					Request.prototype.arrayBuffer
+					Request.prototype.blob
 						.call(request)
 						.then((value) => (stopped ? reject(closedReason) : resolve(value)), reject);
 				});
 
 				interrupt = undefined;
 				// A stricter limit installed while the bytes arrived still applies.
-				count(new Uint8Array(bytes));
+				count(bytes.size);
 				stopped = true;
 				signal.removeEventListener('abort', onAbort);
 
@@ -210,10 +227,10 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 					stopped = true;
 					signal.removeEventListener('abort', onAbort);
 
-					return sink ? new Uint8Array(sink.end()).buffer : (first?.buffer ?? new ArrayBuffer(0));
+					return new Blob(sink ? [sink.end()] : first && [first]);
 				}
 
-				const bytes = count(chunk.value);
+				const bytes = counted(chunk.value);
 
 				if (sink) {
 					sink.write(bytes);
@@ -236,12 +253,42 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 		}
 	};
 
+	/** The whole body, for the one reader that takes it. */
+	const take = async (): Promise<Blob> => {
+		if (buffering) {
+			throw new TypeError('Body already used');
+		}
+
+		if (received) {
+			const body = received;
+
+			received = undefined;
+			buffering = true;
+
+			return body;
+		}
+
+		if (stopped) {
+			throw closedReason;
+		}
+
+		return collect();
+	};
+
 	const streamed = (): Request => {
 		if (buffering) {
 			throw new TypeError('Body is disturbed or locked');
 		}
 
 		if (bounded) {
+			return bounded;
+		}
+
+		if (received) {
+			bounded = new Request(request, { body: received, signal });
+			branches = new Set([bounded]);
+			received = undefined;
+
 			return bounded;
 		}
 
@@ -270,7 +317,7 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 							return;
 						}
 
-						controller.enqueue(count(chunk.value));
+						controller.enqueue(counted(chunk.value));
 					} catch (error) {
 						if (!stopped) {
 							controller.error(error);
@@ -308,7 +355,7 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 	};
 
 	// `text()` and `bytes()` share the native read of a framed body, and otherwise stream.
-	const framed = () => declared !== undefined && !bounded;
+	const direct = () => !bounded && (declared !== undefined || received !== undefined);
 
 	// A prior body or clone access commits the request to the streaming
 	// path, including any tee already created by the native clone operation.
@@ -318,16 +365,19 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 		clone: { configurable: true, value: () => decorateClone(streamed().clone()) },
 		json: {
 			configurable: true,
-			value: async () => (bounded ? bounded.json() : new Response(await buffer()).json()),
+			value: async () => (bounded ?? (await take())).json(),
 		},
-		arrayBuffer: { configurable: true, value: () => (bounded ? bounded.arrayBuffer() : buffer()) },
+		arrayBuffer: {
+			configurable: true,
+			value: async () => (bounded ?? (await take())).arrayBuffer(),
+		},
 		text: {
 			configurable: true,
-			value: async () => (framed() ? new Response(await buffer()).text() : streamed().text()),
+			value: async () => (direct() ? await take() : streamed()).text(),
 		},
 		bytes: {
 			configurable: true,
-			value: async () => (framed() ? new Uint8Array(await buffer()) : streamed().bytes()),
+			value: async () => (direct() ? await take() : streamed()).bytes(),
 		},
 		blob: { configurable: true, value: async () => streamed().blob() },
 		formData: { configurable: true, value: async () => streamed().formData() },
@@ -353,6 +403,24 @@ const bodySizeEnvSchema = defineEnvSchema({
 
 function resolveMaxBodyBytes(value?: string): number {
 	return resolveEnv(bodySizeEnvSchema, { MAX_REQUEST_BODY_BYTES: value }).MAX_REQUEST_BODY_BYTES;
+}
+
+const PARSED_TYPE =
+	/^\s*(?:application\/(?:[\w.!#$&^+-]+\+)?json|application\/x-www-form-urlencoded|multipart\/form-data)\s*(?:;|$)/i;
+
+/**
+ * Take the body into memory within its limit, so that whatever reads it later does not wait for
+ * the client. JSON and forms are read whole in any case; another type above the default limit
+ * stays a stream for the handler that asks for it. Nothing is returned when nothing is awaited.
+ */
+function receiveBody(request: Request): Promise<void> | undefined {
+	const guard = guards.get(request);
+
+	return guard &&
+		(guard.maxBytes <= DEFAULT_MAX_BODY_BYTES ||
+			PARSED_TYPE.test(request.headers.get('content-type') ?? 'application/json'))
+		? guard.receive()
+		: undefined;
 }
 
 function tooLargeError(maxBytes: number): PayloadTooLargeError {
@@ -450,4 +518,10 @@ function createBodySizeLimitMiddleware(
 	): Promise<Response | Result> => limit(request, next, false);
 }
 
-export { bodySizeEnvSchema, createBodyLimit, createBodySizeLimitMiddleware, resolveMaxBodyBytes };
+export {
+	bodySizeEnvSchema,
+	createBodyLimit,
+	createBodySizeLimitMiddleware,
+	receiveBody,
+	resolveMaxBodyBytes,
+};

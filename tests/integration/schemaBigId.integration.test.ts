@@ -41,7 +41,7 @@ for (const driver of ['pgsql'] as const) {
 					});
 					schema.create(childName, (columns) => {
 						columns.id();
-						columns.foreignId('order_id').references(name, 'order_id').cascadeOnDelete();
+						columns.foreignId('order_id', 'bigint').references(name, 'order_id').cascadeOnDelete();
 					});
 				});
 				await db.unsafe(`INSERT INTO ${table} (label) VALUES ('first')`);

@@ -5,7 +5,6 @@ import { type ClientHost, cookieJar, createClient } from '../../../src/bootstrap
 function host(seen: Request[]): ClientHost {
 	return {
 		origin: 'http://test.local',
-		apiPrefix: '/api/v1',
 		csrf: { secret: 'a-csrf-secret-of-sufficient-length', cookieName: 'csrf', production: false },
 		url: (name, params) => `/named/${name}/${params?.id ?? ''}`,
 		mark: () => 0,

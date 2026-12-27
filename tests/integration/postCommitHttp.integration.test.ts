@@ -122,7 +122,9 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 		for (const failure of ['listener', 'commit'] as const) {
 			test(`${format} maps ${failure} failure after handler return and records final status`, async () => {
 				await admin.unsafe(`DELETE FROM ${table}`);
-				const path = `/qualification/${format}/${failure}`;
+				// The API surface serves a route below its prefix.
+				const path =
+					format === 'api' ? `/api/v1/${failure}` : `/qualification/${format}/${failure}`;
 
 				let deliveries = 0;
 
@@ -217,7 +219,6 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 								: new Response(null, { status: 302, headers: { location: '/done' } });
 						};
 
-						// The API surface serves a route below its prefix.
 						const declared = defineRoutes({
 							effect: get(format === 'web' ? path : `/${failure}`, effect),
 						});
@@ -229,7 +230,6 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 										modules: [{ name: 'application', webRoutes: declared }],
 									})
 								: buildModuleRoutes(dependencies, {
-										apiPrefix: '/qualification/api',
 										modules: [{ name: 'application', routes: declared }],
 									});
 

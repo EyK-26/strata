@@ -255,7 +255,6 @@ test('route inspection compiles the inventory and disposes its context without r
 	const { inventory, details } = await app.inspectRoutes({
 		APP_ENV: 'test',
 		APP_DATABASE_URL: UNOPENED_POSTGRES.url,
-		API_PREFIX: '/stage/v2',
 		REDIS_URL: 'redis://127.0.0.1:1',
 		OTEL_SDK_DISABLED: 'true',
 	});
@@ -272,8 +271,8 @@ test('route inspection compiles the inventory and disposes its context without r
 			.filter(({ path }) => path.endsWith('/receipts'))
 			.map(({ method, path, implicitHead }) => ({ method, path, implicitHead })),
 	).toEqual([
-		{ method: 'GET', path: '/stage/v2/receipts', implicitHead: undefined },
-		{ method: 'HEAD', path: '/stage/v2/receipts', implicitHead: true },
+		{ method: 'GET', path: '/api/v1/receipts', implicitHead: undefined },
+		{ method: 'HEAD', path: '/api/v1/receipts', implicitHead: true },
 	]);
 	expect(trace).toEqual(['registered', 'disposed']);
 });

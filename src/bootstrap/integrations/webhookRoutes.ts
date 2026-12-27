@@ -1,7 +1,9 @@
 import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import { BadRequestError } from '#core/errors/http';
 import type { DurableListener } from '#core/events/outbox/index';
+import { API_PREFIX } from '#core/http/apiPrefix';
 import { jsonResponse } from '#core/http/response';
+import { parseJsonBody } from '#core/http/validation';
 import type { QueueDispatcher } from '#core/queue/index';
 
 import type { AppRouteMap } from '../contracts';
@@ -100,7 +102,7 @@ export function webhookRoutes(
 			);
 		},
 		store: async (request, ports) => {
-			const input: unknown = await request.json().catch(() => null);
+			const input = await parseJsonBody(request, (payload) => payload);
 
 			const subscription = await webhooks.subscribe(ports.database, input);
 
@@ -136,7 +138,7 @@ export function webhookRoutes(
 	const write = { tokenAbility: 'webhooks:write' } as const;
 
 	return {
-		'/api/v1/webhooks': {
+		[`${API_PREFIX}/webhooks`]: {
 			GET: kernel.route(controller.list, {
 				...policy,
 				...read,
@@ -193,7 +195,7 @@ export function webhookRoutes(
 				},
 			}),
 		},
-		'/api/v1/webhooks/:id': {
+		[`${API_PREFIX}/webhooks/:id`]: {
 			DELETE: kernel.route(controller.remove, {
 				...policy,
 				...write,
@@ -208,7 +210,7 @@ export function webhookRoutes(
 				},
 			}),
 		},
-		'/api/v1/webhooks/:id/deliveries': {
+		[`${API_PREFIX}/webhooks/:id/deliveries`]: {
 			GET: kernel.route(controller.diagnostics, {
 				...policy,
 				...read,
@@ -227,7 +229,7 @@ export function webhookRoutes(
 				},
 			}),
 		},
-		'/api/v1/webhooks/:id/test': {
+		[`${API_PREFIX}/webhooks/:id/test`]: {
 			POST: kernel.route(controller.sendTest, {
 				...policy,
 				...write,

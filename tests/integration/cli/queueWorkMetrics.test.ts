@@ -51,6 +51,7 @@ async function withWorker(
 							return released.promise;
 						},
 						connectionMetrics,
+						stop: async () => {},
 					},
 				}) as unknown as QueueCommandApplication,
 		});
@@ -143,7 +144,7 @@ describe('queue:work metrics listener', () => {
 				boot: () =>
 					({
 						application,
-						worker: { start: async () => {} },
+						worker: { start: async () => {}, stop: async () => {} },
 					}) as unknown as QueueCommandApplication,
 			});
 			expect(serve).not.toHaveBeenCalled();
@@ -228,6 +229,7 @@ describe('queue:work metrics listener', () => {
 								start: async () => {
 									started++;
 								},
+								stop: async () => {},
 							},
 						}) as unknown as QueueCommandApplication,
 				}),

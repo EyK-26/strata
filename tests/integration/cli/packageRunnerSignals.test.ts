@@ -141,6 +141,7 @@ export async function boot() {
         await Bun.write("ready.json", JSON.stringify({ pid: process.pid, parent: process.pid }));
         await polling.promise;
       },
+      stop: async () => polling.resolve(),
       processNext: async () => false,
       connectionMetrics: () => undefined,
     },

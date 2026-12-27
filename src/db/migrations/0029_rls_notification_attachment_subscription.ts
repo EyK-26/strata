@@ -13,7 +13,7 @@ const migration: Migration = {
 	},
 	async down(db) {
 		for (const tableName of [...TENANT_TABLES].reverse()) {
-			await db.unsafe(`DROP POLICY IF EXISTS tenant_isolation ON ${tableName}`);
+			await db.unsafe(`DROP POLICY tenant_isolation ON ${tableName}`);
 		}
 	},
 };

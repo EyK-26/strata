@@ -69,12 +69,12 @@ for (const operation of ['checkout', 'execute'] as const) {
 
 				if (!result.ok) {
 					expect(result.disposition).toBe('not-acquired');
-					expect(result.error).toMatchObject({ name: 'DatabasePoolTimeoutError' });
+					expect(result.error).toMatchObject({ code: 'ERR_POSTGRES_POOL_TIMEOUT' });
 				}
 			} else {
 				await expect(
 					bounded(pool.execute({ text: 'INSERT forbidden', params: [] }), 'execute deadline'),
-				).rejects.toMatchObject({ name: 'DatabasePoolTimeoutError' });
+				).rejects.toMatchObject({ code: 'ERR_POSTGRES_POOL_TIMEOUT' });
 			}
 
 			expect(nativeSignal?.aborted).toBe(true);

@@ -698,9 +698,11 @@ describe('Eloquent-style model relations', () => {
 				expect(withImages[0]?.loaded<unknown[]>('images')).toHaveLength(1);
 				expect(pictured.images().hydrateEager({}, 'images')).toEqual([]);
 				expect(pictured.avatar().hydrateEager({}, 'avatar')).toBeUndefined();
-				expect(image.imageable().hydrateEager({ reactable: { id: 1 } }, 'reactable')).toEqual({
-					id: 1,
-				});
+				expect(
+					image
+						.imageable()
+						.hydrateEager({ imageable_type: 'users', reactable: { id: 1 } }, 'reactable'),
+				).toMatchObject({ id: 1 });
 
 				pictured.images().applyEagerLoad(tablePlan(PicturedUser.query()) as never, 'images');
 				pictured

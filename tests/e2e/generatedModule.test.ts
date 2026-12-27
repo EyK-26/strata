@@ -24,20 +24,12 @@ const profiles = [
 	},
 	{ name: 'token-with-web-scoped-crud', flags: ['--auth=cookie-token', '--with-web', '--crud'] },
 	{
-		name: 'cookie-custom-prefix-with-web',
-		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2', '--dev'],
-	},
-	{
 		name: 'cookie-redis-with-web',
 		flags: ['--auth=cookie', '--redis', '--with-web', '--dev'],
 	},
 	{
 		name: 'token-redis-with-web-scoped-crud',
 		flags: ['--auth=cookie-token', '--redis', '--with-web', '--crud'],
-	},
-	{
-		name: 'cookie-with-web-custom-prefix',
-		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2'],
 	},
 ];
 

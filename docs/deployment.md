@@ -66,7 +66,7 @@ Serve HTTPS. Set `APP_URL` to the public origin: form posts from it are accepted
 
 Run the server, and only the workers you use: `queue:work` for [jobs](jobs.md) on Redis, `outbox:work` for [durable events](events.md), and `schedule:run` each minute for the [schedule](schedule.md). Give them the same database, Redis and `APP_KEY_PREFIX`.
 
-On `SIGTERM` each stops taking work and finishes what it has, within `SHUTDOWN_TIMEOUT_MS` (30000). Give your platform a few seconds more. A second signal more than a second later stops it at once.
+On `SIGTERM` each stops taking work and finishes what it has, within `SHUTDOWN_TIMEOUT_MS` (30000). What is still running then is cut off: jobs and events are delivered again, a scheduled task runs again only with `catchUpMinutes`, and a request is not repeated. Give your platform a few seconds more. A second signal more than a second later stops it at once.
 
 ## First administrator
 

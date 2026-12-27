@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { getRouteInventory } from '#bootstrap/routePlan';
 
 import { bootApplication } from '#bootstrap/application';
 import definition from './app.ts';
-import badgeModule from './modules/badge/index.ts';
 
 const [denied, allowed, ungranted, member] = process.argv.slice(2);
 
@@ -63,72 +61,36 @@ try {
 	assert.equal((await boot.application.stop({ reason: 'GENERATED_MODULE_TEST_DONE' })).successful, true);
 }
 
-process.env.API_PREFIX = '/ambient';
-
-const profiles = [
-	{ configured: '  backend/first///  ', expected: '/backend/first' },
-	{ configured: '/backend/second', expected: '/backend/second' },
-	{ configured: undefined, expected: '/api/v1' },
-];
-
-const openings = await Promise.allSettled(
-	profiles.map(({ configured }) => bootApplication(definition, {
+const web = await bootApplication(definition, {
 	mode: 'http',
-		migrate: false,
-		environment: { ...process.env, API_PREFIX: configured, PORT: '0', HOST: '127.0.0.1' },
-	})),
-);
+	migrate: false,
+	environment: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
+});
 
 try {
-	for (const [index, result] of openings.entries()) {
-		if (result.status === 'rejected') {
-			throw result.reason;
-		}
+	assert.ok(web.server);
+	const request = (pathname: string) => fetch(new URL(pathname, web.server!.url), {
+		headers: { authorization: `Bearer ${allowed}` },
+		signal: AbortSignal.timeout(5000),
+	});
 
-		const app = result.value;
+	const api = await request('/api/v1/badges');
 
-		const profile = profiles[index];
+	assert.equal(api.status, 200);
+	assert.deepEqual((await api.json()).data, []);
+	assert.equal((await request('/articles')).status, 404);
+	assert.equal((await request('/api/v1/articles')).status, 200);
+	const page = await request('/badges');
 
-		assert.ok(app.server && profile);
-		const path = profile.expected + '/badges';
+	assert.equal(page.status, 200);
+	const html = await page.text();
 
-		const request = (pathname: string) => fetch(new URL(pathname, app.server!.url), {
-			headers: { authorization: `Bearer ${allowed}` },
-			signal: AbortSignal.timeout(5000),
-		});
-
-		const api = await request(path);
-
-		assert.equal(api.status, 200, path);
-		assert.deepEqual((await api.json()).data, []);
-		assert.equal((await request('/ambient/badges')).status, 404);
-		assert.equal((await request('/articles')).status, 404);
-		assert.equal((await request(profile.expected + '/articles')).status, 200);
-		const web = await request('/badges');
-
-		assert.equal(web.status, 200);
-		const page = await web.text();
-
-		assert.match(page, /<!doctype html>/i);
-		assert.match(page, /<h1>Badges<\/h1>/);
-		assert.match(page, /No badges yet\./);
-
-		const inventory = getRouteInventory(app.routes);
-
-		assert.ok(inventory.some((route) => route.method === 'GET' && route.path === path));
-		assert.ok(!inventory.some((route) => route.path.startsWith('/ambient/')));
-		const mounted = buildModuleRoutes(app.context.dependencies, {
-			modules: [badgeModule],
-			apiPrefix: '/mounted',
-		});
-
-		assert.deepEqual(Object.keys(mounted).sort(), ['/mounted/badges', '/mounted/badges/:id']);
-
-	}
+	assert.match(html, /<!doctype html>/i);
+	assert.match(html, /<h1>Badges<\/h1>/);
+	assert.match(html, /No badges yet\./);
+	assert.ok(
+		getRouteInventory(web.routes).some((route) => route.method === 'GET' && route.path === '/api/v1/badges'),
+	);
 } finally {
-	for (const result of openings) {
-		if (result.status === 'fulfilled') {
-			assert.equal((await result.value.application.stop({ reason: 'GENERATED_PREFIX_TEST_DONE' })).successful, true);
-		}
-	}
+	assert.equal((await web.application.stop({ reason: 'GENERATED_WEB_TEST_DONE' })).successful, true);
 }

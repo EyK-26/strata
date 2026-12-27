@@ -160,7 +160,7 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 				related.key === 'id' && (related.column === 'integer' || related.column === 'bigint');
 
 			if (conventional) {
-				const size = related.column === 'integer' ? ', "integer"' : '';
+				const size = related.column === 'bigint' ? ', "bigint"' : '';
 
 				const constraint =
 					scoped === undefined

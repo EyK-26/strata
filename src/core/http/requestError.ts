@@ -1,5 +1,5 @@
 import { PersistenceError } from '../database/errors';
-import { HttpError } from '../errors/http';
+import { HttpError, ServiceUnavailableError } from '../errors/http';
 import { MailDeliveryUnavailableError } from '../mail/deliveryError';
 
 import { mapDatabaseHttpError } from './databaseError';
@@ -11,13 +11,7 @@ export class MailDeliveryHttpError extends HttpError {
 }
 
 /** An application still starting, or already stopping: the request can be sent again. */
-export class ApplicationUnavailableError extends HttpError {
-	readonly retryAfterSeconds = 1;
-
-	constructor() {
-		super(503, 'Service Unavailable', undefined, 'service_unavailable');
-	}
-}
+export class ApplicationUnavailableError extends ServiceUnavailableError {}
 
 /** By code: an application's own state error is the runtime's, not a class transports share. */
 function isApplicationNotReady(error: unknown): boolean {

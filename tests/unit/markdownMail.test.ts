@@ -29,21 +29,60 @@ describe('markdown mail', () => {
 		expect(html).not.toContain('&amp;amp;');
 	});
 
-	test('markdownToHtml normalizes void and self-closing tags without attributes', () => {
-		const html = markdownToHtml('one  \ntwo\n\n---\n\n<p class="x" />after');
-
-		expect(html).toBe('<p>one<br>\ntwo</p>\n<hr>\n<p>after\n');
-	});
-
-	test('markdownToHtml strips scripts and javascript links', () => {
+	test('markdownToHtml keeps only the allowed tags and attributes', () => {
 		const html = markdownToHtml(
-			'Hello <script>alert(1)</script>\n\n[xss](javascript:alert(1))\n\n<img src=x onerror=alert(1)>',
+			'one  \ntwo\n\n---\n\n```ts\nx\n```\n\n~~gone~~ [a](https://a.test "title")',
 		);
 
-		expect(html).not.toContain('<script>');
-		expect(html).not.toContain('javascript:');
-		expect(html).not.toContain('<img');
-		expect(html).not.toContain('onerror');
+		expect(html).toBe(
+			'<p>one<br />\ntwo</p>\n<hr />\n<pre><code>x\n</code></pre>\n<p>gone <a href="https://a.test">a</a></p>\n',
+		);
+	});
+
+	test('links keep web and mail addresses alone, and images are dropped', () => {
+		const html = markdownToHtml(
+			[
+				'[js](javascript:alert(1))',
+				'[entity](&#106;avascript:alert(1))',
+				'[data](data:text/html,x)',
+				'[relative](/account)',
+				'![remote](https://tracker.test/pixel.png)',
+				'[mail](mailto:a@example.test)',
+				'[quoted](<https://a.test/?q="x"&n=\'y\'>)',
+			].join(' '),
+		);
+
+		expect(html).toBe(
+			'<p><a>js</a> <a>entity</a> <a>data</a> <a>relative</a>  <a href="mailto:a@example.test">mail</a> <a href="https://a.test/?q=%22x%22&amp;n=&#x27;y&#x27;">quoted</a></p>\n',
+		);
+	});
+
+	test.each([
+		'<div><img src=x onerror=alert(1) //',
+		'<iframe src="https://evil.test"',
+		'Hello <img src="https://evil.test/a.png"',
+		'<!-- <img src=x>',
+		'<a href="https://evil.test" title=\'">\'>quotes</a>',
+		'<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>',
+		'<style>p { display: none }</style>',
+	])('HTML in the source stays text: %s', (markdown) => {
+		const elements: string[] = [];
+
+		const comments: string[] = [];
+
+		const { html } = renderMarkdownMail(markdown, { footer: 'Footer' });
+
+		new HTMLRewriter()
+			.on('.content *', {
+				element: (element) => void elements.push(element.tagName),
+				comments: (comment) => void comments.push(comment.text),
+			})
+			.transform(html);
+
+		expect([elements.filter((tag) => tag !== 'p'), comments]).toEqual([[], []]);
+		expect(html).toContain('&lt;');
+		// The layout around it is whole.
+		expect(html).toContain('<div class="footer">');
 	});
 
 	test('renderMarkdownMail returns html and plain text', () => {

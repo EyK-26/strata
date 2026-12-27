@@ -6,6 +6,7 @@ import type { DatabaseSession, TransactionSession } from '#core/database/session
 import { currentTenantId } from '#core/tenant/tenantContext';
 
 import { createHttpPersistence } from '../../../src/bootstrap/httpPersistence';
+import { openingRoute } from '../../helpers/openingRoute';
 import { withPolicyPersistence } from '../../helpers/policyPersistence';
 
 const database = {} as DatabaseSession;
@@ -67,13 +68,13 @@ test('verified integrations use their verified tenant and retain the tenant data
 
 	const response = await handle(
 		request,
-		(_request, business) => {
+		openingRoute((_request, business) => {
 			expect(business.database).toBe(transaction);
 			expect(business.established.tenant.id).toBe(2);
 			expect(currentTenantId()).toBe(2);
 
 			return new Response('committed');
-		},
+		}),
 		undefined,
 		false,
 		undefined,
@@ -174,7 +175,7 @@ test('verified integrations reject invalid or unavailable workspace identities b
 
 	const admitted = await standalone(
 		request,
-		(_request, { established }) => Response.json(established),
+		openingRoute((_request, { established }) => Response.json(established)),
 		undefined,
 		false,
 		undefined,

@@ -5,7 +5,7 @@ import type { BunRequest, Server } from 'bun';
 
 import { bootApplication } from '#bootstrap/application';
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
-import { asset, type Context, defineRoutes, get, post } from '#bootstrap/routes';
+import { asset, type Context, defineRoutes, get, match, post } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
 import type { Application } from '#core/contracts/application';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
@@ -49,8 +49,14 @@ try {
 					csrf: get('/csrf', () => new Response(currentRequestMeta().resolveCsrfToken?.()), {
 						auth: 'guest',
 					}),
-					module: asset('/module', new Response('module body', { status: 201 })),
-					mixed: asset('/mixed', new Response('mixed body')),
+					module: match(
+						['GET', 'POST'],
+						'/module',
+						() => new Response('module body', { status: 201 }),
+						{
+							auth: 'guest',
+						},
+					),
 					wrapped: get('/wrapped/:id', businessHandler, { auth: 'guest' }),
 					file: asset('/file', file),
 					read: get('/partial', () => new Response('partial read'), { auth: 'guest' }),
@@ -65,7 +71,7 @@ try {
 			{
 				name: 'web-response-contract',
 				webRoutes: defineRoutes({
-					page: asset('/web-static', new Response('web body')),
+					page: get('/web-static', () => new Response('web body')),
 					file: asset('/web-file', file),
 				}),
 			},
@@ -116,7 +122,6 @@ try {
 	};
 	for (const [path, body] of [
 		['/module', 'module body'],
-		['/mixed', 'mixed body'],
 		['/partial', 'partial write'],
 	] as const) {
 		const result: Response = await fetch(new URL(`${api}${path}`, selectedModuleServer.url), {

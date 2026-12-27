@@ -151,7 +151,6 @@ describe('createOpenApiGenerateCommand', () => {
 					undefined,
 					{
 						appName: 'Inventory',
-						apiPrefix: '/api/v1',
 					},
 					true,
 				)();

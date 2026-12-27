@@ -22,6 +22,7 @@ import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvo
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { openingRoute } from '../helpers/openingRoute';
 
 const origin = 'https://directory.example.test';
 
@@ -164,7 +165,7 @@ function scimRequest(run: ReturnType<typeof createHttpPersistence>, handler: Bus
 				},
 				body: options.body === undefined ? undefined : JSON.stringify(options.body),
 			}),
-			options.handler ?? handler,
+			openingRoute(options.handler ?? handler),
 			undefined,
 			true,
 		);
@@ -173,7 +174,6 @@ function scimRequest(run: ReturnType<typeof createHttpPersistence>, handler: Bus
 type Fixture = {
 	admin: SQL;
 	request: ReturnType<typeof scimRequest>;
-	disabled: BusinessRouteHandler;
 	events: LogContext[];
 	/** The stored lookup of an address, and the address of a stored value. */
 	lookupOf: (email: string) => string;
@@ -248,12 +248,11 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 					}),
 				});
 
-				const handler = createScimHandler({ ...options, enabled: true });
+				const handler = createScimHandler(options);
 
 				await work({
 					admin,
 					request: scimRequest(run, handler),
-					disabled: createScimHandler({ ...options, enabled: false }),
 					events,
 					lookupOf: (email) => emails.storedEmailColumns(email).email_lookup ?? email,
 					reveal: (stored) => emails.revealEmail(String(stored)),
@@ -346,7 +345,7 @@ const noManagedAccount = 'requires a managed account in the established workspac
 
 describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 	test('SCIM discovery returns canonical capability locations and method contracts', () =>
-		withScim(false, encryptEmail, async ({ request, disabled, events }) => {
+		withScim(false, encryptEmail, async ({ request, events }) => {
 			const service = await scimJson(await request('GET', '/SERVICEPROVIDERCONFIG/'), 200);
 
 			expect(service).toMatchObject({
@@ -408,7 +407,6 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 				await scimError(reply, 405, 'Method not allowed for this resource.');
 			}
 
-			await scimError(await request('GET', '/Users', { handler: disabled }), 404, missingResource);
 			await scimError(await request('GET', '/Unknown'), 404, missingResource);
 			await scimError(
 				await request('GET', '/Users/%'),
@@ -711,8 +709,8 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 				await request('PATCH', path, {
 					body: patch({ op: 'replace', value: { active: false, displayName: 'blocked' } }),
 				}),
-				503,
-				'Provisioning is temporarily unavailable.',
+				500,
+				'Provisioning failed.',
 			);
 			expect(await scimJson(await request('GET', path), 200)).toEqual(user);
 			expect([...(await admin.unsafe('SELECT id FROM sessions'))]).toEqual([

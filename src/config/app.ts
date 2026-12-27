@@ -5,7 +5,6 @@ interface AppConfig {
 	env: string;
 	debug: boolean;
 	url: string;
-	apiPrefix: string;
 }
 
 const appConfig: AppConfig = {
@@ -13,7 +12,6 @@ const appConfig: AppConfig = {
 	env: effectiveAppEnv(process.env),
 	debug: (process.env.APP_DEBUG ?? 'false') === 'true',
 	url: process.env.APP_URL ?? 'http://localhost:3000',
-	apiPrefix: process.env.API_PREFIX ?? '/api/v1',
 };
 
 export type { AppConfig };

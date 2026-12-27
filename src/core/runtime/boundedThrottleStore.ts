@@ -60,7 +60,7 @@ class BoundedThrottleStore {
 		return this.bucket(key)?.count ?? null;
 	}
 
-	reserve(key: string, limit: number): (() => void) | 'limited' | null {
+	reserve(key: string, limit: number): ((attempts?: number) => void) | 'limited' | null {
 		const bucket = this.bucket(key);
 
 		if (!bucket) {
@@ -75,10 +75,10 @@ class BoundedThrottleStore {
 
 		let refunded = false;
 
-		return () => {
+		return (attempts = 1) => {
 			if (!refunded && this.buckets.get(key) === bucket) {
 				refunded = true;
-				bucket.count--;
+				bucket.count = Math.max(0, bucket.count - attempts);
 			}
 		};
 	}

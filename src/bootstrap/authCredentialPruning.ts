@@ -1,7 +1,12 @@
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import type { ScheduledTaskContext } from '#core/scheduler/schedule';
 
-const AUTH_CREDENTIAL_TABLES = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
+const AUTH_CREDENTIAL_TABLES = [
+	'auth_one_time_tokens',
+	'sessions',
+	'api_tokens',
+	'auth_passkey_challenges',
+] as const;
 
 const BATCH_SIZE = 1_000;
 
@@ -34,7 +39,8 @@ function createAuthCredentialPruner(
 	LIMIT ${BATCH_SIZE}
 	FOR UPDATE SKIP LOCKED
 )
-DELETE FROM ${table} AS credentials USING expired WHERE credentials.id = expired.id`,
+DELETE FROM ${table} AS credentials USING expired WHERE credentials.id = expired.id
+RETURNING credentials.id`,
 	);
 
 	return async (context) => {
@@ -46,28 +52,39 @@ DELETE FROM ${table} AS credentials USING expired WHERE credentials.id = expired
 
 		const cutoff = new Date(context.scheduledAt);
 
-		context.signal.throwIfAborted();
-		await context.assertOwnership();
-		context.signal.throwIfAborted();
+		// One batch, one transaction: a long run keeps what it has removed and holds no lock over
+		// the rest.
+		const removeBatch = async (text: string) => {
+			context.signal.throwIfAborted();
+			await context.assertOwnership();
+			context.signal.throwIfAborted();
 
-		await invoke(
-			{
-				kind: 'job',
-				externalId: context.occurrenceId,
-				signal: context.signal,
-				actor: { kind: 'system', policy: 'auth.credential-prune' },
-				metadata: { taskName: context.taskName },
-			},
-			({ database }) =>
-				database.transaction(async (selected) => {
-					for (const text of statements) {
+			return invoke(
+				{
+					kind: 'job',
+					externalId: context.occurrenceId,
+					signal: context.signal,
+					actor: { kind: 'system', policy: 'auth.credential-prune' },
+					metadata: { taskName: context.taskName },
+				},
+				({ database }) =>
+					database.transaction(async (selected) => {
+						const removed = await selected.execute({ text, params: [cutoff] });
+
 						context.signal.throwIfAborted();
-						await selected.execute({ text, params: [cutoff] });
-					}
 
-					context.signal.throwIfAborted();
-				}),
-		);
+						return removed.length;
+					}),
+			);
+		};
+
+		for (const statement of statements) {
+			let removed: number;
+
+			do {
+				removed = await removeBatch(statement);
+			} while (removed === BATCH_SIZE);
+		}
 	};
 }
 

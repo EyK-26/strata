@@ -212,6 +212,19 @@ test(
 						if (registration) {
 							expect([api.status, shown.status]).toEqual([201, 200]);
 							expect(form.status).toBe(302);
+
+							// A taken address is answered alike, and its owner is told after the response.
+							const again = await fetch(url('/api/v1/auth/register'), {
+								method: 'POST',
+								headers: {
+									...browser,
+									'content-type': 'application/json',
+									accept: 'application/json',
+								},
+								body: JSON.stringify({ name: 'Person', email, password }),
+							});
+
+							expect([again.status, await again.json()]).toEqual([201, await api.json()]);
 						} else {
 							expect([api.status, form.status, shown.status]).toEqual([404, 404, 404]);
 
@@ -314,9 +327,35 @@ test(
 							});
 
 							expect(admitted.status).toBe(200);
+
+							// Under row-level security an address with no account is answered like one
+							// with an account: options, and a stored challenge that nobody owns.
+							for (const address of [who, 'nobody@example.test']) {
+								const options = await fetch(url('/api/v1/auth/passkeys/login'), {
+									method: 'POST',
+									headers: { ...browser, 'content-type': 'application/json' },
+									body: JSON.stringify({ email: address, mode: 'session' }),
+								});
+
+								expect([options.status, Object.keys((await options.json()) as object)]).toEqual([
+									200,
+									expect.arrayContaining(['challenge', 'rpId']),
+								]);
+							}
+
+							expect(
+								await fixture.admin.unsafe(
+									'SELECT user_id IS NULL AS unowned FROM auth_passkey_challenges ORDER BY 1',
+								),
+							).toEqual([{ unowned: false }, { unowned: true }]);
 						}
 					} finally {
+						// Stopping waits for the mail accepted for delivery.
 						await server.application.stop();
+					}
+
+					if (registration) {
+						expect(sent.filter((body) => body.includes('already has one'))).toHaveLength(1);
 					}
 				}
 

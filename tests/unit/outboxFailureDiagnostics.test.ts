@@ -19,7 +19,6 @@ test('outbox diagnostics use bounded fixed messages and distinguish permanent pr
 
 	for (const code of [
 		'listener_failed',
-		'delivery_cancelled',
 		'lease_expired',
 		'lease_lost',
 		'lease_renewal_failed',

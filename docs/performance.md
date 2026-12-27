@@ -47,19 +47,19 @@ test('listing products costs one query', async () => {
 
 ## Capacity
 
-| Setting                        | Default         | Note                                                                    |
-| ------------------------------ | --------------- | ----------------------------------------------------------------------- |
-| `DB_POOL_MAX`                  | 5               | Per process. All processes together must stay below PostgreSQL's limit. |
-| `QUEUE_CONCURRENCY`            | 1               | Raise with the pool.                                                    |
-| `CACHE_DRIVER`, `QUEUE_DRIVER` | `array`, `sync` | Use `redis` for more than one process.                                  |
-| `RATE_LIMIT_PER_MINUTE`        | 120             | Per caller, method and route.                                           |
+| Setting                        | Default         | Note                                                                                                                                                                                            |
+| ------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB_POOL_MAX`                  | 5               | Per process. All processes together must stay below PostgreSQL's limit.                                                                                                                         |
+| `DATABASE_POOL_TIMEOUT`        | 3 seconds       | How long a request waits for a connection, opening one included; then it answers 503. Opening goes on for up to `DB_CONNECTION_TIMEOUT` (10 seconds), and a later request gets that connection. |
+| `QUEUE_CONCURRENCY`            | 1               | Raise with the pool.                                                                                                                                                                            |
+| `CACHE_DRIVER`, `QUEUE_DRIVER` | `array`, `sync` | Use `redis` for more than one process.                                                                                                                                                          |
+| `RATE_LIMIT_PER_MINUTE`        | 120             | Per caller, method and route.                                                                                                                                                                   |
 
 More server processes use more cores and connections. Password hashing costs CPU on purpose, so sign-in is slower than other routes.
 
 ## What goes wrong
 
-| Message                            | Fix                                                                          |
-| ---------------------------------- | ---------------------------------------------------------------------------- |
-| Status 429 in a load test          | Raise `RATE_LIMIT_PER_MINUTE`.                                               |
-| Status 503 with `Retry-After`      | The throttle store or Redis is unreachable, or too many clients are tracked. |
-| Waiting for a connection times out | Raise `DB_POOL_MAX` or shorten transactions.                                 |
+| Message                       | Fix                                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status 429 in a load test     | Raise `RATE_LIMIT_PER_MINUTE`.                                                                                                                                                                          |
+| Status 503 with `Retry-After` | The throttle store or Redis is unreachable, too many clients are tracked, or no database connection was available in time: raise `DB_POOL_MAX`, shorten transactions, or check that PostgreSQL answers. |

@@ -40,7 +40,11 @@ import { isModelClass, modelTable } from '#core/database/model';
 import { modelEncryptedColumns } from '#core/database/modelAuthoring';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '#core/database/session';
-import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
+import {
+	DATABASE_MANAGER_TOKEN,
+	DATABASE_POOL_METRICS_TOKEN,
+	ISOLATED_DATABASE_MANAGER_TOKEN,
+} from '#core/database/tokens';
 import type { DurableListener } from '#core/events/outbox/index';
 import {
 	createSqlOutboxBindings,
@@ -92,10 +96,10 @@ import {
 } from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import {
-	createPasswordResetDispatcher,
+	type AccountMailDispatcher,
+	accountMailMaxPending,
+	createAccountMailDispatcher,
 	createTenantRunner,
-	type PasswordResetDispatcher,
-	passwordResetMaxPending,
 	type TenantRunner,
 } from '../auth/accountWorkflows';
 import type {
@@ -207,7 +211,7 @@ import {
 	createApplicationProviders,
 	createApplicationServices,
 } from './services';
-import { assertStoredEmailForm } from './storedEmailForm';
+import { createStoredEmailReadiness } from './storedEmailForm';
 
 export interface BootstrapOptions {
 	/** Enable test tools, and replace drivers, in an explicitly selected test database. */
@@ -425,7 +429,7 @@ export type ApplicationAuthOptions = Omit<
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
 	readonly resolveTenant?: MetadataPorts['tenant'];
-	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	readonly dispatchAccountMail: AccountMailDispatcher;
 	/** Runs account work in a workspace once the request's transaction has ended. */
 	readonly runInTenant: TenantRunner;
 	/** The application's mail sender, also bound to `MAIL_TOKEN`. */
@@ -1058,8 +1062,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
 
-		const passwordResets = createPasswordResetDispatcher(run, logger, {
-			maxPending: passwordResetMaxPending(env),
+		const accountMail = createAccountMailDispatcher(run, logger, {
+			maxPending: accountMailMaxPending(env),
 			production,
 		});
 
@@ -1108,7 +1112,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						return createMetricsRuntime({
 							...runtime,
 							databasePools,
-							passwordResets,
+							accountMail,
 							...(failedJobs ? { failedJobs: { ...failedJobs, observeReadOnly: observe() } } : {}),
 							...(outbox ? { outbox: { ...outbox, observeReadOnly: observe() } } : {}),
 						});
@@ -1150,7 +1154,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
 			resolveTenant: requestTenantResolver,
-			dispatchPasswordReset: passwordResets,
+			dispatchAccountMail: accountMail,
 			runInTenant: createTenantRunner(run),
 			mail: { send: (message) => mail.send(message) },
 			workspaceOrigin,
@@ -1408,6 +1412,13 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						storage: scope.resolve(STORAGE_TOKEN),
 					}),
 					{
+						name: 'app.account-mail',
+						register({ onCleanup }) {
+							// The requests are over by then, and the mail driver is still open.
+							onCleanup(() => accountMail.settled(), 'flush');
+						},
+					},
+					{
 						name: 'application.http-metrics',
 						register({ container }) {
 							container.set(CORE_HTTP_METRICS_TOKEN, scope.resolve(CORE_HTTP_METRICS_TOKEN));
@@ -1602,6 +1613,23 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 										},
 										inspectTenantSchema,
 									)),
+							// A command boot converts the stored form, so it is not refused. Under RLS
+							// only the operations role reads accounts across workspaces.
+							...(inspection ||
+							!definition.auth.accounts ||
+							(definition.tenancy === 'rls' && !privileged) ||
+							(options.mode ?? 'command') === 'command'
+								? []
+								: [
+										createStoredEmailReadiness(
+											privileged ? ISOLATED_DATABASE_MANAGER_TOKEN : DATABASE_MANAGER_TOKEN,
+											() =>
+												definition.auth.accounts?.encryptEmail
+													? resolveFieldEncryptionKeyring(env)?.keyring
+													: undefined,
+											logger,
+										),
+									]),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({
 								default: 'main',
@@ -1634,20 +1662,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {
-			const accounts = definition.auth.accounts;
-
-			// Under RLS only the operations role reads accounts across workspaces.
-			const readsAccounts = isolated ? operations : definition.tenancy === 'rls' ? undefined : run;
-
-			// A command boot converts the stored form, so it is not refused.
-			if (accounts && readsAccounts && (options.mode ?? 'command') !== 'command') {
-				await assertStoredEmailForm(
-					readsAccounts,
-					accounts.encryptEmail ? resolveFieldEncryptionKeyring(env)?.keyring : undefined,
-					logger,
-				);
-			}
-
 			const queue = context.container.resolve(QUEUE_TOKEN);
 
 			// The framework binds its replayer; a provider that replaces the queue may rebind it.
@@ -1682,6 +1696,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								accounts: definition.auth.accounts,
 								auth,
 								outbox: coordinator,
+								accountMailSent: accountMail.settled,
 							}),
 						}
 					: {}),
@@ -1729,7 +1744,12 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 									authCredentialPruning: definition.accountModels
 										? {
 												invoke: fields.operations ?? context.invoke,
-												tables: ['auth_one_time_tokens', 'sessions', 'api_tokens'],
+												tables: [
+													'auth_one_time_tokens',
+													'sessions',
+													'api_tokens',
+													'auth_passkey_challenges',
+												],
 											}
 										: undefined,
 								});

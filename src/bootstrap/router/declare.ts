@@ -1,6 +1,6 @@
 /** Route declarations: frozen data that needs no kernel, container or callback. */
 
-import type { AppRouteMethodMap, AppRouteValue } from '#core/contracts/di';
+import type { AppNativeRouteValue } from '#core/contracts/di';
 
 import { bootRefusal } from '../bootRefusal';
 
@@ -132,10 +132,10 @@ function group(
 	});
 }
 
-/** A value the transport serves itself: an HTML bundle, a file, a directory or a response. */
+/** Public files the transport serves itself: a file, a directory or an HTML bundle. */
 function asset<const Path extends string>(
 	path: Path,
-	value: Exclude<AppRouteValue, false | ((...args: never[]) => unknown) | AppRouteMethodMap>,
+	value: AppNativeRouteValue,
 ): AssetDeclaration<Path> {
 	return Object.freeze({
 		kind: 'asset' as const,

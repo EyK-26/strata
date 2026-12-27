@@ -2,13 +2,10 @@ import type { Server } from 'bun';
 
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { resolveEnv } from '#core/config/envSchema';
-import {
-	installGracefulShutdownSignals,
-	LifecycleCoordinator,
-} from '#core/lifecycle/gracefulShutdown';
 import { queueEnvSchema, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
 import { isProductionEnv } from '#core/runtime/appEnv';
 
+import { type LongCommandProcess, runLongCommand, stopApplication } from './longCommand';
 import type { QueueCommandApplication } from './queueFailed';
 
 type QueueWorkerBoot = () => QueueCommandApplication | Promise<QueueCommandApplication>;
@@ -106,147 +103,64 @@ function serveQueueMetrics(
 	});
 }
 
-async function runQueueWorkerCommand(options: {
-	boot: QueueWorkerBoot;
-	lifecycle?: LifecycleCoordinator;
-	timeoutMs?: number;
-	/** The environment the command was started with; selects the opt-in metrics listener. */
-	environment?: Environment;
-	/**
-	 * The process whose loss, even by SIGKILL, stops the command gracefully, as on SIGTERM:
-	 * normally the package runner that started it (`resolveSupervisorPid`).
-	 */
-	supervisorPid?: number;
-}): Promise<void> {
-	// An invalid listener setting fails before boot, so nothing is opened.
-	const metrics = resolveQueueMetricsListener(options.environment ?? {});
+function runQueueWorkerCommand(
+	options: LongCommandProcess & {
+		readonly boot: QueueWorkerBoot;
+		/** The environment the command was started with; selects the opt-in metrics listener. */
+		readonly environment?: Environment;
+	},
+): Promise<void> {
+	let app: QueueCommandApplication | undefined;
 
 	let metricsServer: Server<undefined> | undefined;
 
-	let application: QueueCommandApplication | undefined;
+	return runLongCommand('queue:work', {
+		...options,
+		ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
+		work: async (stopping) => {
+			// An invalid listener setting fails before boot, so nothing is opened.
+			const metrics = resolveQueueMetricsListener(options.environment ?? {});
 
-	const lifecycle =
-		options.lifecycle ??
-		new LifecycleCoordinator({
-			timeoutMs: options.timeoutMs,
-			ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs,
-		});
+			app = await options.boot();
 
-	if (lifecycle.isShuttingDown) {
-		throw new Error('Cannot start a worker during shutdown.');
-	}
-
-	let booting: Promise<unknown> | undefined;
-
-	let stopping = false;
-
-	const name = `queue:${crypto.randomUUID()}`;
-
-	lifecycle.register(
-		`${name}:stop`,
-		() => {
-			stopping = true;
-
-			return application?.application.stop().then((result) => {
-				if (!result.successful) {
-					throw new Error('Queue application shutdown did not complete cleanly.');
-				}
-			});
-		},
-		'stop',
-	);
-	lifecycle.register(
-		`${name}:drain`,
-		async () => {
-			// Completion, including failed startup/run, means no admitted worker remains.
-			await booting?.catch(() => {});
-		},
-		'drain',
-	);
-	lifecycle.register(
-		`${name}:flush`,
-		async () => {
-			// Canonical application owns provider flushing.
-		},
-		'flush',
-	);
-	lifecycle.register(
-		`${name}:close`,
-		async () => {
-			const result = await application?.application.stop();
-
-			if (result && !result.successful) {
-				throw new Error('Queue application shutdown did not complete cleanly.');
-			}
-		},
-		'close',
-	);
-	// Metrics stay up while the worker drains and close after the application.
-	lifecycle.register(
-		`${name}:metrics`,
-		async () => {
-			await metricsServer?.stop(true);
-		},
-		'close',
-	);
-	const uninstall = installGracefulShutdownSignals(undefined, lifecycle, {
-		supervisorPid: options.supervisorPid,
-	});
-
-	let failure: unknown;
-
-	let failed = false;
-
-	try {
-		booting = (async () => {
-			application = await options.boot();
-		})();
-		await booting;
-
-		if (!stopping && !lifecycle.isShuttingDown) {
-			if (!application) {
-				throw new Error('Queue boot did not return its application.');
+			if (stopping.aborted) {
+				return;
 			}
 
-			if (!application.worker) {
+			const { worker } = app;
+
+			if (!worker) {
 				throw new Error('Queue boot must configure an application-owned worker transport.');
 			}
 
 			if (metrics) {
-				const appKeyPrefix = application.config?.appKeyPrefix;
+				const appKeyPrefix = app.config?.appKeyPrefix;
 
 				const queueKeys = appKeyPrefix
 					? resolveQueueRuntimeConfig({ ...options.environment, APP_KEY_PREFIX: appKeyPrefix })
 							.queueKeys
 					: metrics.queueKeys;
 
-				metricsServer = serveQueueMetrics({ ...metrics, queueKeys }, application);
+				metricsServer = serveQueueMetrics({ ...metrics, queueKeys }, app);
 				console.log(`[queue:work] Serving metrics at ${new URL('/metrics', metricsServer.url)}`);
 			}
 
+			// The command waits for `start()`, which also reports how the worker stopped.
+			stopping.addEventListener('abort', () => void worker.stop().catch(() => {}));
 			console.log('[queue:work] Starting Redis queue polling; idle until jobs are available.');
-			await application.worker.start();
-		}
-	} catch (error) {
-		failed = true;
-		failure = error;
-	}
-	try {
-		const result = await lifecycle.shutdown('WORKER_FINISHED');
-
-		if (!result.successful) {
-			throw new AggregateError(
-				[...(failed ? [failure] : []), ...result.errors.map((entry) => entry.error)],
-				'Queue startup/runtime or shutdown failed.',
-			);
-		}
-
-		if (failed) {
-			throw failure;
-		}
-	} finally {
-		uninstall();
-	}
+			await worker.start();
+		},
+		// Metrics stay up while the worker drains and close after the application.
+		close: async () => {
+			try {
+				if (app) {
+					await stopApplication(app.application);
+				}
+			} finally {
+				await metricsServer?.stop(true);
+			}
+		},
+	});
 }
 
 export { resolveQueueMetricsListener, runQueueWorkerCommand };

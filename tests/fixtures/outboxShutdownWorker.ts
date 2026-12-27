@@ -59,13 +59,12 @@ const bindings = createSqlOutboxBindings({
 				if (JSON.stringify(currentTenant()) !== JSON.stringify(tenant))
 					throw new Error('Configured tenant resolver must be preserved');
 				await database.execute({ text: 'SELECT 1', params: [] });
+				const stopped = new Promise<void>((resolve) => process.once('SIGTERM', () => resolve()));
 				console.log('ACTIVE');
-				await new Promise<void>((resolve) =>
-					signal.addEventListener('abort', () => resolve(), { once: true }),
-				);
+				await stopped;
 				await Bun.sleep(30);
 				settled = true;
-				console.log('FINISHED');
+				console.log(signal.aborted ? 'ABORTED' : 'FINISHED');
 			},
 		},
 	],
@@ -97,8 +96,8 @@ app = createApplication({
 						try {
 							const [row] = await inspection<{ status: string }[]>`
 								SELECT status FROM strata_outbox_delivery`;
-							if (row?.status !== 'processing')
-								throw new Error('Aborted delivery must retain its recoverable lease');
+							if (row?.status !== 'completed')
+								throw new Error('The delivery in hand must be recorded before the stop');
 						} finally {
 							await inspection.close();
 						}

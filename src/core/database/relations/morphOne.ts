@@ -36,14 +36,19 @@ class MorphOneRelationQuery<
 			keyof TChild & string
 		>,
 	) {
-		this.inner = new MorphManyRelationQuery(parent, related, {
-			type: 'morphMany',
-			name: relation.name,
-			localKey: relation.localKey,
-			morphTypeKey: relation.morphTypeKey,
-			morphIdKey: relation.morphIdKey,
-			morphType: relation.morphType,
-		});
+		this.inner = new MorphManyRelationQuery(
+			parent,
+			related,
+			{
+				type: 'morphMany',
+				name: relation.name,
+				localKey: relation.localKey,
+				morphTypeKey: relation.morphTypeKey,
+				morphIdKey: relation.morphIdKey,
+				morphType: relation.morphType,
+			},
+			1,
+		);
 	}
 
 	snapshot(): MorphOneRelationQuery<TParent, ParentKey, TChild, ChildKey> {

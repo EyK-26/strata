@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -54,6 +54,51 @@ const drivers: readonly DriverCase[] = [
 		},
 	},
 ];
+
+test('a failed local write keeps the previous object and leaves no temporary file', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'strata-storage-driver-contract-'));
+
+	try {
+		const driver = new LocalStorageDriver(directory);
+
+		const longest = 'n'.repeat(255);
+
+		await driver.put(longest, 'first');
+		await driver.writeStream(longest, new Blob(['second']));
+		expect(text(await driver.get(longest))).toBe('second');
+
+		await driver.put('target.txt', 'linked');
+		await symlink(join(directory, 'target.txt'), join(directory, 'link.txt'));
+		await driver.put('link.txt', 'through the link');
+		expect(text(await driver.get('target.txt'))).toBe('through the link');
+		expect((await lstat(join(directory, 'link.txt'))).isSymbolicLink()).toBe(true);
+
+		const failure = new Error('the source failed');
+
+		let chunks = 0;
+
+		const source = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (chunks++ < 3) {
+					controller.enqueue(new TextEncoder().encode('part '));
+				} else {
+					controller.error(failure);
+				}
+			},
+		});
+
+		await expect(driver.writeStream('target.txt', source)).rejects.toBe(failure);
+		expect(text(await driver.get('target.txt'))).toBe('through the link');
+		expect((await readdir(directory)).sort()).toEqual(['link.txt', longest, 'target.txt'].sort());
+
+		// A link that leads nowhere but to itself is refused, and stays as it is.
+		await symlink('loop', join(directory, 'loop'));
+		await expect(driver.put('loop', 'never')).rejects.toMatchObject({ code: 'ELOOP' });
+		expect((await lstat(join(directory, 'loop'))).isSymbolicLink()).toBe(true);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
 
 const text = (bytes: Uint8Array | null) =>
 	bytes === null ? null : new TextDecoder().decode(bytes);

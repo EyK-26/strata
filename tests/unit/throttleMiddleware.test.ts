@@ -54,7 +54,9 @@ describe('distributed throttle failure boundaries', () => {
 		// Another client opened the window, so Redis answers with its token, not this one's.
 		const window = '0f1e2d3c-4b5a-4678-9a0b-1c2d3e4f5a6b';
 
-		const send = mock(async (_command: string, args: string[]) => (args.length === 6 ? window : 0));
+		let calls = 0;
+
+		const send = mock(async (_command: string, _args: string[]) => (++calls === 1 ? window : 0));
 
 		const store = createRedisThrottleStore({ redisUrl: 'redis://unused', redisClient: { send } });
 
@@ -74,7 +76,7 @@ describe('distributed throttle failure boundaries', () => {
 			await Promise.all([refund(), refund()]);
 			expect(send.mock.calls).toEqual([
 				['EVAL', [expect.any(String), '1', 'account', '60000', '1', expect.any(String)]],
-				['EVAL', [expect.any(String), '1', 'account', '60000', window]],
+				['EVAL', [expect.any(String), '1', 'account', '60000', window, '1']],
 			]);
 			expect(send.mock.calls[0]?.[1][5]).toMatch(/^[0-9a-f-]{36}$/);
 			expect(send.mock.calls[0]?.[1][5]).not.toBe(window);

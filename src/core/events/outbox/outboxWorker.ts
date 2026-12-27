@@ -1,8 +1,10 @@
 import type { SelectedSession } from '../../contracts/persistence';
+import { databaseUnavailable } from '../../database/errors';
 import { assertOwnedSession, runSelectedModelSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
 import { appLogger } from '../../logging/logger';
 import { failureDiagnostics } from '../../logging/transportErrorCodes';
+import { ApplicationStateError } from '../../runtime/application';
 import { type LeaseHeartbeat, runLeaseHeartbeat } from '../../runtime/leaseHeartbeat';
 import {
 	runWithTenant,
@@ -22,7 +24,6 @@ import type { OutboxContext } from './outboxContext';
 import {
 	clock,
 	clockMilliseconds,
-	databaseUnavailable,
 	placeholders,
 	positiveInteger,
 	rejected,
@@ -30,7 +31,6 @@ import {
 	sql,
 } from './support';
 import type { Claim, DurableEvent, DurableListener, EventRow } from './types';
-import { workerApplicationShutdown } from './workerTransport';
 
 const OUTAGE_WARNING_INTERVAL_MS = 30_000;
 
@@ -106,36 +106,28 @@ function pause(signal: AbortSignal, delayMs: number): Promise<void> {
 	});
 }
 
-type ProcessOptions = { signal: AbortSignal; poll: boolean; deferred?: (error: unknown) => void };
+type ProcessOptions = {
+	/** Once aborted nothing more is claimed; a claimed delivery still runs and is recorded. */
+	stop: AbortSignal | undefined;
+	/** Set by the polling loop, which waits out a claim that failed on a lost database. */
+	deferred?: (error: unknown) => void;
+};
 
 /**
- * One claimed delivery's lease: the caller's cancellation forwarded to the listener, and the
- * heartbeat that renews the lease and aborts the listener once it is lost.
+ * One claimed delivery's lease: the heartbeat that renews it and aborts the listener once it is
+ * lost.
  */
 class DeliveryLease {
 	readonly controller = new AbortController();
-	/** A heartbeat renewal that threw; kept so cancellation can report it. */
+	/** A heartbeat renewal that threw; kept for the failure log. */
 	renewalFailure: { error: unknown } | undefined;
 	/** The bounded failure code to persist, once one is known. */
 	diagnostic: DeliveryFailure | null = null;
 	private readonly heartbeat: LeaseHeartbeat;
-	private readonly forward = () => this.controller.abort(this.signal?.reason);
 
-	constructor(
-		private readonly signal: AbortSignal,
-		leaseMs: number,
-		renew: () => Promise<boolean>,
-	) {
-		signal?.addEventListener('abort', this.forward, { once: true });
-
-		if (signal?.aborted) {
-			this.forward();
-		}
-
+	constructor(leaseMs: number, renew: () => Promise<boolean>) {
 		this.heartbeat = runLeaseHeartbeat({
 			leaseMs,
-			// Cancellation joins the actual renewal. Its rejection is still a cause
-			// even if expiry was already the heartbeat's first loss.
 			renew: async () => {
 				try {
 					return await renew();
@@ -159,11 +151,10 @@ class DeliveryLease {
 		});
 	}
 
-	/** Stop renewing and detach from the caller's signal. */
+	/** Stop renewing. */
 	async release(): Promise<void> {
 		await this.heartbeat.stop();
 		this.check();
-		this.signal?.removeEventListener('abort', this.forward);
 	}
 
 	/** Observe expiry after an asynchronous continuation, before classifying its outcome. */
@@ -176,58 +167,57 @@ class DeliveryLease {
 class OutboxWorker {
 	constructor(private readonly context: OutboxContext) {}
 
+	/** Deliver one due event. Resolves false when none was taken. */
 	processNext(options: { signal?: AbortSignal } = {}): Promise<boolean> {
-		return this.processOwned(options);
+		return this.processOwned({ stop: options.signal });
 	}
 
-	/** Stop admission on cancellation; handlers must observe the supplied signal to drain. */
+	/** Deliver due events until `signal` aborts; the delivery in hand ends first. */
 	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
 		try {
 			this.context.assertIdle();
 
-			const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
-
-			const applicationShutdown =
-				shutdownPort && 'value' in shutdownPort && shutdownPort.value instanceof AbortSignal
-					? shutdownPort.value
-					: undefined;
+			const stop = options.signal;
 
 			const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
 
 			const { coordinator } = this.context;
 
 			return coordinator.invoke(
-				{
-					kind: 'command',
-					actor: { kind: 'system', policy: 'outbox.worker' },
-					signal: options.signal,
-				},
+				{ kind: 'command', actor: { kind: 'system', policy: 'outbox.worker' } },
 				async (ports) => {
-					const { signal } = assertOwnedSession(coordinator, ports.database);
+					assertOwnedSession(coordinator, ports.database);
 
 					const outages = new DatabaseOutages(pollMs);
 
-					while (!signal.aborted) {
+					while (!stop.aborted) {
 						let unavailable: { error: unknown } | undefined;
 
 						let processed = false;
 
 						try {
-							processed = await this.processOwned(
-								{
-									signal,
-									poll: true,
-									deferred: (error) => {
-										if (databaseUnavailable(error)) {
-											unavailable = { error };
-										}
-									},
+							processed = await this.processOwned({
+								stop,
+								deferred: (error) => {
+									if (databaseUnavailable(error)) {
+										unavailable = { error };
+									}
 								},
-								applicationShutdown,
-							);
+							});
 						} catch (error) {
-							// Only a lost database is survivable; shutdown and other failures still end the loop.
-							if (signal.aborted || applicationShutdown?.aborted || !databaseUnavailable(error)) {
+							// A stopping application admits nothing more, not even the record of the
+							// delivery it cut off, which keeps its lease and is delivered again.
+							if (
+								error instanceof ApplicationStateError &&
+								(error.code === 'APPLICATION_NOT_READY' ||
+									error.code === 'APPLICATION_START_CANCELLED')
+							) {
+								break;
+							}
+
+							// Only a lost database is survivable, before and after the stop; other failures
+							// end the loop.
+							if (!databaseUnavailable(error)) {
 								throw error;
 							}
 
@@ -235,29 +225,28 @@ class OutboxWorker {
 						}
 
 						if (unavailable) {
-							await pause(signal, outages.lost(unavailable.error));
+							await pause(stop, outages.lost(unavailable.error));
 							continue;
 						}
 
 						outages.recovered();
 
 						if (!processed) {
-							await pause(signal, pollMs);
+							await pause(stop, pollMs);
 						}
 					}
 				},
+				// Stopping the application does not cancel the loop: `signal` ends it.
+				{ drainOnStop: true },
 			);
 		} catch (error) {
 			return rejected(error);
 		}
 	}
 
-	private processOwned(
-		options: { signal?: AbortSignal; poll?: boolean; deferred?: (error: unknown) => void },
-		applicationShutdown?: AbortSignal,
-	): Promise<boolean> {
+	private processOwned(options: ProcessOptions): Promise<boolean> {
 		try {
-			applicationShutdown?.throwIfAborted();
+			options.stop?.throwIfAborted();
 			this.context.assertIdle();
 		} catch (error) {
 			return rejected(error);
@@ -266,44 +255,35 @@ class OutboxWorker {
 		const { coordinator } = this.context;
 
 		return coordinator.invoke(
-			{
-				kind: 'command',
-				actor: { kind: 'system', policy: 'outbox.process' },
-				...(options.signal ? { signal: options.signal } : {}),
-			},
+			{ kind: 'command', actor: { kind: 'system', policy: 'outbox.process' } },
 			(ports) => {
-				const scope = assertOwnedSession(coordinator, ports.database);
+				assertOwnedSession(coordinator, ports.database);
 
-				return this.processSelected(
-					{ signal: scope.signal, poll: options.poll === true, deferred: options.deferred },
-					applicationShutdown,
-				);
+				return this.processSelected(options);
 			},
+			{ drainOnStop: true },
 		);
 	}
 
 	/**
 	 * Claim one due delivery, run its listener under a renewed lease, then record the outcome.
-	 * Resolves false when nothing was due (or an idle poll deferred a failed claim).
+	 * Resolves false when nothing was taken (or an idle poll deferred a failed claim).
 	 */
-	private async processSelected(
-		options: ProcessOptions,
-		applicationShutdown?: AbortSignal,
-	): Promise<boolean> {
-		options.signal?.throwIfAborted();
+	private async processSelected({ stop, deferred }: ProcessOptions): Promise<boolean> {
 		let claim: Claim | 'exhausted' | null;
 
 		try {
-			claim = await this.claim(applicationShutdown);
+			claim = await this.claim(stop);
 		} catch (error) {
-			if (this.deferClaimFailure(error, options, applicationShutdown)) {
+			// Only the idle polling loop can defer a failed claim. Delivery has not started yet.
+			if (deferred && retryable(error)) {
+				deferred(error);
+
 				return false;
 			}
 
 			throw error;
 		}
-
-		applicationShutdown?.throwIfAborted();
 
 		if (!claim) {
 			return false;
@@ -315,31 +295,13 @@ class OutboxWorker {
 
 		const leased = claim;
 
-		const lease = new DeliveryLease(options.signal, this.context.leaseMs, () => this.renew(leased));
+		const lease = new DeliveryLease(this.context.leaseMs, () => this.renew(leased));
 
 		const outcome = await this.deliverUnderLease(leased, lease);
 
-		return this.settle(leased, lease, outcome, options.signal, applicationShutdown);
-	}
+		await this.settle(leased, lease, outcome);
 
-	/** Only the idle polling loop can defer a failed claim. Delivery has not started yet. */
-	private deferClaimFailure(
-		error: unknown,
-		options: ProcessOptions,
-		applicationShutdown: AbortSignal | undefined,
-	): boolean {
-		if (
-			options.poll &&
-			!options.signal.aborted &&
-			!applicationShutdown?.aborted &&
-			retryable(error)
-		) {
-			options.deferred?.(error);
-
-			return true;
-		}
-
-		return false;
+		return true;
 	}
 
 	/** Run the listener; a failure becomes the delivery's diagnostic, never its message. */
@@ -483,93 +445,48 @@ class OutboxWorker {
 		);
 	}
 
-	/**
-	 * Record the outcome unless the application is shutting down, then surface the caller's
-	 * cancellation together with the failures it interrupted.
-	 */
+	/** Record the outcome, unless the lease is no longer this worker's. */
 	private async settle(
 		claim: Claim,
 		lease: DeliveryLease,
 		outcome: { success: boolean; listenerFailure?: { error: unknown } },
-		signal: AbortSignal,
-		applicationShutdown: AbortSignal | undefined,
-	): Promise<boolean> {
-		const failures = signal.aborted
-			? [
-					...(outcome.listenerFailure ? [outcome.listenerFailure.error] : []),
-					...(lease.renewalFailure ? [lease.renewalFailure.error] : []),
-				]
-			: [];
+	): Promise<void> {
+		lease.check();
+		const failure =
+			outcome.success && !lease.controller.signal.aborted
+				? null
+				: (lease.diagnostic ?? deliveryFailure('listener_failed'));
 
-		// Keep each actual failure occurrence and its canonical envelope intact.
-		if (signal.aborted && !failures.includes(signal.reason)) {
-			failures.unshift(signal.reason);
-		}
+		const settled = await this.finish(claim, failure);
 
-		try {
-			// An original transport setup signal proves this application's admission is
-			// closing. Leave the lease recoverable; never attempt or reopen fresh finish SQL.
-			if (!applicationShutdown?.aborted) {
-				lease.check();
-				const failure =
-					outcome.success && !lease.controller.signal.aborted
-						? null
-						: signal.aborted
-							? deliveryFailure('delivery_cancelled')
-							: (lease.diagnostic ?? deliveryFailure('listener_failed'));
+		if (failure && settled) {
+			const terminal = settled.status === 'failed';
 
-				const settled = await this.finish(claim, failure, signal);
+			const fields = {
+				eventId: claim.id,
+				listener: claim.listener_name,
+				attempt: claim.attempts,
+				maxAttempts: Number(claim.max_attempts),
+				nextDelayMs: terminal ? null : settled.delay,
+				reason: failure.code,
+				...failureDiagnostics(outcome.listenerFailure?.error ?? lease.renewalFailure?.error),
+			};
 
-				if (failure && settled) {
-					const terminal = settled.status === 'failed';
-
-					const fields = {
-						eventId: claim.id,
-						listener: claim.listener_name,
-						attempt: claim.attempts,
-						maxAttempts: Number(claim.max_attempts),
-						nextDelayMs: terminal ? null : settled.delay,
-						reason: failure.code,
-						...failureDiagnostics(outcome.listenerFailure?.error ?? lease.renewalFailure?.error),
-					};
-
-					if (terminal) {
-						appLogger.error('Outbox delivery failed', fields);
-					} else {
-						appLogger.warn('Outbox delivery will retry', fields);
-					}
-				}
+			if (terminal) {
+				appLogger.error('Outbox delivery failed', fields);
+			} else {
+				appLogger.warn('Outbox delivery will retry', fields);
 			}
-		} catch (error) {
-			if (failures.length) {
-				throw new AggregateError([...failures, error], 'Outbox cancellation and finish failed.');
-			}
-
-			throw error;
 		}
-
-		// Persist only the bounded delivery code, then preserve actual caller cancellation
-		// and the listener's canonical failure occurrences after all renewal work settles.
-		if (failures.length === 1) {
-			throw failures[0];
-		}
-
-		if (failures.length > 1) {
-			throw new AggregateError(failures, 'Outbox delivery cancelled.');
-		}
-
-		signal.throwIfAborted();
-
-		return true;
 	}
 
-	private async claim(applicationShutdown?: AbortSignal): Promise<Claim | 'exhausted' | null> {
+	private async claim(stop: AbortSignal | undefined): Promise<Claim | 'exhausted' | null> {
 		if (this.context.listeners.size === 0) {
 			return null;
 		}
 
 		const acquire = async (db: TransactionSession) => {
-			if (applicationShutdown?.aborted) {
+			if (stop?.aborted) {
 				return null;
 			}
 
@@ -640,7 +557,7 @@ class OutboxWorker {
 				throw new Error('Outbox event missing for delivery.');
 			}
 
-			if (applicationShutdown?.aborted) {
+			if (stop?.aborted) {
 				return null;
 			}
 
@@ -687,13 +604,10 @@ class OutboxWorker {
 			return { ...candidate, attempts: Number(candidate.attempts) + 1, lease_token: token };
 		};
 
-		return this.context.privileged(
-			'claim',
-			acquire,
-			applicationShutdown
-				? { execution: { drainOnStop: true }, retrySignal: applicationShutdown }
-				: undefined,
-		);
+		return this.context.privileged('claim', acquire, {
+			execution: { drainOnStop: true },
+			retrySignal: stop,
+		});
 	}
 
 	// A lock wait can consume the rest of the lease. Sample database time only after
@@ -744,16 +658,12 @@ class OutboxWorker {
 		});
 	}
 
-	private async finish(claim: Claim, failure: DeliveryFailure | null, signal: AbortSignal) {
+	private async finish(claim: Claim, failure: DeliveryFailure | null) {
 		const success = failure === null;
 
 		return this.context.privileged(
 			'finish',
 			async (db) => {
-				if (success && signal.aborted) {
-					return;
-				}
-
 				const now = await this.lockLiveLease(db, claim);
 
 				if (now === null) {
@@ -794,7 +704,7 @@ class OutboxWorker {
 
 				return { status, delay };
 			},
-			{ execution: success ? { drainOnStop: true } : undefined, retrySignal: signal },
+			{ execution: { drainOnStop: true } },
 		);
 	}
 }

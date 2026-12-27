@@ -36,6 +36,7 @@ import {
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
+import { openingRoute } from '../helpers/openingRoute';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 const message = 'HTTP route handler must be a function.';
@@ -270,7 +271,7 @@ test('owned route constructors and metadata readers reject nonfunctions without 
 	}
 
 	assert.throws(() => ownedHttpRoute(invalid as never, enter), isHandlerError);
-	assert.throws(() => ownedHttpRoute(handler, invalid as never), isHandlerError);
+	assert.throws(() => ownedHttpRoute(openingRoute(handler), invalid as never), isHandlerError);
 	assert.throws(() => ownedPublicHttpRoute(null as never, enter), isHandlerError);
 	assert.throws(() => ownedPublicHttpRoute(handler, undefined as never), isHandlerError);
 	assert.equal(traps, 0);
@@ -327,7 +328,9 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 	};
 
 	try {
-		const route = ownedHttpRoute(handle, (req, work) => kernel.run(req, work));
+		const route = ownedHttpRoute(openingRoute(handle), (req, entry) =>
+			kernel.run(req, (same, ports) => entry(same, async (work) => work(same, ports))),
+		);
 
 		assert.equal(await (await route(request)).text(), 'narrow');
 		assert.equal(nested, 1);

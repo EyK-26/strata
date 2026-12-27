@@ -17,6 +17,9 @@ const keys = {
 	authenticate: async () => state.authenticate,
 };
 
+/** Who each sign-in challenge for no account was stored for, and where. */
+const unowned: unknown[][] = [];
+
 /** The workspace each account's credentials and challenges were scoped to. */
 const workspaces: unknown[] = [];
 
@@ -26,13 +29,22 @@ mock.module('../../../src/bootstrap/auth/passkeys', () => ({
 
 		return state.account ? keys : null;
 	},
+	passkeySignInOptions: async (...args: unknown[]) => {
+		unowned.push(args.slice(3));
+
+		return { challenge: 'decoy' };
+	},
 }));
-mock.module('@simplewebauthn/server', () => ({
-	generateAuthenticationOptions: async () => ({ challenge: 'decoy' }),
-}));
+mock.module('@simplewebauthn/server', () => ({}));
 
 const { passkeyRoutes, passkeyScriptRoutes, PASSKEY_SCRIPT_PATH } =
 	await import('../../../src/bootstrap/auth/passkeyRoutes');
+
+const { createMemoryThrottleStore } = await import('#core/http/memoryThrottleMiddleware');
+
+const { createCredentialAdmission } = await import('#core/http/throttleMiddleware');
+
+const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
 const ORIGIN = 'https://app.example.test';
 
@@ -50,6 +62,7 @@ const record = {
 	is_active: true,
 	email_verified_at: new Date(),
 	auth_version: 1,
+	mfa_enabled: false,
 };
 
 /** What each collaborator answers in the case under test. */
@@ -59,6 +72,9 @@ let world: {
 	record: (typeof record & object) | null;
 	candidate: typeof record | null;
 	refused: Response | undefined;
+	/** The application's own admission, for the cases that count attempts. */
+	admit: ReturnType<typeof createCredentialAdmission> | undefined;
+	events: string[];
 	fresh: boolean;
 	passwordRecord: typeof record | null;
 	passwordOk: boolean;
@@ -80,6 +96,8 @@ beforeEach(() => {
 		record: { ...record },
 		candidate: { ...record },
 		refused: undefined,
+		admit: undefined,
+		events: [],
 		fresh: false,
 		passwordRecord: { ...record },
 		passwordOk: true,
@@ -93,7 +111,12 @@ const services = {
 		appUrl: ORIGIN,
 		enterpriseSsoRequired: () => world.sso,
 	},
-	credentialAdmission: async () => world.refused,
+	credentialAdmission: async (...args: Parameters<ReturnType<typeof createCredentialAdmission>>) =>
+		world.admit ? world.admit(...args) : world.refused,
+	events: {
+		record: (action: string, outcome: string, mechanism: string) =>
+			world.events.push(`${action}:${outcome}:${mechanism}`),
+	},
 	accounts: {
 		directory: () => ({
 			findByIdOrThrow: async () => world.candidate,
@@ -115,6 +138,8 @@ const services = {
 		persistSecondFactor: async () => {},
 		startSession: async () => 'session=1',
 		recordSuccess: () => {},
+		recordAuthRefusal: (refusal: Response, mechanism: string) =>
+			world.events.push(`login:${refusal.status}:${mechanism}`),
 		rotateBrowserCsrf: (response: Response) => response,
 		createApiToken: async () => ({ token: 'issued', expiresAt: new Date(0) }),
 	},
@@ -373,4 +398,140 @@ test('the script is empty on a host outside the APP_URL domain', async () => {
 
 	expect(await served('custom.test')).toBe('');
 	expect(await served('acme.app.example.test')).toContain('data-passkeys');
+});
+
+describe('attempt limits', () => {
+	const email = 'user@example.test';
+
+	const password = (address: string) =>
+		runWithRequestMeta({ ipAddress: address, userAgent: null }, () =>
+			world.admit?.(new Request(`${ORIGIN}/login`), email),
+		);
+
+	const from = (address: string, run: () => Promise<Response>) =>
+		runWithRequestMeta({ ipAddress: address, userAgent: null }, () => status(run()));
+
+	const passkey = (body: object, address = '192.0.2.1') =>
+		from(address, () => routes().signIn(post({ email, mode: 'session', ...body }), ports));
+
+	beforeEach(() => {
+		world.admit = createCredentialAdmission(createMemoryThrottleStore(), {
+			maxAttempts: 5,
+			decaySeconds: 900,
+		});
+	});
+
+	test('verified passkey sign-ins never run into the limit, and refused ones do', async () => {
+		for (let round = 0; round < 60; round++) {
+			expect([await passkey({}), await passkey({ assertion: {} })]).toEqual([200, 200]);
+		}
+
+		state.authenticate = false;
+
+		const refused = [];
+
+		for (let attempt = 0; attempt < 5; attempt++) {
+			refused.push(await passkey({}), await passkey({ assertion: {} }));
+		}
+
+		refused.push(await passkey({}));
+		expect(refused).toEqual([...Array(5).fill([200, 422]).flat(), 429]);
+		expect(world.events).toEqual([...Array(5).fill('login:denied:passkey'), 'login:429:passkey']);
+	});
+
+	test('a passkey and a password never spend each other\u2019s attempts', async () => {
+		// The account's total is used up.
+		for (let address = 0; address < 25; address++) {
+			expect(await password(`198.51.100.${address}`)).toBeUndefined();
+		}
+
+		expect((await password('192.0.2.1'))?.status).toBe(429);
+		expect([await passkey({}), await passkey({ assertion: {} })]).toEqual([200, 200]);
+
+		state.authenticate = false;
+
+		for (let attempt = 0; attempt < 10; attempt++) {
+			await passkey({ assertion: {} }, '192.0.2.2');
+		}
+
+		expect(await passkey({}, '192.0.2.2')).toBe(429);
+		world.admit = createCredentialAdmission(createMemoryThrottleStore(), {
+			maxAttempts: 1,
+			decaySeconds: 900,
+		});
+		expect(await passkey({})).toBe(200);
+		expect(await password('192.0.2.1')).toBeUndefined();
+	});
+
+	test('wrong codes after a passkey are limited for the account across addresses', async () => {
+		world.record = { ...record, mfa_enabled: true };
+		const signIn = (address: string) => passkey({ assertion: {}, mfa_code: '123456' }, address);
+
+		for (let round = 0; round < 60; round++) {
+			expect(await signIn('192.0.2.1')).toBe(200);
+		}
+
+		world.mfaOk = false;
+
+		const statuses = [];
+
+		for (let address = 0; address < 40; address++) {
+			statuses.push(await signIn(`198.51.100.${address}`));
+		}
+
+		expect(statuses).toEqual([...Array(25).fill(422), ...Array(15).fill(429)]);
+		expect(world.events).toEqual([
+			...Array(25).fill('login:denied:passkey'),
+			...Array(15).fill('login:429:passkey'),
+		]);
+		// Nothing was guessed without a code, and the password's attempts are untouched.
+		expect(await passkey({ assertion: {} })).toBe(422);
+		expect(await password('192.0.2.9')).toBeUndefined();
+	});
+
+	test('a password proof that manages passkeys keeps its attempt only when refused', async () => {
+		const remove = (body: object) =>
+			from('192.0.2.1', () =>
+				routes().manage(post({ action: 'remove', id: 'abc', ...body }), ports),
+			);
+
+		for (let round = 0; round < 12; round++) {
+			expect(await remove({ password: 'secret' })).toBe(200);
+		}
+
+		const passwordless = { ...record, password: null };
+
+		Object.assign(world, { candidate: passwordless, record: passwordless, fresh: true });
+
+		for (let round = 0; round < 12; round++) {
+			expect(await remove({})).toBe(200);
+		}
+
+		Object.assign(world, { candidate: { ...record }, fresh: false, passwordOk: false });
+
+		const refused = [];
+
+		for (let attempt = 0; attempt < 6; attempt++) {
+			refused.push(await remove({ password: 'wrong' }));
+		}
+
+		expect(refused).toEqual([422, 422, 422, 422, 422, 429]);
+	});
+});
+
+test('every refused passkey sign-in is a security event, and options for nobody are stored', async () => {
+	const signIn = (body: object) =>
+		status(routes().signIn(post({ email: 'user@example.test', mode: 'session', ...body }), ports));
+
+	world.candidate = null;
+	unowned.length = 0;
+	expect(await signIn({})).toBe(200);
+	expect(unowned).toEqual([[null, 'session', 'default']]);
+	expect(await signIn({ assertion: {} })).toBe(422);
+	world.candidate = { ...record };
+	world.mfaOk = false;
+	expect(await signIn({ assertion: {} })).toBe(422);
+	world.sso = true;
+	expect(await signIn({ assertion: {} })).toBe(422);
+	expect(world.events).toEqual(Array(3).fill('login:denied:passkey'));
 });

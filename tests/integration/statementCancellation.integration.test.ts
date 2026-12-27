@@ -13,9 +13,13 @@ import { PersistenceError } from '#core/database/errors';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
-import { createRawPostgresPool } from '../../src/core/database/rawPostgres';
+import { createBunSqlPool } from '../../src/core/database/postgresNative';
+import {
+	createRawPostgresPool,
+	createRawPostgresPoolFromNative,
+} from '../../src/core/database/rawPostgres';
 import { transactionOpenedWith } from '../../src/core/database/transactionOpening';
-import { bounded, deferred, rejected } from '../fixtures/applicationOwnershipSupport';
+import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
 import { type CancelProxy, cancelProxy } from '../helpers/cancelProxy';
 import { type IsolatedPostgres, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -799,4 +803,87 @@ describe('statement cancellation in the PostgreSQL pool', () => {
 			}, 2),
 		60_000,
 	);
+});
+
+describe('a connection whose server stops answering', () => {
+	for (const waiting of ['statement', 'ROLLBACK', 'COMMIT'] as const) {
+		test(`is closed under a waiting ${waiting}, and the pool replaces it`, () =>
+			withLocks(async (database, locks) => {
+				const proxy = cancelProxy(database.url);
+
+				const replies = new Set<() => void>();
+
+				const pool = createRawPostgresPoolFromNative(createBunSqlPool({ url: proxy.url, max: 1 }), {
+					poolTimeout: 60,
+					scheduleDeadline(expire, ms) {
+						if (ms < 60_000) {
+							replies.add(expire);
+						}
+
+						return () => replies.delete(expire);
+					},
+				});
+
+				try {
+					await locks.hold(1);
+					const request = new AbortController();
+
+					let silent = false;
+
+					const cancelled = async () => {
+						const running = rejected(pool.execute(insertAfter(1, 1), { cancel: request.signal }));
+
+						await locks.waiting();
+						proxy.holdReplies();
+						silent = true;
+						request.abort(new Error('gone'));
+
+						return running;
+					};
+
+					const outcome =
+						waiting === 'statement'
+							? cancelled()
+							: pool.checkout().then(async (checkout) => {
+									assert.ok(checkout.ok);
+
+									const terminal = await checkout.value.begin(async (tx) => {
+										await tx.execute(insert(1));
+										proxy.holdReplies();
+										silent = true;
+
+										return { finish: waiting === 'COMMIT' ? 'commit' : 'rollback', result: null };
+									});
+
+									assert.ok((await checkout.value.discard()).ok);
+
+									return terminal;
+								});
+
+					await until(async () => silent && replies.size === 1, 'the reply has no limit');
+					await pending(outcome);
+
+					for (const expire of replies) {
+						expire();
+					}
+
+					expect(await bounded<unknown>(outcome)).toMatchObject(
+						waiting === 'statement'
+							? { code: 'ERR_POSTGRES_CONNECTION_CLOSED' }
+							: { data: waiting === 'COMMIT' ? 'unknown' : 'rolled-back' },
+					);
+					proxy.deliver();
+					// The server got the COMMIT; only its answer was lost.
+					await until(async () => {
+						const [row] = await bounded(pool.execute<{ count: number }>(COUNT));
+
+						return row?.count === (waiting === 'COMMIT' ? 1 : 0);
+					}, 'the table holds something else');
+					expect(pool.metrics?.snapshot()).toMatchObject({ inflight: 0, waiting: 0 });
+				} finally {
+					await pool.close();
+					proxy.stop();
+				}
+			}));
+	}
 });

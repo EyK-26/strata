@@ -19,6 +19,7 @@ import {
 	createNativePersistenceApplication,
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
+import { openingRoute } from '../helpers/openingRoute';
 
 test('workspace selection reads live, scoped grants for HTTP and membership administration', async () => {
 	await withIsolatedPostgres(async (isolated) => {
@@ -133,16 +134,19 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 					headers: header ? { 'x-tenant-id': header } : {},
 				});
 
-				return run(target, async (request, ports) => {
-					const user = await ports.auth.requireUser(request);
+				return run(
+					target,
+					openingRoute(async (request, ports) => {
+						const user = await ports.auth.requireUser(request);
 
-					const { tenant, memberships } = ports.established;
+						const { tenant, memberships } = ports.established;
 
-					expect(memberships).toHaveLength(1);
-					expect(user.role).toBe('member');
+						expect(memberships).toHaveLength(1);
+						expect(user.role).toBe('member');
 
-					return Response.json({ role: currentOrgRole(tenant.id), abilities: user.abilities });
-				});
+						return Response.json({ role: currentOrgRole(tenant.id), abilities: user.abilities });
+					}),
+				);
 			};
 
 			const other = 'two.test';

@@ -1,5 +1,6 @@
 import type { TableBinding } from './definitions.ts';
 import { EAGER_ROW_NUMBER } from './query.ts';
+import { capQueryLimit } from './queryClauses.ts';
 import { membership } from './queryExpression.ts';
 import { assertRelationOwnerAlias, attachNested } from './relationPlan.ts';
 import {
@@ -273,7 +274,7 @@ export async function loadMorphOne<
 		parents,
 		// The many-loader keys only on localKey/morph keys/morphType, which morphOne shares.
 		{ ...relation, type: 'morphMany' },
-		options,
+		{ ...options, limit: capQueryLimit(options.limit, 1) },
 	);
 
 	const result = new Map<TParent[LocalKey], TEntity | undefined>();

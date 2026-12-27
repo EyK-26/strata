@@ -76,6 +76,15 @@ export type BusinessRouteHandler<TRequest extends Request = Request> = (
 	ports: BusinessRequestPorts,
 ) => Response | Promise<Response>;
 
+/**
+ * A route answers what the request alone decides, then opens its work. The body has arrived
+ * before `open` takes a connection.
+ */
+export type RouteEntry<TRequest extends Request = Request> = (
+	request: TRequest,
+	open: (work: BusinessRouteHandler<TRequest>) => Response | Promise<Response>,
+) => Response | Promise<Response>;
+
 /** Request metadata available before admission to the authentication and persistence pipeline. */
 export interface BeforeAuthenticationRequest {
 	readonly method: string;

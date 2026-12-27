@@ -1,8 +1,5 @@
 import type { SelectedSession } from '../../contracts/persistence';
-import {
-	canRetryPostgresFailure as retryable,
-	classifyPostgresFailure,
-} from '../../database/errors';
+import { canRetryPostgresFailure as retryable } from '../../database/errors';
 
 import type { DurableEvent, DurableListener } from './types';
 
@@ -140,61 +137,9 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 	);
 }
 
-/**
- * Whether a failure means the database is unreachable: every failure in its tree (aggregate
- * members, framework wrappers and their causes) is a lost, refused or shutting-down
- * connection, or a login the server rejected (SQLSTATE class 28). Credentials can be rotated or
- * a role re-enabled while the worker runs, and a restart would read the same configuration, so
- * a rejected login is an outage to wait out, not a reason to stop. Anything else, including an
- * unreadable or oversized tree, is not.
- */
-function databaseUnavailable(error: unknown): boolean {
-	const leaves: unknown[] = [];
-
-	let bounded = true;
-
-	const visit = (value: unknown, depth: number) => {
-		if (depth > 4 || leaves.length >= 32) {
-			bounded = false;
-
-			return;
-		}
-
-		const errors: unknown =
-			value instanceof AggregateError
-				? Object.getOwnPropertyDescriptor(value, 'errors')?.value
-				: undefined;
-
-		if (Array.isArray(errors) && errors.length > 0) {
-			for (let index = 0; index < errors.length; index++) {
-				visit(Object.getOwnPropertyDescriptor(errors, index)?.value, depth + 1);
-			}
-		} else {
-			leaves.push(value);
-		}
-	};
-
-	try {
-		visit(error, 0);
-	} catch {
-		return false;
-	}
-
-	return (
-		bounded &&
-		leaves.length > 0 &&
-		leaves.every((leaf) => {
-			const kind = classifyPostgresFailure(leaf)?.kind;
-
-			return kind === 'connection' || kind === 'authentication';
-		})
-	);
-}
-
 export {
 	clock,
 	clockMilliseconds,
-	databaseUnavailable,
 	identifier,
 	listenerSnapshot,
 	ownField,

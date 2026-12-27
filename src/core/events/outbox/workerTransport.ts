@@ -4,16 +4,11 @@ import { appLogger, type LogWriter, runWithLogger } from '../../logging/logger';
 
 import type { SqlOutbox } from './index';
 
-// Source-private transport port; never re-exported by the public outbox entrypoint.
-export const workerApplicationShutdown: unique symbol = Symbol(
-	'outbox.worker.application.shutdown',
-);
-
 interface OutboxWorkerTransport {
 	readonly transport: TransportDefinition;
 	/** Begin polling and return the completion promise, which settles when the worker exits. */
 	start(): Promise<void>;
-	/** Stop admission and wait for the active polling loop and its admitted work to settle. */
+	/** Stop taking deliveries; settles once the delivery in hand has ended. */
 	stop(): Promise<void>;
 	readonly completion: Promise<void>;
 }
@@ -34,18 +29,7 @@ function createOutboxWorkerTransport(
 
 	const controller = new AbortController();
 
-	// Normalize only this adapter's own requested stop, including duplicate kernel
-	// occurrences. An aborted signal does not excuse independent operational errors.
-	const stopped = new Error('Outbox worker stopped.');
-
-	const expectedStop = (error: unknown): boolean =>
-		error === stopped ||
-		(applicationShutdown?.aborted === true && error === applicationShutdown.reason) ||
-		(error instanceof AggregateError &&
-			error.errors.length > 0 &&
-			error.errors.every(expectedStop));
-
-	let applicationShutdown: AbortSignal | undefined;
+	let applicationSignal: AbortSignal | undefined;
 
 	let outbox: SqlOutbox | undefined;
 
@@ -80,7 +64,7 @@ function createOutboxWorkerTransport(
 	}
 
 	async function stop(): Promise<void> {
-		controller.abort(stopped);
+		controller.abort();
 
 		if (running) {
 			await running;
@@ -96,7 +80,7 @@ function createOutboxWorkerTransport(
 			async setup(scope) {
 				const selected = scope.resolve(token);
 
-				applicationShutdown = scope.signal;
+				applicationSignal = scope.signal;
 				await scope.acquire({
 					name,
 					open: () => {
@@ -106,7 +90,7 @@ function createOutboxWorkerTransport(
 						return { ok: true, value: selected };
 					},
 					stop: () => {
-						controller.abort(stopped);
+						controller.abort();
 					},
 					drain: stop,
 					close: () => {
@@ -131,26 +115,13 @@ function createOutboxWorkerTransport(
 
 			const selected = outbox;
 
-			const workOptions = Object.freeze({
-				signal: controller.signal,
-				pollMs,
-				[workerApplicationShutdown]: applicationShutdown,
-			});
-
-			running = Promise.resolve()
-				.then(() =>
-					controller.signal.aborted || applicationShutdown?.aborted
-						? undefined
-						: runWithLogger(options.logger ?? appLogger, () => selected.work(workOptions)),
-				)
-				.catch((error: unknown) => {
-					if (
-						(!controller.signal.aborted && !applicationShutdown?.aborted) ||
-						!expectedStop(error)
-					) {
-						throw error;
-					}
-				});
+			running = Promise.resolve().then(() =>
+				controller.signal.aborted || applicationSignal?.aborted
+					? undefined
+					: runWithLogger(options.logger ?? appLogger, () =>
+							selected.work({ signal: controller.signal, pollMs }),
+						),
+			);
 			void running.then(
 				() => complete(),
 				(error) => complete({ value: error }),

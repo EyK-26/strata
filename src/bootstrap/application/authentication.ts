@@ -2,7 +2,7 @@ import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
 import type { MailSender } from '#core/mail/mailer';
 import type { AuthEvents } from '#core/security/securityEvents';
 
-import type { PasswordResetDispatcher, TenantRunner } from '../auth/accountWorkflows';
+import type { AccountMailDispatcher, TenantRunner } from '../auth/accountWorkflows';
 import type { AppModule } from '../contracts';
 import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
 import type { WorkspaceOrigin } from '../workspaceOrigin';
@@ -26,7 +26,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		authEvents,
 		credentialAdmission,
 		resolveTenant,
-		dispatchPasswordReset,
+		dispatchAccountMail,
 		runInTenant,
 		mail,
 		workspaceOrigin,
@@ -39,7 +39,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		authEvents: AuthEvents;
 		credentialAdmission: NonNullable<ApplicationAuthOptions['credentialAdmission']>;
 		resolveTenant: ApplicationAuthOptions['resolveTenant'];
-		dispatchPasswordReset: PasswordResetDispatcher;
+		dispatchAccountMail: AccountMailDispatcher;
 		runInTenant: TenantRunner;
 		workspaceOrigin: WorkspaceOrigin;
 	},
@@ -62,7 +62,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		apiTokenScheme: definition.auth.apiTokenScheme,
 		credentialAdmission,
 		resolveTenant,
-		dispatchPasswordReset,
+		dispatchAccountMail,
 		runInTenant,
 		mail,
 		workspaceOrigin,

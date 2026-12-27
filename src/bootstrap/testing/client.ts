@@ -30,8 +30,6 @@ export type Credential = { readonly cookie: string } | { readonly bearer: string
 export interface ClientHost {
 	readonly origin: string;
 	readonly csrf: CsrfTokenOptions | undefined;
-	/** What the paths of the API start with; other paths are asked for as a browser asks. */
-	readonly apiPrefix: string;
 	url(name: string, params?: Readonly<Record<string, string | number>>): string;
 	dispatch(request: Request): Promise<Response>;
 	/** The errors a redirect takes back to a refused form. */
@@ -188,7 +186,7 @@ export function createClient(
 		headers.set('host', url.host);
 
 		if (!headers.has('accept')) {
-			const api = [app.apiPrefix, '/api'].some((prefix) => url.pathname.startsWith(`${prefix}/`));
+			const api = url.pathname.startsWith('/api/');
 
 			headers.set('accept', api ? 'application/json' : 'text/html');
 		}

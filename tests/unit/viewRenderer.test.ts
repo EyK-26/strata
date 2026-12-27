@@ -182,3 +182,38 @@ test('native rendering forwards the selected page, props and explicit request to
 	expect(response.headers.get('vary')).toBe('Accept');
 	expect(response.headers.get('cache-control')).toBe('private');
 });
+
+test('the page build is required wherever production rules apply', async () => {
+	const required = async (env: Readonly<Record<string, string | undefined>>) => {
+		let production: boolean | undefined;
+
+		const fake = fakePageRenderer(() => '');
+
+		const provider = createViewProvider({
+			enabled: true,
+			env: { SESSION_SECRET: 'fixture-session-secret-of-sufficient-length', ...env },
+			createRenderer: (options) => {
+				production = options.production;
+
+				return fake();
+			},
+		});
+
+		await provider.register?.({ container: new ServiceContainer() } as never);
+
+		return production;
+	};
+
+	for (const env of [
+		{ APP_ENV: 'production' },
+		{ APP_ENV: 'staging' },
+		{ APP_ENV: 'prod' },
+		{ APP_ENV: 'local', NODE_ENV: 'production' },
+	]) {
+		expect(await required(env)).toBe(true);
+	}
+
+	for (const APP_ENV of ['local', 'development', 'test']) {
+		expect(await required({ APP_ENV })).toBe(false);
+	}
+});

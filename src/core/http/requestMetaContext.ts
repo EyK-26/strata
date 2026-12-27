@@ -25,7 +25,7 @@ type RequestMeta = {
 	/** The transport owns the final access entry when it can answer before application work settles. */
 	transport?: {
 		status?: 413 | 499 | 504;
-		phase?: 'handler' | 'metadata' | 'business' | 'identity-operation';
+		phase?: 'handler' | 'metadata' | 'body' | 'business' | 'identity-operation';
 		log?: (status: number, durationMs: number, phase?: string) => void;
 		observe?: (status: number, durationMs: number) => void;
 		/** What a refused form post leaves for the response that redirects back to its page. */

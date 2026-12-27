@@ -246,7 +246,7 @@ test('lazy is deferred, captures its query and stops fetching when the consumer 
 		await expect(database.table(table).lazy(0).next()).rejects.toThrow('Chunk size');
 	}));
 
-test('grouped iteration handles short pages and validates cursor projections before SQL', () =>
+test('iteration refuses grouped rows and projections without the key before SQL', () =>
 	fixture(async (database, statements) => {
 		const rows = database.table(table);
 
@@ -269,18 +269,19 @@ test('grouped iteration handles short pages and validates cursor projections bef
 		expect(statements).toHaveLength(start);
 
 		for (const groupBy of ['bucket', ['bucket']] as const) {
-			const seen: string[] = [];
-
-			for await (const row of rows
+			const grouped = rows
 				.clone()
 				.withOptions({ groupBy: typeof groupBy === 'string' ? groupBy : [...groupBy] })
-				.select(['bucket'])
-				.lazy(8)) {
-				seen.push(row.bucket);
-			}
+				.select(['bucket']);
 
-			expect(seen).toEqual(['a', 'b', 'c', 'd', 'z']);
+			await expect(grouped.lazy(8).next()).rejects.toThrow('ungrouped');
+			await expect(grouped.chunk(2, async () => undefined)).rejects.toThrow('ungrouped');
 		}
+
+		await expect(rows.clone().select(['bucket']).lazy(2).next()).rejects.toThrow(
+			'selected primary key',
+		);
+		expect(statements).toHaveLength(start);
 
 		const ids: number[] = [];
 
@@ -739,4 +740,224 @@ test('a hook may supply a conflict key without adding it to the update list', ()
 			label: 'created:first',
 			bucket: 'index:first',
 		});
+	}));
+
+test('chunk, chunkById and lazy visit every row once while the loop updates what it filtered', () =>
+	fixture(async (database) => {
+		const pending = () => database.table(table).where({ bucket: 'a' });
+
+		const reset = () => database.table(table).where({ bucket: 'seen' }).update({ bucket: 'a' });
+
+		const total = await pending().count();
+
+		const take = async (ids: number[]) => {
+			await database
+				.table(table)
+				.where({ id: op({ in: ids }) })
+				.update({ bucket: 'seen' });
+		};
+
+		for (const read of [
+			(visit: (ids: number[]) => Promise<void>) =>
+				pending().chunk(1, (batch) => visit(batch.map((row) => row.id))),
+			(visit: (ids: number[]) => Promise<void>) =>
+				pending().chunkById(1, (batch) => visit(batch.map((row) => row.id))),
+			async (visit: (ids: number[]) => Promise<void>) => {
+				for await (const row of pending().lazy(1)) {
+					await visit([row.id]);
+				}
+			},
+		]) {
+			let visited = 0;
+
+			await read(async (ids) => {
+				visited += ids.length;
+				await take(ids);
+			});
+			expect(visited).toBe(total);
+			await reset();
+		}
+	}));
+
+test('lazy seeks through orders with ties, NULLs and mixed directions', () =>
+	fixture(async (database) => {
+		await database.execute({
+			text: 'CREATE TABLE batch_seek (id INTEGER PRIMARY KEY, score INTEGER, at TIMESTAMPTZ NOT NULL)',
+			params: [],
+		});
+		// Microseconds that a JavaScript date cannot hold.
+		await database.execute({
+			text: `INSERT INTO batch_seek SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE i % 3 END, TIMESTAMPTZ '2026-01-01 00:00:00+00' + (i % 4) * INTERVAL '1 microsecond' FROM generate_series(1, 12) i`,
+			params: [],
+		});
+		const seek = defineTable<{ id: number; score: number | null; at: Date }, 'id'>({
+			name: 'batch_seek',
+			primaryKey: 'id',
+			columns: ['id', 'score', 'at'],
+		});
+
+		for (const direction of ['asc', 'desc'] as const) {
+			for (const nulls of [undefined, 'first', 'last'] as const) {
+				const query = database.table(seek).orderBy([
+					{ column: 'score', direction, nulls },
+					{ column: 'at', direction: 'desc' },
+				]);
+
+				const expected = await query
+					.clone()
+					.orderBy([
+						{ column: 'score', direction, nulls },
+						{ column: 'at', direction: 'desc' },
+						{ column: 'id', direction: 'asc' },
+					])
+					.get();
+
+				const seen: object[] = [];
+
+				for await (const row of query.lazy(1)) {
+					seen.push(row);
+				}
+
+				expect([direction, nulls, seen]).toEqual([direction, nulls, expected]);
+			}
+		}
+
+		// An order by a joined column seeks on that table's values.
+		await database.execute({
+			text: 'CREATE TABLE batch_rank (seek_id INTEGER, position INTEGER)',
+			params: [],
+		});
+		await database.execute({
+			text: 'INSERT INTO batch_rank SELECT i, (13 - i) / 2 FROM generate_series(1, 12) i',
+			params: [],
+		});
+		const ranked: number[] = [];
+
+		for await (const row of database
+			.table(seek)
+			.join('batch_seek.id', 'batch_rank.seek_id')
+			.orderBy({ column: 'batch_rank.position' as 'id' })
+			.lazy(1)) {
+			ranked.push(row.id);
+		}
+
+		expect(ranked).toEqual([12, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 1]);
+	}));
+
+test('chunked reads follow a key that a JavaScript value cannot hold exactly', () =>
+	fixture(async (database) => {
+		await database.execute({
+			text: 'CREATE TABLE batch_moments (at TIMESTAMPTZ PRIMARY KEY, label INTEGER)',
+			params: [],
+		});
+		await database.execute({
+			text: `INSERT INTO batch_moments SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00' + i * INTERVAL '1 microsecond', i FROM generate_series(1, 5) i`,
+			params: [],
+		});
+		const moments = database.table(
+			defineTable<{ at: Date; label: number }, 'at'>({
+				name: 'batch_moments',
+				primaryKey: 'at',
+				columns: ['at', 'label'],
+			}),
+		);
+
+		for (const [query, expected] of [
+			[moments.clone(), [1, 2, 3, 4, 5]],
+			[moments.clone().orderBy({ at: 'desc' }), [5, 4, 3, 2, 1]],
+		] as const) {
+			// The limit ends a walk that would repeat a batch.
+			const rows = await Array.fromAsync(query.limit(10).lazy(2));
+
+			expect(rows.map((row) => row.label)).toEqual([...expected]);
+			expect(Object.keys(rows[0] ?? {})).toEqual(['at', 'label']);
+			expect(rows[0]?.at).toBeInstanceOf(Date);
+		}
+	}));
+
+test('lazy and chunk visit every row of a one-to-many join', () =>
+	fixture(async (database) => {
+		await database.execute({
+			text: 'CREATE TABLE batch_posts (id INTEGER PRIMARY KEY)',
+			params: [],
+		});
+		await database.execute({
+			text: 'CREATE TABLE batch_comments (id INTEGER PRIMARY KEY, post_id INTEGER, body TEXT)',
+			params: [],
+		});
+		await database.execute({
+			text: 'INSERT INTO batch_posts SELECT generate_series(1, 5)',
+			params: [],
+		});
+		await database.execute({
+			text: `INSERT INTO batch_comments SELECT i, (i - 1) % 5 + 1, 'c' || i FROM generate_series(1, 20) i`,
+			params: [],
+		});
+		const posts = defineTable<{ id: number; body?: string }, 'id'>({
+			name: 'batch_posts',
+			primaryKey: 'id',
+			columns: ['id'],
+		});
+
+		const joined = () => database.table(posts).join('batch_posts.id', 'batch_comments.post_id');
+
+		const selected = (query: ReturnType<typeof joined>) =>
+			query.select([
+				{ kind: 'column', table: 'batch_posts', column: 'id' },
+				{ kind: 'column', table: 'batch_comments', column: 'body' },
+			]);
+
+		const read = async (rows: AsyncIterable<object>) => {
+			const bodies: string[] = [];
+
+			for await (const row of rows) {
+				bodies.push(String(Reflect.get(row, 'body')));
+			}
+
+			return bodies;
+		};
+
+		const all = Array.from({ length: 20 }, (_, i) => `c${i + 1}`).sort();
+
+		const order = [{ column: 'id' as const }, { column: 'batch_comments.id' as 'id' }];
+
+		// An order that separates the joined rows is followed to the end, after the key too.
+		const ordered = (await selected(joined().orderBy(order)).get()).map((row) =>
+			Reflect.get(row, 'body'),
+		);
+
+		expect(await read(selected(joined().orderBy(order)).lazy(3))).toEqual(ordered);
+
+		// One that does not still returns every row, in batches that keep tied rows together.
+		for (const size of [1, 3, 4]) {
+			expect((await read(selected(joined()).lazy(size))).sort()).toEqual(all);
+		}
+
+		const batches: number[] = [];
+
+		await selected(joined()).chunk(3, async (rows) => {
+			batches.push(rows.length);
+		});
+		expect(batches).toEqual([4, 4, 4, 4, 4]);
+		expect(await read(selected(joined().limit(6).offset(2)).lazy(3))).toHaveLength(6);
+	}));
+
+test('chunked reads refuse to order by a JSON column', () =>
+	fixture(async (database) => {
+		for (const direction of ['asc', 'desc'] as const) {
+			await expect(
+				database.table(table).orderBy({ metadata: direction }).lazy(2).next(),
+			).rejects.toThrow('JSON column');
+		}
+
+		await database.execute({
+			text: `UPDATE batch_contract_rows SET metadata = to_jsonb(id)`,
+			params: [],
+		});
+		await expect(
+			database
+				.table(table)
+				.orderBy({ metadata: 'asc' })
+				.chunk(2, async () => undefined),
+		).rejects.toThrow('JSON column');
 	}));

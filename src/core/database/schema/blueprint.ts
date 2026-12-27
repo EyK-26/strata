@@ -248,7 +248,8 @@ class Blueprint {
 		return column;
 	}
 
-	foreignId(name: string, type: 'integer' | 'bigint' = 'bigint'): ForeignIdColumnDefinition {
+	/** A key column of the type `id()` makes; pass `'bigint'` for a table made with `bigId()`. */
+	foreignId(name: string, type: 'integer' | 'bigint' = 'integer'): ForeignIdColumnDefinition {
 		const column = new ForeignIdColumnDefinition(name, type);
 
 		this.columns.push(column);
@@ -271,7 +272,6 @@ class Blueprint {
 
 	dropSoftDeletes(): void {
 		this.dropColumn('deleted_at');
-		this.dropIndex(`idx_${this.table}_deleted_at`);
 	}
 
 	dropIndex(name: string): void {

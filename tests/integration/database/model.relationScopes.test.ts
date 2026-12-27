@@ -1385,7 +1385,7 @@ test('same-root eager paths resolve once and preserve constrained subsets in bot
 			const images = nested?.loaded<ImageEntity[]>('images');
 
 			expect(images?.map((image) => image.id)).toEqual([1]);
-			expect(images?.[0]?.loaded('imageable')).toEqual({ id: 1, child_id: 1 });
+			expect(images?.[0]?.loaded('imageable')).toMatchObject({ id: 1 });
 			expect(() => imagesQuery.withWhereHas('images')).toThrow('already constrained');
 		}
 	});

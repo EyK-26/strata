@@ -56,7 +56,7 @@ interface ThrottleAttempt {
 
 interface ThrottleStore {
 	attempt(key: string, attempt: ThrottleAttempt): Promise<ThrottleDecision>;
-	/** Reserve before verifying. The returned function refunds only this window. */
+	/** Reserve before verifying. The returned function gives attempts back to this window only. */
 	reserve?(
 		key: string,
 		attempt: ThrottleAttempt,
@@ -64,7 +64,8 @@ interface ThrottleStore {
 	dispose(): void;
 }
 
-type ThrottleRefund = () => void | Promise<void>;
+/** Once per reservation; `attempts` above one gives back what earlier requests counted. */
+type ThrottleRefund = (attempts?: number) => void | Promise<void>;
 
 /** A store that throws cannot decide: the request is refused, never admitted. */
 async function attemptOrUnavailable(
@@ -90,7 +91,8 @@ type CredentialAdmission = (
 	request: Request,
 	account?: string | null,
 	reservation?: (refund: () => Promise<void>) => void,
-	purpose?: 'recovery-request' | 'recovery-complete',
+	purpose?:
+		'passkey' | 'passkey-code' | 'recovery-request' | 'recovery-complete' | 'registration-notice',
 ) => Promise<Response | undefined>;
 
 function redisThrottleKey(
@@ -230,7 +232,12 @@ function createThrottleAdmission(
 	};
 }
 
-/** Shared across transports, methods and tenants, with separate address and account limits. */
+/**
+ * Shared across transports, methods and tenants, with separate address and account limits.
+ * A purpose counts apart from the password. Passkeys cannot be guessed, so the `passkey` window
+ * has no total per account: others' attempts on an address never stop its owner. Every other
+ * purpose keeps the total, the second-factor code that follows a passkey included.
+ */
 function createCredentialAdmission(
 	store: ThrottleStore,
 	policy: Pick<ThrottlePolicy, 'maxAttempts' | 'decaySeconds' | 'namespace'>,
@@ -263,9 +270,9 @@ function createCredentialAdmission(
 
 		const refunds: ThrottleRefund[] = [];
 
-		const refund = async () => {
+		const refund = async (attempts = 1) => {
 			// A repeated success notification cannot refund twice. A failed refund leaves the reservation spent.
-			await Promise.allSettled(refunds.splice(0).map(async (release) => release()));
+			await Promise.allSettled(refunds.splice(0).map(async (release) => release(attempts)));
 		};
 
 		const charge = async (scope: string, identity: string, maxAttempts: number) => {
@@ -284,13 +291,17 @@ function createCredentialAdmission(
 			}
 		};
 
-		let decision = await charge(`${prefix}-ip`, ip, limit(10));
+		// A passkey sign-in is two requests, the options and the assertion: its windows count twice
+		// as many, and a verified one gives both back.
+		const requests = purpose === 'passkey' ? 2 : 1;
+
+		let decision = await charge(`${prefix}-ip`, ip, limit(10 * requests));
 
 		// Exhausted addresses and pairs cannot spend another account's distributed budget.
 		if (decision === 'allowed' && normalized) {
-			decision = await charge(`${prefix}-pair`, JSON.stringify([normalized, ip]), maxAttempts);
+			decision = await charge(`${prefix}-pair`, JSON.stringify([normalized, ip]), limit(requests));
 
-			if (decision === 'allowed') {
+			if (decision === 'allowed' && purpose !== 'passkey') {
 				decision = await charge(`${prefix}-account`, normalized, limit(5));
 			}
 		}
@@ -307,7 +318,7 @@ function createCredentialAdmission(
 				: throttleUnavailableResponse();
 		}
 
-		reservation?.(refund);
+		reservation?.(() => refund(requests));
 
 		return undefined;
 	};

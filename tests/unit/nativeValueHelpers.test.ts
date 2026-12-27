@@ -48,7 +48,7 @@ test('native escaping protects mail fields and error chrome, and sanitized links
 	expect(mail.html).toContain('&quot;quoted&quot;');
 	const link = sanitizeMailHtml(`<a href="https://example.test/?q=O'Reilly">open</a>`);
 
-	expect(link).toContain('O&#x27;Reilly');
+	expect(link).toBe(`<a href="https://example.test/?q=O'Reilly">open</a>`);
 	expect(sanitizeMailHtml(link)).toBe(link);
 	const chrome = renderKernelErrorChrome({
 		status: 422,

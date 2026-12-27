@@ -33,7 +33,6 @@ container.set(APPLICATION_SETTINGS, {
 	redisUrl: '',
 	debug: false,
 	appUrl: 'https://bench.example',
-	apiPrefix: '/api/v1',
 });
 container.set(LOGGER_TOKEN, logger);
 const options: HttpPersistenceOptions = {

@@ -20,4 +20,6 @@ export interface TestTools {
 	readonly auth: ApplicationAuthServices &
 		Partial<Pick<Services, 'accounts' | 'workflows' | 'session'>>;
 	readonly outbox: Pick<SqlOutbox, 'processNext'>;
+	/** Resolves once the account mail that requests left for later is sent. */
+	readonly accountMailSent: () => Promise<void>;
 }

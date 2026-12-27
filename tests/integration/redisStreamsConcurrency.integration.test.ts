@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
-import { classifyPostgresFailure } from '#core/database/errors';
+import { classifyPostgresFailure, PersistenceError } from '#core/database/errors';
 import { createQueueWorker } from '#core/queue/createAppQueue';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
@@ -14,6 +14,7 @@ import {
 	streamQueueKey,
 	streamRetryKey,
 } from '#core/queue/redisQueue';
+import { streamControlKey } from '#core/queue/redisStreamsProtocol';
 import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -787,6 +788,88 @@ return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
 			}
 		});
 	});
+
+	for (const state of ['cancelled', 'expired'] as const) {
+		test(`a worker waits for the database that is to store a failure of a job that is ${state}`, async () => {
+			await fixture(async ({ client, key, keys, registry, persistence, add }) => {
+				const jobId = `${streamQueueKey(key)}/${crypto.randomUUID()}`;
+
+				const control = streamControlKey(key, jobId);
+
+				const siblingStarted = deferred();
+
+				const storedAgain = deferred();
+
+				let siblingAborted = false;
+
+				let attempts = 0;
+
+				registry.register(
+					'bounded',
+					() =>
+						new (class extends Job {
+							async handle(_payload: object, context?: JobContext) {
+								siblingStarted.resolve();
+								await storedAgain.promise;
+								siblingAborted = context?.signal.aborted ?? true;
+							}
+						})(),
+				);
+				const worker = createQueueWorker(
+					redisUrl,
+					{
+						...persistence.services,
+						async recordFailure(input) {
+							await siblingStarted.promise;
+
+							if (++attempts === 1) {
+								throw new PersistenceError('DATABASE_UNAVAILABLE', {
+									cause: Object.assign(new Error('timed out'), {
+										code: 'ERR_POSTGRES_POOL_TIMEOUT',
+									}),
+								});
+							}
+
+							const record = await persistence.services.recordFailure(input);
+
+							worker.requestStop();
+							storedAgain.resolve();
+
+							return record;
+						},
+					},
+					registry,
+					{ runtime: { queueKeys: keys, visibilityMs, concurrency: 2 } },
+				);
+
+				try {
+					await client.send('HSET', [control, 'state', 'cancelled']);
+					await add(
+						{},
+						state === 'cancelled' ? { jobId, cancellable: true } : { jobId, deadlineAtMs: 1 },
+					);
+					await add({});
+					await bounded(worker.run());
+
+					expect(attempts).toBe(2);
+					expect(siblingAborted).toBe(false);
+					expect(await persistence.services.listRecent()).toMatchObject([
+						{
+							job_id: jobId,
+							exception:
+								state === 'cancelled' ? 'Streams job cancelled' : 'Streams job deadline exceeded',
+						},
+					]);
+					expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
+					expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+				} finally {
+					storedAgain.resolve();
+					worker.close();
+					await client.del(control);
+				}
+			});
+		});
+	}
 
 	test('an infrastructure failure aborts and joins siblings before rejecting the run', async () => {
 		await fixture(async ({ worker, registry, add, client, key, persistence }) => {

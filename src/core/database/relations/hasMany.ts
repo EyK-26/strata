@@ -252,7 +252,24 @@ class HasManyRelationQuery<
 	createMany(records: ReadonlyArray<Record<string, unknown>>): Promise<RelatedRecord[]> {
 		return this.terminal(
 			async (plan, _input) => {
-				return Promise.all(_input.records.map((attributes) => plan.create(attributes)));
+				// One at a time, so keys follow the input order and a failure undoes every insert.
+				const key = requireRelationKey(plan.parent.get(plan.relation.localKey));
+
+				const written = await relationBinding(plan.parent).session.transaction(
+					async (transaction) => {
+						const related = plan.related.on(transaction);
+
+						const created: RelatedRecord[] = [];
+
+						for (const attributes of _input.records) {
+							created.push(await related.create(attributes, { [plan.relation.foreignKey]: key }));
+						}
+
+						return created;
+					},
+				);
+
+				return written.map((record) => plan.related.bind(record));
 			},
 			{ records },
 		);

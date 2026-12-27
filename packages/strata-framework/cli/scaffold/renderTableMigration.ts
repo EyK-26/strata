@@ -49,7 +49,7 @@ function renderTableMigration(migration: TableMigration): string {
 			? [
 					'// Foreign keys bypass row-level security. A child table references this one within',
 					key === 'id' && migration.keyType === 'serial'
-						? `// its workspace: table.foreignId("${foreignKeyFromTable(table)}", "integer").constrainedToTenant("${table}").`
+						? `// its workspace: table.foreignId("${foreignKeyFromTable(table)}").constrainedToTenant("${table}").`
 						: `// its workspace: declare a foreign key on ["tenant_id", "${foreignKeyFromTable(table)}"] targeting ["tenant_id", "${key}"].`,
 				]
 			: []),

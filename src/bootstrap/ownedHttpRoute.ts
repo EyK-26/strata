@@ -3,9 +3,9 @@ import type { Middleware } from '#core/http/middleware';
 
 import type {
 	BusinessRequestPorts,
-	BusinessRouteHandler,
 	HttpPersistenceOptions,
 	IdentityPolicyMode,
+	RouteEntry,
 	VerifiedTenantResolver,
 } from './persistenceContracts';
 
@@ -74,6 +74,15 @@ export function isThrottled(handler: unknown): boolean {
 
 const routeDispatch: unique symbol = Symbol('http.owned.route');
 
+const routeEntry: unique symbol = Symbol('http.route.entry');
+
+/** The entry of a route, so that a route around it asks its questions before the work opens. */
+export function readRouteEntry<T extends Request>(handler: unknown): RouteEntry<T> | undefined {
+	assertHttpHandler(handler);
+
+	return Object.getOwnPropertyDescriptor(handler, routeEntry)?.value;
+}
+
 export function businessPorts(value: BusinessRequestPorts): BusinessRequestPorts {
 	return Object.freeze(Object.defineProperty(value, portsBrand, { value }));
 }
@@ -87,29 +96,36 @@ function isBusinessPorts(value: unknown): value is BusinessRequestPorts {
 }
 
 export function ownedHttpRoute<T extends Request>(
-	handler: BusinessRouteHandler<T>,
-	enter: (request: T, handler: BusinessRouteHandler<T>) => Promise<Response>,
+	entry: RouteEntry<T>,
+	enter: (request: T, entry: RouteEntry<T>) => Promise<Response>,
 	modes?: readonly IdentityPolicyMode[],
 	scim?: readonly Middleware[],
 	throttled = false,
 	verifiedTenant?: VerifiedTenantResolver<T>,
 ): ComposedRouteHandler<T> {
-	assertHttpHandler(handler);
+	assertHttpHandler(entry);
 	assertHttpHandler(enter);
+	/** The route inside work that is open already. */
+	const within = (request: T, ports: BusinessRequestPorts) =>
+		entry(request, (work) => work(request, ports));
+
 	const dispatch = (request: T, before?: BeforeRoute) =>
 		!before
-			? enter(request, handler)
-			: enter(request, async (req, ports) => {
-					const intercepted = await before(ports);
+			? enter(request, entry)
+			: enter(request, (_request, open) =>
+					open(async (req, ports) => {
+						const intercepted = await before(ports);
 
-					return intercepted instanceof Response ? intercepted : handler(req, ports);
-				});
+						return intercepted instanceof Response ? intercepted : within(req, ports);
+					}),
+				);
 
 	const route = (request: T, ports?: unknown) =>
-		isBusinessPorts(ports) ? handler(request, ports) : dispatch(request);
+		isBusinessPorts(ports) ? within(request, ports) : dispatch(request);
 
 	return Object.assign(route, {
 		[routeDispatch]: dispatch,
+		[routeEntry]: entry,
 		...(modes ? { [identityPolicy]: Object.freeze([...modes]) } : {}),
 		...(scim ? { [scimPolicy]: Object.freeze([...scim]) } : {}),
 		...(throttled ? { [throttlePolicy]: true } : {}),

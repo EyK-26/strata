@@ -178,34 +178,12 @@ async function eagerLoadOnModels(
 				for (const [index, model] of unloaded.entries()) {
 					const row = attached[index] ?? model.toObject();
 
-					model.setLoaded(head, relationQuery.hydrateEager(row, head, nested.length > 0));
+					model.setLoaded(head, relationQuery.hydrateEager(row, head));
 				}
 			}
 
 			if (nested.length === 0) {
 				return;
-			}
-
-			for (const model of models) {
-				const value = model.loaded(head);
-
-				if (
-					value &&
-					typeof value === 'object' &&
-					!Array.isArray(value) &&
-					!isLoadableModel(value)
-				) {
-					const relationQuery = resolveModelRelation(model, head);
-
-					if (relationQuery.kind === 'morphTo') {
-						// A prior flat eager load caches records. Upgrade only when the
-						// caller requests traversal, using those bytes without a refresh.
-						model.setLoaded(
-							head,
-							relationQuery.hydrateEager({ ...model.toObject(), [head]: value }, head, true),
-						);
-					}
-				}
 			}
 
 			const children = models.flatMap((model) => {

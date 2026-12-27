@@ -6,7 +6,6 @@ interface RuntimeSettings {
 	readonly redisUrl: string;
 	readonly debug: boolean;
 	readonly appUrl: string;
-	readonly apiPrefix: string;
 	readonly csrfTargetOrigin?: string;
 }
 

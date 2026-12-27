@@ -185,7 +185,7 @@ function applicationService(value: unknown): ServiceDeclaration {
 	const declaration = accepted(
 		value,
 		isServiceDeclaration,
-		'application providers are made by service, resourceService, valueService or aliasService.',
+		'application providers are made by service, resourceService or valueService.',
 	);
 
 	if ('lifetime' in declaration && declaration.lifetime === 'execution') {
@@ -775,6 +775,7 @@ export type {
 	ScheduleDefinition,
 };
 export {
+	KINDS,
 	discover,
 	importApplicationFile,
 	isListener,

@@ -79,7 +79,7 @@ export function createAccountAccess(
 		);
 	}
 
-	function recordAuthRefusal(refusal: Response, mechanism: 'password' | 'mfa') {
+	function recordAuthRefusal(refusal: Response, mechanism: 'password' | 'mfa' | 'passkey') {
 		events.record('login', refusal.status === 429 ? 'rate-limited' : 'unavailable', mechanism);
 	}
 

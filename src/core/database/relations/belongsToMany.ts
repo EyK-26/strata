@@ -200,7 +200,7 @@ class BelongsToManyRelationQuery<
 		return relationBinding(this.parent).session;
 	}
 
-	private atomically(work: (session: Session) => Promise<void>): Promise<void> {
+	private atomically<T>(work: (session: Session) => Promise<T>): Promise<T> {
 		return this.connection().transaction((child) => work(child));
 	}
 
@@ -216,9 +216,9 @@ class BelongsToManyRelationQuery<
 
 	first(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.get();
+			const row = await (await plan.relatedQuery())?.first();
 
-			return rows[0] ?? null;
+			return row ? plan.related.newFromRecord(row) : null;
 		}, {});
 	}
 
@@ -597,11 +597,16 @@ class BelongsToManyRelationQuery<
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
-				const related = await plan.related.create(_input.attributes);
 
-				await plan.attach(related.id);
+				const written = await plan.atomically(async (connection) => {
+					const related = await plan.related.on(connection).create(_input.attributes);
 
-				return related;
+					await plan.insertPivotRows(connection, exactPivotIds([related.id]));
+
+					return related;
+				});
+
+				return plan.related.bind(written);
 			},
 			{ attributes },
 		);

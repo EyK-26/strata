@@ -46,7 +46,6 @@ try {
 		},
 	];
 	const apiRoutes = buildModuleRoutes(app.context.dependencies, {
-		apiPrefix: '/contracts/',
 		modules,
 	});
 	const apiInventory = getRouteInventory(apiRoutes);
@@ -79,7 +78,7 @@ try {
 	assert.equal(Object.getOwnPropertySymbols(routes).length, 1);
 	assert.deepEqual(getRouteInventory(apiRoutes), apiInventory);
 	assert.deepEqual(
-		inventory.filter((route) => route.path === '/contracts/shared'),
+		inventory.filter((route) => route.path === '/api/v1/shared'),
 		apiInventory,
 	);
 	assert.deepEqual(
@@ -93,7 +92,7 @@ try {
 		['GET', 'read'],
 		['POST', 'write'],
 	]) {
-		const response: Response = await fetch(new URL('/contracts/shared', server.url), {
+		const response: Response = await fetch(new URL('/api/v1/shared', server.url), {
 			method,
 			headers:
 				method === 'POST'
@@ -108,7 +107,7 @@ try {
 		assert.equal(await response.text(), body);
 		assert.ok(response.headers.get('x-request-id'));
 	}
-	const head = await fetch(new URL('/contracts/shared', server.url), { method: 'HEAD' });
+	const head = await fetch(new URL('/api/v1/shared', server.url), { method: 'HEAD' });
 	assert.equal(head.status, 200);
 	assert.equal(await head.text(), '');
 	assert.ok(head.headers.get('x-request-id'));
@@ -123,20 +122,20 @@ try {
 		[
 			{
 				method: 'GET',
-				path: '/contracts/shared',
+				path: '/api/v1/shared',
 				middleware: ['global', 'api', 'csrf', 'guest', 'throttle:api'],
 				openApi: { summary: 'Read contract' },
 			},
 			{
 				method: 'POST',
-				path: '/contracts/shared',
+				path: '/api/v1/shared',
 				middleware: ['global', 'api', 'csrf', 'guest', 'throttle:api'],
 				openApi: { summary: 'Write contract' },
 			},
 			{
 				method: 'HEAD',
 				implicitHead: true,
-				path: '/contracts/shared',
+				path: '/api/v1/shared',
 				middleware: ['global', 'api', 'csrf', 'guest', 'throttle:api'],
 				openApi: { summary: 'Read contract' },
 			},
@@ -151,7 +150,6 @@ try {
 	assert.throws(
 		() =>
 			buildModuleRoutes(app.context.dependencies, {
-				apiPrefix: '/contracts/',
 				modules: [
 					...modules,
 					{

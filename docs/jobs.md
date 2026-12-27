@@ -127,7 +127,7 @@ The logs show job name, id, attempt, error class and the `failed_job` row's id, 
 | ------------------------------------------ | --------------------------------------------------------------------------- |
 | `QUEUE_CONCURRENCY`                        | Jobs at once per process, 1 to 256. Default 1. Size `DB_POOL_MAX` to match. |
 | `QUEUE_VISIBILITY_MS`                      | A silent worker's job goes to another after this. Default 60000.            |
-| `QUEUE_COMMAND_TIMEOUT_MS`                 | Limit of one Redis call, 5000.                                              |
+| `QUEUE_COMMAND_TIMEOUT_MS`                 | Limit of one Redis call, 5000. A worker without a reply connects again.     |
 | `QUEUE_METRICS_PORT`, `QUEUE_METRICS_HOST` | Serve [metrics](observability.md).                                          |
 
 Use a Redis without key eviction and monitor failures. On `SIGTERM` the worker finishes the running job, see [deployment](deployment.md).

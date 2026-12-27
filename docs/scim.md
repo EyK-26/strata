@@ -63,4 +63,5 @@ single sign-on identity.
 | `404` on groups             | Turn group provisioning off.                             |
 | `409 uniqueness`            | The email, `userName` or `externalId` is already in use. |
 | `412`                       | Fetch the user again for a new tag.                      |
+| `500`, `503`                | Read the logged cause; `503` means the database is down. |
 | Start fails naming `SCIM_*` | Set a token.                                             |

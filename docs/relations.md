@@ -93,6 +93,8 @@ Omitted keys follow the table and primary-key names. For two models that import 
 | `product.loadMissing("reviews")`                                                          | Loads what is not loaded.                                                                                                                  |
 | `withCount("reviews")`, `withSum("reviews", "rating")`, `withAvg(...)`, `withExists(...)` | Adds `reviews_count`, `reviews_sum_rating`, `reviews_avg_rating`, `reviews_exists`. A last argument renames. Averages are decimal strings. |
 
+Every way of loading gives models of the related class, so their `$hidden` and `$casts` apply. `toJSON` includes loaded relations; `toObject` holds the columns only.
+
 ## Filter by a relation
 
 ```ts
@@ -121,6 +123,7 @@ export default {
 
 ## Write through a relation
 
+- `createMany(rows)` on `hasMany`, and `create(values)` on `belongsToMany`, write everything or nothing.
 - `await child.associate(parent)` and `dissociate()` save the foreign key of a `belongsTo`.
 - On `belongsToMany`: `attach(ids)`, `detach(ids?)`, `toggle(ids)`, `sync(ids)`, `syncWithoutDetaching(ids)` and `withPivotValues(values)`. `sync` removes every link you do not list. `detach` removes links, not records.
 - Put a primary key or unique index on the pivot columns.

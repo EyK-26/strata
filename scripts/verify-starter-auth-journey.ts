@@ -559,36 +559,27 @@ try {
 		return new Set((await inbox()).map(({ ID }) => ID));
 	}
 
+	/** The inbox as soon as it is as expected, or after ten seconds: mail is sent after the answer. */
+	async function inboxOnce(expected: (messages: readonly InboxMessage[]) => boolean) {
+		const deadline = performance.now() + 10000;
+
+		let messages = await inbox();
+
+		while (!expected(messages) && performance.now() < deadline) {
+			await Bun.sleep(50);
+			messages = await inbox();
+		}
+
+		return messages;
+	}
+
 	async function mailLink(subject: string, recipient = email, existingIds?: ReadonlySet<string>) {
 		const matches = (item: InboxMessage) =>
 			item.Subject === subject &&
 			!existingIds?.has(item.ID) &&
 			item.To.some((to) => to.Address === recipient);
 
-		let message: InboxMessage | undefined;
-
-		if (existingIds) {
-			// A neutral reset response returns before the application finishes sending.
-			const signal = AbortSignal.timeout(10000);
-
-			try {
-				while (!signal.aborted) {
-					message = (await inbox(signal)).find(matches);
-
-					if (message) {
-						break;
-					}
-
-					await Bun.sleep(50);
-				}
-			} catch (error) {
-				if (!signal.aborted || supervisor.signal.aborted) {
-					throw error;
-				}
-			}
-		} else {
-			message = (await inbox()).find(matches);
-		}
+		const message = (await inboxOnce((messages) => messages.some(matches))).find(matches);
 
 		assert.ok(message, `Actual SMTP must deliver ${subject} to this owned recipient.`);
 		const full = (await (await journeyFetch(`${mailApi}/api/v1/message/${message.ID}`)).json()) as {
@@ -605,9 +596,20 @@ try {
 		return `${url.pathname}${url.search}`;
 	}
 
-	async function deliveredTo(recipient: string) {
-		return (await inbox()).filter((item) => item.To.some((to) => to.Address === recipient)).length;
+	/** Subjects of the mail to an address, once there are `count` of them. */
+	async function deliveredTo(recipient: string, count: number) {
+		const own = (messages: readonly InboxMessage[]) =>
+			messages.filter((item) => item.To.some((to) => to.Address === recipient));
+
+		return own(await inboxOnce((messages) => own(messages).length >= count))
+			.map(({ Subject }) => Subject)
+			.sort();
 	}
+
+	const verification = 'Verify your email';
+
+	/** One verification for the account, and a notice for each later sign-up with its address. */
+	const signedUpTwice = [verification, 'You already have an account'];
 
 	if (provision) {
 		const loginPath = '/api/v1/auth/login';
@@ -631,7 +633,7 @@ try {
 			200,
 			'administrator verification notification',
 		);
-		const link = await mailLink('Verify your email', operator.email);
+		const link = await mailLink(verification, operator.email);
 
 		await status(
 			await request(link, browser ? undefined : {}, browser, cookie, bearer),
@@ -723,7 +725,11 @@ try {
 		browser ? 302 : 201,
 		'duplicate registration',
 	);
-	assert.equal(await deliveredTo(email), 1, 'Duplicate registration must not send a second token.');
+	assert.deepEqual(
+		await deliveredTo(email, 2),
+		signedUpTwice,
+		'Duplicate registration must not send a second token.',
+	);
 	const readUser = () =>
 		withModels(async (User, _tokens) => {
 			const user = await User.where(userPredicate(email)).first();
@@ -752,7 +758,7 @@ try {
 	assert.equal(await Bun.password.verify(password, registered.get('password')), true);
 	assert.equal(registered.get('email_verified_at'), null);
 	assert.equal(await withModels((User, _tokens) => User.where(userPredicate(email)).count()), 1);
-	const verify = await mailLink('Verify your email');
+	const verify = await mailLink(verification);
 
 	const loginPath = browser ? '/login' : '/api/v1/auth/login';
 
@@ -1294,7 +1300,7 @@ try {
 			'unknown account reset remains neutral',
 		);
 
-		assert.equal(await deliveredTo(unknownEmail), 0);
+		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
 		assert.equal(
 			await withModels((User, _tokens) => User.where(userPredicate(unknownEmail)).count()),
 			0,
@@ -1326,7 +1332,7 @@ try {
 		// Public transactional publication runs AFTER the actual UPDATE. A separate
 		// fault owner avoids requiring unrelated baseline writes to be transactional.
 		await closeApplication();
-		assert.equal(await deliveredTo(unknownEmail), 0);
+		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
 		const resetFailure = new Error('injected post-update reset persistence failure');
 
 		const ResetFault =
@@ -1479,18 +1485,18 @@ try {
 
 	const accounts = await withModels((User) => User.where(userPredicate(raceEmail)).count());
 
-	const messages = await deliveredTo(raceEmail);
+	const messages = await deliveredTo(raceEmail, 2);
 
 	for (const { response, elapsedMs } of raced) {
 		await status(
 			response,
 			browser ? 302 : 201,
-			`concurrent signup remains neutral (${elapsedMs}ms, ${accounts} users, ${messages} emails)`,
+			`concurrent signup remains neutral (${elapsedMs}ms, ${accounts} users, mail: ${messages.join(', ')})`,
 		);
 	}
 
 	assert.equal(accounts, 1);
-	assert.equal(messages, 1, 'Only the winning signup sends verification.');
+	assert.deepEqual(messages, signedUpTwice, 'Only the winning signup sends verification.');
 	// Public transactional publication runs AFTER INSERT/readback, before mail.
 	cookie = csrf.cookie;
 	const faultEmail = `rollback-${crypto.randomUUID()}@example.test`;
@@ -1544,15 +1550,16 @@ try {
 		0,
 		'Signup account and token intent must roll back together.',
 	);
-	assert.equal(await deliveredTo(faultEmail), 0, 'Rolled-back signup must not send mail.');
+	// A stopped application has sent all the mail that it accepted.
 	await closeApplication();
+	assert.deepEqual(await deliveredTo(faultEmail, 0), [], 'Rolled-back signup must not send mail.');
 	await bootApplication();
 	await status(
 		await request(register, { name: 'Rollback User', email: faultEmail, password }),
 		browser ? 302 : 201,
 		'retry after rolled-back signup',
 	);
-	assert.equal(await deliveredTo(faultEmail), 1);
+	assert.deepEqual(await deliveredTo(faultEmail, 1), [verification]);
 
 	async function verifyAccountMailOutage() {
 		// The account created by the rollback retry is unverified and can authenticate.
@@ -1663,7 +1670,7 @@ try {
 		}
 
 		assert.ok(recovered);
-		assert.equal(await deliveredTo(outageEmail), 0);
+		assert.deepEqual(await deliveredTo(outageEmail, 0), []);
 		const recoveryLogin = await status(
 			await request(loginPath, { email: outageEmail, password }),
 			browser ? 302 : 200,
@@ -1688,7 +1695,7 @@ try {
 			browser ? 302 : 200,
 			'verification resend after SMTP recovery',
 		);
-		assert.equal(await deliveredTo(outageEmail), 1);
+		assert.deepEqual(await deliveredTo(outageEmail, 1), [verification]);
 
 		if (!browser) {
 			await status(

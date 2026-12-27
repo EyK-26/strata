@@ -34,6 +34,7 @@ import {
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { openingRoute } from '../helpers/openingRoute';
 import { createOperationsRole } from '../helpers/operationsRole';
 
 const secret = 'account-flows-integration-secret-0123456789';
@@ -111,18 +112,21 @@ const options: AccountServicesOptions = {
 	},
 	mail: { send: async (message) => void mails.push(message) },
 	runInTenant: async () => {},
-	dispatchPasswordReset: (tenantId, work) => {
-		dispatched.push(
-			invoke(
-				{
-					kind: 'command',
-					tenant: { id: tenantId },
-					actor: { kind: 'system', policy: 'fixture.password-reset' },
-				},
-				work,
-			),
-		);
-	},
+	dispatchAccountMail: Object.assign(
+		(tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>) => {
+			dispatched.push(
+				invoke(
+					{
+						kind: 'command',
+						tenant: { id: tenantId },
+						actor: { kind: 'system', policy: 'fixture.account-mail' },
+					},
+					work,
+				),
+			);
+		},
+		{ send: (work: () => Promise<unknown>) => void dispatched.push(work()) },
+	),
 };
 
 function composeAccounts(encryptEmail: boolean) {
@@ -867,7 +871,9 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		// An invitation admits a password sign-up only through its link.
 		const form = { name: 'Form', email: await invite(1, 1), password };
 
-		expect(await run((ports) => closed.register(ports, form, { outcome: 'detailed' }))).toEqual({
+		expect(
+			await run((ports) => closed.register(ports, request(), form, { outcome: 'detailed' })),
+		).toEqual({
 			status: 'disabled',
 		});
 	});
@@ -982,6 +988,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				run((ports) =>
 					failing.register(
 						ports,
+						request(),
 						{ name: 'New', email, password },
 						{ verificationLink: '/email/verify' },
 					),
@@ -989,8 +996,10 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			);
 
 		expect(await register()).toEqual({ status: 'accepted' });
+		await Promise.all(dispatched.splice(0));
 		expect(await register()).toEqual({ status: 'accepted' });
-		expect(sends).toBe(1);
+		await Promise.all(dispatched.splice(0));
+		expect(sends).toBe(2);
 		expect(
 			Array.from(
 				await admin.unsafe('SELECT email_verified_at FROM users WHERE email_lookup=$1', [
@@ -1005,15 +1014,86 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				message: 'Registration verification mail delivery failed',
 				codes: ['SMTP_CONNECTION_FAILED', 'ECONNREFUSED'],
 			}),
+			expect.objectContaining({
+				message: 'Registration notice mail delivery failed',
+				codes: ['SMTP_CONNECTION_FAILED', 'ECONNREFUSED'],
+			}),
 		]);
 		expect(lines.join('')).not.toContain(email);
 		expect(lines.join('')).not.toContain('/email/verify');
 	});
 
+	test('registration answers before the mail server does, and limits the notice', async () => {
+		const sent: string[] = [];
+
+		const stalled = createAccountServices(
+			{
+				...options,
+				mail: {
+					send(message) {
+						sent.push(message.subject);
+
+						return new Promise<void>(() => {});
+					},
+				},
+				// Its sends never settle, so this dispatcher waits for none of them.
+				dispatchAccountMail: Object.assign(() => {}, {
+					send: (work: () => Promise<unknown>) => void work(),
+				}),
+			},
+			browserConfig,
+			directory,
+		).workflows;
+
+		const register = (address: string) =>
+			run((ports) =>
+				stalled.register(
+					ports,
+					request(),
+					{ name: 'N', email: address, password },
+					{ verificationLink: '/email/verify' },
+				),
+			);
+
+		const existing = await createUser();
+
+		const free = `register-${++sequence}@example.test`;
+
+		expect(await register(free)).toEqual({ status: 'accepted' });
+		expect(await register(existing.email)).toEqual({ status: 'accepted' });
+		expect(sent).toEqual(['Verify your email', 'You already have an account']);
+
+		admission.refuse = true;
+		expect(await register(existing.email)).toEqual({ status: 'accepted' });
+		expect(sent).toHaveLength(2);
+		admission.refuse = false;
+	});
+
+	test('a taken address is refused the same input as a free one', async () => {
+		const existing = await createUser();
+
+		for (const address of [existing.email, `register-${++sequence}@example.test`]) {
+			await expect(
+				run((ports) =>
+					flows.register(
+						ports,
+						request(),
+						{ name: 'N', email: address, password },
+						{ profile: { is_admin: true } },
+					),
+				),
+			).rejects.toThrow('Registration profile contains an unsupported field.');
+		}
+	});
+
 	test('registration stays neutral and sends the verification link after commit', async () => {
 		expect(
 			await run((ports) =>
-				sessionServices.workflows.register(ports, { name: 'N', email: 'x@example.test', password }),
+				sessionServices.workflows.register(ports, request(), {
+					name: 'N',
+					email: 'x@example.test',
+					password,
+				}),
 			),
 		).toEqual({ status: 'disabled' });
 
@@ -1024,29 +1104,41 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			await run((ports) =>
 				flows.register(
 					ports,
+					request(),
 					{ name: 'Again', email: existing.email, password },
 					{ verificationLink: '/v' },
 				),
 			),
 		).toEqual({ status: 'accepted' });
-		expect(mails).toHaveLength(0);
+		await Promise.all(dispatched.splice(0));
+		// The owner is told, with nothing that acts on the account.
+		expect(mails.map(({ to, subject }) => ({ to, subject }))).toEqual([
+			{ to: existing.email, subject: 'You already have an account' },
+		]);
+		expect(mails[0]?.body).toContain('sign in at http://app.test');
+		expect(mails[0]?.body).not.toContain('token=');
+		mails.length = 0;
 
 		const email = `register-${++sequence}@example.test`;
 
 		const newPassword = ' e\u0301📦📦📦📦 ';
 
 		await expect(
-			run((ports) => flows.register(ports, { name: 'New', email, password: '📦'.repeat(4) })),
+			run((ports) =>
+				flows.register(ports, request(), { name: 'New', email, password: '📦'.repeat(4) }),
+			),
 		).rejects.toBeInstanceOf(ValidationError);
 		expect(
 			await run((ports) =>
 				flows.register(
 					ports,
+					request(),
 					{ name: 'New', email, password: newPassword },
 					{ verificationLink: '/email/verify' },
 				),
 			),
 		).toEqual({ status: 'accepted' });
+		await Promise.all(dispatched.splice(0));
 		expect(mails.map(({ to, subject }) => ({ to, subject }))).toEqual([
 			{ to: email, subject: 'Verify your email' },
 		]);
@@ -1079,47 +1171,35 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(await verify(request(`/email/verify?id=${row?.id}`))).toEqual({ status: 'invalid' });
 
 		// A uniqueness failure is neutral only when the account reads back afterwards.
-		const racing = (misses: number) =>
-			createAccountServices(options, browserConfig, {
-				...directory,
-				bindAccounts: (...args: Parameters<typeof directory.bindAccounts>) => {
-					const store = directory.bindAccounts(...args);
+		const unreadable = createAccountServices(options, browserConfig, {
+			...directory,
+			bindAccounts: (...args: Parameters<typeof directory.bindAccounts>) => {
+				const store = directory.bindAccounts(...args);
 
-					let remaining = misses;
+				return Object.freeze({
+					...store,
+					directory: (ports: Parameters<typeof store.directory>[0]) => ({
+						...store.directory(ports),
+						findByEmail: async () => null,
+					}),
+				});
+			},
+		}).workflows;
 
-					return Object.freeze({
-						...store,
-						directory: (ports: Parameters<typeof store.directory>[0]) => {
-							const accounts = store.directory(ports);
-
-							return {
-								...accounts,
-								findByEmail: async (address: string) =>
-									remaining-- > 0 ? null : accounts.findByEmail(address),
-							};
-						},
-					});
-				},
-			}).workflows;
+		await expect(
+			run((ports) =>
+				unreadable.register(ports, request(), { name: 'Race', email: existing.email, password }),
+			),
+		).rejects.toMatchObject({ code: 'DATABASE_UNIQUE_CONSTRAINT' });
 
 		mails.length = 0;
-		expect(
-			await run((ports) =>
-				racing(1).register(
-					ports,
-					{ name: 'Race', email: existing.email, password },
-					{ verificationLink: '/email/verify' },
-				),
-			),
-		).toEqual({ status: 'accepted' });
-		expect(mails).toHaveLength(0);
-		await expect(
-			run((ports) => racing(2).register(ports, { name: 'Race', email: existing.email, password })),
-		).rejects.toMatchObject({ code: 'DATABASE_UNIQUE_CONSTRAINT' });
 
 		const silent = `register-${++sequence}@example.test`;
 
-		await run((ports) => flows.register(ports, { name: 'Quiet', email: silent, password }));
+		await run((ports) =>
+			flows.register(ports, request(), { name: 'Quiet', email: silent, password }),
+		);
+		await Promise.all(dispatched.splice(0));
 		expect(mails).toHaveLength(0);
 	});
 
@@ -2008,8 +2088,9 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			});
 
 			const currentUser = (request: Request) =>
-				persistence(request, (_request, ports) =>
-					Response.json(ports.established.auth.user?.id ?? null),
+				persistence(
+					request,
+					openingRoute((_request, ports) => Response.json(ports.established.auth.user?.id ?? null)),
 				);
 
 			if (local.status !== 'signed-in') {
@@ -2036,7 +2117,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				),
 			).toEqual({ status: 'denied' });
 			expect(
-				await run((ports) => secured.register(ports, { ...credentials, name: 'Local' })),
+				await run((ports) => secured.register(ports, request(), { ...credentials, name: 'Local' })),
 			).toEqual({ status: 'disabled' });
 			expect(
 				await run((ports) =>

@@ -134,7 +134,10 @@ function resolveNativePostgresOptions(options: CreateBunSqlPoolOptions) {
 	};
 }
 
-function poolTimeoutMilliseconds(seconds = 10): number {
+/** Well below the request deadline, so that a full pool answers 503 instead of 504. */
+const DEFAULT_POOL_TIMEOUT_SECONDS = 3;
+
+function poolTimeoutMilliseconds(seconds = DEFAULT_POOL_TIMEOUT_SECONDS): number {
 	if (
 		typeof seconds !== 'number' ||
 		!Number.isFinite(seconds) ||
@@ -204,6 +207,7 @@ export {
 	assertBunSqlPoolOptions,
 	createBunSqlPool,
 	databaseNamedInUrl,
+	DEFAULT_POOL_TIMEOUT_SECONDS,
 	isPostgresRollbackReply,
 	postgresUrlOptions,
 	poolTimeoutMilliseconds,

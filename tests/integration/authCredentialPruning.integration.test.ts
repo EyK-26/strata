@@ -14,7 +14,12 @@ import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
 
-const tables = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
+const tables = [
+	'auth_one_time_tokens',
+	'sessions',
+	'api_tokens',
+	'auth_passkey_challenges',
+] as const;
 
 test('credential pruning rejects an unknown table at schedule creation', () => {
 	expect(() =>
@@ -30,7 +35,7 @@ test('credential pruning rejects an unknown table at schedule creation', () => {
 	).toThrow('Unknown authentication credential table');
 });
 
-test('generated credential pruning bounds and retries native RLS deletes', async () => {
+test('generated credential pruning batches and retries native RLS deletes', async () => {
 	const isolated = await createIsolatedPostgres('auth_pruning');
 
 	const admin = new SQL(postgresUrlOptions(isolated.url));
@@ -50,7 +55,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 
 		const readIndexes = () =>
 			admin.unsafe<Array<{ indexname: string; indexdef: string }>>(
-				"SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ($1, $2, $3)",
+				"SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ($1, $2, $3, $4)",
 				[...tables],
 			);
 
@@ -112,13 +117,19 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) VALUES (1,1,'active','active',NOW()+interval '1 day'),(2,2,'permanent','permanent',NULL)",
 		);
 
+		await admin.unsafe(
+			"INSERT INTO auth_passkey_challenges (id,user_id,purpose,workspace,auth_version,expires_at) VALUES ('unowned',NULL,'session','1',0,$1),('owned',1,'register','1',1,$1),('open',NULL,'token','1',0,NOW()+interval '1 day')",
+			[expired],
+		);
+
 		const remaining = async () => {
 			const [counts] = await admin.unsafe<
-				Array<{ one_time: number; sessions: number; tokens: number }>
+				Array<{ one_time: number; sessions: number; tokens: number; challenges: number }>
 			>(`SELECT
 				(SELECT count(*)::int FROM auth_one_time_tokens) AS one_time,
 				(SELECT count(*)::int FROM sessions) AS sessions,
-				(SELECT count(*)::int FROM api_tokens) AS tokens`);
+				(SELECT count(*)::int FROM api_tokens) AS tokens,
+				(SELECT count(*)::int FROM auth_passkey_challenges) AS challenges`);
 
 			return counts;
 		};
@@ -141,7 +152,11 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 
 		await admin.unsafe(`REVOKE DELETE ON api_tokens FROM ${operations.role}`);
 		await expect(run(tick)).rejects.toThrow();
-		expect(await remaining()).toEqual({ one_time: 2, sessions: 3, tokens: 1003 });
+		// Every batch commits on its own: the tables before the refused one are done.
+		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 1003, challenges: 3 });
+		await admin.unsafe("INSERT INTO sessions (id,user_id,expires_at) VALUES ('locked',2,$1)", [
+			expired,
+		]);
 		await admin.unsafe(`GRANT DELETE ON api_tokens TO ${operations.role}`);
 		// A failed occurrence runs again only as a deliberate retry.
 		expect(await run(tick)).toBe(0);
@@ -152,7 +167,12 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			await lock.begin(async (transaction) => {
 				await transaction.unsafe("SELECT id FROM sessions WHERE id = 'locked' FOR UPDATE");
 				expect(await run(tick, true)).toBe(1);
-				expect(await remaining()).toEqual({ one_time: 1, sessions: 2, tokens: 3 });
+				expect(await remaining()).toEqual({
+					one_time: 1,
+					sessions: 2,
+					tokens: 2,
+					challenges: 1,
+				});
 			});
 		} finally {
 			await lock.close();
@@ -161,9 +181,9 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		expect(await run(tick)).toBe(0);
 		// Only credential pruning is enabled. No heartbeat or disabled export may claim a slot.
 		expect(await run(new Date(tick.getTime() + quarterHour))).toBe(1);
-		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
+		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2, challenges: 1 });
 		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(1);
-		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
+		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2, challenges: 1 });
 
 		await schema.down(admin, { operation: 'fresh' });
 		const remainingIndexes = (await readIndexes()).map(({ indexname }) => indexname);

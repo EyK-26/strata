@@ -431,8 +431,8 @@ test('workspace storefront and account recovery', async () => {
 		// Seed credential metadata for the buyer and an unrelated account before recovery.
 		await db`INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up)
 			VALUES('buyer',2,'Laptop','fixture',0,'singleDevice',false),('other',3,'Phone','fixture',0,'singleDevice',false)`;
-		await db`INSERT INTO auth_passkey_challenges(user_id,purpose,workspace,auth_version,challenge,expires_at)
-			SELECT id,'session',tenant_id::text,auth_version,'fixture',now()+interval '5 minutes' FROM users WHERE id IN (2,3)`;
+		await db`INSERT INTO auth_passkey_challenges(id,user_id,purpose,workspace,auth_version,expires_at)
+			SELECT 'fixture-' || id,id,'session',tenant_id::text,auth_version,now()+interval '5 minutes' FROM users WHERE id IN (2,3)`;
 		await browser('1').post('forgot-password', { email: buyer });
 		const signed = new URL((await mail('Reset your password')).match(/https?:\/\/[^\s]+/)![0]);
 		assert.equal(signed.origin, origin);

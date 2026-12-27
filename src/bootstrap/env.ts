@@ -17,7 +17,7 @@ import { storageEnvSchema } from '#core/storage/storage';
 import { tracingEnvSchema } from '#core/tracing/tracingMiddleware';
 
 import { applicationEnvSchema } from './application/config';
-import { passwordResetEnvSchema } from './auth/accountWorkflows';
+import { accountMailEnvSchema } from './auth/accountWorkflows';
 import { enterpriseSessionEnvSchema } from './auth/enterpriseConfig';
 import { rateLimitEnvSchema } from './rateLimit';
 
@@ -73,7 +73,7 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	enterpriseSessionEnvSchema,
 	passwordConfirmEnvSchema,
 	intendedUrlEnvSchema,
-	passwordResetEnvSchema,
+	accountMailEnvSchema,
 );
 
 export { FRAMEWORK_FLAGS, frameworkEnvSchema };

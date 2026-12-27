@@ -1,5 +1,5 @@
+import { API_PREFIX } from '../http/apiPrefix';
 import { CSRF_HEADER, CSRF_MISMATCH_CODE } from '../http/csrfToken';
-import { apiPrefix } from '../runtime/appKeyPrefix';
 
 import type { OpenApiSpec } from './generator';
 import type {
@@ -1007,14 +1007,14 @@ function csrfEndpoint(
 }
 
 /** Render the dependency-free TypeScript client of an OpenAPI document. */
-function renderTypeScriptSdk(spec: OpenApiSpec, prefix = apiPrefix({})): string {
+function renderTypeScriptSdk(spec: OpenApiSpec): string {
 	const operations = sdkOperations(spec);
 
 	const registry = createTypeRegistry(spec.components.schemas ?? {});
 
 	const resolve: Dereference = (schema) => dereferenceSchema(schema, spec.components.schemas ?? {});
 
-	const named = sdkNames(operations, prefix, resolve);
+	const named = sdkNames(operations, API_PREFIX, resolve);
 
 	const declared = declareTypes(named, registry, resolve);
 

@@ -2,9 +2,9 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import type {
 	ApplicationConfig,
 	ApplicationConfigValue,
-	ApplicationDefinition,
 	ApplicationLogger,
 	ProviderDefinition,
+	RuntimeDefinition,
 } from '../contracts/application';
 
 import { compileServiceGraph, type ServiceGraph } from './serviceGraph';
@@ -58,7 +58,7 @@ function isConfigRecord(value: ApplicationConfigValue): value is ApplicationConf
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function normalize(input: ApplicationDefinition): Definition {
+function normalize(input: RuntimeDefinition): Definition {
 	// Typed as unknown: untyped callers may pass anything, so the shape is checked below.
 	const config: unknown = input.config === undefined ? {} : input.config;
 

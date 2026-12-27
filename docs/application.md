@@ -47,8 +47,12 @@ The `declare module` block lets `url()`, `route()` and `useForm` check route nam
 | `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                                                   |
 | `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).                                        |
 | `notifications`     | The `database` store and `channels` of [notifications](notifications.md).                                  |
-| `queue`, `tenants`  | Signed [jobs](jobs.md) and [workspace](workspaces.md) lookup.                                              |
+| `tenants`           | [Workspace](workspaces.md) lookup.                                                                         |
+| `logging`           | How logs are written, and `authEvents`, see [observability](observability.md).                             |
+| `runtimeGrants`     | Rights on [shared tables](workspaces.md#shared-tables-and-grants).                                         |
 | `register`          | List declarations (`models`, `observers` and so on) instead of reading the folders, for bundles and tests. |
+
+The queue is set in the environment, see [workers](jobs.md#workers).
 
 ## Folders
 
@@ -58,6 +62,7 @@ The `declare module` block lets `url()`, `route()` and `useForm` check route nam
 | `src/policies/`               | by default, a class that extends `Policy`              |
 | `src/jobs/`                   | job classes                                            |
 | `src/listeners/`              | by default, a [listener](events.md)                    |
+| `src/observers/`              | [model observers](events.md)                           |
 | `src/commands/`               | by default, a [command](commands.md#your-own-commands) |
 | `src/providers/`              | by default, a service or an array of services          |
 | `src/lang/`                   | by default, [texts](language.md)                       |

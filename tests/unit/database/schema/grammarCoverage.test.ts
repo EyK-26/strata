@@ -14,8 +14,8 @@ describe('PostgreSQL column types', () => {
 		};
 
 		expect(compileBlueprint(build())).toEqual([
-			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "total" BIGINT NOT NULL`,
-			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "payload" JSONB NOT NULL`,
+			`ALTER TABLE "events"\nADD COLUMN "total" BIGINT NOT NULL`,
+			`ALTER TABLE "events"\nADD COLUMN "payload" JSONB NOT NULL`,
 		]);
 	});
 
@@ -37,7 +37,7 @@ describe('index compilation', () => {
 		blueprint.index(['published', 'created_at']);
 
 		expect(compileBlueprint(blueprint)).toEqual([
-			`CREATE INDEX IF NOT EXISTS "idx_posts_published_created_at_index" ON "posts"("published", "created_at")`,
+			`CREATE INDEX "idx_posts_published_created_at_index" ON "posts"("published", "created_at")`,
 		]);
 	});
 
@@ -47,7 +47,7 @@ describe('index compilation', () => {
 		blueprint.fullText('body');
 
 		expect(compileBlueprint(blueprint)).toEqual([
-			`CREATE INDEX IF NOT EXISTS "idx_posts_body_fullText" ON "posts" USING GIN(to_tsvector('english', coalesce("body", '')))`,
+			`CREATE INDEX "idx_posts_body_fullText" ON "posts" USING GIN(to_tsvector('english', coalesce("body", '')))`,
 		]);
 	});
 

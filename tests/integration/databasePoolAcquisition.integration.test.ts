@@ -35,10 +35,10 @@ test('exhausted checkouts time out without admitting late SQL or leaking slots',
 			const checkout = await bounded(attempt, 'exhausted checkout');
 
 			assert.equal(checkout.ok, false);
-			expect(checkout.error).toMatchObject({ name: 'DatabasePoolTimeoutError' });
+			expect(checkout.error).toMatchObject({ code: 'ERR_POSTGRES_POOL_TIMEOUT' });
 			await expect(
 				bounded(pool.execute({ text: 'INSERT INTO wait_effects VALUES(1)', params: [] })),
-			).rejects.toMatchObject({ name: 'DatabasePoolTimeoutError' });
+			).rejects.toMatchObject({ code: 'ERR_POSTGRES_POOL_TIMEOUT' });
 			expect(await held.value.release()).toEqual({ ok: true });
 
 			// Late native reservations must be returned before this max=1 pool can recover.
@@ -163,8 +163,8 @@ test('nested execution waits are bounded while the outer transaction remains usa
 					).catch((error: unknown) => error);
 
 					expect(failure).toMatchObject({
-						code: 'DATABASE_OPERATION_FAILED',
-						cause: { name: 'DatabasePoolTimeoutError' },
+						code: 'DATABASE_UNAVAILABLE',
+						cause: { code: 'ERR_POSTGRES_POOL_TIMEOUT' },
 					});
 					expect(await transaction.execute({ text: 'SELECT 3 AS value', params: [] })).toEqual([
 						{ value: 3 },
@@ -208,7 +208,7 @@ test('DB_POOL_MAX and DATABASE_POOL_TIMEOUT govern the actual framework pool', (
 			const exhausted = await bounded(attempt, 'configured pool deadline');
 
 			assert.equal(exhausted.ok, false);
-			expect(exhausted.error).toMatchObject({ name: 'DatabasePoolTimeoutError' });
+			expect(exhausted.error).toMatchObject({ code: 'ERR_POSTGRES_POOL_TIMEOUT' });
 		} finally {
 			for (const result of held) {
 				if (result.ok) {

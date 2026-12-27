@@ -18,6 +18,8 @@ let onTheSamePool: () => Promise<unknown> = async () => {};
 const hooks: string[] = [];
 
 const fixture = useRlsRequestApplication({
+	// Fifty requests take turns: how long the last one waits depends on the machine.
+	poolTimeout: 60,
 	environment: { AUTH_BASIC_ENABLED: 'true' },
 	services: {
 		resolveTenant: async (id) => {

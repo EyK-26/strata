@@ -166,19 +166,8 @@ class FailedJobService {
 	}
 
 	async flush(): Promise<number> {
-		const jobs = await this.database.table(failedJobTable).get();
-
-		let deleted = 0;
-
-		for (const job of jobs) {
-			assertFailedJobId(job.id);
-
-			if (await this.database.table(failedJobTable).deleteById(job.id)) {
-				deleted += 1;
-			}
-		}
-
-		return deleted;
+		// A table delete needs a condition; every row has an id.
+		return this.database.table(failedJobTable).whereNotNull('id').delete();
 	}
 }
 

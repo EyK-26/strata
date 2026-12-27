@@ -14,13 +14,13 @@ type ModelCasts = Partial<Record<string, CastType>>;
 /** Clones each own attribute, so the snapshot keeps the input record's keys and value types. */
 function snapshotAttributes<T extends object>(values: T): T;
 function snapshotAttributes(values: object): LoadedAttributes {
-	const entries: [string, unknown][] = Object.entries(values);
+	const copy: LoadedAttributes = { ...values };
 
-	for (const entry of entries) {
-		const value = entry[1];
+	for (const key in copy) {
+		const value = copy[key];
 
 		if (value !== null && (typeof value === 'object' || typeof value === 'function')) {
-			entry[1] = Buffer.isBuffer(value)
+			copy[key] = Buffer.isBuffer(value)
 				? Buffer.from(value)
 				: value instanceof Date
 					? new Date(Date.prototype.getTime.call(value))
@@ -28,7 +28,7 @@ function snapshotAttributes(values: object): LoadedAttributes {
 		}
 	}
 
-	return Object.fromEntries(entries);
+	return copy;
 }
 
 function changedAttributes(values: object, original: object): LoadedAttributes {
@@ -43,60 +43,13 @@ function changedAttributes(values: object, original: object): LoadedAttributes {
 	return changed;
 }
 
-const BCRYPT_HASH_PATTERN =
-	/^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{21}[.Oeu][./A-Za-z0-9]{30}[.CGKOSWaeimquy26]$/;
-
-const ARGON_HASH_PATTERN =
-	/^\$argon2(?:id|i|d)\$(?:v=(16|19)\$)?m=([1-9]\d*),t=([1-9]\d*),p=([1-9]\d*)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
-
-function isEncodedHashPart(value: string | undefined, minimumBytes: number): boolean {
-	const decoded = Buffer.from(value ?? '', 'base64');
-
-	return decoded.length >= minimumBytes && decoded.toString('base64').replace(/=+$/, '') === value;
-}
-
-function isAlreadyHashed(value: string): boolean {
-	if (BCRYPT_HASH_PATTERN.test(value)) {
-		return true;
-	}
-
-	const match = ARGON_HASH_PATTERN.exec(value);
-
-	if (!match) {
-		return false;
-	}
-
-	const memory = Number(match[2]);
-
-	const time = Number(match[3]);
-
-	const parallelism = Number(match[4]);
-
-	return (
-		Number.isSafeInteger(memory) &&
-		memory <= 0xffff_ffff &&
-		Number.isSafeInteger(time) &&
-		time <= 0xffff_ffff &&
-		Number.isSafeInteger(parallelism) &&
-		parallelism <= 0xff_ffff &&
-		memory >= 8 * parallelism &&
-		isEncodedHashPart(match[5], 8) &&
-		isEncodedHashPart(match[6], 4)
-	);
-}
-
 async function hashCastValue(value: unknown): Promise<unknown> {
 	if (value === null || value === undefined) {
 		return value;
 	}
 
-	const plain = String(value);
-
-	if (isAlreadyHashed(plain)) {
-		return plain;
-	}
-
-	return await hashPassword(plain);
+	// Always hashes: text shaped like a hash is a password like any other.
+	return await hashPassword(String(value));
 }
 
 function hydrateValue(value: unknown, cast: CastType): unknown {

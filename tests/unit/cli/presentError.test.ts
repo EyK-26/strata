@@ -86,6 +86,10 @@ test('refused connections and credentials say which service', () => {
 	expect(
 		present(postgres(undefined, 'Failed to connect', 'ERR_POSTGRES_CONNECTION_REFUSED')),
 	).toContain('Cannot connect to PostgreSQL.');
+	// Either cause ends in the same wait, so the advice names both.
+	expect(present(coded('ERR_POSTGRES_POOL_TIMEOUT'))).toMatch(
+		/No PostgreSQL connection was available in time\. .*raise DB_POOL_MAX; otherwise check that the server/,
+	);
 	expect(present(coded('ERR_REDIS_AUTHENTICATION_FAILED'))).toContain(
 		'Redis rejected the credentials.',
 	);

@@ -16,12 +16,12 @@ test('constrained foreign ids infer the referenced table from the _id suffix', (
 	const table = new Blueprint('posts', 'create');
 
 	table.foreignId('author_id').constrained().cascadeOnDelete();
-	table.foreignId('editor_id', 'integer').nullable().constrained('users').nullOnDelete();
+	table.foreignId('editor_id').nullable().constrained('users').nullOnDelete();
 
 	const [statement] = compileBlueprint(table);
 
 	expect(statement).toContain(
-		'"author_id" BIGINT NOT NULL REFERENCES "author"("id") ON DELETE CASCADE',
+		'"author_id" INTEGER NOT NULL REFERENCES "author"("id") ON DELETE CASCADE',
 	);
 	expect(statement).toContain(
 		'"editor_id" INTEGER NULL REFERENCES "users"("id") ON DELETE SET NULL',
@@ -62,8 +62,8 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 	const [statement] = compileBlueprint(table);
 
 	// The columns themselves carry no single-column reference.
-	expect(statement).toContain('"task_id" BIGINT NOT NULL,');
-	expect(statement).toContain('"reply_to_id" BIGINT NULL,');
+	expect(statement).toContain('"task_id" INTEGER NOT NULL,');
+	expect(statement).toContain('"reply_to_id" INTEGER NULL,');
 	expect(statement).not.toContain('REFERENCES "task"("id")');
 	expect(statement).toContain(
 		'FOREIGN KEY ("tenant_id", "task_id") REFERENCES "task"("tenant_id", "id") ON DELETE CASCADE',
@@ -80,7 +80,7 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 
 	alter.foreignId('task_id').constrainedToTenant('tasks');
 	expect(compileBlueprint(alter)).toEqual([
-		'ALTER TABLE "comments"\nADD COLUMN IF NOT EXISTS "task_id" BIGINT NOT NULL',
+		'ALTER TABLE "comments"\nADD COLUMN "task_id" INTEGER NOT NULL',
 		'ALTER TABLE "comments" ADD FOREIGN KEY ("tenant_id", "task_id") REFERENCES "tasks"("tenant_id", "id")',
 	]);
 	expect(() => alter.foreignId('tenant_id').constrainedToTenant('tasks')).toThrow(

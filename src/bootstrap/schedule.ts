@@ -3,6 +3,7 @@ import type { PersistenceInvocation } from '#core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
 import { appLogger } from '#core/logging/logger';
+import { failureDiagnostics } from '#core/logging/transportErrorCodes';
 import { appKeyPrefix } from '#core/runtime/appKeyPrefix';
 import {
 	Schedule,
@@ -15,6 +16,10 @@ import type { TenantContext } from '#core/tenant/tenantContext';
 import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { forEachActiveWorkspace } from './activeWorkspaces';
+
+/** How many failures the summary of a run names. */
+const REPORTED_FAILURES = 10;
+
 import {
 	type AuthCredentialPruningOptions,
 	createAuthCredentialPruner,
@@ -81,17 +86,20 @@ class ApplicationSchedule extends Schedule {
 		return this.command(
 			expression,
 			name,
-			(context) =>
-				forEachActiveWorkspace(
-					operations,
-					taskEnvelope(context),
-					async () => {
-						context.signal.throwIfAborted();
-						await context.assertOwnership();
-					},
-					async (row) => {
-						const tenant = Object.freeze({ id: row.id, slug: row.slug });
+			async (context) => {
+				const check = async () => {
+					context.signal.throwIfAborted();
+					await context.assertOwnership();
+				};
 
+				const reported: { id: number; error: unknown }[] = [];
+
+				let failed = 0;
+
+				await forEachActiveWorkspace(operations, taskEnvelope(context), check, async (row) => {
+					const tenant = Object.freeze({ id: row.id, slug: row.slug });
+
+					try {
 						await this.invoke(taskEnvelope(context, tenant), ({ database, policy }) =>
 							runWithTenantDatabase(database, policy, tenant, async (selected) => {
 								context.signal.throwIfAborted();
@@ -99,8 +107,30 @@ class ApplicationSchedule extends Schedule {
 								await context.assertOwnership();
 							}),
 						);
-					},
-				),
+					} catch (error) {
+						// A lost lease or an aborted signal is why it failed: nothing more is visited.
+						await check();
+						appLogger.error('Workspace visit failed', {
+							workspaceId: row.id,
+							...failureDiagnostics(error),
+						});
+						failed++;
+
+						if (reported.length < REPORTED_FAILURES) {
+							reported.push({ id: row.id, error });
+						}
+					}
+				});
+
+				if (failed) {
+					const ids = reported.map(({ id }) => id).join(', ');
+
+					throw new AggregateError(
+						reported.map(({ error }) => error),
+						`${failed} workspace visit(s) failed; workspace ids: ${ids}${failed > reported.length ? ', ...' : ''}.`,
+					);
+				}
+			},
 			options,
 		);
 	}

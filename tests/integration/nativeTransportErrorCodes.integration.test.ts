@@ -4,8 +4,7 @@ import { listen, RedisClient, type Socket, SQL } from 'bun';
 
 import { transportErrorCodes } from '#core/mail/mailer';
 
-import { classifyPostgresFailure } from '../../src/core/database/errors';
-import { databaseUnavailable } from '../../src/core/events/outbox/support';
+import { classifyPostgresFailure, databaseUnavailable } from '../../src/core/database/errors';
 import { postgresAdminTest, redisTest } from '../helpers/infrastructure';
 
 /** A loopback peer that answers each read with `reply`, so each failure is a real client path. */

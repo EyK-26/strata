@@ -1,6 +1,7 @@
 import type { AuthUser } from '#core/auth/authContext';
 import type { AuthAccountLookup, AuthUserRecord } from '#core/contracts/authUserDirectory';
 import { ConflictError } from '#core/errors/http';
+import { API_PREFIX } from '#core/http/apiPrefix';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
 import { FormRequest, type FormRequestClass } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
@@ -163,7 +164,9 @@ export class AccountApiController {
 		private readonly options: AccountApiControllerOptions = {},
 	) {
 		this.accountProfile = accountProfileResource(Boolean(options.rls));
-		this.verificationLink = options.browserLinks ? '/email/verify' : '/api/v1/auth/verify-email';
+		this.verificationLink = options.browserLinks
+			? '/email/verify'
+			: `${API_PREFIX}/auth/verify-email`;
 		const cookie = Boolean(authServices.csrf);
 
 		this.requests = Object.freeze({
@@ -240,6 +243,7 @@ export class AccountApiController {
 			// The response is the same whether or not the email was taken.
 			await authServices.workflows.register(
 				ports,
+				request,
 				{ name, email, password },
 				this.verificationOptions(),
 			);
@@ -343,7 +347,7 @@ export class AccountApiController {
 		const email = await parseJsonBody(request, parseForgotPasswordEmail);
 
 		const outcome = await authServices.workflows.requestPasswordReset(ports, request, email, {
-			link: this.options.browserLinks ? '/reset-password' : '/api/v1/auth/reset-password',
+			link: this.options.browserLinks ? '/reset-password' : `${API_PREFIX}/auth/reset-password`,
 		});
 
 		return outcome.status === 'refused'

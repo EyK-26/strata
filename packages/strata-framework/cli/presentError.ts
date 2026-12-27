@@ -154,6 +154,13 @@ function diagnosePostgres(node: unknown, context: FailureContext): FailureDiagno
 		};
 	}
 
+	if (failure?.kind === 'pool-timeout') {
+		return {
+			reason: 'No PostgreSQL connection was available in time.',
+			fix: 'If all of them stayed in use, shorten the work that holds one or raise DB_POOL_MAX; otherwise check that the server of the database URL answers.',
+		};
+	}
+
 	if (failure?.kind === 'connection') {
 		return {
 			reason: 'Cannot connect to PostgreSQL.',

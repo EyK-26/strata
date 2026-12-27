@@ -330,7 +330,7 @@ test('API registration hides disabled and SSO-required registrations and issues 
 
 		const { api } = fixture(
 			{
-				register: async (_ports, input, options) => {
+				register: async (_ports, _request, input, options) => {
 					expect(input).toEqual(credentials);
 					expect(options?.verificationLink).toBe(cookie ? verify : undefined);
 
@@ -1031,7 +1031,7 @@ test('browser enrollment registration and password reset use neutral flash messa
 
 	const { web } = fixture(
 		{
-			register: async (_ports, inputs, emailOptions) => {
+			register: async (_ports, _request, inputs, emailOptions) => {
 				expect(inputs).toEqual(credentials);
 				expect(emailOptions).toEqual({ verificationLink: '/email/verify' });
 

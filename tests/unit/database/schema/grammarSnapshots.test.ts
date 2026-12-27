@@ -35,7 +35,7 @@ test('dropIndex resolves names over 63 bytes like index creation and validates i
 	for (const length of [62, 63]) {
 		const name = `idx_${'a'.repeat(length - 10)}_index`;
 
-		expect(drop('invoices', name)).toEqual([`DROP INDEX IF EXISTS "${name}"`]);
+		expect(drop('invoices', name)).toEqual([`DROP INDEX "${name}"`]);
 		expect(indexIdentifier(name)).toBe(name);
 	}
 
@@ -45,7 +45,7 @@ test('dropIndex resolves names over 63 bytes like index creation and validates i
 
 	expect(Buffer.byteLength(name)).toBe(64);
 	expect(defaultIndexName(table, ['x'], 'index')).toBe(indexIdentifier(name));
-	expect(drop(table, name)).toEqual([`DROP INDEX IF EXISTS "${indexIdentifier(name)}"`]);
+	expect(drop(table, name)).toEqual([`DROP INDEX "${indexIdentifier(name)}"`]);
 
 	// Multibyte identifiers never reach SQL: creation and drop reject them alike.
 	for (const invalid of [`idx_${'é'.repeat(30)}_x_index`, 'idx_é_x_index']) {
@@ -86,13 +86,13 @@ describe('PostgresGrammar', () => {
   "title" TEXT NOT NULL,
   "body" TEXT NULL,
   "published" BOOLEAN NOT NULL DEFAULT FALSE,
-  "user_id" BIGINT NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+  "user_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   "deleted_at" TIMESTAMPTZ NULL,
   UNIQUE ("user_id", "title")
 )`,
-			`CREATE INDEX IF NOT EXISTS "idx_posts_published" ON "posts"("published")`,
+			`CREATE INDEX "idx_posts_published" ON "posts"("published")`,
 		]);
 	});
 
@@ -107,8 +107,8 @@ describe('PostgresGrammar', () => {
 			`CREATE TABLE "notification" (
   "id" SERIAL PRIMARY KEY
 )`,
-			`CREATE INDEX IF NOT EXISTS "idx_notification_user_unread" ON "notification"("user_id") WHERE read_at IS NULL`,
-			`CREATE INDEX IF NOT EXISTS "idx_notification_search" ON "notification" USING GIN("search_vector")`,
+			`CREATE INDEX "idx_notification_user_unread" ON "notification"("user_id") WHERE read_at IS NULL`,
+			`CREATE INDEX "idx_notification_search" ON "notification" USING GIN("search_vector")`,
 		]);
 	});
 
@@ -121,30 +121,31 @@ describe('PostgresGrammar', () => {
 
 		expect(compileBlueprint(blueprint)).toEqual([
 			`ALTER TABLE "users"
-ADD COLUMN IF NOT EXISTS "stripe_customer_id" TEXT NULL UNIQUE`,
+ADD COLUMN "stripe_customer_id" TEXT NULL UNIQUE`,
 			`ALTER TABLE "users"
-ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ NULL`,
-			`CREATE INDEX IF NOT EXISTS "idx_users_deleted_at" ON "users"("deleted_at")`,
+ADD COLUMN "deleted_at" TIMESTAMPTZ NULL`,
+			`CREATE INDEX "idx_users_deleted_at" ON "users"("deleted_at")`,
 		]);
 	});
 
-	test('compiles soft-delete removal as index and column drops', () => {
+	test('drops what soft deletes added, and indexes before the columns under them', () => {
 		const blueprint = new Blueprint('users', 'alter');
 
 		blueprint.dropSoftDeletes();
+		blueprint.dropIndex('idx_users_deleted_at');
 
 		expect(compileBlueprint(blueprint)).toEqual([
-			`ALTER TABLE "users" DROP COLUMN IF EXISTS "deleted_at"`,
-			`DROP INDEX IF EXISTS "idx_users_deleted_at"`,
+			`DROP INDEX "idx_users_deleted_at"`,
+			`ALTER TABLE "users" DROP COLUMN "deleted_at"`,
 		]);
 	});
 });
 
 describe('SchemaBuilder integration', () => {
-	test('drops tables with cascade on postgres', () => {
+	test('drops a table', () => {
 		const blueprint = new Blueprint('sessions', 'drop');
 
-		expect(compileBlueprint(blueprint)).toEqual(['DROP TABLE IF EXISTS "sessions" CASCADE']);
+		expect(compileBlueprint(blueprint)).toEqual(['DROP TABLE "sessions"']);
 	});
 });
 

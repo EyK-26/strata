@@ -46,7 +46,10 @@ const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 ]);
 
 export function createAccountProfile(
-	context: Pick<AccountFlowContext, 'mail' | 'workspace'> &
+	context: Pick<
+		AccountFlowContext,
+		'credentialAdmission' | 'dispatchAccountMail' | 'mail' | 'workspace'
+	> &
 		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
@@ -56,9 +59,22 @@ export function createAccountProfile(
 		'recordSuccess' | 'reserveCredential' | 'runAuthWrite' | 'withAccount'
 	>,
 	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
-	mail: Pick<ReturnType<typeof createAccountMail>, 'prepareVerificationMail'>,
+	mail: Pick<
+		ReturnType<typeof createAccountMail>,
+		'prepareRegistrationNotice' | 'prepareVerificationMail'
+	>,
 ) {
 	const { accounts, config } = context;
+
+	/** No caller waits for the mail server, so its answer says nothing about the address. */
+	const mailAfterResponse = (
+		ports: AccountRequestPorts,
+		message: Parameters<typeof deliverAccountMail>[1],
+		purpose: 'Registration verification' | 'Registration notice',
+	) =>
+		deferAuthEffect(ports, () =>
+			context.dispatchAccountMail.send(() => deliverAccountMail(context.mail, message, purpose)),
+		);
 
 	/** Confirm a current password and hold the credential epoch through a sensitive mutation. */
 	async function confirmCurrentAccount<T extends { readonly status: string }>(
@@ -98,9 +114,11 @@ export function createAccountProfile(
 		/**
 		 * Public registration creates an account. Applications can opt into invitations for a
 		 * public workspace or a detailed response for their own validated registration form.
+		 * Without that response a taken address answers like a free one, and its owner is told.
 		 */
 		async register(
 			ports: AccountRequestPorts,
+			request: Request,
 			input: { readonly name: string; readonly email: string; readonly password: string },
 			options: {
 				readonly verificationLink?: string;
@@ -134,15 +152,29 @@ export function createAccountProfile(
 
 			const { email, name } = input;
 
-			const existing = await accounts.directory(ports).findByEmail(email);
-
 			const hashed = await hashPassword(input.password);
 
-			const duplicate = options.outcome === 'detailed' ? 'duplicate' : 'accepted';
+			// Counted for a free address too: both answers take the same steps.
+			const limited = await context.credentialAdmission(
+				request,
+				email,
+				undefined,
+				'registration-notice',
+			);
 
-			if (existing) {
-				return { status: duplicate };
-			}
+			const taken = async () => {
+				if (options.outcome === 'detailed') {
+					return { status: 'duplicate' } as const;
+				}
+
+				if (!limited) {
+					const notice = await mail.prepareRegistrationNotice(ports, email);
+
+					await mailAfterResponse(ports, notice, 'Registration notice');
+				}
+
+				return { status: 'accepted' } as const;
+			};
 
 			if (options.workspace === 'invite' && !context.workspace) {
 				throw new TypeError('Registration invitations require a workspace application.');
@@ -215,15 +247,13 @@ export function createAccountProfile(
 			});
 
 			if (!registration) {
-				return { status: duplicate };
+				return taken();
 			}
 
 			const { id, message, issued } = registration;
 
 			if (message) {
-				await deferAuthEffect(ports, async () => {
-					await deliverAccountMail(context.mail, message, 'Registration verification');
-				});
+				await mailAfterResponse(ports, message, 'Registration verification');
 			}
 
 			return options.outcome === 'detailed'

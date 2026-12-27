@@ -27,7 +27,8 @@ function stripMarkdown(markdown: string): string {
 }
 
 function markdownToHtml(markdown: string): string {
-	return sanitizeMailHtml(Bun.markdown.html(markdown));
+	// HTML in the source, often text a user typed, is shown as written and never becomes markup.
+	return sanitizeMailHtml(Bun.markdown.html(markdown, { noHtmlBlocks: true, noHtmlSpans: true }));
 }
 
 function wrapMarkdownMailLayout(bodyHtml: string, options: MarkdownMailLayoutOptions = {}): string {

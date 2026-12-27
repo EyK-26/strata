@@ -7,13 +7,13 @@ const migration: Migration = {
 	async up(db) {
 		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
-				table.foreignId('tenant_id', 'integer').constrained('tenant');
+				table.foreignId('tenant_id').constrained('tenant');
 			});
 		});
 
 		await db.unsafe(
 			`
-      CREATE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id)
+      CREATE INDEX idx_users_tenant_id ON users(tenant_id)
     `,
 			[],
 		);

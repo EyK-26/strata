@@ -112,7 +112,7 @@ interface ApplicationLogger {
 	warn(message: string, context: Readonly<Record<string, string>>): void;
 }
 
-interface ApplicationDefinition {
+interface RuntimeDefinition {
 	readonly config?: ApplicationConfig;
 	readonly providers: readonly ProviderDefinition[];
 	readonly transports?: readonly TransportDefinition[];
@@ -208,7 +208,7 @@ export type {
 	Application,
 	ApplicationConfig,
 	ApplicationConfigValue,
-	ApplicationDefinition,
+	RuntimeDefinition,
 	ApplicationDiagnostic,
 	ApplicationLogger,
 	ApplicationPhase,

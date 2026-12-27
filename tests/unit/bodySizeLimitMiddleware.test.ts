@@ -5,6 +5,7 @@ import { PayloadTooLargeError } from '#core/errors/http';
 import {
 	createBodyLimit,
 	createBodySizeLimitMiddleware,
+	receiveBody,
 	resolveMaxBodyBytes,
 } from '#core/http/bodySizeLimitMiddleware';
 import { composeMiddleware } from '#core/http/middleware';
@@ -843,5 +844,256 @@ describe('a body with a server-framed length', () => {
 		expect(response.status).toBe(413);
 		expect(ran).toBe(false);
 		expect(cancelled).toHaveLength(1);
+	});
+});
+
+describe('a body received before a handler asks for it', () => {
+	/** A body that is sent by hand, so that a test decides when it is complete. */
+	function sent(headers: Record<string, string> = {}, signal?: AbortSignal) {
+		let source!: ReadableStreamDefaultController<Uint8Array>;
+
+		const cancelled: unknown[] = [];
+
+		const body = new ReadableStream<Uint8Array>({
+			start: (controller) => {
+				source = controller;
+			},
+			cancel: (reason) => {
+				cancelled.push(reason);
+			},
+		});
+
+		return {
+			request: new Request('http://example.test/', { method: 'POST', headers, body, signal }),
+			send: (text: string) => source.enqueue(new TextEncoder().encode(text)),
+			end: () => source.close(),
+			cancelled,
+		};
+	}
+
+	const empty = () => new Response(null, { status: 204 });
+
+	for (const framed of [true, false]) {
+		const source = framed ? 'framed' : 'counted';
+
+		test.each([
+			['json', { name: 'Ada' }],
+			['text', '{"name":"Ada"}'],
+			['bytes', new TextEncoder().encode('{"name":"Ada"}')],
+			['arrayBuffer', new TextEncoder().encode('{"name":"Ada"}').buffer],
+		] as const)(`${source}: %s() reads it once`, async (method, expected) => {
+			const { request, send, end } = sent({ 'content-length': '14' });
+
+			const answer = createBodyLimit(64)(
+				request,
+				async () => {
+					await receiveBody(request);
+					expect(request.bodyUsed).toBe(false);
+					// Nothing is left to wait for.
+					expect(receiveBody(request) ?? null).toBeNull();
+					expect(await request[method]()).toEqual(expected);
+					expect(request.bodyUsed).toBe(true);
+					await expect(request[method]()).rejects.toThrow(TypeError);
+
+					return empty();
+				},
+				framed,
+			);
+
+			send('{"name"');
+			send(':"Ada"}');
+			end();
+			expect((await answer).status).toBe(204);
+		});
+
+		test(`${source}: a clone, a form and a stream read the same bytes`, async () => {
+			const form = new FormData();
+
+			form.set('title', 'Report');
+			form.set('file', new File(['contents'], 'report.txt', { type: 'text/plain' }));
+			const encoded = new Response(form);
+
+			const type = encoded.headers.get('content-type') ?? '';
+
+			const text = await encoded.text();
+
+			const request = new Request('http://example.test/', {
+				method: 'POST',
+				headers: { 'content-type': type, 'content-length': String(text.length) },
+				body: text,
+			});
+
+			await createBodyLimit(4_096)(
+				request,
+				async () => {
+					await receiveBody(request);
+					const copy = request.clone();
+
+					expect((await copy.formData()).get('title')).toBe('Report');
+					const { value } = (await request.clone().body?.getReader().read()) ?? {};
+
+					expect(new TextDecoder().decode(value)).toBe(text);
+					const file = (await request.formData()).get('file');
+
+					expect(file instanceof File && [file.name, await file.text()]).toEqual([
+						'report.txt',
+						'contents',
+					]);
+
+					return empty();
+				},
+				framed,
+			);
+		});
+
+		test(`${source}: an absent body reads as empty`, async () => {
+			const request = new Request('http://example.test/', {
+				method: 'POST',
+				headers: { 'content-length': '1' },
+				body: new ReadableStream({ start: (controller) => controller.close() }),
+			});
+
+			await createBodyLimit(64)(
+				request,
+				async () => {
+					await receiveBody(request);
+					expect(await request.text()).toBe('');
+
+					return empty();
+				},
+				framed,
+			);
+		});
+
+		test(`${source}: a stricter limit refuses it, whichever comes first`, async () => {
+			for (const early of [true, false]) {
+				const request = new Request('http://example.test/', {
+					method: 'POST',
+					headers: { 'content-length': '32' },
+					body: 'x'.repeat(32),
+				});
+
+				const response = await createBodyLimit(64)(
+					request,
+					async () => {
+						const arriving = early ? undefined : receiveBody(request);
+
+						return createBodySizeLimitMiddleware(16)(request, async () => {
+							await (arriving ?? receiveBody(request));
+
+							return empty();
+						});
+					},
+					framed,
+				);
+
+				expect(response.status).toBe(413);
+			}
+		});
+
+		test(`${source}: a client that leaves ends the wait with its reason`, async () => {
+			const client = new AbortController();
+
+			const { request, send } = sent({ 'content-length': '14' }, client.signal);
+
+			const reason = new Error('client left');
+
+			await createBodyLimit(64)(
+				request,
+				async () => {
+					const arriving = receiveBody(request);
+
+					send('{"name"');
+					client.abort(reason);
+					await expect(arriving).rejects.toBe(reason);
+					await expect(request.text()).rejects.toThrow();
+
+					return empty();
+				},
+				framed,
+			);
+		});
+
+		test(`${source}: it is gone once the response is there`, async () => {
+			const request = new Request('http://example.test/', {
+				method: 'POST',
+				headers: { 'content-length': '2' },
+				body: 'ok',
+			});
+
+			await createBodyLimit(64)(
+				request,
+				async () => {
+					await receiveBody(request);
+
+					return empty();
+				},
+				framed,
+			);
+			await expect(request.text()).rejects.toThrow('Request body is closed.');
+		});
+	}
+
+	test('nothing is awaited for a read, a streamed or an unguarded body', async () => {
+		expect(receiveBody(new Request('http://example.test/')) ?? null).toBeNull();
+		const read = sent();
+
+		await createBodyLimit(64)(
+			read.request,
+			async () => {
+				const pending = read.request.text();
+
+				expect(receiveBody(read.request) ?? null).toBeNull();
+				read.send('ok');
+				read.end();
+				expect(await pending).toBe('ok');
+
+				return empty();
+			},
+			false,
+		);
+		const streamed = sent();
+
+		await createBodyLimit(64)(
+			streamed.request,
+			async () => {
+				expect(streamed.request.body?.locked).toBe(false);
+				expect(receiveBody(streamed.request) ?? null).toBeNull();
+
+				return empty();
+			},
+			false,
+		);
+		expect(streamed.cancelled).toHaveLength(1);
+	});
+
+	const raised = 2_097_152;
+
+	test.each([
+		[undefined, raised, true],
+		['application/json; charset=utf-8', raised, true],
+		['Application/Vnd.Api+JSON', raised, true],
+		['application/x-www-form-urlencoded', raised, true],
+		['multipart/form-data; boundary=x', raised, true],
+		['application/octet-stream', raised, false],
+		['text/json', raised, false],
+		['image/png', raised, false],
+		['application/octet-stream', 1_048_576, true],
+	] as const)('content type %s with a limit of %d: %p', async (type, limit, received) => {
+		const { request, end } = sent(type === undefined ? {} : { 'content-type': type });
+
+		await createBodyLimit(limit)(
+			request,
+			async () => {
+				const arriving = receiveBody(request);
+
+				expect(arriving !== undefined).toBe(received);
+				end();
+				await arriving;
+
+				return empty();
+			},
+			false,
+		);
 	});
 });

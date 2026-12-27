@@ -318,7 +318,7 @@ for (const encryptEmail of [false, true]) {
 									patch([{ op: 'replace', path: 'displayName', value: 'Rollback' }]),
 								)
 							).status,
-						).toBe(503);
+						).toBe(500);
 					} finally {
 						rejectUpdate = false;
 					}

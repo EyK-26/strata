@@ -40,17 +40,17 @@ function plan(schema: SchemaBuilder): void {
 }
 
 const PLAN_SQL = [
-	'CREATE TABLE "pins" (\n  "id" SERIAL PRIMARY KEY,\n  "name" VARCHAR(40) NOT NULL,\n  "active" BOOLEAN NOT NULL DEFAULT TRUE,\n  "owner_id" BIGINT NULL\n)',
-	'CREATE INDEX IF NOT EXISTS "idx_pins_name_index" ON "pins"("name")',
-	'ALTER TABLE "pins"\nADD COLUMN IF NOT EXISTS "note" TEXT NULL',
-	'ALTER TABLE "pins" DROP COLUMN IF EXISTS "active"',
-	'DROP TABLE IF EXISTS "pins" CASCADE',
+	'CREATE TABLE "pins" (\n  "id" SERIAL PRIMARY KEY,\n  "name" VARCHAR(40) NOT NULL,\n  "active" BOOLEAN NOT NULL DEFAULT TRUE,\n  "owner_id" INTEGER NULL\n)',
+	'CREATE INDEX "idx_pins_name_index" ON "pins"("name")',
+	'ALTER TABLE "pins"\nADD COLUMN "note" TEXT NULL',
+	'ALTER TABLE "pins" DROP COLUMN "active"',
+	'DROP TABLE "pins"',
 ];
 
 const ACCOUNT_STATE_SQL = [
-	'ALTER TABLE "users"\nADD COLUMN IF NOT EXISTS "is_active" BOOLEAN NOT NULL DEFAULT TRUE',
-	'ALTER TABLE "users"\nADD COLUMN IF NOT EXISTS "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
-	'ALTER TABLE "sessions"\nADD COLUMN IF NOT EXISTS "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
+	'ALTER TABLE "users"\nADD COLUMN "is_active" BOOLEAN NOT NULL DEFAULT TRUE',
+	'ALTER TABLE "users"\nADD COLUMN "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
+	'ALTER TABLE "sessions"\nADD COLUMN "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
 ];
 
 describe('PostgreSQL without a driver argument', () => {

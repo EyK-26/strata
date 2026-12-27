@@ -4,6 +4,7 @@ import {
 	type HttpError,
 	InvalidCredentialsError,
 	NOT_A_MEMBER,
+	ServiceUnavailableError,
 	ValidationError,
 } from '../errors/http';
 import { appLogger } from '../logging/logger';
@@ -14,11 +15,7 @@ import { requestPrefersJson } from './contentNegotiation';
 import { developmentErrorHint, developmentErrorPage } from './developmentError';
 import { formFailureResponse } from './formState';
 import type { FormRequestOptions } from './formState';
-import {
-	ApplicationUnavailableError,
-	MailDeliveryHttpError,
-	mapRequestError,
-} from './requestError';
+import { MailDeliveryHttpError, mapRequestError } from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
 import { type FieldErrors, normalizeFieldErrors } from './validationFields';
@@ -171,7 +168,7 @@ async function webErrorResponse(
 		options.render,
 	);
 
-	if (mappedError instanceof ApplicationUnavailableError) {
+	if (mappedError instanceof ServiceUnavailableError) {
 		page.headers.set('Retry-After', String(mappedError.retryAfterSeconds));
 	}
 

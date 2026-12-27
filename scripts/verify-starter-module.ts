@@ -28,8 +28,7 @@ const withWeb = process.argv.includes('--with-web');
 
 const cachedJson = process.argv.includes('--cached-json');
 
-const apiPrefix =
-	process.argv.find((arg) => arg.startsWith('--api-prefix='))?.slice(13) ?? '/api/v1';
+const apiPrefix = '/api/v1';
 
 const apiBase = `${apiPrefix}/targets`;
 
@@ -86,7 +85,6 @@ const env = {
 	APP_URL: origin,
 	PORT: '0',
 	HOST: '127.0.0.1',
-	API_PREFIX: apiPrefix,
 	FRONTEND_MODE: frontend,
 	TENANCY_DRIVER: 'none',
 	APP_KEY_PREFIX: `module_${crypto.randomUUID()}`,

@@ -17,6 +17,9 @@ import type { TableDefinition } from './table.ts';
 import type { QueryOptions, QuerySelectItem, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
+/** Query option under which the limit also takes every row that ties with the last one. */
+const WITH_TIES = Symbol('withTies');
+
 function buildSelectList<TEntity extends object>(
 	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
@@ -39,6 +42,12 @@ function buildSelectList<TEntity extends object>(
 				const column = qualifyColumn(dialect, item.table, item.column);
 
 				return `${dialect.castToText(column)} AS ${quoteIdentifier(dialect, item.as)}`;
+			}
+
+			if (item.kind === 'columnType') {
+				const type = `pg_typeof(${qualifyColumn(dialect, item.table, item.column)})`;
+
+				return `${dialect.castToText(type)} AS ${quoteIdentifier(dialect, item.as)}`;
 			}
 
 			if (item.kind === 'literalText') {
@@ -123,7 +132,12 @@ function buildSelectQuery<TEntity extends object>(
 
 	const orderBy = buildOrderByClause(dialect, table.name, options.orderBy ?? table.defaultOrderBy);
 
-	const limit = buildLimitClause(options.limit);
+	const tied: QueryOptions<TEntity> & { [WITH_TIES]?: true } = options;
+
+	const limit =
+		tied[WITH_TIES] && options.limit !== undefined
+			? ` FETCH FIRST ${Number(options.limit)} ROWS WITH TIES`
+			: buildLimitClause(options.limit);
 
 	const offset = buildOffsetClause(options.offset);
 
@@ -482,6 +496,7 @@ function buildGroupedCountQuery<TEntity extends object, K extends keyof TEntity 
 
 export {
 	EAGER_ROW_NUMBER,
+	WITH_TIES,
 	assertEagerColumns,
 	assertSafeProjectionExpression,
 	buildCountQuery,

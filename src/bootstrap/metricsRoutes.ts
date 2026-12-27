@@ -23,8 +23,8 @@ import { isProductionEnv } from '#core/runtime/appEnv';
 import { renderTracingMetrics, type TracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import type {
-	ObservedPasswordResetDispatcher,
-	PasswordResetDispatchSnapshot,
+	AccountMailDispatchSnapshot,
+	ObservedAccountMailDispatcher,
 } from './auth/accountWorkflows';
 
 function tokensMatch(left: string, right: string): boolean {
@@ -77,27 +77,27 @@ interface MetricsRoutesOptions {
 	databasePools?: Pick<DatabasePoolMetrics, 'snapshot'>;
 	/** Explicit global failed-job observation; caller owns collector shutdown. */
 	failedJobs?: Pick<FailedJobMetricsCollector, 'collect'>;
-	/** Process-local password-reset dispatch: pending tasks, capacity and dropped requests. */
-	passwordResets?: Pick<ObservedPasswordResetDispatcher, 'snapshot'>;
+	/** Process-local account mail: what is waiting or being sent, its limit and what was dropped. */
+	accountMail?: Pick<ObservedAccountMailDispatcher, 'snapshot'>;
 	/** This process's queue worker: its Redis outage count and current availability. */
 	queueWorker?: Pick<QueueWorkerTransport, 'connectionMetrics'>;
 }
 
-function renderPasswordResetMetrics({
+function renderAccountMailMetrics({
 	pending,
 	maxPending,
 	dropped,
-}: PasswordResetDispatchSnapshot): string {
+}: AccountMailDispatchSnapshot): string {
 	return [
-		'# HELP strata_password_reset_pending Accepted password reset tasks not yet settled in this process.',
-		'# TYPE strata_password_reset_pending gauge',
-		`strata_password_reset_pending ${pending}`,
-		'# HELP strata_password_reset_max_pending Password reset tasks this process accepts at once.',
-		'# TYPE strata_password_reset_max_pending gauge',
-		`strata_password_reset_max_pending ${maxPending}`,
-		'# HELP strata_password_reset_dropped_total Password reset requests dropped because the dispatcher was full.',
-		'# TYPE strata_password_reset_dropped_total counter',
-		`strata_password_reset_dropped_total ${dropped}`,
+		'# HELP strata_account_mail_pending Account mails waiting or being sent in this process.',
+		'# TYPE strata_account_mail_pending gauge',
+		`strata_account_mail_pending ${pending}`,
+		'# HELP strata_account_mail_max_pending Account mails this process holds before it drops new ones.',
+		'# TYPE strata_account_mail_max_pending gauge',
+		`strata_account_mail_max_pending ${maxPending}`,
+		'# HELP strata_account_mail_dropped_total Account mails dropped because the process held too many.',
+		'# TYPE strata_account_mail_dropped_total counter',
+		`strata_account_mail_dropped_total ${dropped}`,
 		'',
 	].join('\n');
 }
@@ -123,7 +123,7 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 			!options.tracing &&
 			!options.databasePools &&
 			!options.failedJobs &&
-			!options.passwordResets &&
+			!options.accountMail &&
 			!options.queueWorker
 		) {
 			return Promise.resolve('');
@@ -136,12 +136,12 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 				| 'tracing'
 				| 'database_pool'
 				| 'queue_failed_job'
-				| 'password_reset'
+				| 'account_mail'
 				| 'queue_worker',
 		) =>
 			`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`;
 
-		const { tracing, databasePools, passwordResets, queueWorker } = options;
+		const { tracing, databasePools, accountMail, queueWorker } = options;
 
 		collection ??= Promise.all([
 			options.queue
@@ -171,10 +171,10 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 						.then((snapshot) => (snapshot ? renderFailedJobMetrics(snapshot) : ''))
 						.catch(() => failure('queue_failed_job'))
 				: Promise.resolve(''),
-			passwordResets
+			accountMail
 				? Promise.resolve()
-						.then(() => renderPasswordResetMetrics(passwordResets.snapshot()))
-						.catch(() => failure('password_reset'))
+						.then(() => renderAccountMailMetrics(accountMail.snapshot()))
+						.catch(() => failure('account_mail'))
 				: Promise.resolve(''),
 			queueWorker
 				? Promise.resolve()

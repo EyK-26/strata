@@ -1,4 +1,3 @@
-import type { ModelQuery } from '#core/database/model';
 import {
 	belongsTo,
 	belongsToMany,
@@ -17,7 +16,7 @@ type Child = { id: number; parent_id: number; owner_type: string; owner_id: numb
 
 type Pivot = { parent_id: number; child_id: number };
 
-declare const query: ModelQuery<{ toObject(): Parent }>;
+declare const query: TableQuery<Parent, 'id'>;
 declare const children: TableQuery<Child, 'id'>;
 declare const parents: TableQuery<Parent, 'id'>;
 

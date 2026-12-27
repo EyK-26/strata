@@ -30,9 +30,9 @@ postgresAdminTest(
 				schema.create('fk_comments', (table) => {
 					table.id();
 					table.integer('tenant_id');
-					table.foreignId('task_id', 'integer').constrainedToTenant('fk_tasks').cascadeOnDelete();
+					table.foreignId('task_id').constrainedToTenant('fk_tasks').cascadeOnDelete();
 					table
-						.foreignId('pinned_task_id', 'integer')
+						.foreignId('pinned_task_id')
 						.nullable()
 						.constrainedToTenant('fk_tasks')
 						.nullOnDelete();
@@ -108,11 +108,11 @@ postgresAdminTest(
 				});
 				schema.createTenantTable('fk_projects', (table) => {
 					table.id();
-					table.foreignId('owner_id', 'integer').constrained('users');
+					table.foreignId('owner_id').constrained('users');
 				});
 				schema.createTenantTable('fk_notes', (table) => {
 					table.id();
-					table.foreignId('project_id', 'integer').constrained('fk_projects');
+					table.foreignId('project_id').constrained('fk_projects');
 				});
 			});
 

@@ -115,7 +115,7 @@ postgresAdminTest(
 			INSERT INTO api_tokens(tenant_id,user_id,name,token_hash) VALUES(2,2,'other','tenant-two-token');
 			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash) VALUES('reset',2,'tenant-two-reset');
 			INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up) VALUES('other-passkey',2,'other','fixture',0,'singleDevice',false);
-			INSERT INTO auth_passkey_challenges(user_id,purpose,workspace,auth_version,challenge,expires_at) VALUES(2,'register','second',0,'other-challenge',now());
+			INSERT INTO auth_passkey_challenges(id,user_id,purpose,workspace,auth_version,expires_at) VALUES('other-challenge',2,'register','second',0,now());
 			INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('other','created',1,2,'private',0,'publication');
 			INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','listener','pending',3,0);
 		`);

@@ -14,6 +14,7 @@ function createTableStub(initial: FailedJobRecord[] = []) {
 		orderBy() {
 			return this;
 		},
+		whereNotNull: () => ({ delete: async () => records.splice(0).length }),
 		create: async (input: Omit<FailedJobRecord, 'id'>) => {
 			const record: FailedJobRecord = {
 				id: records.length + 1,
@@ -172,7 +173,7 @@ describe('FailedJobService', () => {
 		await expect(service.retry(1)).rejects.toThrow('requires an admission callback');
 	});
 
-	test('flush deletes all failed jobs', async () => {
+	test('flush deletes all failed jobs in one statement', async () => {
 		const table = createTableStub([
 			{
 				id: 1,
@@ -192,7 +193,14 @@ describe('FailedJobService', () => {
 			},
 		]);
 
-		const service = new FailedJobService(stubSession(table));
+		const service = new FailedJobService(
+			stubSession({
+				...table,
+				deleteById: async () => {
+					throw new Error('A flush does not delete row by row.');
+				},
+			}),
+		);
 
 		expect(await service.flush()).toBe(2);
 		expect(await table.get()).toEqual([]);
@@ -214,25 +222,5 @@ describe('FailedJobService', () => {
 
 		await service.delete(3);
 		expect(await table.get()).toEqual([]);
-	});
-
-	test('flush skips jobs that cannot be deleted', async () => {
-		const table = {
-			get: async () => [
-				{
-					id: 1,
-					job_name: 'one',
-					job_id: 'one-1',
-					payload: {},
-					exception: 'boom',
-					failed_at: new Date(),
-				},
-			],
-			deleteById: async () => false,
-		};
-
-		const service = new FailedJobService(stubSession(table));
-
-		expect(await service.flush()).toBe(0);
 	});
 });

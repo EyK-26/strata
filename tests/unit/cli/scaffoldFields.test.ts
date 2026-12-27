@@ -144,16 +144,13 @@ test('references and unique constraints follow the parent key and tenancy', () =
 	} as const;
 
 	expect(migrationColumns([{ ...spec, relation: relation('id', 'integer', true) }], true)).toEqual([
-		'table.foreignId("shop_id", "integer").constrainedToTenant("shops");',
+		'table.foreignId("shop_id").constrainedToTenant("shops");',
 		'table.unique(["tenant_id", "shop_id"]);',
 	]);
 	// A parent without a tenant column is shared: nothing to scope the reference to.
 	expect(
 		migrationColumns([{ ...spec, relation: relation('id', 'integer', false) }], false),
-	).toEqual([
-		'table.foreignId("shop_id", "integer").constrained("shops");',
-		'table.unique("shop_id");',
-	]);
+	).toEqual(['table.foreignId("shop_id").constrained("shops");', 'table.unique("shop_id");']);
 	expect(
 		migrationColumns([{ ...spec, type: 'text', relation: relation('code', 'text', true) }], true),
 	).toEqual([
@@ -187,7 +184,7 @@ test('one --fields list drives the model, migration, requests, presenter, factor
 		// A binary column cannot arrive in a JSON request.
 		expect(model).not.toContain('"photo"');
 		expect(await migration('_create_products.ts')).toContain(
-			'table.foreignId("shop_id", "integer").constrainedToTenant("shops");',
+			'table.foreignId("shop_id").constrainedToTenant("shops");',
 		);
 		const update = await read('src/http/requests/UpdateProductRequest.ts');
 
@@ -329,8 +326,8 @@ export class ${name} extends defineModel({
 		for (const line of [
 			'table.text("country_id");',
 			'table.uuid("token_id");',
-			'table.foreignId("ledger_id").constrained("ledgers");',
-			'table.foreignId("entry_id").nullable().constrained("entrys");',
+			'table.foreignId("ledger_id", "bigint").constrained("ledgers");',
+			'table.foreignId("entry_id", "bigint").nullable().constrained("entrys");',
 			'table.foreignKey(["country_id"], "countrys", ["code"]);',
 			'table.foreignKey(["token_id"], "tokens", ["id"]);',
 		]) {
@@ -455,7 +452,7 @@ export class ${name} extends defineModel({
 		const created = await migration('_create_items.ts');
 
 		for (const line of [
-			'table.foreignId("user_id", "integer").constrained("users");',
+			'table.foreignId("user_id").constrained("users");',
 			// It has the tenant column, so the reference stays inside the tenant.
 			'.constrainedToTenant("shareds");',
 			'.constrainedToTenant("isolateds");',
@@ -723,7 +720,7 @@ export class ${name} extends defineModel({
 			'Helper',
 			'helpers',
 			'',
-			'schema.createTenantTable("helpers", (t) => { t.foreignId("id", "integer"); });',
+			'schema.createTenantTable("helpers", (t) => { t.foreignId("id"); });',
 		);
 		await parent(
 			'Manual',
@@ -812,9 +809,9 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 		expect(created).toContain(
 			'// Required: an account referenced here cannot be deleted while such a row exists.',
 		);
-		expect(created).toMatch(/foreignId\("author_id", "integer"\)\s*\.constrained\("users"\);/);
+		expect(created).toMatch(/foreignId\("author_id"\)\s*\.constrained\("users"\);/);
 		expect(created).toMatch(
-			/foreignId\("editor_id", "integer"\)\s*\.nullable\(\)\s*\.constrained\("users"\)\s*\.nullOnDelete\(\);/,
+			/foreignId\("editor_id"\)\s*\.nullable\(\)\s*\.constrained\("users"\)\s*\.nullOnDelete\(\);/,
 		);
 	}));
 

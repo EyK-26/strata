@@ -330,7 +330,7 @@ export default defineMigration({
   up(schema) {
     schema.createTenantTable("unpaireds", (table) => {
       table.id();
-      table.foreignId("parent_id", "integer").nullable().constrained("unpaireds");
+      table.foreignId("parent_id").nullable().constrained("unpaireds");
     });
   },
   down(schema) {

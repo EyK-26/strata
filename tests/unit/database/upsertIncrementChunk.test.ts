@@ -172,11 +172,10 @@ describe('chunkById', () => {
 
 		await withTables(connection, [counterTable] as const, async ([counterQuery]) => {
 			connection.queue([
-				{ id: 1, slug: 'a', hits: 0 },
-				{ id: 2, slug: 'b', hits: 0 },
-				{ id: 3, slug: 'c', hits: 0 },
+				{ id: 1, slug: 'a', hits: 0, __strata_keyset_0: '1' },
+				{ id: 2, slug: 'b', hits: 0, __strata_keyset_0: '2' },
 			]);
-			connection.queue([{ id: 3, slug: 'c', hits: 0 }]);
+			connection.queue([{ id: 3, slug: 'c', hits: 0, __strata_keyset_0: '3' }]);
 
 			const seen: number[][] = [];
 
@@ -187,24 +186,20 @@ describe('chunkById', () => {
 			});
 
 			expect(seen).toEqual([[1, 2], [3]]);
+			expect(connection.calls[0]?.query).not.toContain('OFFSET');
+			expect(connection.calls[1]?.params).toEqual(['2']);
 		});
 	});
 
-	test('uses a keyset cursor rather than OFFSET', async () => {
+	test('a row without its key ends the walk with an error', async () => {
 		const connection = new FakeConnection();
 
 		await withTables(connection, [counterTable] as const, async ([counterQuery]) => {
-			connection.queue([
-				{ id: 1, slug: 'a', hits: 0 },
-				{ id: 2, slug: 'b', hits: 0 },
-				{ id: 3, slug: 'c', hits: 0 },
-			]);
-			connection.queue([]);
+			connection.queue([{ slug: 'a', hits: 0 }]);
 
-			await counterQuery.chunkById(2, async () => undefined);
-
-			expect(connection.calls[0]?.query).not.toContain('OFFSET');
-			expect(connection.calls[1]?.params).toContain(2);
+			await expect(counterQuery.chunkById(1, async () => undefined)).rejects.toThrow(
+				'primary key value in every row',
+			);
 		});
 	});
 
@@ -213,9 +208,8 @@ describe('chunkById', () => {
 
 		await withTables(connection, [counterTable] as const, async ([counterQuery]) => {
 			connection.queue([
-				{ id: 1, slug: 'a', hits: 0 },
-				{ id: 2, slug: 'b', hits: 0 },
-				{ id: 3, slug: 'c', hits: 0 },
+				{ id: 1, slug: 'a', hits: 0, __strata_keyset_0: '1' },
+				{ id: 2, slug: 'b', hits: 0, __strata_keyset_0: '2' },
 			]);
 
 			let pages = 0;

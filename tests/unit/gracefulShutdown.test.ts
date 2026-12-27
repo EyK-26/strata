@@ -101,6 +101,37 @@ describe('gracefulShutdown', () => {
 		expect(process.listenerCount('SIGUSR2')).toBe(afterFirst);
 	});
 
+	test('a signal during a shutdown the program started leaves the exit to the program', async () => {
+		const lifecycle = new LifecycleCoordinator();
+
+		const gate = Promise.withResolvers<void>();
+
+		const exits: number[] = [];
+
+		const originalExit = process.exit;
+
+		process.exit = ((code?: number) => {
+			exits.push(code ?? 0);
+		}) as typeof process.exit;
+
+		try {
+			lifecycle.register('pending', () => gate.promise, 'drain');
+			signalCleanups.push(installGracefulShutdownSignals(['SIGUSR2'], lifecycle));
+
+			const shutdown = lifecycle.shutdown();
+
+			process.emit('SIGUSR2');
+			gate.resolve();
+			await shutdown;
+			await Bun.sleep(5);
+
+			expect(exits).toEqual([]);
+		} finally {
+			gate.resolve();
+			process.exit = originalExit;
+		}
+	});
+
 	test('installGracefulShutdownSignals drains handlers before exiting', async () => {
 		const lifecycle = new LifecycleCoordinator();
 

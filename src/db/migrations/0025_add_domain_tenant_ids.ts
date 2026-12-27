@@ -12,10 +12,10 @@ const migration: Migration = {
 		}
 	},
 	async down(db) {
-		await db.unsafe(`ALTER TABLE webhook DROP COLUMN IF EXISTS tenant_id`, []);
-		await db.unsafe(`ALTER TABLE comment DROP COLUMN IF EXISTS tenant_id`, []);
-		await db.unsafe(`ALTER TABLE task DROP COLUMN IF EXISTS tenant_id`, []);
-		await db.unsafe(`ALTER TABLE project DROP COLUMN IF EXISTS tenant_id`, []);
+		await db.unsafe(`ALTER TABLE webhook DROP COLUMN tenant_id`, []);
+		await db.unsafe(`ALTER TABLE comment DROP COLUMN tenant_id`, []);
+		await db.unsafe(`ALTER TABLE task DROP COLUMN tenant_id`, []);
+		await db.unsafe(`ALTER TABLE project DROP COLUMN tenant_id`, []);
 	},
 };
 

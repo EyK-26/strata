@@ -69,13 +69,13 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 
 `timestamp` and `date` fields read as `Date`, a `date` as midnight UTC. `create`, `update` and `fill` also take a string, in the form the validation rules accept (`YYYY-MM-DD` for a `date`, an ISO time with a zone for a `timestamp`); `set` takes a `Date`. Filters take any string PostgreSQL reads.
 
-| Static property           | Meaning                                                                                                      |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `$fillable` or `$guarded` | Which columns `create`, `update` and `fill` accept. Declare one.                                             |
-| `$casts`                  | `integer`, `boolean`, `date`, `datetime`, `json`, `json-text` (JSON in a text column), `hashed` (passwords). |
-| `$timestamps`             | `true` by default.                                                                                           |
-| `$hidden`, `$visible`     | Which columns JSON output leaves out or keeps.                                                               |
-| `$appends`                | Accessors to add to JSON: `heading` calls `getHeadingAttribute()`.                                           |
+| Static property           | Meaning                                                                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$fillable` or `$guarded` | Which columns `create`, `update` and `fill` accept. Declare one.                                                                                                       |
+| `$casts`                  | `integer`, `boolean`, `date`, `datetime`, `json`, `json-text` (JSON in a text column), `hashed`: a write hashes the text it is given (not for the account `password`). |
+| `$timestamps`             | `true` by default.                                                                                                                                                     |
+| `$hidden`, `$visible`     | Which columns JSON output leaves out or keeps.                                                                                                                         |
+| `$appends`                | Accessors to add to JSON: `heading` calls `getHeadingAttribute()`.                                                                                                     |
 
 ## Reads and writes
 

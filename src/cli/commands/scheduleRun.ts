@@ -1,3 +1,4 @@
+import { stopApplication } from '#cli/longCommand';
 import { createScheduleRunCommand } from '#cli/schedule';
 import { resolveShutdownTimeoutMs, resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
 
@@ -26,10 +27,8 @@ async function scheduleRunCommand(
 			});
 		},
 		async () => {
-			const result = await app?.application.stop();
-
-			if (result && !result.successful) {
-				throw Error('Schedule application shutdown did not complete cleanly.');
+			if (app) {
+				await stopApplication(app.application);
 			}
 		},
 		{

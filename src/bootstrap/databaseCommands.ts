@@ -1,5 +1,6 @@
 import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
 import type { MigrationDatabase } from '#core/database/migrations/types';
+import { DEFAULT_POOL_TIMEOUT_SECONDS } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions } from '#core/database/session';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import {
@@ -82,7 +83,12 @@ const databasePoolEnvSchema = defineEnvSchema({
 	DB_POOL_IDLE_TIMEOUT: { integer: true, minimum: 0, maximum: 2_147_483, default: '30' },
 	DB_POOL_MAX_LIFETIME: { integer: true, minimum: 0, maximum: 2_147_483, default: '3600' },
 	DB_CONNECTION_TIMEOUT: { integer: true, minimum: 0, maximum: 2_147_483, default: '10' },
-	DATABASE_POOL_TIMEOUT: { integer: true, minimum: 1, maximum: 2_147_483, default: '10' },
+	DATABASE_POOL_TIMEOUT: {
+		integer: true,
+		minimum: 1,
+		maximum: 2_147_483,
+		default: String(DEFAULT_POOL_TIMEOUT_SECONDS),
+	},
 });
 
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */

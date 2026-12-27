@@ -212,7 +212,6 @@ try {
  assert.equal(authServices.config.registrationEnabled,false);
  assert.equal(authServices.config.samlEnabled,false);
  assert.equal(authServices.config.oauthEnabled,false);
- assert.equal(authServices.config.scimEnabled,false);
  const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
  const health=await fetch("http://127.0.0.1:"+server.port+"/health",{headers:{host:"untrusted.invalid","x-tenant-id":"9999"}});
  assert.equal(health.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);

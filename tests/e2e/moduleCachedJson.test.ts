@@ -8,7 +8,6 @@ test('installed module cached reads: cache, ETag, invalidation and failure recov
 			join(import.meta.dir, '../../scripts/verify-starter-module.ts'),
 			'--auth=cookie',
 			'--with-web',
-			'--api-prefix=/backend/cache',
 			'--cached-json',
 		],
 		{

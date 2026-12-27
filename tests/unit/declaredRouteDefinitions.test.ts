@@ -60,6 +60,8 @@ const output = defineJsonResource<Task>()({
 
 const run = () => ({});
 
+const file = Bun.file(import.meta.path);
+
 class UpdatePolicy extends Policy {
 	override update() {
 		return true;
@@ -270,10 +272,10 @@ describe('route definitions', () => {
 		],
 		[
 			'asset in an access group',
-			() => unchecked({ g: group({ auth: 'required' }, { a: asset('/a', new Response()) }) }),
+			() => unchecked({ g: group({ auth: 'required' }, { a: asset('/a', file) }) }),
 			'the transport serves an asset itself',
 		],
-		['asset path', () => unchecked({ a: asset('a', new Response()) }), 'a path starts with "/";'],
+		['asset path', () => unchecked({ a: asset('a', file) }), 'a path starts with "/";'],
 		[
 			'resource option',
 			() => unchecked({ t: resource('/t', Tasks, any({ model: Task, polcy: 'x' })) }),
@@ -452,6 +454,11 @@ describe('route definitions', () => {
 		],
 		['handler as an asset', () => unchecked({ a: asset('/a', any(run)) }), 'an asset is a file'],
 		[
+			'response as an asset',
+			() => unchecked({ a: asset('/a', any(new Response('fixed'))) }),
+			'answer with get() instead',
+		],
+		[
 			'method map as an asset',
 			() => unchecked({ a: asset('/a', any({ GET: run })) }),
 			'an asset is a file',
@@ -538,7 +545,7 @@ describe('route definitions', () => {
 			task: get('/tasks/:task', run),
 			nested: group({ prefix: '/reports' }, { show: get('/:year', run), home: get('/', run) }),
 			tasks: resource('/things', Tasks, { model: Task }),
-			bundle: asset('/assets/*', new Response('bundle')),
+			bundle: asset('/assets/*', { dir: './public' }),
 		});
 
 		const pages = defineRoutes({
@@ -619,7 +626,7 @@ describe('route definitions', () => {
 			d: patch('/a', run),
 			e: del('/a', run),
 			f: match(['PUT', 'PATCH'], '/b', run),
-			g: group({}, { file: asset('/file', new Response('file')) }),
+			g: group({}, { file: asset('/file', file) }),
 		});
 
 		expect(paths(api([{ name: 'application', routes }]))).toEqual([
@@ -630,10 +637,8 @@ describe('route definitions', () => {
 			'DELETE /api/v1/a',
 			'PUT /api/v1/b',
 			'PATCH /api/v1/b',
-			// A native value answers every method itself, as it does in a route map.
-			...['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'].map(
-				(method) => `${method} /api/v1/file`,
-			),
+			// The transport decides which methods a file answers.
+			'* /api/v1/file',
 		]);
 	});
 

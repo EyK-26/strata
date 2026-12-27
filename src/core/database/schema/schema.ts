@@ -29,7 +29,7 @@ class SchemaBuilder {
 		const blueprint = new Blueprint(table, 'create');
 
 		const owner = blueprint
-			.foreignId('tenant_id', 'integer')
+			.foreignId('tenant_id')
 			.defaultRaw('app_current_tenant_id()')
 			.constrained('tenant');
 

@@ -31,8 +31,8 @@ export default defineAuth({
 | `apiTokenScheme`         | `Bearer`      | The `Authorization` scheme of API tokens.            |
 
 `registration`, `github`, `oidc`, `saml` and `scim` also accept a function of the environment.
-`bun strata install <name>` switches a capability on and adds what it needs. So registration is
-off until you set `registration: true`, or create the application with `--registration`. With
+`bun strata install <name>` switches a capability on and adds what it needs, and `--registration`
+creates an application with registration on. With
 workspaces, an [invitation link](workspace-members.md#invite-members) registers without it.
 
 ## Browser accounts
@@ -46,8 +46,8 @@ On `/account` a signed-in account changes its name, email and password; the last
 present password. An account that only signs in through a provider has none, and sees no such
 forms.
 
-A page that needs sign-in brings the visitor back afterwards. A link does too:
-`/login?redirect=/checkout`, with a path of your application.
+A page that needs sign-in, or a link to `/login?redirect=/checkout`, brings the visitor back to
+that path of your application.
 
 Passwords have at least 8 characters and at most 256 bytes. A session lasts
 `SESSION_TTL_SECONDS` at most (14 days by default) and ends after 2 idle hours. A password or email change, a password reset, or a suspension signs the
@@ -76,7 +76,7 @@ sign-out. A client with a bearer token needs neither.
 
 In an API-only app, `POST /api/v1/auth/login` issues the token.
 
-Its verification and reset mails link to those `POST` addresses. Redirect them to pages of your own:
+Its mails link to those `POST` addresses; redirect them to your pages:
 
 ```ts
 // src/routes/api.ts
@@ -111,12 +111,13 @@ such as `/api/v1/auth/me`. Ask for abilities when you issue it, such as
 
 ## Email, reset and verification
 
-With `MAIL_DRIVER=log` and `APP_ENV=local` or `development`, account mail is printed with its link:
-open the link from the `channel: "mail"` log line. Only the newest link works.
+With `MAIL_DRIVER=log` and `APP_ENV=local` or `development`, account mail is printed: open
+the link from its `channel: "mail"` log line. Only the newest works.
 
 A verification link needs its account signed in. A password reset also verifies the address and
 keeps the authenticator, which an operator removes with `bun strata auth:reset-mfa`. Registration
-and password-reset requests answer the same whether the account exists. A failed send is logged;
+and password-reset requests answer alike, and at once, whether the account exists; a taken
+address is mailed how to sign in. A failed send is logged;
 resend the link for the present address with `POST /api/v1/auth/verification-notification`, and ask
 for a new address again.
 
@@ -126,14 +127,14 @@ Every user can enrol an authenticator on `/account/mfa`. Administrators must, an
 their email, before their rights apply. Sign-in then asks for the six-digit code or a one-time
 recovery code.
 
-JSON clients: `POST /api/v1/auth/confirm-password` with `{ password }`; then
+JSON clients: `POST /api/v1/auth/confirm-password` `{ password }`; then
 `GET /api/v1/auth/mfa` returns `{ secret, otpauth, setupToken }`, and `POST /api/v1/auth/mfa`
 with `{ code, setupToken }` returns the recovery codes. Cookies hold the confirmation in a
 browser. A token or Basic client gets `{ confirmation }` and sends it as
 `X-Password-Confirmation`. `POST /api/v1/auth/mfa/management` with
 `{ action: "regenerate" | "disable", code }` changes them.
 
-A user who lost the device and the codes: check their identity yourself, then run
+For a user who lost the device and codes, check their identity, then run
 `bun strata auth:reset-mfa <email>`.
 
 ## Password confirmation
@@ -148,7 +149,7 @@ bun strata auth:provision-admin --email ops@example.com --name Ops --password-st
 ```
 
 The password needs 16 characters. On a disposable local database, `--local-mfa` also verifies the
-email and prints the authenticator link. See [deployment](deployment.md) for production.
+email and prints the authenticator link. Production: [deployment](deployment.md).
 
 ## Secrets and limits
 
@@ -156,8 +157,11 @@ email and prints the authenticator link. See [deployment](deployment.md) for pro
 | ----------------------------- | ---------------------------------------------------------------- |
 | `SESSION_SECRET`              | 32 characters or more.                                           |
 | `TOKEN_HASH_PEPPER`           | 32 or more. Changing it invalidates recovery codes and passkeys. |
-| `KMS_ENCRYPTION_KEYRING`      | Encrypts MFA secrets. See [encryption](encryption.md).           |
+| `KMS_ENCRYPTION_KEYRING`      | Encrypts MFA secrets: [encryption](encryption.md).               |
 | `LOGIN_RATE_LIMIT_PER_WINDOW` | 5 per 15 minutes per address and account in production.          |
+
+An account allows five times that across addresses, MFA codes after a passkey included; passkeys
+and open sessions keep working.
 
 Production requires `TOKEN_HASH_PEPPER` and, with the `api` guard,
 `API_TOKEN_DEFAULT_EXPIRY_DAYS`. Cookies are HttpOnly and SameSite=Lax, and in production Secure
@@ -165,9 +169,9 @@ with a `__Host-` prefix. Never exempt a cookie-authenticated route from CSRF.
 
 With the `api` guard, `AUTH_BASIC_ENABLED=true` accepts HTTP Basic (plus `x-mfa-code`). Use HTTPS
 only. `AUTH_DEV_HEADERS=true` trusts identity headers in local development. Production refuses to
-start with it. Keep it `false`.
+start with it.
 
-Expired sessions and tokens are removed by the [schedule](schedule.md).
+Expired sessions, tokens and passkey challenges are removed by the [schedule](schedule.md).
 
 ## When something fails
 

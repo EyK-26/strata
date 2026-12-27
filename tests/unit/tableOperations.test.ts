@@ -632,9 +632,15 @@ test('chunk scans recognize explicit primary-key orders without using offsets', 
 	] as const) {
 		const connection = new FakeConnection();
 
-		const rows = [10, 11].map((id) => ({ id, name: 'member', squad_id: 1, is_active: true }));
+		const rows = [10, 11].map((id) => ({
+			id,
+			name: 'member',
+			squad_id: 1,
+			is_active: true,
+			__strata_keyset_0: String(id),
+		}));
 
-		connection.queue(rows);
+		connection.queue(rows.slice(0, 1));
 		connection.queue(rows.slice(1));
 		await withTables(connection, [crewMemberTable] as const, async ([table]) => {
 			const seen: number[] = [];
@@ -645,11 +651,31 @@ test('chunk scans recognize explicit primary-key orders without using offsets', 
 					seen.push(...rows.map((row) => row.id));
 				});
 			expect(seen).toEqual([10, 11]);
-			expect(connection.calls).toHaveLength(2);
+			// The third batch comes back empty and ends the walk.
+			expect(connection.calls).toHaveLength(3);
 			expect(connection.calls[1]?.query).not.toContain('OFFSET');
-			expect(connection.calls[1]?.params).toContain(10);
+			expect(connection.calls[1]?.params).toContain('10');
 		});
 	}
+});
+
+test('a joined chunk scan that skips locked rows is refused before its first statement', async () => {
+	const connection = new TransactionalAdapterFixture();
+
+	await withTables(connection, [crewMemberTable] as const, async ([_table], database) => {
+		await database.transaction(async (tx) => {
+			const joined = tx
+				.table(crewMemberTable)
+				.join('crew_member.squad_id', 'squad.id')
+				.lockForUpdate({ wait: 'skipLocked' });
+
+			await expect(joined.lazy(2).next()).rejects.toThrow('cannot skip locked rows');
+			await expect(joined.chunk(2, async () => undefined)).rejects.toThrow(
+				'cannot skip locked rows',
+			);
+		});
+		expect(connection.calls).toEqual([]);
+	});
 });
 
 test('initial table predicates survive keyed reads, cursor boundaries and scope grouping', async () => {

@@ -12,7 +12,6 @@ const failures = {
 		message: 'The delivery listener does not match the registered event.',
 		permanent: true,
 	},
-	delivery_cancelled: { message: 'Delivery was cancelled before completion.', permanent: false },
 	lease_expired: { message: 'Outbox lease expired.', permanent: false },
 	lease_lost: { message: 'Outbox ownership lost.', permanent: false },
 	lease_renewal_failed: { message: 'Outbox lease renewal failed.', permanent: false },

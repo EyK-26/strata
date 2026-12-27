@@ -111,6 +111,7 @@ type QueryJoin = {
 
 type QuerySelectItem =
 	| { kind: 'textColumn'; table: string; column: string; as: string }
+	| { kind: 'columnType'; table: string; column: string; as: string }
 	| { kind: 'column'; table: string; column: string; as?: string }
 	| { kind: 'literalText'; value: string; as: string }
 	| {

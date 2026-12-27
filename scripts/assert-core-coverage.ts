@@ -36,8 +36,6 @@ if (args.length && !report) {
 
 const env = { ...process.env };
 
-delete env.API_PREFIX;
-
 const workers = testWorkerCount();
 
 const { output, exitCode } = await withTestWorkers(workers, async (workerEnv) => {

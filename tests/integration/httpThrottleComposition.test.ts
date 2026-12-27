@@ -12,6 +12,7 @@ import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { throttleAddressIdentity } from '#core/http/clientIp';
@@ -25,6 +26,7 @@ import {
 	assertThrottlePolicy,
 	createThrottleMiddleware,
 	type ThrottleStore,
+	validateThrottles,
 } from '#core/http/throttleMiddleware';
 
 import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
@@ -228,6 +230,30 @@ describe('API throttle composition', () => {
 		} finally {
 			kernel.dispose();
 		}
+	});
+
+	test('a declared route with its own throttle is limited by that one alone', async () => {
+		const container = new ServiceContainer();
+
+		container.set(
+			CORE_HTTP_THROTTLES_TOKEN,
+			validateThrottles({ ingest: { maxAttempts: 5, decaySeconds: 60 } }),
+		);
+
+		const routes = buildModuleRoutes(throttledDependencies(container), {
+			modules: [
+				{
+					name: 'application',
+					routes: defineRoutes({
+						ingest: get('/ingest', () => Response.json({}), { throttle: 'ingest' }),
+					}),
+				},
+			],
+		});
+
+		expect(await statuses(routeHandler(routes, '/api/v1/ingest'), 6, '203.0.113.44')).toEqual([
+			200, 200, 200, 200, 200, 429,
+		]);
 	});
 
 	test('a throttle misconfiguration fails when the kernel is built, not on a request', () => {

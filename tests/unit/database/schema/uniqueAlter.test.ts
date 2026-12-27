@@ -7,6 +7,6 @@ test('pgsql: UUID ALTER uniqueness retains its existing SQL', () => {
 
 	table.uuid('external_id').nullable().unique();
 	expect(compileBlueprint(table)).toEqual([
-		'ALTER TABLE "invoices"\nADD COLUMN IF NOT EXISTS "external_id" UUID NULL UNIQUE',
+		'ALTER TABLE "invoices"\nADD COLUMN "external_id" UUID NULL UNIQUE',
 	]);
 });

@@ -1,5 +1,7 @@
 import {
 	classifyPostgresFailure,
+	connectionPoolExhausted,
+	databaseUnavailable,
 	isPostgresError,
 	mapDatabaseError,
 	PersistenceError,
@@ -14,6 +16,7 @@ import {
 	ConflictError,
 	HttpError,
 	InternalServerError,
+	ServiceUnavailableError,
 	toHttpError,
 	UnprocessableEntityError,
 	ValidationError,
@@ -25,12 +28,48 @@ function preserveCause(mapped: HttpError, cause: unknown): HttpError {
 	return mapped;
 }
 
+/** Whether a failure left work stored, or cannot tell. A transaction answers for what it holds. */
+function mayBeStored(error: unknown): boolean {
+	if (error instanceof AggregateError) {
+		return error.errors.some(mayBeStored);
+	}
+
+	return (
+		error instanceof PersistenceError &&
+		(error.data === 'committed' ||
+			error.data === 'unknown' ||
+			error.code === 'DATABASE_POST_COMMIT_FAILED')
+	);
+}
+
+/** The answer when only a missing database failed the request, alone or several times at once. */
+function unavailableDatabase(error: unknown): HttpError | undefined {
+	// The first question also bounds the tree that the second one walks.
+	if (!databaseUnavailable(error) || mayBeStored(error)) {
+		return undefined;
+	}
+
+	const { message } = new PersistenceError('DATABASE_UNAVAILABLE');
+
+	// A lone statement may have been stored before its connection was lost: only what was never sent
+	// is offered for a retry.
+	return connectionPoolExhausted(error)
+		? new ServiceUnavailableError(message)
+		: new HttpError(503, message);
+}
+
 /** Transport-only status mapping; persistence never imports response classes. */
 function mapDatabaseHttpError(error: unknown): HttpError {
 	const existing = toHttpError(error);
 
 	if (existing) {
 		return existing;
+	}
+
+	const unavailable = unavailableDatabase(error);
+
+	if (unavailable) {
+		return preserveCause(unavailable, error);
 	}
 
 	if (error instanceof QueryInputError) {
@@ -100,8 +139,6 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 		case 'DATABASE_INVALID_CHARACTER':
 		case 'DATABASE_INVALID_DATA':
 			return preserveCause(new BadRequestError(failure.message), error);
-		case 'DATABASE_UNAVAILABLE':
-			return preserveCause(new HttpError(503, failure.message), error);
 		default:
 			return preserveCause(new InternalServerError(), error);
 	}

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 
 import { assertStoredEmailForm } from '../../src/bootstrap/application/storedEmailForm';
@@ -22,22 +21,26 @@ const sealed = {
 	email_lookup: keys.lookup('a@example.test', 'users.email'),
 };
 
-function reading(rows: readonly object[] | Error): PersistenceInvocation {
-	return (async () => {
+function reading(rows: readonly { email?: unknown }[] | Error) {
+	return async () => {
 		if (rows instanceof Error) {
 			throw rows;
 		}
 
-		return rows;
-	}) as unknown as PersistenceInvocation;
+		return rows as readonly { email: unknown }[];
+	};
 }
 
-const denied = new Error('wrapped', {
-	cause: Object.assign(new Error('permission denied'), {
-		code: 'ERR_POSTGRES_SERVER_ERROR',
-		errno: '42501',
-	}),
-});
+function failure(state: string): Error {
+	return new Error('wrapped', {
+		cause: Object.assign(new Error('refused by the server'), {
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: state,
+		}),
+	});
+}
+
+const denied = failure('42501');
 
 const plain = { email: 'a@example.test' };
 
@@ -47,7 +50,7 @@ test.each([
 	['encrypted accounts', [sealed, sealed], keys],
 	['plaintext accounts', [plain], undefined],
 	['an address that begins like ciphertext', [{ email: 'enc:v2:a@example.test' }], undefined],
-	['a database that cannot be read', new Error('no table'), keys],
+	['a database without the users table', failure('42P01'), keys],
 	['accounts it has no grant to read', denied, undefined],
 ] as const)('starts over %s with encryptEmail %#', async (_, rows, given) => {
 	await expect(assertStoredEmailForm(reading(rows), given, silent)).resolves.toBeUndefined();
@@ -61,4 +64,11 @@ test.each([
 	['a missing grant', denied, keys, 'GRANT SELECT (id, email, email_lookup) ON users'],
 ] as const)('refuses %s', async (_, rows, given, fix) => {
 	await expect(assertStoredEmailForm(reading(rows), given, silent)).rejects.toThrow(fix);
+});
+
+test.each([
+	['a missing column', failure('42703')],
+	['an error that is not from the server', new Error('connection lost')],
+])('refuses %s', async (_, error) => {
+	await expect(assertStoredEmailForm(reading(error), keys, silent)).rejects.toBe(error);
 });

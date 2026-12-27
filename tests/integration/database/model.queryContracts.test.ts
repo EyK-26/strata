@@ -245,7 +245,7 @@ describe('public Model query and projection contracts', () => {
 		});
 	});
 
-	test('explicit relation maps attach native SQL results and retain soft-delete selection', async () => {
+	test('table eager loaders attach rows and retain soft-delete selection', async () => {
 		await fixture(async (db) => {
 			await db.execute({
 				text: 'CREATE TABLE query_graph_nodes (id SERIAL PRIMARY KEY, parent_id INTEGER, owner_type TEXT, owner_id INTEGER, deleted_at TEXT)',
@@ -271,7 +271,7 @@ describe('public Model query and projection contracts', () => {
 
 			const nodeQuery = db.table(nodes);
 
-			const root = () => Node.where({ id: 1 });
+			const root = () => db.table(nodes).where({ id: 1 });
 
 			const checks = [
 				[
@@ -374,8 +374,7 @@ describe('public Model query and projection contracts', () => {
 				const rows = await query.get();
 
 				expect(rows).toHaveLength(1);
-				expect(rows[0]).toBeInstanceOf(NodeEntity);
-				expect(rows[0]?.get('related')).toEqual(expected);
+				expect(Reflect.get(rows[0] ?? {}, 'related')).toEqual(expected);
 			}
 
 			expect((await Node.query().orderBy({ id: 'asc' }).get()).map((row) => row.id)).toEqual([

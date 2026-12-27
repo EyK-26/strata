@@ -19,56 +19,33 @@ const ALLOWED_TAGS = new Set([
 	'ul',
 ]);
 
-function decodeBasicEntities(value: string): string {
-	return value
-		.replace(/&amp;/g, '&')
-		.replace(/&quot;/g, '"')
-		.replace(/&#(?:39|x27);/gi, "'")
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>');
-}
-
+/** The attribute as written in the source; only a literal web or mail address is kept. */
 function isSafeHref(value: string): boolean {
 	return /^(https?:|mailto:)/i.test(value.trim());
 }
 
-function sanitizeAttributes(tagName: string, rawAttributes: string): string {
-	if (tagName !== 'a') {
-		return '';
-	}
-
-	const hrefMatch = rawAttributes.match(/\bhref\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
-
-	const href = decodeBasicEntities(hrefMatch?.[2] ?? hrefMatch?.[3] ?? hrefMatch?.[4] ?? '');
-
-	if (!href || !isSafeHref(href)) {
-		return '';
-	}
-
-	return ` href="${Bun.escapeHTML(href)}"`;
-}
-
+/**
+ * Keeps the allowed tags, without attributes but a link's web or mail address. It works on
+ * rendered Markdown, where the parser has escaped any HTML the source held.
+ */
 function sanitizeMailHtml(html: string): string {
-	return html.replace(
-		/<\/?([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g,
-		(match, tagName: string, rawAttributes: string) => {
-			const name = tagName.toLowerCase();
+	return new HTMLRewriter()
+		.on('*', {
+			element(element) {
+				if (!ALLOWED_TAGS.has(element.tagName)) {
+					element.removeAndKeepContent();
 
-			if (!ALLOWED_TAGS.has(name)) {
-				return '';
-			}
+					return;
+				}
 
-			if (match.startsWith('</')) {
-				return `</${name}>`;
-			}
-
-			if (match.endsWith('/>') || name === 'br' || name === 'hr') {
-				return `<${name}>`;
-			}
-
-			return `<${name}${sanitizeAttributes(name, rawAttributes)}>`;
-		},
-	);
+				for (const [name, value] of [...element.attributes]) {
+					if (element.tagName !== 'a' || name !== 'href' || !isSafeHref(value)) {
+						element.removeAttribute(name);
+					}
+				}
+			},
+		})
+		.transform(html);
 }
 
 export { sanitizeMailHtml };

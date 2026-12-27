@@ -142,10 +142,18 @@ describe('hashed cast', async () => {
 		expect(await Bun.password.verify('secret', stored)).toBe(true);
 	});
 
-	test('does not re-hash a value that is already hashed', async () => {
-		const once = (await dehydrateValue('secret', 'hashed')) as string;
+	test('hashes text that looks like a password hash', async () => {
+		const submitted = [
+			await Bun.password.hash('other', { algorithm: 'bcrypt', cost: 4 }),
+			await Bun.password.hash('other', { algorithm: 'argon2id', memoryCost: 8, timeCost: 1 }),
+		];
 
-		expect(await dehydrateValue(once, 'hashed')).toBe(once);
+		for (const text of submitted) {
+			const stored = String(await dehydrateValue(text, 'hashed'));
+
+			expect(stored).not.toBe(text);
+			expect(await Bun.password.verify(text, stored)).toBe(true);
+		}
 	});
 
 	test('leaves null and undefined alone', async () => {

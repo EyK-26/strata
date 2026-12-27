@@ -75,6 +75,7 @@ import type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 	RecordPolicyContext,
+	RouteEntry,
 } from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 import { withRouteRequestPolicy } from './requestPolicy';
@@ -528,10 +529,10 @@ class HttpKernel {
 			...this.responses[format],
 			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
 			...(scim ?? []),
-		)((request: T, work: BusinessRouteHandler<T>) => {
+		)((request: T, entry: RouteEntry<T>) => {
 			return this.requirePersistence()(
 				request,
-				work,
+				entry,
 				identity,
 				scim !== undefined,
 				throttled ? (this.admission() ?? undefined) : undefined,
@@ -541,11 +542,11 @@ class HttpKernel {
 		});
 
 		const route = ownedHttpRoute(
-			compiled.handler,
-			(request, work) =>
+			compiled.entry,
+			(request, entry) =>
 				scim
-					? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, work))
-					: enter(request, work),
+					? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, entry))
+					: enter(request, entry),
 			identity,
 			scim,
 			throttled,

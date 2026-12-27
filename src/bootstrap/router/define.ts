@@ -8,6 +8,7 @@ import { COLLECTION_POLICY_ACTIONS, RECORD_POLICY_ACTIONS } from '#core/auth/pol
 import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/model';
 
 import { bootRefusal } from '../bootRefusal';
+import { isNativeRouteValue } from '../routeValues';
 
 import { isPlain } from './snapshot';
 import type {
@@ -751,15 +752,6 @@ function planResource(
 	return [...conventional, ...extra];
 }
 
-/** The transport serves an asset itself, so it is data: a handler would bypass every rule. */
-function isAssetValue(value: unknown): boolean {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		!(isPlain(value) && Object.values(value).some((entry) => typeof entry === 'function'))
-	);
-}
-
 function flatten(tree: RouteTree): readonly PlanEntry[] {
 	const entries: PlanEntry[] = [];
 
@@ -795,8 +787,9 @@ function flatten(tree: RouteTree): readonly PlanEntry[] {
 						refuse(name, 'the transport serves an asset itself, without group access rules.');
 					}
 
-					if (!isAssetValue(declaration.value)) {
-						refuse(name, 'an asset is a file, a directory, a bundle or a Response, not a handler.');
+					// No rule of the application runs for it, so any other answer is a route.
+					if (!isNativeRouteValue(declaration.value)) {
+						refuse(name, 'an asset is a file, a directory or a bundle; answer with get() instead.');
 					}
 
 					entries.push(

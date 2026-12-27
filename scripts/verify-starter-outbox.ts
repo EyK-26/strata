@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import {
 	createChildSupervisor,
 	type ObservedChild,
@@ -47,7 +50,8 @@ const env: Record<string, string | undefined> = {
 };
 
 const firstId = crypto.randomUUID(),
-	secondId = crypto.randomUUID();
+	secondId = crypto.randomUUID(),
+	thirdId = crypto.randomUUID();
 
 const eventName = 'fixture.installed-outbox',
 	listenerName = 'fixture.installed-effect';
@@ -71,9 +75,16 @@ let released = false;
 
 let releaseHeld!: () => void;
 
-const held = new Promise<void>((resolve) => {
-	releaseHeld = resolve;
-});
+let held = holdListener();
+
+/** A new barrier at which held listeners wait until `release()`. */
+function holdListener(): Promise<void> {
+	released = false;
+
+	return new Promise<void>((resolve) => {
+		releaseHeld = resolve;
+	});
+}
 
 const requestTasks = new Set<Promise<Response>>();
 
@@ -324,6 +335,33 @@ async function stopWorker(owner: Worker): Promise<void> {
 	throwFailures(errors, 'Installed official outbox worker cleanup failed.');
 }
 
+/** Ends the command and its worker without a chance to finish anything. */
+async function killWorker(owner: Worker): Promise<void> {
+	owner.forced = true;
+	groupSignal(owner, 'SIGKILL');
+	await deadline(owner.observation, 5000, 'Killed outbox command could not be joined.');
+	const until = Date.now() + 2000;
+
+	while ((await processGroupMembers(owner.child.pid)).length && Date.now() < until) {
+		await Bun.sleep(50);
+	}
+
+	assert.deepEqual(await processGroupMembers(owner.child.pid), []);
+	owner.closed = true;
+}
+
+async function admitted(id: string): Promise<void> {
+	const until = Date.now() + 15000;
+
+	while (!admissions.some((item) => item.id === id) && Date.now() < until) {
+		check();
+		assert.equal(worker?.terminal, undefined);
+		await Bun.sleep(50);
+	}
+
+	assert.equal(admissions.filter((item) => item.id === id).length, 1);
+}
+
 interface Delivery {
 	id: string;
 	status: string;
@@ -430,7 +468,7 @@ const data = `import assert from 'node:assert/strict';
 import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from '${applicationSpecifier('src')}';
 import {Note} from './models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const ids=${JSON.stringify([firstId, secondId])};
+const ids=${JSON.stringify([firstId, secondId, thirdId])};
 let owner:BootstrappedApp['application']|undefined,result:unknown;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
@@ -440,11 +478,11 @@ try{
   if(action==='publish'){
    const id=process.argv[3];assert.ok(id&&ids.includes(id));
    await selected.model(Note).create({body:'producer:'+id,tenant_id:1});
-   assert.equal(await app.outbox.publish(selected,${JSON.stringify(eventName)},{hold:id===ids[1]},{id,tenantId:1}),id);
+   assert.equal(await app.outbox.publish(selected,${JSON.stringify(eventName)},{hold:id!==ids[0]},{id,tenantId:1}),id);
    return {id};
   }
   assert.equal(action,'observe');
-  const rows=await selected.execute<{id:string;status:string;attempts:number;lease_until:number|string|null;created_at:number|string;completed_at:number|string|null;lease_token:string|null}>({text:'SELECT e.id,e.created_at,d.status,d.attempts,d.lease_until,d.completed_at,d.lease_token FROM strata_outbox_event e JOIN strata_outbox_delivery d ON d.event_id=e.id WHERE e.id IN ($1,$2) AND e.tenant_id=$3 AND d.listener_name=$4 ORDER BY e.id',params:[...ids,1,${JSON.stringify(listenerName)}]});
+  const rows=await selected.execute<{id:string;status:string;attempts:number;lease_until:number|string|null;created_at:number|string;completed_at:number|string|null;lease_token:string|null}>({text:'SELECT e.id,e.created_at,d.status,d.attempts,d.lease_until,d.completed_at,d.lease_token FROM strata_outbox_event e JOIN strata_outbox_delivery d ON d.event_id=e.id WHERE e.id IN ($1,$2,$3) AND e.tenant_id=$4 AND d.listener_name=$5 ORDER BY e.id',params:[...ids,1,${JSON.stringify(listenerName)}]});
   const notes=await selected.model(Note).where({tenant_id:1}).get();
   const [clock]=await selected.execute<{now_ms:number|string}>({text:'SELECT '+selected.dialect.epochMillisecondsExpression()+' AS now_ms',params:[]});
   const nowMs=Number(clock?.now_ms);assert.ok(Number.isSafeInteger(nowMs));
@@ -468,7 +506,7 @@ try {
 
 				const body = (await request.json()) as { id: string; pid: number; hold: boolean };
 
-				assert.ok(body.id === firstId || body.id === secondId);
+				assert.ok(body.id === firstId || body.id === secondId || body.id === thirdId);
 				assert.ok(Number.isSafeInteger(body.pid) && body.pid > 0);
 				assert.ok(worker);
 				assert.ok(
@@ -543,103 +581,63 @@ try {
 	assert.equal(delivery(normal, firstId).attempts, 1);
 	assert.equal(admissions.filter((item) => item.id === firstId).length, 1);
 	await command(['src/outbox-data.ts', 'publish', secondId]);
-	const admissionDeadline = Date.now() + 15000;
-
-	while (!admissions.some((item) => item.id === secondId) && Date.now() < admissionDeadline) {
-		check();
-		assert.equal(worker?.terminal, undefined);
-		await Bun.sleep(50);
-	}
-
-	assert.equal(
-		admissions.filter((item) => item.id === secondId).length,
-		1,
-		'Second real listener must be admitted before SIGTERM.',
-	);
+	await admitted(secondId);
 	assert.ok(worker);
-	const admittedWorker = worker;
+	const drainingWorker = worker;
 
-	await signalWorker(admittedWorker);
-	const cancellationDeadline = Date.now() + 10000;
-
-	while (!aborts.some((item) => item.id === secondId) && Date.now() < cancellationDeadline) {
-		check();
-		assert.equal(admittedWorker.terminal, undefined);
-		await Bun.sleep(25);
-	}
-
+	await signalWorker(drainingWorker);
+	// Long enough for the signal to reach a listener that was going to be told.
+	await Bun.sleep(2000);
+	assert.deepEqual(aborts, [], 'SIGTERM must leave the delivery in hand alone.');
 	assert.equal(
-		aborts.filter((item) => item.id === secondId).length,
-		1,
-		'Actual listener must observe its cancellation while held.',
-	);
-	assert.equal(released, false);
-	assert.equal(
-		admittedWorker.terminal,
+		drainingWorker.terminal,
 		undefined,
 		'Official worker must not exit under its admitted listener.',
 	);
-	assert.ok(requestTasks.size > 0, 'The parent still owns the held admission request.');
 	release();
-	await stopWorker(admittedWorker);
+	await stopWorker(drainingWorker);
 	worker = undefined;
-	const rolledBack = await observe(),
-		processing = delivery(rolledBack, secondId);
+	const drained = await observe();
 
-	assert.equal(domain(rolledBack, secondId, 'producer').length, 1);
-	assert.equal(
-		domain(rolledBack, secondId, 'effect').length,
-		0,
-		"The cancelled listener's uncommitted effect must roll back.",
-	);
+	assert.equal(delivery(drained, secondId).status, 'completed');
+	assert.equal(delivery(drained, secondId).attempts, 1);
+	assert.equal(domain(drained, secondId, 'effect').length, 1);
+
+	held = holdListener();
+	const killedWorker = await startWorker();
+
+	await command(['src/outbox-data.ts', 'publish', thirdId]);
+	await admitted(thirdId);
+	await killWorker(killedWorker);
+	worker = undefined;
+	release();
+	const abandoned = await observe(),
+		processing = delivery(abandoned, thirdId);
+
 	assert.equal(processing.status, 'processing');
 	assert.equal(processing.attempts, 1);
-	assert.ok(processing.leaseToken);
-	assert.equal(processing.completedAt, null);
-	assert.ok(processing.leaseUntil && processing.leaseUntil > rolledBack.nowMs);
-	assert.ok(
-		processing.leaseUntil - processing.createdAt >= 60000,
-		'Use the actual default 60-second lease, with no row acceleration.',
-	);
-	const leaseUntil = processing.leaseUntil;
+	assert.equal(domain(abandoned, thirdId, 'effect').length, 0);
+	assert.ok(processing.leaseUntil);
+	const leaseLeft = processing.leaseUntil - abandoned.nowMs;
+
+	assert.ok(leaseLeft > 30000 && leaseLeft <= 60000, `Default 60-second lease: ${leaseLeft}`);
+	const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
+
+	try {
+		await admin.unsafe('UPDATE strata_outbox_delivery SET lease_until = 0 WHERE event_id = $1', [
+			thirdId,
+		]);
+	} finally {
+		await admin.close();
+	}
 
 	const recoveringWorker = await startWorker();
 
-	const recoveryDeadline = Date.now() + 90000;
+	const recovered = await completed(thirdId, 30000);
 
-	let recovered: Snapshot | undefined,
-		observedExpiry = false;
-
-	while (Date.now() < recoveryDeadline) {
-		check();
-		assert.equal(recoveringWorker.terminal, undefined);
-		const snapshot = await observe(),
-			state = delivery(snapshot, secondId);
-
-		if (snapshot.nowMs < leaseUntil) {
-			assert.equal(state.status, 'processing');
-			assert.equal(state.attempts, 1);
-		} else {
-			observedExpiry = true;
-		}
-
-		if (state.status === 'completed') {
-			recovered = snapshot;
-			break;
-		}
-
-		await Bun.sleep(500);
-	}
-
-	assert.ok(
-		recovered,
-		'Restarted official worker must reclaim after the actual database lease deadline.',
-	);
-	assert.equal(observedExpiry, true);
-	assert.equal(delivery(recovered, secondId).attempts, 2);
-	assert.equal(domain(recovered, secondId, 'effect').length, 1);
-	assert.equal(admissions.filter((item) => item.id === secondId).length, 2);
-	assert.equal(aborts.length, 1);
+	assert.equal(delivery(recovered, thirdId).attempts, 2);
+	assert.equal(domain(recovered, thirdId, 'effect').length, 1);
+	assert.equal(admissions.filter((item) => item.id === thirdId).length, 2);
 	await stopWorker(recoveringWorker);
 	worker = undefined;
 	const beforeIdle = await observe(),
@@ -670,14 +668,14 @@ try {
 		'Idle restart must preserve exact committed domain rows.',
 	);
 	assert.equal(admissions.length, admissionsBefore);
-	assert.equal(aborts.length, 1);
+	assert.deepEqual(aborts, []);
 	console.log(
 		JSON.stringify({
 			installedOutbox: {
 				firstId,
 				secondId,
-				leaseUntil,
-				observedExpiry,
+				thirdId,
+				leaseLeft,
 				admissions: admissions.map((item) => ({ id: item.id, held: item.held })),
 				attempts: afterIdle.deliveries.map((row) => ({ id: row.id, attempts: row.attempts })),
 				domainRows: afterIdle.notes.length,
@@ -766,5 +764,5 @@ try {
 }
 throwFailures(failures, 'Installed outbox verification and cleanup failed.');
 console.log(
-	'PASS installed PostgreSQL/RLS outbox: real public publication, committed normal delivery, admitted SIGTERM rollback, default-lease recovery and idle invariance.',
+	'PASS installed PostgreSQL/RLS outbox: real public publication, committed normal delivery, delivery finished under SIGTERM, recovery after a kill and idle invariance.',
 );

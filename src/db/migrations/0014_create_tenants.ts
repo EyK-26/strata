@@ -15,7 +15,7 @@ const migration: Migration = {
 			});
 
 			schema.table('organization', (table) => {
-				table.foreignId('tenant_id', 'integer').constrained('tenant');
+				table.foreignId('tenant_id').constrained('tenant');
 			});
 		});
 
@@ -29,7 +29,7 @@ const migration: Migration = {
 		);
 		await db.unsafe(
 			`
-      CREATE INDEX IF NOT EXISTS idx_organization_tenant_id ON organization(tenant_id)
+      CREATE INDEX idx_organization_tenant_id ON organization(tenant_id)
     `,
 			[],
 		);

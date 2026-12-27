@@ -301,14 +301,12 @@ describe('changed-field model writes', () => {
 			} finally {
 				hash.mockRestore();
 			}
-			const replacement = await Bun.password.hash('replacement', { algorithm: 'bcrypt', cost: 4 });
-
-			item.mergeAttributes({ password: replacement });
+			item.mergeAttributes({ password: 'replacement' });
 			await item.save();
-			expect((await Item.findOrFail(1)).toObject()).toMatchObject({
-				qty: 20,
-				password: replacement,
-			});
+			const stored = (await Item.findOrFail(1)).toObject();
+
+			expect(stored.qty).toBe(20);
+			expect(await Bun.password.verify('replacement', String(stored.password))).toBe(true);
 		}, {});
 	});
 	test('observer failure rolls back writes/events and the rebound model can retry', async () => {

@@ -128,7 +128,6 @@ export function createAuthRuntimeConfig(
 			: '',
 		registrationEnabled: features.registration === true,
 		emailVerification: features.users && features.emailVerification !== false,
-		scimEnabled: scim,
 		/** The provisioning and sign-in providers this boot serves. */
 		providers: Object.freeze({
 			github: features.github === true && features.cookie,

@@ -111,15 +111,15 @@ class OutboxContext {
 					options?.execution,
 				);
 			} catch (error) {
-				if (options?.retrySignal?.aborted || attempt >= 4 || !retryable(error)) {
-					throw error;
+				if (attempt < 4 && retryable(error)) {
+					await Bun.sleep(10 * (attempt + 1));
+
+					if (!options?.retrySignal?.aborted) {
+						continue;
+					}
 				}
 
-				await Bun.sleep(10 * (attempt + 1));
-
-				if (options?.retrySignal?.aborted) {
-					throw error;
-				}
+				throw error;
 			}
 		}
 	}

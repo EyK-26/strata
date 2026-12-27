@@ -12,7 +12,7 @@ type AppConfigModule = typeof import('../../src/config/app');
 
 type AuthConfigModule = typeof import('../../src/config/auth');
 
-const APP_KEYS = ['APP_NAME', 'APP_ENV', 'APP_DEBUG', 'APP_URL', 'API_PREFIX'] as const;
+const APP_KEYS = ['APP_NAME', 'APP_ENV', 'APP_DEBUG', 'APP_URL'] as const;
 
 const previous = Object.fromEntries(
 	[...APP_KEYS, 'AUTH_DEV_HEADERS'].map((key) => [key, process.env[key]]),
@@ -40,7 +40,6 @@ describe('src/config/app', () => {
 			APP_ENV: 'staging',
 			APP_DEBUG: 'true',
 			APP_URL: 'https://acme.example',
-			API_PREFIX: '/api/v2',
 		});
 
 		const { appConfig } = await freshImport<AppConfigModule>('../../src/config/app.ts');
@@ -50,7 +49,6 @@ describe('src/config/app', () => {
 			env: 'staging',
 			debug: true,
 			url: 'https://acme.example',
-			apiPrefix: '/api/v2',
 		});
 	});
 
@@ -71,7 +69,6 @@ describe('src/config/app', () => {
 			env: 'test',
 			debug: false,
 			url: 'http://localhost:3000',
-			apiPrefix: '/api/v1',
 		});
 	});
 });

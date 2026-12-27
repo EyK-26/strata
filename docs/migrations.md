@@ -20,7 +20,7 @@ export default defineMigration({
 		});
 		schema.create('reviews', (table) => {
 			table.id();
-			table.foreignId('product_id', 'integer').constrained('products').cascadeOnDelete();
+			table.foreignId('product_id').constrained('products').cascadeOnDelete();
 			table.string('body', 500);
 			table.integer('rating');
 			table.timestamps();
@@ -41,20 +41,20 @@ export default defineMigration({
 
 ## Columns
 
-| Call                                                     | PostgreSQL                                                |
-| -------------------------------------------------------- | --------------------------------------------------------- |
-| `id()`, `bigId()`                                        | `serial`, `bigserial` primary key                         |
-| `integer`, `bigInteger`, `float`, `decimal(name, 10, 2)` | numbers                                                   |
-| `string(name, length?)`, `text`                          | `varchar`, `text`                                         |
-| `boolean`, `uuid`, `date`, `time`, `timestamp`, `binary` | native types                                              |
-| `enum(name, values)`                                     | `text` with a check                                       |
-| `json`, `jsonb`                                          | `jsonb`                                                   |
-| `foreignId(name, "integer")`                             | a key column; use `"integer"` for tables made with `id()` |
-| `timestamps()`, `softDeletes()`                          | `created_at`, `updated_at`; `deleted_at`                  |
+| Call                                                     | PostgreSQL                                              |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| `id()`, `bigId()`                                        | `serial`, `bigserial` primary key                       |
+| `integer`, `bigInteger`, `float`, `decimal(name, 10, 2)` | numbers                                                 |
+| `string(name, length?)`, `text`                          | `varchar`, `text`                                       |
+| `boolean`, `uuid`, `date`, `time`, `timestamp`, `binary` | native types                                            |
+| `enum(name, values)`                                     | `text` with a check                                     |
+| `json`, `jsonb`                                          | `jsonb`                                                 |
+| `foreignId(name)`                                        | a key column; `foreignId(name, "bigint")` for `bigId()` |
+| `timestamps()`, `softDeletes()`                          | `created_at`, `updated_at`; `deleted_at`                |
 
 Columns are `NOT NULL` unless you add `.nullable()`. Also: `.default(value)`, `.defaultRaw(sql)`, `.unique()`, `.primary()`, `.check(sql)`, `.constrained(table)`, `.references(table, column)`, `.cascadeOnDelete()`, `.nullOnDelete()`.
 
-Table calls: `primary(columns)`, `unique(columns, name?)`, `index(columns, options?)`, `partialIndex(columns, where)`, `ginIndex(column)`, `foreignKey(columns, table, references)`, `dropColumn`, `dropIndex`. Raw SQL strings are your code: never put input in them.
+Table calls: `primary(columns)`, `unique(columns, name?)`, `index(columns, options?)`, `partialIndex(columns, where)`, `ginIndex(column)`, `foreignKey(columns, table, references)`, `dropColumn`, `dropIndex`. Every call must apply exactly: a name that is taken or missing fails the migration. Raw SQL strings are your code: never put input in them.
 
 `schema.raw(sql)` adds a statement the builder lacks: `schema.raw('CREATE INDEX products_name_lower ON products (lower(name))')`. The second argument of `up` and `down` reads and writes rows. Both run in the order written.
 
@@ -69,7 +69,7 @@ For a table that belongs to a workspace, use `schema.createTenantTable`, see [wo
 | `migrate:rollback`     | Undoes the last batch, or `--step n`. Needs `--force` outside local, development and test.                        |
 | `migrate:fresh --seed` | Drops everything and migrates. Local, development and test only.                                                  |
 
-A batch runs in one transaction. For `CREATE INDEX CONCURRENTLY`, set `transactional: false` on the migration. An applied migration is not run again when its file changes: add a new one.
+Each migration runs in its own transaction; a rollback undoes its batch in one. For `CREATE INDEX CONCURRENTLY`, set `transactional: false` on a migration that does nothing else, because its statements are not undone when it fails. Drop the invalid index a failure leaves before you migrate again. An applied migration is not run again when its file changes: add a new one.
 
 ## Seed
 

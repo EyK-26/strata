@@ -18,7 +18,7 @@ import type { AccountDirectoryDefinition, AccountStore } from './accountDirector
 import { createAccountInvitations } from './accountInvitations';
 import { createAccountMail } from './accountMail';
 import { createAccountProfile } from './accountProfile';
-import type { PasswordResetDispatcher, TenantRunner } from './accountWorkflows';
+import type { AccountMailDispatcher, TenantRunner } from './accountWorkflows';
 import { createBrowserSessions } from './browserSessions';
 import { createFederatedSignIn } from './federatedSignIn';
 import { createMfaEnrollment } from './mfaEnrollment';
@@ -41,7 +41,7 @@ export interface AccountFlowContext {
 	readonly config: ReturnType<typeof createAuthRuntimeConfig>;
 	readonly events: AuthEvents;
 	readonly mail: MailSender;
-	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	readonly dispatchAccountMail: AccountMailDispatcher;
 	readonly runInTenant: TenantRunner;
 	readonly credentialAdmission: CredentialAdmission;
 	readonly mfaSecrets: MfaSecretCodec;
@@ -131,7 +131,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 	const mail = createAccountMail(
 		{
 			credentialAdmission: context.credentialAdmission,
-			dispatchPasswordReset: context.dispatchPasswordReset,
+			dispatchAccountMail: context.dispatchAccountMail,
 			events,
 			mail: context.mail,
 			workspace: context.workspace,
@@ -184,6 +184,8 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 	const profile = createAccountProfile(
 		{
+			credentialAdmission: context.credentialAdmission,
+			dispatchAccountMail: context.dispatchAccountMail,
 			mail: context.mail,
 			workspace: context.workspace,
 			accounts,
@@ -202,6 +204,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 		authenticatePassword,
 		checkSecondFactor,
 		persistSecondFactor,
+		recordAuthRefusal,
 		recordSuccess,
 	} = identity;
 
@@ -233,6 +236,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 		tokenGrants,
 		createApiToken,
 		startSession,
+		recordAuthRefusal,
 		recordSuccess: (
 			ports: AccountRequestPorts,
 			action: Parameters<AuthEvents['record']>[0],

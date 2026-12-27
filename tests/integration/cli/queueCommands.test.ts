@@ -152,6 +152,7 @@ describe('queueWorkCommand', () => {
 							start: async () => {
 								starts++;
 							},
+							stop: async () => {},
 						},
 					};
 				},
@@ -178,6 +179,64 @@ describe('queueWorkCommand', () => {
 			await application.stop();
 		}
 	});
+	test('a stop of the command ends the native worker after its job, then the application', async () => {
+		const trace: string[] = [];
+
+		const gate = Promise.withResolvers<void>();
+
+		const runtime = createQueueWorkerTransport({
+			registry: jobRegistry,
+			redisUrl: 'redis://unused',
+			queueServices: {} as never,
+			createWorker: () => ({
+				requestStop: () => void trace.push('stop'),
+				async run() {
+					await gate.promise;
+					trace.push('settled');
+				},
+				close: () => void trace.push('close'),
+			}),
+		});
+
+		const application = createApplication({ providers: [], transports: [runtime.transport] });
+
+		await application.start();
+		const lifecycle = new LifecycleCoordinator();
+
+		const output = captureConsole();
+
+		try {
+			const pending = runQueueWorkerCommand({
+				lifecycle,
+				boot: () => ({
+					application,
+					registry: jobRegistry,
+					invoke: async () => {
+						throw Error('unused');
+					},
+					queueServices: {} as never,
+					queueCapabilities: { failedJobs: undefined },
+					worker: runtime,
+				}),
+			});
+
+			await Bun.sleep(1);
+			const stopping = lifecycle.shutdown('SIGTERM');
+
+			await Bun.sleep(1);
+			expect(trace).toEqual(['stop']);
+			gate.resolve();
+			expect((await stopping).successful).toBe(true);
+			await pending;
+			expect(trace.slice(0, 2)).toEqual(['stop', 'settled']);
+			expect(trace.at(-1)).toBe('close');
+		} finally {
+			gate.resolve();
+			output.restore();
+			await application.stop();
+		}
+	});
+
 	test('direct application shutdown stops admission, drains pending native worker work and closes once', async () => {
 		const trace: string[] = [];
 
@@ -253,6 +312,21 @@ describe('queueFailedCommand', () => {
 		try {
 			await queueFailedCommand(fixture.boot);
 			expect(output.logs).toEqual(['No failed jobs.']);
+		} finally {
+			output.restore();
+			await fixture.close();
+		}
+	});
+	test('queue:flush-failed removes every record and prints how many', async () => {
+		const fixture = await failedFixture();
+
+		const output = captureConsole();
+
+		try {
+			await record(fixture);
+			await record(fixture);
+			await queueFlushFailedCommand(fixture.boot, '--force');
+			expect(output.logs).toEqual(['Removed 2 failed job(s).']);
 		} finally {
 			output.restore();
 			await fixture.close();

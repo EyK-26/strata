@@ -9,6 +9,7 @@ const jobRegistry = new JobRegistry();
 
 import { RedisClient } from 'bun';
 
+import { createQueueWorker } from '#core/queue/publicQueue';
 import { RedisStreamsWorker, STREAM_GROUP, streamQueueKey } from '#core/queue/redisQueue';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -809,6 +810,143 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 			send.mockRestore();
 			worker.close();
 			server.stop();
+		}
+	});
+});
+
+test('a worker connects again when a reply does not arrive within the command timeout', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		let polls = 0;
+
+		const server = startScriptedRedis((command) => {
+			if (command[0] !== 'EVAL') {
+				return '+OK\r\n';
+			}
+
+			// The first poll is never answered.
+			if (++polls === 1) {
+				return undefined;
+			}
+
+			worker.requestStop();
+
+			return response(['0', '0-0', '0-0', '0-0']);
+		});
+
+		const worker = createQueueWorker(server.url, services, new JobRegistry(), {
+			runtime: {
+				queueKeys: ['silent-high', 'silent', 'silent-low'],
+				visibilityMs: 30_000,
+				commandTimeoutMs: 100,
+			},
+		});
+
+		const warnings: string[] = [];
+
+		let running: Promise<void> | undefined;
+
+		try {
+			running = runWithLogger(
+				{
+					debug() {},
+					info() {},
+					error() {},
+					warn(message) {
+						warnings.push(message);
+					},
+				},
+				() => worker.run(),
+			);
+			await bounded(running);
+			expect(server.connections.opened).toBe(2);
+			expect(warnings).toEqual(['Queue Redis connection lost', 'Queue Redis connection recovered']);
+		} finally {
+			worker.close();
+			await running?.catch(() => {});
+			server.stop();
+		}
+	});
+});
+
+test('a job that keeps the event loop busy past the command timeout costs no connection', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const key = `queue-busy-loop-${crypto.randomUUID()}`;
+
+		const registry = new JobRegistry();
+
+		const oracle = new RedisClient(url);
+
+		const worker = new RedisStreamsWorker(
+			url,
+			services,
+			registry,
+			0,
+			[key],
+			undefined,
+			60_000,
+			2,
+			200,
+		);
+
+		const sibling = deferred();
+
+		const busy = deferred();
+
+		const runs: string[] = [];
+
+		let siblingAborted: boolean | undefined;
+
+		registry.register(
+			'sibling',
+			() =>
+				new (class extends Job {
+					async handle(_payload: object, context?: JobContext) {
+						runs.push('sibling');
+						sibling.resolve();
+						await busy.promise;
+						siblingAborted = context?.signal.aborted;
+					}
+				})(),
+		);
+		registry.register(
+			'busy',
+			() =>
+				new (class extends Job {
+					async handle() {
+						runs.push('busy');
+						await sibling.promise;
+						// Its reply arrives while the loop cannot read it.
+						const reply = connection(worker).send('PING', []);
+
+						Bun.sleepSync(500);
+						await reply;
+						busy.resolve();
+						worker.requestStop();
+					}
+				})(),
+		);
+
+		try {
+			for (const name of ['sibling', 'busy']) {
+				await oracle.send('XADD', [
+					streamQueueKey(key),
+					'*',
+					'payload',
+					JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name, payload: {} }),
+				]);
+			}
+
+			await bounded(worker.run());
+			expect(runs).toEqual(['sibling', 'busy']);
+			expect(siblingAborted).toBe(false);
+			expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
+			expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+		} finally {
+			busy.resolve();
+			sibling.resolve();
+			worker.close();
+			await oracle.del(streamQueueKey(key));
+			oracle.close();
 		}
 	});
 });

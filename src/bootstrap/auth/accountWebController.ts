@@ -357,6 +357,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			// The response is the same whether or not the email was taken.
 			await authServices.workflows.register(
 				ports,
+				request,
 				input.data,
 				this.options.emailVerification ? { verificationLink: '/email/verify' } : undefined,
 			);

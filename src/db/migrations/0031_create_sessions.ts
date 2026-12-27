@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, (schema) => {
 			schema.create('sessions', (table) => {
 				table.string('id').primary();
-				table.foreignId('user_id', 'integer').constrained('users').cascadeOnDelete();
+				table.foreignId('user_id').constrained('users').cascadeOnDelete();
 				table.timestamp('expires_at');
 				table.text('user_agent').nullable();
 				table.text('ip_address').nullable();

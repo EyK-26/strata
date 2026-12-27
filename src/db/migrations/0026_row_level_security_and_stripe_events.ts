@@ -55,19 +55,19 @@ const migration: Migration = {
 		);
 	},
 	async down(db) {
-		await db.unsafe(`DROP TABLE IF EXISTS stripe_webhook_event`, []);
-		await db.unsafe(`ALTER TABLE webhook_delivery DROP COLUMN IF EXISTS attempt`, []);
-		await db.unsafe(`ALTER TABLE webhook_delivery DROP COLUMN IF EXISTS error`, []);
+		await db.unsafe(`DROP TABLE stripe_webhook_event`, []);
+		await db.unsafe(`ALTER TABLE webhook_delivery DROP COLUMN attempt`, []);
+		await db.unsafe(`ALTER TABLE webhook_delivery DROP COLUMN error`, []);
 
 		const tables = ['webhook', 'comment', 'task', 'project', 'audit_log', 'users', 'organization'];
 
 		for (const tableName of tables) {
-			await db.unsafe(`DROP POLICY IF EXISTS tenant_isolation ON ${tableName}`);
+			await db.unsafe(`DROP POLICY tenant_isolation ON ${tableName}`);
 			await db.unsafe(`ALTER TABLE ${tableName} NO FORCE ROW LEVEL SECURITY`);
 			await db.unsafe(`ALTER TABLE ${tableName} DISABLE ROW LEVEL SECURITY`);
 		}
 
-		await db.unsafe(`DROP FUNCTION IF EXISTS app_current_tenant_id()`);
+		await db.unsafe(`DROP FUNCTION app_current_tenant_id()`);
 	},
 };
 

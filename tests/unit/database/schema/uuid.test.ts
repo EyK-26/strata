@@ -20,8 +20,8 @@ test('UUID alterations and explicit defaults follow ordinary column conventions'
 	table.uuid('correlation_id').nullable();
 	table.uuid('owner_id').default('11111111-1111-4111-8111-111111111111');
 	expect(compileBlueprint(table)).toEqual([
-		'ALTER TABLE "documents"\nADD COLUMN IF NOT EXISTS "correlation_id" UUID NULL',
-		'ALTER TABLE "documents"\nADD COLUMN IF NOT EXISTS "owner_id" UUID NOT NULL DEFAULT \'11111111-1111-4111-8111-111111111111\'',
+		'ALTER TABLE "documents"\nADD COLUMN "correlation_id" UUID NULL',
+		'ALTER TABLE "documents"\nADD COLUMN "owner_id" UUID NOT NULL DEFAULT \'11111111-1111-4111-8111-111111111111\'',
 	]);
 });
 

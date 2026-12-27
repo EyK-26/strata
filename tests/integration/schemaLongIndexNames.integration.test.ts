@@ -117,7 +117,7 @@ test('dropIndex of a long name leaves an index stored under the truncated name a
 				const stored = await indexes(db, shared);
 
 				expect(stored).toEqual([name.slice(0, 63)]);
-				await drop(shared, name);
+				await expect(drop(shared, name)).rejects.toMatchObject({ errno: '42704' });
 				expect(await indexes(db, shared)).toEqual(stored);
 				await db.unsafe(`DROP INDEX "${stored[0]}"`);
 			}

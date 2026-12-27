@@ -36,6 +36,7 @@ import {
 	delegateOrmTerminal,
 	getBindingPorts,
 	ormTerminalRun,
+	type Session,
 	withHydrationState,
 } from './ormInternal';
 import { assertWriteData, isDatabaseScalar } from './queryExpression.ts';
@@ -183,6 +184,9 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}
 	get $appends(): readonly string[] | undefined {
 		return this.definition.attributes.appends;
+	}
+	on(session: Session): BoundModelFacade<R, K, M> {
+		return modelStatics(session.model(this.definition));
 	}
 	scopeQuery(): TableQuery<R, K> {
 		const ports = getBindingPorts(this.binding);

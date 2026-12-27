@@ -22,6 +22,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { SqlOutbox } from '../../src/core/events/outbox/sqlOutbox';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { openingRoute } from '../helpers/openingRoute';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 const unavailable: PersistenceInvocation = async () => {
@@ -161,7 +162,7 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 
 					const response = await http(
 						new Request('http://localhost/notes', { headers: { 'x-tenant-id': '2' } }),
-						async (_request, ports) => {
+						openingRoute(async (_request, ports) => {
 							const notes = await ports.database.execute({
 								text:
 									tenancy === 'rls'
@@ -176,7 +177,7 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 							});
 
 							return Response.json({ tenant: currentTenantId(), notes, setting });
-						},
+						}),
 					);
 
 					expect(await response.json()).toEqual(

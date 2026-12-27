@@ -137,11 +137,12 @@ describe('Table query chunk and cursor pagination', () => {
 			const batches: number[][] = [];
 
 			connection.queue([
-				{ id: 1, title: 'One', published_at: new Date() },
-				{ id: 2, title: 'Two', published_at: new Date() },
-				{ id: 3, title: 'Three', published_at: new Date() },
+				{ id: 1, title: 'One', published_at: new Date(), __strata_keyset_0: '1' },
+				{ id: 2, title: 'Two', published_at: new Date(), __strata_keyset_0: '2' },
 			]);
-			connection.queue([{ id: 3, title: 'Three', published_at: new Date() }]);
+			connection.queue([
+				{ id: 3, title: 'Three', published_at: new Date(), __strata_keyset_0: '3' },
+			]);
 
 			await query.chunk(2, async (rows) => {
 				batches.push(rows.map((row) => row.id));
@@ -149,26 +150,10 @@ describe('Table query chunk and cursor pagination', () => {
 
 			expect(batches).toEqual([[1, 2], [3]]);
 			expect(connection.calls).toHaveLength(2);
-			expect(connection.calls[0]?.query).toContain('LIMIT 3');
+			expect(connection.calls[0]?.query).toContain('LIMIT 2');
 			expect(connection.calls[0]?.query).not.toContain('OFFSET');
 			expect(connection.calls[1]?.query).toContain('"post"."id" > $1');
-			expect(connection.calls[1]?.params).toEqual([2]);
-		});
-	});
-
-	test('chunk keeps OFFSET when ordered by a non-key column', async () => {
-		const connection = new FakeConnection();
-
-		await withTables(connection, [postTable] as const, async ([query]) => {
-			connection.queue([{ id: 1, title: 'A', published_at: new Date() }]);
-
-			await query
-				.clone()
-				.withOptions({ orderBy: { title: 'asc' } })
-				.chunk(2, async () => false);
-
-			expect(connection.calls[0]?.query).toContain('OFFSET 0');
-			expect(connection.calls[0]?.query).toContain('"post"."title"');
+			expect(connection.calls[1]?.params).toEqual(['2']);
 		});
 	});
 

@@ -1,10 +1,10 @@
 import { jsonScimError } from '../auth/scimAuthMiddleware';
-import { HttpError } from '../errors/http';
+import { HttpError, ServiceUnavailableError } from '../errors/http';
 import { visitorText } from '../language/language';
 
 import { developmentErrorDebug } from './developmentError';
 import type { Middleware } from './middleware';
-import { ApplicationUnavailableError, mapRequestError } from './requestError';
+import { mapRequestError } from './requestError';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
 import { logServerError, webErrorResponse, type WebErrorResponseOptions } from './webErrorResponse';
 
@@ -47,7 +47,7 @@ function errorResponse(
 	const { scim, jsonErrorRenderer } = currentRequestMeta();
 
 	const retryAfter: Record<string, string> =
-		mappedError instanceof ApplicationUnavailableError
+		mappedError instanceof ServiceUnavailableError
 			? { 'Retry-After': String(mappedError.retryAfterSeconds) }
 			: {};
 

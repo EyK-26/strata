@@ -556,6 +556,11 @@ describe('in local and development', () => {
 		],
 		['a rejected login', postgres('28P01'), 'PostgreSQL rejected the login'],
 		['a lost connection', postgres('08006'), 'Cannot connect to PostgreSQL'],
+		[
+			'a wait for a connection',
+			postgres('', 'timed out', 'ERR_POSTGRES_POOL_TIMEOUT'),
+			'raise DB_POOL_MAX; otherwise check that PostgreSQL answers',
+		],
 		['a wrapped database failure', new Error('outer', { cause: postgres('42703') }), 'behind'],
 		['rejected Redis credentials', redis('ERR_REDIS_INVALID_PASSWORD'), 'Redis rejected'],
 		['a closed Redis connection', redis('ERR_REDIS_CONNECTION_CLOSED'), 'Cannot connect to Redis'],

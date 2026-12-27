@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-	apiPrefix,
 	appCookieName,
 	appDisplayName,
 	appKeyPrefix,
@@ -62,20 +61,6 @@ describe('appKeyPrefix', () => {
 		expect(otelServiceName(env)).toBe('forum-web');
 		expect(webhookSignatureHeader(env)).toBe('x-forum-hook');
 		expect(appDisplayName(env)).toBe('Forum');
-	});
-
-	test('resolves the API prefix from caller input', () => {
-		expect(apiPrefix({})).toBe('/api/v1');
-
-		const env = {
-			APP_ENV: 'production',
-			APP_URL: 'https://forum.test/',
-			API_PREFIX: 'api/v2/',
-			APP_NAME: 'Forum',
-		};
-
-		expect(apiPrefix(env)).toBe('/api/v2');
-		expect(apiPrefix({ API_PREFIX: '///' })).toBe('/api/v1');
 	});
 
 	test('requireConfiguredSecret throws outside development and falls back locally', () => {

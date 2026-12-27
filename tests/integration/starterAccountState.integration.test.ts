@@ -725,8 +725,8 @@ for (const tenancy of ['rls'] as const) {
 
 					try {
 						expect(await scim(false)).toMatchObject({
-							status: 503,
-							body: { status: '503', detail: 'Provisioning is temporarily unavailable.' },
+							status: 500,
+							body: { status: '500', detail: 'Provisioning failed.' },
 						});
 					} finally {
 						await admin.unsafe('DROP TRIGGER reject_account_session_delete ON sessions');
@@ -737,8 +737,8 @@ for (const tenancy of ['rls'] as const) {
 					reject = true;
 					try {
 						expect(await scim(false)).toMatchObject({
-							status: 503,
-							body: { status: '503', detail: 'Provisioning is temporarily unavailable.' },
+							status: 500,
+							body: { status: '500', detail: 'Provisioning failed.' },
 						});
 					} finally {
 						reject = false;
@@ -1002,7 +1002,7 @@ for (const tenancy of ['rls'] as const) {
 					tenantId: number,
 					work: (ports: ExecutionPersistence) => Promise<void>,
 				) => void = () => {
-					throw new Error('Unexpected password reset dispatch');
+					throw new Error('Unexpected account mail dispatch');
 				};
 
 				const mail = { send: async (message: { body: string }) => void mails.push(message) };
@@ -1020,10 +1020,15 @@ for (const tenancy of ['rls'] as const) {
 						authEvents: new AuthEvents({ info: capture, warn: capture }),
 						mail,
 						runInTenant: async () => {},
-						dispatchPasswordReset: (
-							tenantId: number,
-							work: (ports: ExecutionPersistence) => Promise<void>,
-						) => dispatch(tenantId, work),
+						dispatchAccountMail: Object.assign(
+							(tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>) =>
+								dispatch(tenantId, work),
+							{
+								send() {
+									throw new Error('Unexpected account mail');
+								},
+							},
+						),
 					},
 					{ ...authConfig, serverViews: true, tenantTable: true, workspaceGrants },
 					accounts,

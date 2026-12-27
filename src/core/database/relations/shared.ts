@@ -83,6 +83,10 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 	newFromTrustedRecord(record: object, exists?: boolean): RelatedRecord;
 	/** The related model's registered query scopes, when it has any. */
 	scopeQuery(): TableQuery<TRelated, RelatedKey>;
+	/** This model on `session`: a transaction writes through its own model, not the relation's. */
+	on(session: Session): RelatedModelClass<TRelated, RelatedKey>;
+	/** A copy of `record`, loaded on another session of this database, bound to this one. */
+	bind(record: RelatedRecord): RelatedRecord;
 }
 
 interface RelationSnapshot<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
@@ -297,7 +301,7 @@ type AnyRelationQuery = {
 	kind: RelationKind;
 	snapshot(): AnyRelationQuery;
 	applyEagerLoad(query: unknown, alias: string): void;
-	hydrateEager(row: Record<string, unknown>, alias: string, forNestedLoading?: boolean): unknown;
+	hydrateEager(row: Record<string, unknown>, alias: string): unknown;
 	get(): Promise<unknown>;
 	toExistsClause(parentTable: string): ExistsClause;
 	where(where: Record<string, unknown>): unknown;

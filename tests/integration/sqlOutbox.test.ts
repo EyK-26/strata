@@ -5,7 +5,7 @@ import { listen, SQL } from 'bun';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import type { ApplicationConfig } from '#core/contracts/application';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
-import { PersistenceError } from '#core/database/errors';
+import { databaseUnavailable, PersistenceError } from '#core/database/errors';
 import type { TransactionSession } from '#core/database/session';
 import {
 	createSqlOutboxBindings,
@@ -15,11 +15,9 @@ import {
 import { Logger, runWithLogger } from '#core/logging/logger';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
-import { databaseUnavailable } from '../../src/core/events/outbox/support';
 import { ownerBrand } from '../../src/core/events/outbox/types';
-import { workerApplicationShutdown } from '../../src/core/events/outbox/workerTransport';
 import { currentTenant } from '../../src/core/tenant/tenantContext';
-import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
 	createNativePersistenceApplication,
@@ -51,20 +49,6 @@ async function expectNativeFailure(promise: Promise<unknown>, message: string) {
 
 function occurrences(error: unknown): unknown[] {
 	return error instanceof AggregateError ? error.errors.flatMap(occurrences) : [error];
-}
-
-async function expectCancellation(promise: Promise<unknown>, signal: AbortSignal) {
-	const rejected = await promise.then(
-		() => {
-			throw new Error('Expected cancellation rejection');
-		},
-		(error) => error,
-	);
-
-	const failures = occurrences(rejected);
-
-	expect(failures.length).toBeGreaterThan(0);
-	expect(failures.every((error) => error === signal.reason)).toBe(true);
 }
 
 /**
@@ -218,7 +202,7 @@ describe('durable SQL outbox', () => {
 		);
 	});
 
-	test('shutdown after finding a delivery and its event leaves the pending row unchanged', async () => {
+	test('a stop after finding a delivery and its event leaves the pending row unchanged', async () => {
 		let deliveries = 0;
 
 		await withOutboxes(
@@ -241,41 +225,35 @@ describe('durable SQL outbox', () => {
 				await fixture.publish(outbox);
 				const before = await fixture.delivery();
 
-				const shutdown = new AbortController();
-
-				const reason = new Error('Application admission closed after event read');
+				const stop = new AbortController();
 
 				fixture.faults.afterExecute = (policy, { text }, rows) => {
 					if (policy === 'outbox.claim' && text.startsWith('SELECT * FROM strata_outbox_event')) {
-						shutdown.abort(reason);
+						stop.abort();
 					}
 
 					return rows;
 				};
-				const workerOptions = {
-					signal: new AbortController().signal,
-					[workerApplicationShutdown]: shutdown.signal,
-				};
 
-				await expect(outbox.work(workerOptions)).rejects.toBe(reason);
-				expect(shutdown.signal.aborted).toBe(true);
+				await outbox.work({ signal: stop.signal });
+				expect(stop.signal.aborted).toBe(true);
 				expect(await fixture.delivery()).toEqual(before);
 				expect(deliveries).toBe(0);
 			},
 		);
 	});
 
-	test('a caller cancelling during the claim cannot invoke a claimed listener', async () => {
-		let deliveries = 0;
+	test('a stop while the claim commits lets the claimed delivery finish', async () => {
+		let listenerAborted: boolean | undefined;
 
-		const cancellation = new AbortController();
+		const stop = new AbortController();
 
 		await withOutboxes(
 			[
 				{
 					listeners: [
-						listener(async () => {
-							deliveries++;
+						listener(async (_, { signal }) => {
+							listenerAborted = signal.aborted;
 						}),
 					],
 				},
@@ -290,26 +268,24 @@ describe('durable SQL outbox', () => {
 				await fixture.publish(outbox);
 				fixture.faults.afterExecute = (policy, { text }, rows) => {
 					if (policy === 'outbox.claim' && text.startsWith('SELECT lease_token')) {
-						cancellation.abort(new Error('Cancellation observed as the claim settles'));
+						stop.abort();
 					}
 
 					return rows;
 				};
-				await expectCancellation(
-					outbox.processNext({ signal: cancellation.signal }),
-					cancellation.signal,
-				);
-				expect(cancellation.signal.aborted).toBe(true);
-				expect(deliveries).toBe(0);
-				expect((await fixture.delivery())[0]?.status).not.toBe('completed');
+
+				expect(await outbox.processNext({ signal: stop.signal })).toBe(true);
+				expect(stop.signal.aborted).toBe(true);
+				expect(listenerAborted).toBe(false);
+				expect((await fixture.delivery())[0]?.status).toBe('completed');
 			},
 		);
 	});
 
-	test('late cancellation suppresses success publication for a completed listener', async () => {
+	test('a stop while the outcome is recorded still records it', async () => {
 		let deliveries = 0;
 
-		const cancellation = new AbortController();
+		const stop = new AbortController();
 
 		await withOutboxes(
 			[
@@ -331,16 +307,14 @@ describe('durable SQL outbox', () => {
 				await fixture.publish(outbox);
 				fixture.faults.beforeInvoke = (envelope) => {
 					if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.finish') {
-						cancellation.abort(new Error('Cancellation before success bookkeeping'));
+						stop.abort();
 					}
 				};
-				await expectCancellation(
-					outbox.processNext({ signal: cancellation.signal }),
-					cancellation.signal,
-				);
-				expect(cancellation.signal.aborted).toBe(true);
+
+				expect(await outbox.processNext({ signal: stop.signal })).toBe(true);
+				expect(stop.signal.aborted).toBe(true);
 				expect(deliveries).toBe(1);
-				expect((await fixture.delivery())[0]?.status).toBe('processing');
+				expect((await fixture.delivery())[0]?.status).toBe('completed');
 			},
 		);
 	});
@@ -664,143 +638,6 @@ describe('durable SQL outbox', () => {
 			expect(await fixture.delivery()).toEqual([]);
 		});
 	});
-
-	for (const { renewalFails, expires, late = false } of [
-		{ renewalFails: false, expires: false },
-		{ renewalFails: true, expires: false },
-		{ renewalFails: true, expires: true },
-		{ renewalFails: true, expires: false, late: true },
-	]) {
-		test(`caller cancellation joins handler and renewal, retaining renewal failure=${renewalFails}, expires=${expires}, late=${late}`, async () => {
-			const leaseMs = 300;
-
-			const controller = new AbortController();
-
-			const entered = deferred();
-
-			const releaseHandler = deferred();
-
-			const renewing = deferred();
-
-			const releaseRenewal = deferred();
-
-			const renewalError = new Error('renewal failed during cancellation');
-
-			let effects = 0;
-
-			await withOutboxes(
-				[
-					{
-						leaseMs,
-						maxAttempts: 1,
-						listeners: [
-							listener(async (_event, { signal }) => {
-								entered.resolve();
-								await releaseHandler.promise;
-								signal.throwIfAborted();
-								effects++;
-							}),
-						],
-					},
-				],
-				async (fixture) => {
-					const [outbox] = fixture.outboxes;
-
-					if (!outbox) {
-						throw Error('Missing fixture coordinator');
-					}
-
-					fixture.faults.beforeInvoke = async (envelope) => {
-						if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.renew') {
-							renewing.resolve();
-							await releaseRenewal.promise;
-
-							if (renewalFails) {
-								throw renewalError;
-							}
-						}
-					};
-					await fixture.publish(outbox);
-					const [published] = await fixture.db.unsafe<{ available_at: number | string }>(
-						'SELECT available_at FROM strata_outbox_delivery',
-					);
-
-					const start = Number(published?.available_at);
-
-					let now = start;
-
-					// Keep the database deadline independent of the heartbeat clock. A late
-					// renewal failure must remain observable even after local expiry.
-					fixture.faults.afterExecute = (_policy, { text }, rows) =>
-						text.includes('AS now_ms')
-							? rows.map((row) => Object.assign({}, row, { now_ms: now }))
-							: rows;
-					jest.useFakeTimers();
-					let elapsed = 0;
-
-					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
-
-					try {
-						const processing = outbox.processNext({ signal: controller.signal });
-
-						const rejected = renewalFails
-							? processing.then(
-									() => {
-										throw new Error('Expected cancellation and renewal rejection');
-									},
-									(error) => {
-										const failures = occurrences(error);
-
-										expect(failures).toContain(controller.signal.reason);
-										expect(failures).toContain(renewalError);
-									},
-								)
-							: expectCancellation(processing, controller.signal);
-
-						try {
-							await bounded(entered.promise);
-							elapsed = leaseMs / 3;
-							jest.advanceTimersByTime(elapsed);
-							await bounded(renewing.promise);
-							controller.abort(new Error('caller stopped delivery'));
-							await pending(processing);
-							releaseHandler.resolve();
-							await pending(processing);
-							expect((await fixture.delivery())[0]?.status).toBe('processing');
-							now = start + (expires ? leaseMs : leaseMs / 2);
-
-							if (late) {
-								elapsed = leaseMs;
-								jest.advanceTimersByTime(leaseMs - leaseMs / 3);
-							}
-
-							releaseRenewal.resolve();
-							await bounded(rejected);
-							expect(effects).toBe(0);
-
-							if (expires) {
-								expect((await fixture.delivery())[0]?.status).toBe('processing');
-								expect(await outbox.processNext()).toBe(true);
-								expect((await fixture.delivery())[0]?.error_code).toBe('attempts_exhausted');
-							} else {
-								expect((await fixture.delivery())[0]?.error_code).toBe('delivery_cancelled');
-							}
-
-							expect((await fixture.delivery())[0]?.status).toBe('failed');
-						} finally {
-							controller.abort();
-							releaseHandler.resolve();
-							releaseRenewal.resolve();
-							await rejected;
-						}
-					} finally {
-						clock.mockRestore();
-						jest.useRealTimers();
-					}
-				},
-			);
-		});
-	}
 
 	test('duplicates preserve the original snapshot and conflicting reuse fails', async () => {
 		await withOutboxes(
@@ -1218,17 +1055,18 @@ describe('durable SQL outbox', () => {
 			},
 		);
 	});
-	test('caller cancellation reaches the handler and never acknowledges success', async () => {
-		const controller = new AbortController();
+	test('a stop leaves the delivery in hand to finish and takes no other', async () => {
+		const stop = new AbortController();
+
+		let listenerAborted: boolean | undefined;
 
 		await withOutboxes(
 			[
 				{
-					maxAttempts: 1,
 					listeners: [
 						listener(async (_, { signal }) => {
-							controller.abort();
-							expect(signal.aborted).toBe(true);
+							stop.abort();
+							listenerAborted = signal.aborted;
 						}),
 					],
 				},
@@ -1243,50 +1081,33 @@ describe('durable SQL outbox', () => {
 				const { publish, delivery } = fixture;
 
 				await publish(outbox);
-				await expectCancellation(
-					outbox.processNext({ signal: controller.signal }),
-					controller.signal,
-				);
-				expect((await delivery())[0]?.status).toBe('failed');
-				await expect(outbox.processNext({ signal: controller.signal })).rejects.toThrow();
-				await expectCancellation(outbox.work({ signal: controller.signal }), controller.signal);
+				await outbox.work({ signal: stop.signal });
+				expect(listenerAborted).toBe(false);
+				expect((await delivery())[0]?.status).toBe('completed');
+				await expect(outbox.processNext({ signal: stop.signal })).rejects.toBe(stop.signal.reason);
+				await outbox.work({ signal: stop.signal });
 			},
 		);
 	});
-	test('worker loop drains and wakes promptly from a long poll on cancellation', async () => {
-		const controller = new AbortController();
 
-		await withOutboxes(
-			[
-				{
-					listeners: [
-						listener(async () => {
-							controller.abort();
-						}),
-					],
-				},
-			],
-			async (fixture) => {
-				const [outbox] = fixture.outboxes;
+	test('a stop wakes an idle worker loop from a long poll', async () => {
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
 
-				if (!outbox) {
-					throw Error('Missing fixture coordinator');
-				}
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
 
-				const { publish } = fixture;
+			const idle = new AbortController();
 
-				await publish(outbox);
-				await expectCancellation(outbox.work({ signal: controller.signal }), controller.signal);
-				const idle = new AbortController();
+			const running = outbox.work({ signal: idle.signal, pollMs: 10_000 });
 
-				const running = outbox.work({ signal: idle.signal, pollMs: 10_000 });
-
-				await Bun.sleep(5);
-				idle.abort();
-				await running;
-			},
-		);
+			await Bun.sleep(5);
+			idle.abort();
+			await running;
+		});
 	});
+
 	test('the worker survives a lost database with bounded backoff and rate-limited warnings', async () => {
 		const refused = await refusedSqlError();
 
@@ -1576,6 +1397,55 @@ describe('durable SQL outbox', () => {
 		});
 	});
 
+	test.each(['refused', 'unanswered', 'rolled back'] as const)(
+		'a stop while a claim waits for the database ends the worker quietly: %s',
+		async (outcome) => {
+			const lost = await refusedSqlError();
+
+			await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+				const [outbox] = fixture.outboxes;
+
+				if (!outbox) {
+					throw Error('Missing fixture coordinator');
+				}
+
+				const controller = new AbortController();
+
+				let claims = 0;
+
+				// The signal arrives while the claim waits; then the wait ends with the failure.
+				const failWith = (failure: unknown) => (policy: string) => {
+					if (policy !== 'outbox.claim') {
+						return undefined;
+					}
+
+					claims++;
+					controller.abort();
+
+					return failure;
+				};
+
+				if (outcome === 'unanswered') {
+					fixture.faults.unknownBegin = failWith(lost);
+				} else {
+					fixture.faults.beforeBegin = failWith(
+						outcome === 'refused'
+							? lost
+							: Object.assign(new Error('serialization abort'), {
+									errno: '40001',
+									code: 'ERR_POSTGRES_SERVER_ERROR',
+								}),
+					);
+				}
+
+				await expect(
+					bounded(outbox.work({ signal: controller.signal, pollMs: 60_000 }), 'worker stops'),
+				).resolves.toBeUndefined();
+				expect(claims).toBe(1);
+			});
+		},
+	);
+
 	test('a failure that is not a lost database still ends the worker loop', async () => {
 		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
 			const [outbox] = fixture.outboxes;
@@ -1622,7 +1492,15 @@ describe('durable SQL outbox', () => {
 		});
 
 		expect(databaseUnavailable(refused)).toBe(true);
+		expect(databaseUnavailable({ code: 'ERR_POSTGRES_POOL_TIMEOUT' })).toBe(true);
 		expect(databaseUnavailable(new AggregateError([wrapped, shutdown]))).toBe(true);
+		expect(
+			databaseUnavailable(
+				new PersistenceError('DATABASE_TRANSACTION_FAILED', {
+					cause: new AggregateError([wrapped, refused]),
+				}),
+			),
+		).toBe(true);
 		expect(databaseUnavailable(nest(4))).toBe(true);
 		expect(databaseUnavailable(nest(5))).toBe(false);
 		expect(databaseUnavailable(new AggregateError(Array.from({ length: 33 }, () => refused)))).toBe(
@@ -1884,7 +1762,7 @@ describe('durable SQL outbox', () => {
 		);
 	});
 
-	test('cancelling during finish backoff retains the lease without a second finish attempt', async () => {
+	test('a stop during finish backoff does not give up recording the delivery', async () => {
 		let effects = 0;
 
 		await withOutboxes(
@@ -1907,8 +1785,6 @@ describe('durable SQL outbox', () => {
 				await publish(outbox);
 				const stop = new AbortController();
 
-				const reason = new Error('Finish cancelled while waiting to retry');
-
 				let attempts = 0;
 
 				faults.beforeBegin = (policy) => {
@@ -1916,7 +1792,9 @@ describe('durable SQL outbox', () => {
 						return undefined;
 					}
 
-					attempts++;
+					if (attempts++ > 0) {
+						return undefined;
+					}
 
 					return Object.assign(new Error('Finish transaction serialization abort'), {
 						code: 'ERR_POSTGRES_SERVER_ERROR',
@@ -1927,28 +1805,18 @@ describe('durable SQL outbox', () => {
 
 				const backoff = spyOn(Bun, 'sleep').mockImplementation(async (duration) => {
 					if (attempts === 1 && duration === 10) {
-						stop.abort(reason);
+						stop.abort();
 					}
 
 					await sleep(duration);
 				});
 
 				try {
-					await expectNativeFailure(
-						outbox.processNext({ signal: stop.signal }),
-						'serialization abort',
-					);
-					expect(stop.signal.reason).toBe(reason);
-					expect(attempts).toBe(1);
+					expect(await outbox.processNext({ signal: stop.signal })).toBe(true);
+					expect(stop.signal.aborted).toBe(true);
+					expect(attempts).toBe(2);
 					expect(effects).toBe(1);
-					const deliveries = await delivery();
-
-					expect(deliveries).toHaveLength(1);
-					expect(deliveries[0]).toMatchObject({
-						status: 'processing',
-						attempts: 1,
-						lease_token: expect.any(String),
-					});
+					expect((await delivery())[0]?.status).toBe('completed');
 				} finally {
 					backoff.mockRestore();
 				}

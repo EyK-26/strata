@@ -23,12 +23,12 @@ import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import type {
-	BusinessRequestPorts,
 	MetadataFactory,
 	PersistenceInvocation,
 } from '../../src/bootstrap/persistenceContracts';
 import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { openingRoute } from '../helpers/openingRoute';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 const secret = 'synthetic-key-for-account-bootstrap-tests';
@@ -54,7 +54,7 @@ const options: AccountServicesOptions = {
 	roleAbilities: () => ['read'],
 	mail,
 	runInTenant: async () => {},
-	dispatchPasswordReset: () => {},
+	dispatchAccountMail: Object.assign(() => {}, { send() {} }),
 };
 
 const config = {
@@ -644,11 +644,11 @@ test('account mail goes through the application sender, never a driver built fro
 	for (const dispatch of [undefined, 'later']) {
 		expect(() =>
 			createAccountServices(
-				{ ...options, dispatchPasswordReset: dispatch as never },
+				{ ...options, dispatchAccountMail: dispatch as never },
 				config,
 				accounts,
 			),
-		).toThrow('Account services require password reset dispatch.');
+		).toThrow('Account services require account mail dispatch.');
 	}
 
 	expect(() =>
@@ -929,11 +929,11 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 	const request = (headers?: Record<string, string>) =>
 		new Request('https://app.test/', { headers });
 
-	const handle = async (_request: Request, context: BusinessRequestPorts) => {
+	const handle = openingRoute(async (_request, context) => {
 		expect(context.established.auth.user).toBeNull();
 
 		return Response.json({ ok: true });
-	};
+	});
 
 	for (const metadata of [builtIn.metadata, guest.metadata]) {
 		phases.length = 0;
@@ -1050,4 +1050,18 @@ test('a request with no selected SAML connection gets no provider', () => {
 	const ports = { established: { tenant: { id: 1 } } } as never;
 
 	expect(services.saml(new Request('http://localhost/auth/saml'), ports)).toBeUndefined();
+});
+
+test('an account model with a cast on password is refused at definition', () => {
+	const define = (casts: Record<string, string>) =>
+		defineAccountDirectory({
+			model: Object.assign(class User {}, { $casts: casts }) as never,
+			oneTimeTokenModel: class AuthOneTimeToken {} as never,
+			rls: false,
+		});
+
+	expect(() => define({ password: 'hashed' })).toThrow(
+		'The framework hashes account passwords; remove the cast on password.',
+	);
+	expect(() => define({ email_verified_at: 'datetime' })).not.toThrow();
 });

@@ -32,7 +32,6 @@ import { aggregateColumn, countRowsGroupedBy, sumRowsBy } from './tableAggregate
 import { assertRelatedTable, type ErrorFactory, keyWhere } from './tablePorts.ts';
 import {
 	chunkRows,
-	chunkRowsById,
 	countRows,
 	cursorPaginateRows,
 	explainRows,
@@ -1108,12 +1107,10 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		callback: (rows: Array<TEntity & LoadedRow>) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.runTerminal([count, callback], async (plan, count, callback) => {
-			await chunkRowsById(
-				plan.#binding,
-				count,
-				async (rows) => ((await callback(await plan.attach(rows))) === false ? false : undefined),
-				plan.buildOptions(),
-			);
+			await chunkRows(plan.#binding, count, async (rows) => callback(await plan.attach(rows)), {
+				...plan.buildOptions(),
+				orderBy: { column: plan.#binding.table.primaryKey, direction: 'asc' },
+			});
 		});
 	}
 

@@ -1,17 +1,18 @@
 import { getBindingPorts } from '../ormInternal';
-import { projectPluck } from '../pluck.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
-import { capQueryLimit } from '../queryClauses.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasManyThroughRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import {
+	asWhere,
 	type ExistsClause,
+	pluckFromQuery,
 	relatedConditions,
 	type RelatedModelClass,
 	relatedOptions,
+	relatedRead,
 	type RelatedRecord,
 	relationBinding,
 	relationFilter,
@@ -143,7 +144,7 @@ class HasManyThroughRelationQuery<
 
 	get(): Promise<RelatedRecord[]> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.farRows();
+			const rows = (await plan.scopedQuery()?.get()) ?? [];
 
 			return rows.map((row) => plan.related.newFromRecord(row));
 		}, {});
@@ -151,7 +152,7 @@ class HasManyThroughRelationQuery<
 
 	first(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			const [row] = await plan.farRows(1);
+			const row = await plan.scopedQuery()?.first();
 
 			return row ? plan.related.newFromRecord(row) : null;
 		}, {});
@@ -159,9 +160,7 @@ class HasManyThroughRelationQuery<
 
 	count(): Promise<number> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.get();
-
-			return rows.length;
+			return plan.scopedQuery()?.count() ?? 0;
 		}, {});
 	}
 
@@ -170,13 +169,7 @@ class HasManyThroughRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				const rows = await plan.farRows();
-
-				const column = runtimeColumn<TFar>(_input.column);
-
-				return _input.keyBy === undefined
-					? projectPluck(rows, column)
-					: projectPluck(rows, column, runtimeColumn<TFar>(_input.keyBy));
+				return pluckFromQuery(plan.scopedQuery(), _input.column, _input.keyBy);
 			},
 			{ column, keyBy },
 		);
@@ -185,28 +178,42 @@ class HasManyThroughRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				const [row] = await plan.farRows(1);
-
-				return row?.[runtimeColumn<TFar>(_input.column)] ?? null;
+				return plan.scopedQuery()?.value(runtimeColumn<TFar>(_input.column)) ?? null;
 			},
 			{ column },
 		);
 	}
 
-	private async farRows(maximum?: number): Promise<TFar[]> {
+	private scopedQuery(): TableQuery<TFar, FarKey> | null {
 		const key = this.parent.get(this.relation.localKey);
 
 		if (key === undefined || key === null) {
-			return [];
+			return null;
 		}
 
-		const options = relatedOptions(this.related, this.extraWhere, this.extraOptions);
+		const { throughTable, throughDeletedAt, firstKey, secondLocalKey, secondKey } = this.relation;
 
-		if (maximum !== undefined) {
-			options.limit = capQueryLimit(options.limit, maximum);
+		const query = relatedRead(
+			this.related,
+			relationBinding(this.parent),
+			asWhere<TFar>({
+				[`${throughTable}.${firstKey}`]: key,
+				...(throughDeletedAt ? { [`${throughTable}.${throughDeletedAt}`]: null } : {}),
+			}),
+			this.extraWhere,
+			this.extraOptions,
+		);
+
+		if (query.getOptions().joins?.some((join) => join.table === throughTable)) {
+			throw new Error(
+				'A relation query joins the through table twice; use an explicitly aliased correlated predicate instead.',
+			);
 		}
 
-		return new TableQuery(this.related.binding).findHasManyThrough(key, this.relation, options);
+		return query.join(
+			`${this.related.binding.table.name}.${secondKey}`,
+			`${throughTable}.${secondLocalKey}`,
+		);
 	}
 
 	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await department.applications()`).

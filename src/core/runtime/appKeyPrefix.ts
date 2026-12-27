@@ -111,16 +111,6 @@ function appDisplayName(env: EnvRecord = process.env): string {
 	return env.APP_NAME?.trim() || 'Strata';
 }
 
-function apiPrefix(env: EnvRecord): string {
-	const raw = env.API_PREFIX?.trim() || '/api/v1';
-
-	const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
-
-	const trimmed = withSlash.replace(/\/+$/, '');
-
-	return trimmed || '/api/v1';
-}
-
 /** An HMAC key a signer may use; a blank key would let anyone compute the signature. */
 function requireSigningKey(secret: unknown, purpose: string): string {
 	if (typeof secret !== 'string' || secret.trim() === '') {
@@ -131,7 +121,6 @@ function requireSigningKey(secret: unknown, purpose: string): string {
 }
 
 export {
-	apiPrefix,
 	appCookieName,
 	appDisplayName,
 	appKeyPrefix,

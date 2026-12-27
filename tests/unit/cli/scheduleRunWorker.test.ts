@@ -9,7 +9,7 @@ import { captureConsole } from './helpers';
 // Replace only the application boot so the real schedule:run command and cron worker entrypoint run.
 const envelopes: Array<{ kind: string; metadata?: { taskName?: string } }> = [];
 
-let stopResult = { successful: true };
+let stopResult: { successful: boolean; snapshot?: { errors: never[] } } = { successful: true };
 
 let boots = 0;
 
@@ -82,7 +82,7 @@ describe('schedule:run cron worker', () => {
 	test('an unclean application shutdown fails the schedule command', async () => {
 		const { scheduleRunCommand } = await import('../../../src/cli/commands/scheduleRun.ts');
 
-		stopResult = { successful: false };
+		stopResult = { successful: false, snapshot: { errors: [] } };
 		const output = captureConsole();
 
 		let failure: unknown;
@@ -95,13 +95,7 @@ describe('schedule:run cron worker', () => {
 			output.restore();
 		}
 
-		expect(failure).toBeInstanceOf(AggregateError);
-		expect((failure as AggregateError).message).toBe(
-			'Scheduler startup/runtime or shutdown failed.',
-		);
-		expect((failure as AggregateError).errors.map((error: Error) => error.message)).toEqual([
-			'Schedule application shutdown did not complete cleanly.',
-		]);
+		expect(failure).toMatchObject({ message: 'Application shutdown did not complete cleanly.' });
 	});
 
 	test('queue and schedule internal entrypoints retain the configured shutdown budget during hung boot', async () => {

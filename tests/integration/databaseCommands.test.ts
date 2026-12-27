@@ -95,7 +95,7 @@ test('database configuration copies explicit URLs and limits network defaults to
 		idleTimeout: 30,
 		maxLifetime: 3600,
 		connectionTimeout: 10,
-		poolTimeout: 10,
+		poolTimeout: 3,
 	});
 	expect(
 		resolveDatabaseOptions({
@@ -108,7 +108,7 @@ test('database configuration copies explicit URLs and limits network defaults to
 		idleTimeout: 30,
 		maxLifetime: 3600,
 		connectionTimeout: 10,
-		poolTimeout: 10,
+		poolTimeout: 3,
 	});
 	expect(resolveDatabaseOptions({ APP_ENV: 'local' }, defaults)).toEqual({
 		url: defaults.defaultUrl,
@@ -116,7 +116,7 @@ test('database configuration copies explicit URLs and limits network defaults to
 		idleTimeout: 30,
 		maxLifetime: 3600,
 		connectionTimeout: 10,
-		poolTimeout: 10,
+		poolTimeout: 3,
 	});
 	for (const APP_ENV of ['production', 'staging']) {
 		expect(() => resolveDatabaseOptions({ APP_ENV }, defaults)).toThrow('required');

@@ -258,3 +258,64 @@ test('workspace schedules enumerate active work separately and roll back on lost
 		),
 	).toHaveLength(0);
 });
+
+test('a workspace schedule goes on past a failing workspace, and stops at a lost lease', async () => {
+	const visited: number[] = [];
+
+	const schedule = createAppSchedule({
+		invoke,
+		operations: invoke,
+		environment: {},
+		auditExport: async () => 0,
+	});
+
+	await invoke(systemCommand, async ({ database }) => {
+		await database.execute({ text: 'DROP TABLE IF EXISTS tenant', params: [] });
+		await database.execute({
+			text: 'CREATE TABLE tenant(id integer PRIMARY KEY, slug text, status text)',
+			params: [],
+		});
+		await database.execute({
+			text: "INSERT INTO tenant SELECT id, id::text, 'active' FROM generate_series(1,13) id",
+			params: [],
+		});
+	});
+	schedule.forEachTenant('* * * * *', 'failing', ({ tenant }) => {
+		visited.push(tenant.id);
+
+		if (tenant.id > 1) {
+			throw new Error(`workspace ${tenant.id} failed`);
+		}
+	});
+	const [task] = schedule.tasksList();
+
+	if (!task) {
+		throw new Error('Missing task');
+	}
+
+	const context = {
+		taskName: 'failing',
+		signal: new AbortController().signal,
+		scheduledAt: new Date(),
+		occurrenceId: 'due',
+		assertOwnership: async () => {},
+	};
+
+	await expect(task.run(context)).rejects.toThrow(
+		'12 workspace visit(s) failed; workspace ids: 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, ...',
+	);
+	expect(visited).toHaveLength(13);
+
+	visited.length = 0;
+	await expect(
+		task.run({
+			...context,
+			assertOwnership: async () => {
+				if (visited.length > 1) {
+					throw new Error('lease lost');
+				}
+			},
+		}),
+	).rejects.toThrow('lease lost');
+	expect(visited).toEqual([1, 2]);
+});

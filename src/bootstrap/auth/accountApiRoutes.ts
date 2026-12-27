@@ -1,4 +1,5 @@
 import type { AppRouteDeclarations } from '#core/contracts/di';
+import { API_PREFIX } from '#core/http/apiPrefix';
 /**
  * The account JSON API and the routes that sit beside it (workspace membership, SCIM). Which
  * endpoints exist, and every security option on them, follows from the auth configuration.
@@ -89,7 +90,7 @@ export function accountApiRoutes(
 							in: 'header',
 							name: 'X-Password-Confirmation',
 							required: !cookie,
-							description: `Proof from POST /api/v1/auth/confirm-password.${cookie ? ' HTTP Basic clients only; a browser sends its cookie.' : ''}`,
+							description: `Proof from POST ${API_PREFIX}/auth/confirm-password.${cookie ? ' HTTP Basic clients only; a browser sends its cookie.' : ''}`,
 							schema: { type: 'string' },
 						},
 					],
@@ -150,7 +151,7 @@ export function accountApiRoutes(
 		});
 
 	const routes: Mutable<AppRouteDeclarations> = {
-		'/api/v1/auth/credentials': {
+		[`${API_PREFIX}/auth/credentials`]: {
 			POST: kernel.route(controller.manageCredentials, {
 				auth: 'required',
 				identity: true,
@@ -176,7 +177,7 @@ export function accountApiRoutes(
 				},
 			}),
 		},
-		'/api/v1/auth/name': {
+		[`${API_PREFIX}/auth/name`]: {
 			PATCH: kernel.route(controller.changeName, {
 				auth: 'required',
 				identity: true,
@@ -189,9 +190,9 @@ export function accountApiRoutes(
 				},
 			}),
 		},
-		'/api/v1/auth/email': { PATCH: changeCredential('Email') },
-		'/api/v1/auth/password': { PATCH: changeCredential('Password') },
-		'/api/v1/auth/register': {
+		[`${API_PREFIX}/auth/email`]: { PATCH: changeCredential('Email') },
+		[`${API_PREFIX}/auth/password`]: { PATCH: changeCredential('Password') },
+		[`${API_PREFIX}/auth/register`]: {
 			POST: kernel.route(controller.register, {
 				throttle: 'register',
 				identity: true,
@@ -211,7 +212,7 @@ export function accountApiRoutes(
 				},
 			}),
 		},
-		'/api/v1/auth/forgot-password': {
+		[`${API_PREFIX}/auth/forgot-password`]: {
 			POST: kernel.route(controller.forgotPassword, {
 				identity: true,
 				openApi: {
@@ -222,9 +223,9 @@ export function accountApiRoutes(
 				},
 			}),
 		},
-		'/api/v1/auth/reset-password': {
+		[`${API_PREFIX}/auth/reset-password`]: {
 			POST: kernel.route(controller.resetPassword, {
-				signed: [htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'],
+				signed: [htmlAuth ? '/reset-password' : `${API_PREFIX}/auth/reset-password`],
 				identity: true,
 				openApi: {
 					summary: 'Complete a password reset',
@@ -247,13 +248,13 @@ export function accountApiRoutes(
 	};
 
 	if (cookie) {
-		routes['/api/v1/auth/csrf'] = {
+		routes[`${API_PREFIX}/auth/csrf`] = {
 			GET: kernel.route(controller.csrf, {
 				identity: true,
 				openApi: { summary: 'Fetch a browser CSRF token', resource: csrfResponse },
 			}),
 		};
-		routes['/api/v1/auth/login'] = {
+		routes[`${API_PREFIX}/auth/login`] = {
 			POST: kernel.route(controller.loginWithCookie, {
 				identity: true,
 				openApi: {
@@ -281,10 +282,10 @@ export function accountApiRoutes(
 			openApi: { summary: 'Read the current account', resource: controller.accountProfile },
 		});
 
-	routes['/api/v1/auth/me'] = { GET: showUser() };
+	routes[`${API_PREFIX}/auth/me`] = { GET: showUser() };
 
 	if (token) {
-		routes[cookie ? '/api/v1/auth/tokens' : '/api/v1/auth/login'] = {
+		routes[cookie ? `${API_PREFIX}/auth/tokens` : `${API_PREFIX}/auth/login`] = {
 			POST: kernel.route(controller.loginWithToken, {
 				identity: true,
 				openApi: {
@@ -300,7 +301,7 @@ export function accountApiRoutes(
 			}),
 		};
 		routes['/api/user'] = { GET: showUser() };
-		routes['/api/v1/auth/logout'] = {
+		routes[`${API_PREFIX}/auth/logout`] = {
 			POST: kernel.route(controller.logoutBearer, {
 				identity: true,
 				token: 'identity',
@@ -308,7 +309,7 @@ export function accountApiRoutes(
 			}),
 		};
 	} else {
-		routes['/api/v1/auth/logout'] = {
+		routes[`${API_PREFIX}/auth/logout`] = {
 			POST: kernel.route(controller.logoutCookie, {
 				identity: true,
 				openApi: {
@@ -321,10 +322,10 @@ export function accountApiRoutes(
 	}
 
 	if (emailVerification) {
-		routes['/api/v1/auth/verify-email'] = {
+		routes[`${API_PREFIX}/auth/verify-email`] = {
 			POST: kernel.route(controller.verifyEmail, {
 				auth: 'required',
-				signed: [htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'],
+				signed: [htmlAuth ? '/email/verify' : `${API_PREFIX}/auth/verify-email`],
 				identity: true,
 				token: 'identity',
 				openApi: {
@@ -339,7 +340,7 @@ export function accountApiRoutes(
 				},
 			}),
 		};
-		routes['/api/v1/auth/verification-notification'] = {
+		routes[`${API_PREFIX}/auth/verification-notification`] = {
 			POST: kernel.route(controller.sendVerification, {
 				auth: 'required',
 				identity: true,
@@ -357,7 +358,7 @@ export function accountApiRoutes(
 	}
 
 	if (mfa) {
-		routes['/api/v1/auth/confirm-password'] = {
+		routes[`${API_PREFIX}/auth/confirm-password`] = {
 			POST: kernel.route(controller.confirmPassword, {
 				auth: 'verified',
 				identity: true,
@@ -374,7 +375,7 @@ export function accountApiRoutes(
 				},
 			}),
 		};
-		routes['/api/v1/auth/mfa'] = {
+		routes[`${API_PREFIX}/auth/mfa`] = {
 			GET: kernel.route(controller.showMfaSetup, {
 				auth: 'verified',
 				passwordConfirm: true,
@@ -442,7 +443,7 @@ export function accountApiRoutes(
 				},
 			}),
 		};
-		routes['/api/v1/auth/mfa/management'] = {
+		routes[`${API_PREFIX}/auth/mfa/management`] = {
 			POST: kernel.route(controller.manageMfa, {
 				auth: 'verified',
 				identity: true,
@@ -486,7 +487,7 @@ function workspaceRoutes(
 	const dateTime = { type: 'string', format: 'date-time' } as const;
 
 	return {
-		'/api/v1/workspace/invitations': {
+		[`${API_PREFIX}/workspace/invitations`]: {
 			GET: kernel.route(controller.listWorkspaceInvitations, {
 				auth: 'verified',
 				ability: 'workspace:manage',
@@ -524,7 +525,7 @@ function workspaceRoutes(
 				},
 			}),
 		},
-		'/api/v1/workspace/memberships': {
+		[`${API_PREFIX}/workspace/memberships`]: {
 			POST: kernel.route(controller.changeWorkspaceMember, {
 				auth: 'verified',
 				ability: 'workspace:manage',
@@ -542,7 +543,7 @@ function workspaceRoutes(
 				},
 			}),
 		},
-		'/api/v1/auth/workspace-invitation': {
+		[`${API_PREFIX}/auth/workspace-invitation`]: {
 			POST: kernel.route(controller.acceptWorkspaceInvitation, {
 				// An unverified account may accept with the link of its own address.
 				auth: 'required',

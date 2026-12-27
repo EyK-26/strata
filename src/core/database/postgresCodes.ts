@@ -9,6 +9,9 @@ export const postgresServerError = 'ERR_POSTGRES_SERVER_ERROR';
  */
 export const postgresAuthenticationFailed = 'ERR_POSTGRES_AUTHENTICATION_FAILED';
 
+/** Not a Bun code either: the framework's pool had no free or new connection to give in time. */
+export const postgresPoolTimeout = 'ERR_POSTGRES_POOL_TIMEOUT';
+
 /** Whether a server error's SQLSTATE is in class 28, invalid authorization specification. */
 export function isPostgresAuthenticationSqlState(sqlState: unknown): boolean {
 	return typeof sqlState === 'string' && /^28[0-9A-Z]{3}$/.test(sqlState);
@@ -49,6 +52,7 @@ const postgresTlsCodes = Object.freeze([
 
 export const postgresTransportCodes = Object.freeze([
 	postgresServerError,
+	postgresPoolTimeout,
 	...postgresConnectionCodes,
 	...postgresAuthenticationCodes,
 	...postgresTlsCodes,

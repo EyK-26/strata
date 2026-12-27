@@ -17,7 +17,6 @@ import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
 import { ServiceContainer } from '../../src/core/contracts/container';
-import { defineTestApplication } from '../helpers/definedApplication';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -152,75 +151,20 @@ describe('buildModuleRoutes', () => {
 		const dependencies = createTestDependencies();
 
 		const routes = buildModuleRoutes(dependencies, {
-			apiPrefix: '/api',
 			modules: [fixtureModule],
 		});
 
-		expect(Object.keys(routes['/api/reports/summary'] ?? {})).toEqual(['GET']);
-	});
-
-	test.each([
-		['trailing slash', '/backend/', undefined, '/backend/badges'],
-		['surrounding whitespace', '  backend///  ', undefined, '/backend/badges'],
-		['explicit mount', '  /backend/  ', '/mounted', '/mounted/badges'],
-	] as const)('uses the configured API prefix with %s', async (_label, configured, mount, path) => {
-		const module: AppModule = {
-			name: 'badges',
-			routes: defineRoutes({ badges: get('/badges', () => ({ badges: [] })) }),
-		};
-
-		const fixture = await defineTestApplication({}, 'module_route_prefix');
-
-		const booted = await fixture.app.boot({
-			environment: { ...fixture.environment, APP_ENV: 'test', API_PREFIX: configured },
-		});
-
-		const { context } = booted;
-
-		try {
-			const routes = buildModuleRoutes(context.dependencies, {
-				apiPrefix: mount,
-				modules: [module],
-			});
-
-			expect(served(routes)).toMatchObject([
-				{ method: 'GET', path, middleware: ['global', 'api'] },
-				{ method: 'HEAD', path, middleware: ['global', 'api'] },
-			]);
-
-			const server = Bun.serve({
-				hostname: '127.0.0.1',
-				port: 0,
-				routes: routes as never,
-				fetch: () => new Response(null, { status: 404 }),
-			});
-
-			try {
-				const response = await fetch(new URL(path, server.url));
-
-				expect(response.status).toBe(200);
-				expect(await response.json()).toEqual({ badges: [] });
-				expect((await fetch(new URL(path, server.url), { method: 'HEAD' })).status).toBe(200);
-				expect((await fetch(new URL('/mounted/backend/badges', server.url))).status).toBe(404);
-			} finally {
-				await server.stop(true);
-			}
-		} finally {
-			await booted.application.stop();
-			await fixture.cleanup();
-		}
+		expect(Object.keys(routes['/api/v1/reports/summary'] ?? {})).toEqual(['GET']);
 	});
 
 	test('creates independent inventories for separate route maps', () => {
 		const dependencies = createTestDependencies();
 
 		const firstCount = buildModuleRoutes(dependencies, {
-			apiPrefix: '/api',
 			modules: [fixtureModule],
 		});
 
 		const secondCount = buildModuleRoutes(dependencies, {
-			apiPrefix: '/api',
 			modules: [
 				{ name: 'more', routes: defineRoutes({ more: get('/more', () => new Response()) }) },
 			],
@@ -231,7 +175,6 @@ describe('buildModuleRoutes', () => {
 	});
 	test('carries the contract of a route to its prefixed path', () => {
 		const routes = buildModuleRoutes(createTestDependencies(), {
-			apiPrefix: '/api',
 			modules: [
 				{
 					name: 'reports',
@@ -244,14 +187,13 @@ describe('buildModuleRoutes', () => {
 
 		expect(
 			getRouteInventory(routes).find(
-				(route) => route.path === '/api/reports/summary' && route.method === 'GET',
+				(route) => route.path === '/api/v1/reports/summary' && route.method === 'GET',
 			)?.openApi?.summary,
 		).toBe('Summary contract');
 	});
 
 	test('merges disjoint module methods and retains each operation contract', () => {
 		const routes = buildModuleRoutes(createTestDependencies(), {
-			apiPrefix: '/api/',
 			modules: [
 				{
 					name: 'read',
@@ -268,7 +210,7 @@ describe('buildModuleRoutes', () => {
 			],
 		});
 
-		expect(Object.keys(routes['/api/shared'] ?? {})).toEqual(['GET', 'POST']);
+		expect(Object.keys(routes['/api/v1/shared'] ?? {})).toEqual(['GET', 'POST']);
 		expect(
 			getRouteInventory(routes)
 				.filter((route) => route.method !== 'HEAD')
@@ -288,7 +230,6 @@ describe('buildModuleRoutes', () => {
 
 		expect(() =>
 			buildModuleRoutes(createTestDependencies(), {
-				apiPrefix: '/api/',
 				modules: [declaring('first'), declaring('second')],
 			}),
 		).toThrow('Duplicate route');

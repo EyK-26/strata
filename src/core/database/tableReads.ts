@@ -12,6 +12,8 @@ import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import { capQueryLimit, normalizeOrderBy } from './queryClauses.ts';
 import { assertIdentifierValue, membership, op } from './queryExpression.ts';
+import { WITH_TIES } from './querySelect.ts';
+import { normalizeDirection } from './querySql.ts';
 import { attachNested } from './relationPlan.ts';
 import type { TableDefinition } from './table.ts';
 import { countRowsWhere } from './tableAggregates.ts';
@@ -23,37 +25,10 @@ import {
 	RELATION_WINDOW,
 	type RelationWindowOptions,
 } from './tablePorts.ts';
-import type { QueryOptions, QueryWhere } from './types.ts';
+import type { QueryOptions, QueryOrder, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 /** Row reads and pagination: findAll, count, offset/cursor/keyset pages and chunking. */
-
-function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	table: TableDefinition<TEntity, PrimaryKey>,
-	options: QueryOptions<TEntity>,
-): 'asc' | 'desc' | null {
-	if (
-		options.joins?.length ||
-		options.groupBy ||
-		options.having ||
-		options.select?.length ||
-		options.offset !== undefined ||
-		options.limit !== undefined ||
-		options.lock
-	) {
-		return null;
-	}
-
-	const orders = normalizeOrderBy(options.orderBy ?? table.defaultOrderBy);
-
-	const order = orders[0];
-
-	if (orders.length !== 1 || !order || order.nulls || order.column !== table.primaryKey) {
-		return null;
-	}
-
-	return order.direction?.toUpperCase() === 'DESC' ? 'desc' : 'asc';
-}
 
 export async function findRowByIdOrThrow<
 	TEntity extends object,
@@ -372,39 +347,133 @@ export async function paginateRows<
 	};
 }
 
-/** Capture a stable ordering without mutating the caller's explicit query plan. */
-function chunkOptions<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	table: TableDefinition<TEntity, PrimaryKey>,
-	options: QueryOptions<TEntity>,
-): QueryOptions<TEntity> {
-	const orderBy = [
-		...normalizeOrderBy(options.orderBy ?? (options.groupBy ? undefined : table.defaultOrderBy)),
-	];
-
-	const groups = options.groupBy
-		? Array.isArray(options.groupBy)
-			? options.groupBy
-			: [options.groupBy]
-		: [];
-
-	// Group names share the public dynamic-column grammar; ordering them is valid
-	// even when the grouped result does not select the table's primary key.
-	const keys = (groups.length ? groups : [table.primaryKey]) as Array<keyof TEntity & string>;
-
-	for (const column of keys) {
-		if (
-			!orderBy.some(
-				(order) => order.column === column || order.column === `${table.name}.${column}`,
-			)
-		) {
-			orderBy.push({ column, direction: 'asc' });
-		}
-	}
-
-	return { ...options, orderBy };
+interface SeekColumn<TEntity> {
+	readonly column: QueryOrder<TEntity>['column'];
+	readonly direction: 'asc' | 'desc';
+	/** Whether NULLs sort before the values; otherwise they follow them. */
+	readonly nullsFirst: boolean;
 }
 
-function validateChunkBounds(count: number, options: { limit?: number; offset?: number }): void {
+/** The requested order, ending with the primary key unless it already names it. */
+function seekOrder<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	table: TableDefinition<TEntity, PrimaryKey>,
+	options: QueryOptions<TEntity>,
+): SeekColumn<TEntity>[] {
+	const key: SeekColumn<TEntity> = { column: table.primaryKey, direction: 'asc', nullsFirst: true };
+
+	const columns = normalizeOrderBy(options.orderBy ?? table.defaultOrderBy).map(
+		({ column, direction, nulls }): SeekColumn<TEntity> => {
+			const ascending = normalizeDirection(direction) === 'ASC';
+
+			const primary = column === table.primaryKey || column === `${table.name}.${table.primaryKey}`;
+
+			return {
+				column: primary ? table.primaryKey : column,
+				direction: ascending ? 'asc' : 'desc',
+				// PostgreSQL sorts NULL above every value. The key has none.
+				nullsFirst: primary || (nulls === undefined ? !ascending : nulls === 'first'),
+			};
+		},
+	);
+
+	return columns.some(({ column }) => column === table.primaryKey) ? columns : [...columns, key];
+}
+
+/** The rows that sort after the row whose order columns read `values`. */
+function seekBoundary<TEntity extends object>(
+	order: readonly SeekColumn<TEntity>[],
+	values: readonly (string | null)[],
+): WhereNode<TEntity> {
+	const [first] = order;
+
+	const [start] = values;
+
+	// The branches below are alternatives, which no index can seek to. One bound on the first
+	// column can. NULLs that follow the values stay inside it as a second alternative, which
+	// PostgreSQL drops for a NOT NULL column.
+	const bound: WhereNode<TEntity>[] =
+		first && typeof start === 'string' && order.length > 1
+			? [
+					{
+						kind: 'and',
+						group: [
+							{
+								kind: 'and',
+								where: keyWhere<TEntity>({
+									[first.column]:
+										first.direction === 'asc' ? op({ gte: start }) : op({ lte: start }),
+								}),
+							},
+							...(first.nullsFirst
+								? []
+								: [{ kind: 'or' as const, where: keyWhere<TEntity>({ [first.column]: null }) }]),
+						],
+					},
+				]
+			: [];
+
+	const branches = order.flatMap(
+		({ column, direction, nullsFirst }, index): WhereNode<TEntity>[] => {
+			const value = values[index];
+
+			const after: Record<string, unknown>[] = [];
+
+			if (typeof value !== 'string') {
+				if (nullsFirst) {
+					after.push({ [column]: op({ isNull: false }) });
+				}
+			} else {
+				after.push({ [column]: direction === 'asc' ? op({ gt: value }) : op({ lt: value }) });
+
+				if (!nullsFirst) {
+					after.push({ [column]: null });
+				}
+			}
+
+			if (after.length === 0) {
+				return [];
+			}
+
+			const ties = order.slice(0, index).map((tie, i): WhereNode<TEntity> => ({
+				kind: 'and',
+				where: keyWhere<TEntity>({ [tie.column]: values[i] }),
+			}));
+
+			return [
+				{
+					kind: 'or',
+					group: [
+						...ties,
+						{
+							kind: 'and',
+							group: after.map((where) => ({ kind: 'or', where: keyWhere<TEntity>(where) })),
+						},
+					],
+				},
+			];
+		},
+	);
+
+	return { kind: 'and', group: [...bound, { kind: 'and', group: branches }] };
+}
+
+/**
+ * One bounded batch at a time; a consumer break admits no subsequent query. Each batch seeks past
+ * the last row of the one before it, so rows the consumer deletes or takes out of the filter shift
+ * nothing; a row whose order columns it writes can be visited again. The seek is an index condition
+ * unless the first order column is nullable and sorts its NULLs last, the default for `asc`: a late
+ * batch then also reads the rows before it, and so does one that starts among NULLs sorted first.
+ *
+ * A join can repeat the key, so a joined batch also takes the rows that tie with its last one.
+ */
+export async function* iterateRowChunks<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	binding: TableBinding<TEntity, PrimaryKey>,
+	count: number,
+	options: QueryOptions<TEntity>,
+): AsyncGenerator<TEntity[]> {
 	if (!Number.isSafeInteger(count) || count <= 0) {
 		throw new Error('Chunk size must be a positive integer.');
 	}
@@ -414,47 +483,141 @@ function validateChunkBounds(count: number, options: { limit?: number; offset?: 
 			throw new Error('Chunk limits and offsets must be non-negative safe integers.');
 		}
 	}
-}
 
-/** Fetch one bounded batch at a time; a consumer break admits no subsequent query. */
-export async function* iterateRowChunks<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	count: number,
-	options: QueryOptions<TEntity>,
-): AsyncGenerator<TEntity[]> {
-	validateChunkBounds(count, options);
-	const ordered = chunkOptions(binding.table, options);
+	const { table } = binding;
 
-	if (options.limit === 0) {
-		await findAllRows(binding, ordered);
+	const key = table.primaryKey;
 
-		return;
+	if (options.groupBy || options.having) {
+		throw new TypeError('Chunked reads require ungrouped rows with their primary key.');
 	}
 
-	let remaining = options.limit ?? Infinity;
+	if (
+		options.select?.length &&
+		!options.select.some(
+			(item) =>
+				item.kind === 'column' &&
+				item.column === key &&
+				item.table === table.name &&
+				(!item.as || item.as === key),
+		)
+	) {
+		throw new TypeError('Chunked reads require the selected primary key.');
+	}
 
-	let offset = options.offset ?? 0;
+	// PostgreSQL has no batch that keeps ties together and skips locked rows.
+	if (options.joins?.length && options.lock?.wait === 'skipLocked') {
+		throw new TypeError('A joined chunked read cannot skip locked rows.');
+	}
 
-	while (remaining > 0) {
-		const limit = Math.min(count, remaining);
+	const order = seekOrder(table, options);
 
-		const rows = await findAllRows(binding, { ...ordered, limit, offset });
+	// Order columns are read as exact text: a hydrated value can lose precision.
+	const texts = order.map(({ column }, index) => {
+		const [name = column, source = table.name] = column.split('.').reverse();
 
-		if (rows.length === 0) {
+		return {
+			kind: 'textColumn' as const,
+			table: source,
+			column: name,
+			as: `${KEYSET_ALIAS_PREFIX}${index}`,
+		};
+	});
+
+	const types = texts.map((text) => ({
+		...text,
+		kind: 'columnType' as const,
+		as: `${text.as}_type`,
+	}));
+
+	const extra = [...texts, ...types];
+
+	const columns = options.select?.length
+		? options.select
+		: table.columns.map((column) => ({ kind: 'column' as const, table: table.name, column }));
+
+	const { where, whereNodes = [], limit, offset, ...rest } = options;
+
+	const filters: WhereNode<TEntity>[] =
+		where && Object.keys(where).length ? [{ kind: 'and', where }, ...whereNodes] : whereNodes;
+
+	const read: QueryOptions<TEntity> & { [WITH_TIES]?: true } = {
+		...rest,
+		// NULLS is named only against PostgreSQL's default: the clause must match a plain index.
+		orderBy: order.map(({ column, direction, nullsFirst }) => ({
+			column,
+			direction,
+			...(column === key || nullsFirst === (direction === 'desc')
+				? {}
+				: { nulls: nullsFirst ? ('first' as const) : ('last' as const) }),
+		})),
+		...(options.joins?.length ? { [WITH_TIES]: true as const } : {}),
+	};
+
+	let remaining = limit ?? Infinity;
+
+	let after: readonly (string | null)[] | undefined;
+
+	do {
+		const size = Math.min(count, remaining);
+
+		const found = await findAllRows(binding, {
+			...read,
+			// The first batch tells the types.
+			select: [...columns, ...(after ? texts : extra)],
+			whereNodes: after
+				? [{ kind: 'and', group: filters }, seekBoundary<TEntity>(order, after)]
+				: filters,
+			offset: after ? undefined : offset,
+			limit: size,
+		});
+
+		// Ties can carry a joined batch past the overall limit.
+		const batch = found.length > remaining ? found.slice(0, remaining) : found;
+
+		const last = batch.at(-1);
+
+		if (!last) {
 			return;
 		}
 
-		remaining -= rows.length;
-		offset += rows.length;
-		yield rows;
+		const marker = openRow(last);
 
-		if (rows.length < limit) {
+		// pg_typeof names a `json` column too, which PostgreSQL cannot order at all.
+		if (types.some(({ as }) => marker[as] === 'jsonb')) {
+			throw new TypeError('Chunked reads cannot order by a JSON column.');
+		}
+
+		after = texts.map(({ as }, index) => {
+			const value = marker[as];
+
+			if (typeof value === 'string') {
+				return value;
+			}
+
+			if (order[index]?.column === key) {
+				throw new TypeError('Chunked reads require a primary key value in every row.');
+			}
+
+			return null;
+		});
+
+		yield batch.map((row) => {
+			const record = openRow(row);
+
+			for (const { as } of extra) {
+				delete record[as];
+			}
+
+			return record;
+		});
+
+		if (found.length < size) {
 			return;
 		}
-	}
+
+		remaining -= found.length;
+	} while (remaining > 0);
 }
 
 export async function chunkRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
@@ -464,97 +627,10 @@ export async function chunkRows<TEntity extends object, PrimaryKey extends keyof
 	callback: (rows: TEntity[]) => Promise<boolean | void>,
 	options: QueryOptions<TEntity>,
 ): Promise<void> {
-	const ordered = chunkOptions(binding.table, options);
-
-	validateChunkBounds(count, ordered);
-
-	if (primaryKeySeekDirection(binding.table, ordered) === 'asc') {
-		const seekOptions = { ...ordered };
-
-		delete seekOptions.orderBy;
-		await chunkRowsById(
-			binding,
-			count,
-			async (rows) => ((await callback(rows)) === false ? false : undefined),
-			seekOptions,
-		);
-
-		return;
-	}
-
-	for await (const rows of iterateRowChunks(binding, count, ordered)) {
+	for await (const rows of iterateRowChunks(binding, count, options)) {
 		if ((await callback(rows)) === false) {
 			return;
 		}
-	}
-}
-
-export async function chunkRowsById<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	count: number,
-	callback: (rows: TEntity[]) => Promise<boolean | undefined>,
-	options: QueryOptions<TEntity>,
-): Promise<void> {
-	validateChunkBounds(count, options);
-
-	if (options.groupBy || options.having) {
-		throw new TypeError('chunkById requires ungrouped rows with their primary key.');
-	}
-
-	if (
-		options.select?.length &&
-		!options.select.some(
-			(item) =>
-				item.kind === 'column' &&
-				item.column === binding.table.primaryKey &&
-				item.table === binding.table.name &&
-				(!item.as || item.as === binding.table.primaryKey),
-		)
-	) {
-		throw new TypeError('chunkById requires the selected primary key.');
-	}
-
-	if (options.limit === 0) {
-		await cursorPaginateRows(binding, { ...options, perPage: count });
-
-		return;
-	}
-
-	let cursor: TEntity[PrimaryKey] | undefined;
-
-	let remaining = options.limit ?? Infinity;
-
-	while (remaining > 0) {
-		const perPage = Math.min(count, remaining);
-
-		const pageOptions = {
-			...options,
-			limit: options.limit === undefined ? undefined : remaining,
-			offset: cursor === undefined ? options.offset : undefined,
-			perPage,
-			...(cursor === undefined ? {} : { cursor }),
-		};
-
-		const { data, meta } = await cursorPaginateRows(binding, pageOptions);
-
-		if (data.length === 0) {
-			return;
-		}
-
-		remaining -= data.length;
-
-		if ((await callback(data)) === false) {
-			return;
-		}
-
-		if (!meta.has_more || meta.next_cursor === null) {
-			return;
-		}
-
-		cursor = meta.next_cursor;
 	}
 }
 

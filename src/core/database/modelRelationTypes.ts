@@ -31,11 +31,7 @@ type ModelRelationFor<TModel, Name extends string> = Name extends keyof TModel
 	: AnyRelationQuery;
 
 type LoadedModelRelation<TModel, Name extends string> =
-	ModelRelationFor<TModel, Name> extends { get(): Promise<infer TLoaded> }
-		? ModelRelationFor<TModel, Name> extends { kind: 'morphTo' }
-			? TLoaded | Record<string, unknown>
-			: TLoaded
-		: unknown;
+	ModelRelationFor<TModel, Name> extends { get(): Promise<infer TLoaded> } ? TLoaded : unknown;
 
 type RelationValue<V, M> = V extends RelatedRecord[] ? M[] : V extends RelatedRecord ? M : V;
 

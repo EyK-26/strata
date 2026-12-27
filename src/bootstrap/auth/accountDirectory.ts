@@ -213,6 +213,11 @@ export function defineAccountDirectory({
 		throw new TypeError('defineAccountDirectory requires oneTimeTokenModel.');
 	}
 
+	// Account services write finished hashes through this model; a cast would act on them again.
+	if (Reflect.get(Reflect.get(User, '$casts') ?? {}, 'password')) {
+		throw new TypeError('The framework hashes account passwords; remove the cast on password.');
+	}
+
 	function withAuthIdentifier<T>(
 		ports: AccountPersistence,
 		identifier: string | number,

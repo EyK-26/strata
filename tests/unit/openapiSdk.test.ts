@@ -390,9 +390,9 @@ async function compile(sdk: string, files: Record<string, string>) {
 }
 
 test('every request encoding compiles and is sent as declared', async () => {
-	const sdk = renderTypeScriptSdk(spec, '/api/v1');
+	const sdk = renderTypeScriptSdk(spec);
 
-	expect(renderTypeScriptSdk(spec, '/api/v1')).toBe(sdk);
+	expect(renderTypeScriptSdk(spec)).toBe(sdk);
 	expect(validateOpenApiSpec(spec)).toEqual([]);
 
 	const workspace = await compile(sdk, { 'consumer.ts': consumer, 'probe.ts': probe });

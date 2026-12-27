@@ -2539,7 +2539,7 @@ export default probeModule;
 											displayName: 'Must roll back',
 										};
 
-							expect((await request(`Users/${id}`, method, body)).status).toBe(503);
+							expect((await request(`Users/${id}`, method, body)).status).toBe(500);
 							const unchanged = await run(async (database) =>
 								database
 									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
@@ -2562,7 +2562,7 @@ export default probeModule;
 									displayName: 'Must roll back',
 								})
 							).status,
-						).toBe(503);
+						).toBe(500);
 						expect(
 							await run(async (database) =>
 								database
@@ -2576,7 +2576,7 @@ export default probeModule;
 					}
 					failObserver = 'update';
 					try {
-						expect((await request(`Users/${id}`, 'DELETE')).status).toBe(503);
+						expect((await request(`Users/${id}`, 'DELETE')).status).toBe(500);
 						expect(
 							await run(async (database) =>
 								database
@@ -3189,7 +3189,7 @@ export default probeModule;
 				logging: {
 					sink: {
 						write(line: string) {
-							if (line.includes('Password reset work unavailable')) {
+							if (line.includes('Account mail work unavailable')) {
 								failedRecovery.resolve(line);
 							}
 						},

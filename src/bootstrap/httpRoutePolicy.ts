@@ -19,7 +19,12 @@ import { createValidateSignatureMiddleware } from '#core/http/signedUrl';
 import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
 import type { RouteTokens } from './httpPersistence';
-import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistenceContracts';
+import { readRouteEntry } from './ownedHttpRoute';
+import type {
+	BusinessRouteHandler,
+	HttpPersistenceOptions,
+	RouteEntry,
+} from './persistenceContracts';
 import type { RouteRequestPolicy } from './requestPolicy';
 import type { HttpRouteContract } from './routeContract';
 
@@ -190,7 +195,10 @@ function compileHttpRoute<T extends Request>(
 
 	const labels = ['global', surface, exempt ? 'csrf-exempt' : 'csrf'];
 
-	const chain: Middleware[] = [];
+	// `gate` answers from the request alone. `checks` may query, so they run with the work.
+	const gate: Middleware[] = [];
+
+	const checks: Middleware[] = [];
 
 	const { passwordConfirmation, signatureSecret, intendedUrl, flash } = http ?? {};
 
@@ -232,11 +240,11 @@ function compileHttpRoute<T extends Request>(
 			throw new TypeError('Explicit flash configuration is required for web routes.');
 		}
 
-		chain.push(createFlashMiddleware(flash));
+		gate.push(createFlashMiddleware(flash));
 	}
 
 	if (!inherited) {
-		chain.push(exempt ? services.exempt : services.csrf);
+		gate.push(exempt ? services.exempt : services.csrf);
 	}
 
 	if (options.token !== undefined && options.token !== 'identity') {
@@ -292,7 +300,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (required) {
 		labels.push('authenticated');
-		chain.push(
+		gate.push(
 			web && intendedUrl
 				? createRequireWebAuthMiddleware(establishedAuthReader, intendedUrl)
 				: createRequireAuthMiddleware(establishedAuthReader),
@@ -301,7 +309,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (verified && intendedUrl) {
 		labels.push('verified');
-		chain.push(
+		gate.push(
 			createRequireVerifiedMiddleware(
 				establishedAuthReader,
 				emailVerificationRequired,
@@ -312,7 +320,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (options.signed && signatureSecret) {
 		labels.push('signed');
-		chain.push(
+		gate.push(
 			createValidateSignatureMiddleware({
 				secret: signatureSecret,
 				alternatePaths: Array.isArray(options.signed) ? options.signed : undefined,
@@ -323,26 +331,26 @@ function compileHttpRoute<T extends Request>(
 
 	if (options.passwordConfirm && passwordConfirmation) {
 		labels.push('password-confirm');
-		chain.push(createRequirePasswordConfirmMiddleware(passwordConfirmation));
+		gate.push(createRequirePasswordConfirmMiddleware(passwordConfirmation));
 	}
 
 	if (options.admin) {
 		labels.push('admin');
-		chain.push(createRequireGlobalAdminMiddleware(http?.authEvents));
+		gate.push(createRequireGlobalAdminMiddleware(http?.authEvents));
 	}
 
 	if (options.ability !== undefined) {
 		labels.push(`ability:${options.ability}`);
 		const check = resolveAbilityChecker(dependencies.container);
 
-		chain.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
+		gate.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
 	}
 
 	if (options.tokenAbility !== undefined) {
 		labels.push(`token-ability:${options.tokenAbility}`);
 		const check = resolveAbilityChecker(dependencies.container);
 
-		chain.push(
+		gate.push(
 			createRequireAbilityMiddleware(check, viewsEnabled)(options.tokenAbility, {
 				tokensOnly: true,
 			}),
@@ -353,7 +361,7 @@ function compileHttpRoute<T extends Request>(
 		const { resource, action } = routePolicyCheck(options.policy);
 
 		labels.push(`policy:${resource}.${action}`);
-		chain.push(
+		checks.push(
 			createAuthorizeMiddleware(
 				dependencies.container.resolve(CORE_POLICY_GATE_TOKEN),
 				establishedAuthReader,
@@ -371,6 +379,21 @@ function compileHttpRoute<T extends Request>(
 		labels.push('identity');
 	}
 
+	if (options.middleware) {
+		checks.push(...options.middleware);
+	}
+
+	const checked = withMiddleware(...checks);
+
+	// A route around another one asks both sets of questions before the work of either.
+	const inner = owned ? readRouteEntry<T>(handler) : undefined;
+
+	const work = checked(handler);
+
+	let entry: RouteEntry<T> = inner
+		? (request, open) => inner(request, (nested) => open(checked(nested)))
+		: (_request, open) => open(work);
+
 	const { throttle, onThrottled } = options;
 
 	// `api` is the request limit, which the route counts once it knows the caller and workspace.
@@ -379,15 +402,13 @@ function compileHttpRoute<T extends Request>(
 		labels.push(
 			throttle === 'login' || throttle === 'register' ? throttle : `throttle:${throttle}`,
 		);
-		const limited = withMiddleware(services.throttle(throttle))(handler);
+		const limited = withMiddleware(services.throttle(throttle))(entry);
 
-		handler = onThrottled
-			? async (request, ports) => {
-					const result = await limited(request, ports);
+		entry = onThrottled
+			? async (request, open) => {
+					const result = await limited(request, open);
 
-					return result.status === 429 && !requestPrefersJson(request)
-						? onThrottled(request, ports)
-						: result;
+					return result.status === 429 && !requestPrefersJson(request) ? open(onThrottled) : result;
 				}
 			: limited;
 	}
@@ -402,13 +423,8 @@ function compileHttpRoute<T extends Request>(
 		labels.push('account');
 	}
 
-	if (options.middleware) {
-		chain.push(...options.middleware);
-	}
-
 	return {
-		chain,
-		handler: chain.length ? withMiddleware(...chain)(handler) : handler,
+		entry: gate.length ? withMiddleware(...gate)(entry) : entry,
 		labels,
 		guest,
 		audience,

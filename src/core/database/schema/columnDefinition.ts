@@ -15,8 +15,7 @@ type ColumnKind =
 	| 'binary'
 	| 'timestamp'
 	| 'json'
-	| 'jsonb'
-	| 'foreignId';
+	| 'jsonb';
 
 export interface ForeignKeyOptions {
 	referencesTable: string;
@@ -103,8 +102,8 @@ class ColumnDefinition {
 }
 
 class ForeignIdColumnDefinition extends ColumnDefinition {
-	constructor(name: string, type: 'integer' | 'bigint' = 'bigint') {
-		super(name, type === 'integer' ? 'integer' : 'foreignId');
+	constructor(name: string, type: 'integer' | 'bigint') {
+		super(name, type === 'bigint' ? 'bigInteger' : 'integer');
 		this.notNullable();
 	}
 

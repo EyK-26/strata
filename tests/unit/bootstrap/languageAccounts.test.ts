@@ -11,7 +11,7 @@ import {
 } from '#bootstrap/auth/accountPassword';
 import { AccountSettingsController } from '#bootstrap/auth/accountSettingsController';
 import { AccountWebController } from '#bootstrap/auth/accountWebController';
-import { createPasswordResetDispatcher } from '#bootstrap/auth/accountWorkflows';
+import { createAccountMailDispatcher } from '#bootstrap/auth/accountWorkflows';
 import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
 import { passkeyBrowserScript } from '#bootstrap/auth/passkeyBrowserScript';
 import type { BusinessRouteHandler } from '#bootstrap/persistenceContracts';
@@ -456,7 +456,7 @@ function accountMail(sent: MailMessage[], delivered: () => void) {
 				tokenPepper: SECRET,
 			},
 			credentialAdmission: async () => undefined,
-			dispatchPasswordReset: createPasswordResetDispatcher(
+			dispatchAccountMail: createAccountMailDispatcher(
 				async (_context, work) => work({} as never),
 				logger,
 			),
@@ -504,6 +504,29 @@ describe('mails', () => {
 			expect(verification.body).toContain(
 				'[[Sign in to your account first, then use this link.]]\n\nhttps://',
 			);
+		} finally {
+			setLanguages();
+		}
+	});
+
+	test('a notice to a taken address is in the language of the request', async () => {
+		setLanguages({ files: [markedLanguage], vary: [] });
+
+		try {
+			const mail = accountMail([], () => {});
+
+			const notice = await runWithRequestMeta({ language: markedLanguage } as never, () =>
+				mail.prepareRegistrationNotice(ports as never, credentials.email),
+			);
+
+			expect(notice.subject).toBe('[[You already have an account]]');
+
+			const [subject, tried, next] = notice.body.trim().split('\n\n');
+
+			expect(subject).toBe(notice.subject);
+			expectMarked(tried);
+			expectMarked(next);
+			expect(next).toContain('https://app.example.test.');
 		} finally {
 			setLanguages();
 		}

@@ -129,7 +129,8 @@ user's email, do not match their plain value. `await app.workspace()` creates a 
 
 ## Fakes
 
-Each test starts with them empty.
+Each test starts with them empty. Account mail, which goes out after its response, has been sent
+when a test receives that response.
 
 | What          | Use                                                                            |
 | ------------- | ------------------------------------------------------------------------------ |

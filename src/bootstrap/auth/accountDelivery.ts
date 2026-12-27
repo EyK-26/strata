@@ -26,6 +26,7 @@ export async function deliverAccountMail(
 	purpose:
 		| 'Password reset'
 		| 'Registration verification'
+		| 'Registration notice'
 		| 'Email change verification'
 		| 'Verification resend'
 		| 'Workspace invitation',

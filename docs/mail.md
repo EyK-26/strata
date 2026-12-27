@@ -36,9 +36,16 @@ export class ReceiptMailController {
 }
 ```
 
+HTML written in `markdown` is shown as text. Write links as `[text](https://...)`; web and mail
+addresses are the only links kept, and images are left out.
+
 A message is `{ to, subject, body, html?, signal? }`. `bun strata make:mail Receipt` writes a
 builder. Send slow or retryable mail from a [job](jobs.md). For several channels, see
 [notifications](notifications.md).
+
+Password reset and registration mail is sent after the response, 8 at a time. Each process keeps up
+to `ACCOUNT_MAIL_MAX_PENDING` (256) waiting or being sent and drops more, with a warning and the
+`strata_account_mail_dropped_total` metric.
 
 ## Drivers
 

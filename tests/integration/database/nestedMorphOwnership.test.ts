@@ -409,32 +409,21 @@ test('nested morph targets and their distinct owner scopes cannot expose hidden 
 	}, true);
 });
 
-test('flat eager morph-to records and the two-argument hydration call keep their shape', async () => {
+test('a flat eager morph-to load returns the concrete model', async () => {
 	await fixture(async (f) => {
 		const rows = await f.CommentModel.query().with('subject').orderBy({ column: 'id' }).get();
 
 		for (const row of rows) {
-			const value = row.loaded<Subject>('subject');
+			const value = row.loaded<InstanceType<typeof f.ArticleClass>>('subject');
 
-			expect(value).toEqual({ id: row.get('subject_id'), owner_id: row.get('subject_id') });
-
-			if (!value) {
-				throw new Error('Expected the flat record.');
-			}
-
-			expect(Reflect.get(value, 'get')).toBeUndefined();
+			expect(value).toBeInstanceOf(
+				row.get('subject_type') === 'article' ? f.ArticleClass : f.VideoClass,
+			);
+			expect(value?.toObject()).toEqual({
+				id: row.get('subject_id'),
+				owner_id: row.get('subject_id'),
+			});
 		}
-
-		const relation = f.CommentModel.hydrate({
-			id: 1,
-			subject_type: 'article',
-			subject_id: 1,
-		}).subject();
-
-		expect(relation.hydrateEager({ subject: { id: 1, owner_id: 1 } }, 'subject')).toEqual({
-			id: 1,
-			owner_id: 1,
-		});
 	});
 });
 
@@ -474,7 +463,7 @@ test('lazy nested loads keep the existing typed relation methods and private sta
 	});
 });
 
-test('an already eager flat morph record can load a nested owner without refreshing the cached target', async () => {
+test('an already eager morph target can load a nested owner without being read again', async () => {
 	await fixture(async (f) => {
 		const rows = await f.CommentModel.query().with('subject').orderBy({ column: 'id' }).get();
 
@@ -484,7 +473,6 @@ test('an already eager flat morph record can load a nested owner without refresh
 			throw new Error('Expected the first comment.');
 		}
 
-		expect(row.loaded<Record<string, unknown>>('subject')).toEqual({ id: 1, owner_id: 1 });
 		await f.database.table(f.Article.definition.table).updateById(1, { owner_id: 2 });
 		f.queries.length = 0;
 		await row.load('subject.owner');

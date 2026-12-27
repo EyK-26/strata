@@ -34,6 +34,8 @@ interface QueueWorkerTransport {
 	readonly transport: TransportDefinition;
 	/** Begin polling after the owning application is ready. Actual settlement is retained for drain. */
 	start(): Promise<void>;
+	/** Stop taking jobs; settles once the jobs in hand have ended. The application keeps running. */
+	stop(): Promise<void>;
 	/** Admit one bounded poll with the same transport owner and drain barrier. */
 	processNext(): Promise<boolean>;
 	/**
@@ -150,6 +152,14 @@ function createQueueWorkerTransport(options: {
 			void running.catch(() => {});
 
 			return running;
+		},
+		async stop() {
+			if (!stopping) {
+				stopping = true;
+				worker?.requestStop();
+			}
+
+			await running;
 		},
 		processNext() {
 			if (!worker || !acquired || stopping || running || active.size) {

@@ -28,9 +28,16 @@ const common = {
 	clientExtensionResults: {},
 };
 
-const clientDataJSON = Buffer.from('{}').toString('base64url');
+/** What a browser reports having answered. */
+const answering = (challenge: string, more: object = {}) =>
+	Buffer.from(JSON.stringify({ challenge, ...more })).toString('base64url');
+
+const clientDataJSON = answering('first');
 
 const registration = { ...common, response: { clientDataJSON, attestationObject: 'AA' } };
+
+const hashed = (challenge: string) =>
+	new Bun.CryptoHasher('sha256').update(challenge).digest('hex');
 
 test('passkeys bind UV challenges to account, workspace, purpose and credential epoch', async () => {
 	const database = fixtureDatabase();
@@ -56,21 +63,36 @@ test('passkeys bind UV challenges to account, workspace, purpose and credential 
 
 	expect(options.authenticatorSelection?.userVerification).toBe('required');
 	expect(options.excludeCredentials?.[0]?.id).toBe('aWQ');
-	expect(database.calls.at(-1)?.params).toEqual([37, 'register', '5', 9, options.challenge]);
+	expect(database.calls.at(-1)?.params).toEqual([
+		hashed(options.challenge),
+		37,
+		'register',
+		'5',
+		9,
+	]);
 	expect((await keys.begin('session')).challenge).not.toBe(options.challenge);
 	expect(await keys.register(registration, 'Test')).toBe(false);
 	expect(database.calls.at(-1)?.text).toContain('expires_at > clock_timestamp()');
-	const challenge = [{ challenge: 'first' }];
+	expect(database.calls.at(-1)?.params).toEqual([hashed('first'), 37, 'register', '5', 9]);
+	const challenge = [{ id: hashed('first') }];
 
-	database.results.push(challenge, [], challenge, challenge);
+	database.results.push(challenge, [], challenge);
 	expect(await keys.register(registration, 'Test')).toBe(false);
-	expect(
-		await keys.register(
-			{ ...registration, response: { ...registration.response, clientDataJSON: 'bad' } },
-			'Test',
-		),
-	).toBe(false);
-	database.results.push(challenge);
+	// A cross-origin answer, and answers that name no challenge at all.
+	for (const data of [
+		answering('first', { crossOrigin: true }),
+		answering('first', { topOrigin: 'https://other.test' }),
+		'bad',
+		Buffer.from('{}').toString('base64url'),
+	]) {
+		expect(
+			await keys.register(
+				{ ...registration, response: { ...registration.response, clientDataJSON: data } },
+				'Test',
+			),
+		).toBe(false);
+	}
+
 	expect(await keys.register(JSON.parse('{"response":{}}'), 'Test')).toBe(false);
 	const assertion = {
 		...common,
@@ -93,6 +115,34 @@ test('passkeys bind UV challenges to account, workspace, purpose and credential 
 	expect(await keys.authenticate('session', assertion)).toBe(false);
 	expect(database.calls.at(-1)?.text).toContain('FOR UPDATE');
 	expect(database.calls.at(-1)?.params).toEqual([37, 'aWQ']);
+});
+
+test('a ceremony field that is not text is refused without reading the database', async () => {
+	const database = fixtureDatabase();
+
+	const keys = passkeyAccount(protocol, config, database, user, '5', config.appUrl);
+
+	// Neither value is text.
+	const bytes = [...Buffer.from(JSON.stringify({ challenge: 'first' }))];
+
+	for (const value of [bytes, { ...bytes, length: bytes.length }]) {
+		const response = JSON.parse(
+			JSON.stringify({ ...common, response: { clientDataJSON: value, attestationObject: 'AA' } }),
+		);
+
+		expect(await keys.register(response, 'Test')).toBe(false);
+		expect(await keys.authenticate('session', response)).toBe(false);
+		expect(
+			await keys.register(
+				JSON.parse(
+					JSON.stringify({ ...common, response: { clientDataJSON, attestationObject: value } }),
+				),
+				'Test',
+			),
+		).toBe(false);
+	}
+
+	expect(database.calls).toEqual([]);
 });
 
 test('verified devices persist key material and advance a locked counter, then recovery forgets all keys', async () => {
@@ -119,6 +169,7 @@ test('verified devices persist key material and advance a locked counter, then r
 				expect(input.requireUserVerification).toBe(true);
 				expect(input.expectedOrigin).toBe(origin);
 				expect(input.expectedRPID).toBe(rpID);
+				expect(input.expectedChallenge).toBe('first');
 
 				return {
 					verified: true,
@@ -157,10 +208,10 @@ test('verified devices persist key material and advance a locked counter, then r
 	}
 
 	database.results.push(
-		[{ challenge: 'first' }],
+		[{}],
 		[],
 		[{}],
-		[{ challenge: 'second' }],
+		[{}],
 		[{ public_key: 'AA', counter: '7', device_type: 'singleDevice' }],
 		[],
 		[{}],
@@ -180,7 +231,7 @@ test('verified devices persist key material and advance a locked counter, then r
 		await keys.authenticate('token', {
 			...common,
 			response: {
-				clientDataJSON,
+				clientDataJSON: answering('second'),
 				authenticatorData: 'AA',
 				signature: 'AA',
 				userHandle: options.user.id,

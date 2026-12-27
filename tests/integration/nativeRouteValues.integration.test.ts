@@ -52,7 +52,6 @@ describe('native route values at the framework server boundary', () => {
 		});
 
 		const api = buildModuleRoutes(dependencies, {
-			apiPrefix: '/',
 			modules: [{ name: 'native-values', routes: values }],
 		});
 
@@ -61,11 +60,14 @@ describe('native route values at the framework server boundary', () => {
 			modules: [{ name: 'native-values', webRoutes: values }],
 		});
 
-		for (const routes of [api, web]) {
-			expect(routes['/file']).toBe(file);
-			expect(routes['/file']).toBeInstanceOf(Blob);
-			expect(routes['/directory/*']).toEqual(directory);
-			expect(Object.isFrozen(routes['/directory/*'])).toBe(true);
+		for (const [prefix, routes] of [
+			['/api/v1', api],
+			['', web],
+		] as const) {
+			expect(routes[`${prefix}/file`]).toBe(file);
+			expect(routes[`${prefix}/file`]).toBeInstanceOf(Blob);
+			expect(routes[`${prefix}/directory/*`]).toEqual(directory);
+			expect(Object.isFrozen(routes[`${prefix}/directory/*`])).toBe(true);
 		}
 	});
 

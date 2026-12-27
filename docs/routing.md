@@ -148,8 +148,8 @@ A route without `auth` is open. Routes that need sign-in answer `Cache-Control: 
 unless you set your own; signed-in pages always do. Answers that set cookies are never publicly
 cached.
 
-`asset('/terms', Bun.file('terms.pdf'))` serves a file, folder or `Response` without sign-in,
-security headers or limits: public content only.
+`asset('/terms', Bun.file('terms.pdf'))` serves a file or folder without sign-in, security headers
+or limits: public files only.
 
 ## Limits
 

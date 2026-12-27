@@ -18,14 +18,12 @@ test('independent API documentation owners retain naming, public auth and SDK pa
 	const input = {
 		APP_NAME: 'One',
 		APP_URL: 'https://one.test/',
-		API_PREFIX: 'one',
 	};
 
 	const first = resolveOpenApiConfig(input);
 
 	input.APP_NAME = 'Two';
 	input.APP_URL = 'https://two.test';
-	input.API_PREFIX = '/two/';
 	const second = resolveOpenApiConfig(input);
 
 	const routes = [{ method: 'POST', path: '/one/auth/login', middleware: [] }];
@@ -39,8 +37,8 @@ test('independent API documentation owners retain naming, public auth and SDK pa
 	expect(a.servers[0]?.url).toBe('/');
 	expect(operation(a, '/one/auth/login', 'post')?.security).toBeUndefined();
 	expect(operation(b, '/one/auth/login', 'post')?.security).toBeUndefined();
-	expect(renderTypeScriptSdk(a, first.apiPrefix)).toContain('path: "/one/auth/login"');
-	expect(renderTypeScriptSdk(b, second.apiPrefix)).toContain('login(');
+	expect(renderTypeScriptSdk(a)).toContain('path: "/one/auth/login"');
+	expect(renderTypeScriptSdk(b)).toContain('login(');
 	expect(generateOpenApiSpec([]).info.title).toBe('Strata API');
 });
 
@@ -290,7 +288,7 @@ describe('generateOpenApiSpec', () => {
 			{ method: 'POST', path: '/api/v1/action/:id', middleware: ['signed'] },
 		]);
 
-		const sdk = renderTypeScriptSdk(spec, '/api/v1');
+		const sdk = renderTypeScriptSdk(spec);
 
 		expect(sdk).toContain('query: { "expires": number; "signature": string }');
 		expect(sdk).toContain('["signature", "scalar", true]');

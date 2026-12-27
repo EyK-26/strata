@@ -1,5 +1,6 @@
 import { getBindingPorts } from '../ormInternal';
 import { qualifyColumn } from '../query.ts';
+import { capQueryLimit } from '../queryClauses.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphManyRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
@@ -44,6 +45,7 @@ class MorphManyRelationQuery<
 			keyof TChild & string,
 			keyof TChild & string
 		>,
+		private readonly maximum?: number,
 	) {}
 
 	snapshot(): MorphManyRelationQuery<TParent, ParentKey, TChild, ChildKey> {
@@ -51,6 +53,7 @@ class MorphManyRelationQuery<
 			snapshotHost(this.parent),
 			this.related,
 			snapshotQueryPlan(this.relation),
+			this.maximum,
 		);
 
 		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
@@ -92,12 +95,13 @@ class MorphManyRelationQuery<
 	}
 
 	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
-		query.withMorphMany(
-			alias,
-			this.relation,
-			new TableQuery(this.related.binding),
-			relatedOptions(this.related, this.extraWhere, this.extraOptions),
-		);
+		const options = relatedOptions(this.related, this.extraWhere, this.extraOptions);
+
+		if (this.maximum !== undefined) {
+			options.limit = capQueryLimit(options.limit, this.maximum);
+		}
+
+		query.withMorphMany(alias, this.relation, new TableQuery(this.related.binding), options);
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): RelatedRecord[] {
@@ -136,7 +140,7 @@ class MorphManyRelationQuery<
 			return null;
 		}
 
-		return relatedRead(
+		const query = relatedRead(
 			this.related,
 			relationBinding(this.parent),
 			asWhere<TChild>({
@@ -145,6 +149,12 @@ class MorphManyRelationQuery<
 			}),
 			this.extraWhere,
 		);
+
+		if (this.maximum !== undefined) {
+			query.limit(capQueryLimit(query.getOptions().limit, this.maximum));
+		}
+
+		return query;
 	}
 
 	get(): Promise<RelatedRecord[]> {
@@ -157,9 +167,9 @@ class MorphManyRelationQuery<
 
 	first(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.get();
+			const row = await plan.scopedQuery()?.first();
 
-			return rows[0] ?? null;
+			return row ? plan.related.newFromRecord(row) : null;
 		}, {});
 	}
 

@@ -7,7 +7,7 @@ import {
 } from '#core/auth/oneTimeToken';
 import { hashPassword } from '#core/auth/password';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
-import { visitorText } from '#core/language/language';
+import { frameworkText, visitorText } from '#core/language/language';
 import type { FrameworkText } from '#core/language/translate';
 
 import {
@@ -39,7 +39,7 @@ export function createAccountMail(
 	context: Pick<
 		AccountFlowContext,
 		| 'credentialAdmission'
-		| 'dispatchPasswordReset'
+		| 'dispatchAccountMail'
 		| 'events'
 		| 'mail'
 		| 'workspace'
@@ -63,6 +63,30 @@ export function createAccountMail(
 
 	const pepper = config.tokenPepper;
 
+	const originOf = async (ports: AccountRequestPorts) =>
+		context.workspace
+			? context.workspaceOrigin(ports.established.tenant, ports.established.workspaceHostname)
+			: new URL(config.appUrl);
+
+	/** Tells the owner of an address that somebody tried to register it again. */
+	async function prepareRegistrationNotice(ports: AccountRequestPorts, to: string) {
+		const { origin } = await originOf(ports);
+
+		// Made now, in the language of the request: delivery comes after it.
+		const subject = frameworkText('You already have an account');
+
+		const tried = frameworkText(
+			'Somebody tried to create an account with this email address. It already has one, and nothing about it changed.',
+		);
+
+		const next = frameworkText(
+			'If it was you, sign in at :url. If you do not remember your password, ask for a password reset there.',
+			{ url: origin },
+		);
+
+		return { to, subject, body: `${subject}\n\n${tried}\n\n${next}\n` };
+	}
+
 	async function prepareSignedAuthMail(
 		ports: AccountRequestPorts,
 		to: string,
@@ -73,9 +97,7 @@ export function createAccountMail(
 	) {
 		const tenant = context.workspace ? ports.established.tenant : undefined;
 
-		const origin = tenant
-			? await context.workspaceOrigin(tenant, ports.established.workspaceHostname)
-			: new URL(config.appUrl);
+		const origin = await originOf(ports);
 
 		return prepareAccountMail(
 			ports,
@@ -189,6 +211,7 @@ export function createAccountMail(
 	}
 
 	return {
+		prepareRegistrationNotice,
 		prepareVerificationMail,
 		methods: {
 			/**
@@ -216,7 +239,7 @@ export function createAccountMail(
 					return { status: 'accepted' };
 				}
 
-				context.dispatchPasswordReset(ports.established.tenant.id, async (persistence) => {
+				context.dispatchAccountMail(ports.established.tenant.id, async (persistence) => {
 					const candidate = await accounts.directory(persistence).findByEmail(email);
 
 					if (!candidate) {

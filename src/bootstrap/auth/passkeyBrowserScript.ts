@@ -1,3 +1,4 @@
+import { API_PREFIX } from '#core/http/apiPrefix';
 import { visitorText } from '#core/language/language';
 import type { FrameworkText } from '#core/language/translate';
 
@@ -23,7 +24,7 @@ const WORDS: Readonly<Record<string, FrameworkText>> = {
 
 const SCRIPT = `const panel = document.querySelector("[data-passkeys]");
 if(panel && window.PublicKeyCredential?.parseCreationOptionsFromJSON && window.PublicKeyCredential.parseRequestOptionsFromJSON) {
-  const endpoint = "/api/v1/auth/passkeys";
+  const endpoint = "${API_PREFIX}/auth/passkeys";
   const manage = panel.dataset.passkeys === "manage";
   // Every word is replaced by the panel's data attribute of the same name: data-title, data-add.
   const say = (name,word=name) => panel.dataset[name] ?? words[word];
@@ -55,7 +56,7 @@ if(panel && window.PublicKeyCredential?.parseCreationOptionsFromJSON && window.P
   const devices = form.querySelector("select");
   const field = name => form.querySelector("[name="+name+"]");
   const post = async(path,data) => {
-    const {token} = await (await fetch("/api/v1/auth/csrf")).json();
+    const {token} = await (await fetch("${API_PREFIX}/auth/csrf")).json();
     const response = await fetch(endpoint+path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":token},body:JSON.stringify(data)});
     if(!response.ok) throw new Error("Request rejected");
     return response.json();

@@ -1,4 +1,4 @@
-import type { Application, ApplicationDefinition } from '#core/contracts/application';
+import type { Application, RuntimeDefinition } from '#core/contracts/application';
 import type { AppDependencies } from '#core/contracts/di';
 import {
 	CORE_HTTP_CLEANUP_TOKEN,
@@ -56,7 +56,7 @@ export type InitializedAppContext = {
 };
 
 export interface ApplicationContextOptions {
-	readonly definition: ApplicationDefinition;
+	readonly definition: RuntimeDefinition;
 	readonly logger?: LogWriter;
 	readonly connection: string;
 	readonly http?: HttpPersistenceOptions;

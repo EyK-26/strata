@@ -80,7 +80,6 @@ try {
 		APP_NAME: 'Strata',
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
 		APP_URL: productionRls ? 'https://q01.example.test' : 'http://localhost:3000',
-		API_PREFIX: '/api/v1',
 		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',

@@ -16,6 +16,7 @@ import {
 	DATABASE_MANAGER_TOKEN,
 	DATABASE_POOL_METRICS_TOKEN,
 	DATABASE_SESSION_TOKEN,
+	ISOLATED_DATABASE_MANAGER_TOKEN,
 } from './tokens';
 
 function invalid(): never {
@@ -184,6 +185,7 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 			[
 				DATABASE_SESSION_TOKEN,
 				DATABASE_MANAGER_TOKEN,
+				ISOLATED_DATABASE_MANAGER_TOKEN,
 				DATABASE_OWNERSHIP_TOKEN,
 				CORE_EXECUTION_CONTEXT_TOKEN,
 				CORE_EXECUTION_OPERATIONS_TOKEN,
@@ -334,10 +336,8 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 	const entry = entries.find(({ name }) => name === isolated?.connection);
 
 	if (isolated && entry) {
-		const managerToken = createServiceToken<DatabaseManager>('core.database.isolated.manager');
-
 		declarations.push(
-			service(managerToken, {
+			service(ISOLATED_DATABASE_MANAGER_TOKEN, {
 				lifetime: 'application',
 				// The ordinary manager validates that no public/private resources alias.
 				dependencies: [DATABASE_MANAGER_TOKEN, DATABASE_OWNERSHIP_TOKEN, entry.token] as const,
@@ -347,7 +347,7 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 			service(isolated.token, {
 				lifetime: 'execution',
 				dependencies: [
-					managerToken,
+					ISOLATED_DATABASE_MANAGER_TOKEN,
 					preparedToken,
 					CORE_EXECUTION_CONTEXT_TOKEN,
 					CORE_EXECUTION_OPERATIONS_TOKEN,

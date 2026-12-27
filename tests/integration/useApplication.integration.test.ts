@@ -20,6 +20,7 @@ import { createServiceToken } from '#core/contracts/token';
 import { DB, defineAccountModel, field } from '#core/database/model';
 import { Notification } from '#core/notifications/index';
 import { Job } from '#core/queue/index';
+import * as publicQueue from '#core/queue/publicQueue';
 import { safeFetch } from '#core/security/safeFetch';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application/definition';
@@ -726,6 +727,52 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		expect(await started()).toBe(1);
 	}, 60_000);
 
+	test('the stored form of addresses is refused before any transport starts', async () => {
+		await app.user({ workspace: await app.workspace('plain') });
+		const owner = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+		owner.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+		const admin = new SQL(postgresUrlOptions(owner.href));
+
+		try {
+			// The owner of the table writes past its policy only while it is not forced.
+			await admin.unsafe('ALTER TABLE users NO FORCE ROW LEVEL SECURITY');
+			await admin.unsafe("UPDATE users SET email = 'plain@example.test'");
+		} finally {
+			await admin.unsafe('ALTER TABLE users FORCE ROW LEVEL SECURITY');
+			await admin.close();
+		}
+
+		const environment = {
+			...app.environment,
+			PORT: '0',
+			REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
+		};
+
+		const composed = await buildApplication(definition(true), {
+			root: database.root,
+			environment,
+		});
+
+		const serve = spyOn(Bun, 'serve');
+
+		const worker = spyOn(publicQueue, 'createQueueWorker');
+
+		try {
+			for (const mode of ['http', 'worker', 'outbox-worker'] as const) {
+				await expect(composed.boot({ environment, mode })).rejects.toThrow(
+					'users.email holds addresses in plaintext',
+				);
+			}
+
+			expect(serve).not.toHaveBeenCalled();
+			expect(worker).not.toHaveBeenCalled();
+		} finally {
+			serve.mockRestore();
+			worker.mockRestore();
+		}
+	}, 60_000);
+
 	test('an account of another workspace is not found by its address', async () => {
 		const outsider = await app.user({ workspace: await app.workspace('hidden') });
 
@@ -1384,7 +1431,6 @@ describe('an application without tenancy', () => {
 		const user = await app.user();
 
 		(await app.post('/api/v1/auth/forgot-password', { email: user.email })).assertOk();
-		await Bun.sleep(200);
 		app.mail.assertSent((message) => message.body.includes('http://test.local/'));
 	});
 });

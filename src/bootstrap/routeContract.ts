@@ -304,10 +304,6 @@ function recordRouteContract(
 	if (previous?.model) {
 		recordModelRouteContract(handler, previous.model);
 	}
-
-	if (previous?.declared) {
-		recordRouteDescription(handler, previous.declared);
-	}
 }
 
 function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {

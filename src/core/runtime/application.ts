@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type {
 	Application,
-	ApplicationDefinition,
 	ApplicationDiagnostic,
 	ApplicationPhase,
 	ApplicationSnapshot,
@@ -17,6 +16,7 @@ import type {
 	ProviderDefinition,
 	ProviderScope,
 	ResourceSpec,
+	RuntimeDefinition,
 	StopResult,
 } from '../contracts/application';
 import { ServiceContainer } from '../contracts/container';
@@ -1032,7 +1032,7 @@ class OwnedApplication implements Application {
 	}
 }
 
-function createApplication(definition: ApplicationDefinition): Application {
+function createApplication(definition: RuntimeDefinition): Application {
 	return new OwnedApplication(normalize(definition));
 }
 
@@ -1041,7 +1041,7 @@ export type * from '../contracts/application';
 export type * from '../contracts/provider';
 export { defineProvider } from '../contracts/provider';
 export type * from '../contracts/services';
-export { CORE_EXECUTION_CONTEXT_TOKEN, createApplication };
+export { ApplicationStateError, CORE_EXECUTION_CONTEXT_TOKEN, createApplication };
 /** Validated, detached copy of an execution envelope; read a caller's envelope once through it. */
 export { normalizeExecutionEnvelope };
 export { prepareExecutionMetadata } from './executionContext';

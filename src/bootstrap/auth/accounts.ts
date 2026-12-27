@@ -55,7 +55,7 @@ import {
 	createAccountFlows,
 	type PendingMfaProof,
 } from './accountFlows';
-import type { PasswordResetDispatcher, TenantRunner } from './accountWorkflows';
+import type { AccountMailDispatcher, TenantRunner } from './accountWorkflows';
 import {
 	type CapabilitySwitch,
 	checkAuthSelection,
@@ -79,8 +79,8 @@ export type AccountServicesOptions = Omit<
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
 	/** The application's mail sender: account mail goes through the application's driver. */
 	readonly mail: MailSender;
-	/** Runs the account work of a password reset request after the response. */
-	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** Sends account mail that no request waits for. */
+	readonly dispatchAccountMail: AccountMailDispatcher;
 	/** Runs account work in a workspace once the request's transaction has ended. */
 	readonly runInTenant: TenantRunner;
 	/** Where the account mails of a workspace lead; without it APP_URL serves workspace 1. */
@@ -325,7 +325,7 @@ type BaseAccountServices = {
 	readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;
 	readonly credentialAdmission: NonNullable<AccountServicesOptions['credentialAdmission']>;
 	readonly mail: MailSender;
-	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	readonly dispatchAccountMail: AccountMailDispatcher;
 	/** Account email storage, the account directory and locked reads, bound to this application. */
 	readonly accounts: AccountStore;
 	/** The account workflows the generated controllers map to responses. */
@@ -394,14 +394,14 @@ export function createAccountServices(
 		throw new TypeError('Account models must match the configured guards.');
 	}
 
-	const { mail, dispatchPasswordReset, runInTenant } = options;
+	const { mail, dispatchAccountMail, runInTenant } = options;
 
 	if (typeof mail?.send !== 'function') {
 		throw new TypeError('Account services require the application mail sender.');
 	}
 
-	if (typeof dispatchPasswordReset !== 'function') {
-		throw new TypeError('Account services require password reset dispatch.');
+	if (typeof dispatchAccountMail !== 'function') {
+		throw new TypeError('Account services require account mail dispatch.');
 	}
 
 	if (typeof runInTenant !== 'function') {
@@ -568,7 +568,7 @@ export function createAccountServices(
 		config,
 		events,
 		mail,
-		dispatchPasswordReset,
+		dispatchAccountMail,
 		runInTenant,
 		workspaceOrigin: options.workspaceOrigin ?? createWorkspaceOrigin(config.appUrl),
 		credentialAdmission,
@@ -600,7 +600,6 @@ export function createAccountServices(
 		...(authConfig.scim
 			? {
 					scim: createScimHandler({
-						enabled: config.scimEnabled,
 						appUrl: config.appUrl,
 						accounts: store,
 						definition: accounts,
@@ -626,7 +625,7 @@ export function createAccountServices(
 		mfaSecrets,
 		credentialAdmission,
 		mail,
-		dispatchPasswordReset,
+		dispatchAccountMail,
 		accounts: store,
 		workflows,
 		...capabilities,

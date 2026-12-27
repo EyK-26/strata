@@ -135,7 +135,6 @@ test('provider credentials are ignored until the provider is registered', () => 
 	);
 
 	expect(config.saml).toBeUndefined();
-	expect(config.scimEnabled).toBe(false);
 	expect(config.scimTenantForToken('unused')).toBeNull();
 	expect(config.oauthEnabled).toBe(false);
 	expect(config.oidc.clientSecret).toBe('');

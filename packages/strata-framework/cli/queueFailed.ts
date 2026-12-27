@@ -25,6 +25,8 @@ interface QueueCommandApplication {
 	readonly registry: JobRegistry;
 	readonly worker?: {
 		start(): Promise<void>;
+		/** Stop taking jobs; `start()` then settles once the jobs in hand have ended. */
+		stop(): Promise<void>;
 		/** Redis outage observations for the `queue:work` metrics listener. */
 		connectionMetrics?(): QueueWorkerConnectionMetrics | undefined;
 	};

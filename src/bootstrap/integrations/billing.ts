@@ -1,4 +1,5 @@
 import { BadRequestError } from '#core/errors/http';
+import { API_PREFIX } from '#core/http/apiPrefix';
 import { jsonResponse, refusalResponse } from '#core/http/response';
 import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
 
@@ -391,7 +392,7 @@ export function billingRoutes(
 				openApi: webhookDocument,
 			}),
 		},
-		'/api/v1/billing/subscription': {
+		[`${API_PREFIX}/billing/subscription`]: {
 			GET: kernel.route(controller.subscription, {
 				auth: 'required',
 				tokenAbility: 'billing:read',

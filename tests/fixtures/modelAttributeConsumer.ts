@@ -72,7 +72,7 @@ const hash = await dehydrateValue(plain, 'hashed');
 assert.equal(typeof hash, 'string');
 assert.ok(typeof hash === 'string' && (await verifyPassword(plain, hash)));
 assert.notEqual(hash, plain);
-assert.equal(await dehydrateValue(hash, 'hashed'), hash);
+assert.notEqual(await dehydrateValue(hash, 'hashed'), hash);
 const hashed = await applyCasts(
 	{ secret: plain, nullable: null },
 	{ secret: 'hashed', nullable: 'hashed', absent: 'hashed' },

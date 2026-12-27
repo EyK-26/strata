@@ -1,3 +1,5 @@
+import { postgresPoolTimeout } from './postgresCodes';
+
 interface MissingRecord {
 	readonly model: string;
 	readonly id: string;
@@ -149,6 +151,8 @@ type PostgresFailureKind =
 	| 'lock-not-available'
 	| 'cancelled'
 	| 'connection'
+	/** The pool had no connection to give in time; nothing was sent. */
+	| 'pool-timeout'
 	/** SQLSTATE class 28: the server rejected the credentials or the role's login. */
 	| 'authentication'
 	| 'other';
@@ -191,20 +195,27 @@ function getPostgresSqlState(error: PostgresErrorLike): string | undefined {
 	return undefined;
 }
 
-/** Inspect only native PostgreSQL failures and the framework's own neutral cause wrappers. */
-function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | null {
+/** What the framework's own neutral wrappers hold; nothing when they repeat or nest too deeply. */
+function wrappedFailure(error: unknown): unknown {
 	const seen = new Set<unknown>();
 
 	let current = error;
 
 	while (current instanceof PersistenceError) {
 		if (seen.has(current) || seen.size >= 32) {
-			return null;
+			return undefined;
 		}
 
 		seen.add(current);
 		current = Object.getOwnPropertyDescriptor(current, 'cause')?.value;
 	}
+
+	return current;
+}
+
+/** Inspect only native PostgreSQL failures and the framework's own neutral cause wrappers. */
+function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | null {
+	const current = wrappedFailure(error);
 
 	if (!isPostgresError(current)) {
 		return null;
@@ -263,14 +274,22 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 						? 'connection'
 						: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
 							? 'cancelled'
-							: 'other';
+							: current.code === postgresPoolTimeout
+								? 'pool-timeout'
+								: 'other';
 			}
 	}
 
 	return Object.freeze({
 		kind,
 		...(sqlState ? { sqlState } : {}),
-		transient: ['serialization', 'deadlock', 'lock-not-available', 'connection'].includes(kind),
+		transient: [
+			'serialization',
+			'deadlock',
+			'lock-not-available',
+			'connection',
+			'pool-timeout',
+		].includes(kind),
 	});
 }
 
@@ -285,6 +304,7 @@ function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
 		case 'check':
 			return 'DATABASE_CHECK_CONSTRAINT';
 		case 'connection':
+		case 'pool-timeout':
 			return 'DATABASE_UNAVAILABLE';
 		case 'invalid-data':
 			return 'DATABASE_INVALID_DATA';
@@ -376,9 +396,77 @@ function canRetryPostgresFailure(error: unknown): boolean {
 	return Boolean(failure?.transient && (failure.kind !== 'connection' || confirmed));
 }
 
+/**
+ * The kind of every failure in an error's tree: aggregate members and the causes of the
+ * framework's wrappers. Empty for an unreadable or oversized tree.
+ */
+function failureKinds(error: unknown): readonly (PostgresFailureKind | undefined)[] {
+	const kinds: (PostgresFailureKind | undefined)[] = [];
+
+	const visit = (entry: unknown, depth: number): boolean => {
+		if (depth > 4 || kinds.length >= 32) {
+			return false;
+		}
+
+		const value = wrappedFailure(entry);
+
+		const errors: unknown =
+			value instanceof AggregateError
+				? Object.getOwnPropertyDescriptor(value, 'errors')?.value
+				: undefined;
+
+		if (!Array.isArray(errors) || errors.length === 0) {
+			kinds.push(classifyPostgresFailure(value)?.kind);
+
+			return true;
+		}
+
+		for (let index = 0; index < errors.length; index++) {
+			if (!visit(Object.getOwnPropertyDescriptor(errors, index)?.value, depth + 1)) {
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	try {
+		return visit(error, 0) ? kinds : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Whether a failure means that the database is unavailable, which a worker waits out and a request
+ * answers with 503: everything that failed is a lost, refused or shutting-down connection, a pool
+ * that had none to give, or a login the server rejected (SQLSTATE class 28). Credentials can be
+ * rotated or a role re-enabled while the process runs, and a restart would read the same
+ * configuration, so a rejected login is an outage to wait out, not a reason to stop.
+ */
+function databaseUnavailable(error: unknown): boolean {
+	const kinds = failureKinds(error);
+
+	return (
+		kinds.length > 0 &&
+		kinds.every(
+			(kind) => kind === 'connection' || kind === 'pool-timeout' || kind === 'authentication',
+		)
+	);
+}
+
+/** Whether everything that failed was never sent, because the pool had no connection to give. */
+function connectionPoolExhausted(error: unknown): boolean {
+	const kinds = failureKinds(error);
+
+	return kinds.length > 0 && kinds.every((kind) => kind === 'pool-timeout');
+}
+
 export type { PersistenceErrorCode, PersistenceErrorOptions };
 export {
+	connectionPoolExhausted,
 	databaseFailure,
+	databaseUnavailable,
 	canRetryPostgresFailure,
 	classifyPostgresFailure,
 	isPostgresError,

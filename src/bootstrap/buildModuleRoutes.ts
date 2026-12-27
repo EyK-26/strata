@@ -1,6 +1,5 @@
-import { apiPrefix as configuredApiPrefix } from '#core/runtime/appKeyPrefix';
+import { API_PREFIX } from '#core/http/apiPrefix';
 
-import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { compileRoutePlan, composeRouteMaps } from './routeCompiler';
@@ -11,8 +10,6 @@ import { compileRouteSet, registerRouteSet } from './router/compile';
 type RouteSurface = 'api' | 'web';
 
 interface BuildModuleRoutesOptions {
-	/** Replaces the configured API prefix of this composition. */
-	apiPrefix?: string;
 	modules: readonly AppModule[];
 	/** What to build; the API alone by default. */
 	surfaces?: readonly RouteSurface[];
@@ -23,19 +20,10 @@ interface BuildModuleRoutesOptions {
 /** The route sets of one surface, with where each is served. */
 function routeSets(
 	dependencies: AppDependencies,
-	{ apiPrefix = '', modules, inspecting }: BuildModuleRoutesOptions,
+	{ modules, inspecting }: BuildModuleRoutesOptions,
 	surface: RouteSurface,
 ) {
-	const { container } = dependencies;
-
-	const configuration = container.has(APPLICATION_SETTINGS)
-		? container.resolve(APPLICATION_SETTINGS)
-		: undefined;
-
-	const prefix =
-		surface === 'web' || apiPrefix ? '' : (configuration?.apiPrefix ?? configuredApiPrefix({}));
-
-	const mount = surface === 'web' ? '' : apiPrefix || prefix;
+	const mount = surface === 'web' ? '' : API_PREFIX;
 
 	return modules.flatMap(({ name, routes, webRoutes }) => {
 		const set = surface === 'web' ? webRoutes : routes;
@@ -44,7 +32,7 @@ function routeSets(
 			? [
 					{
 						routes: set,
-						compile: { dependencies, surface, prefix, mount, module: name, inspecting },
+						compile: { dependencies, surface, mount, module: name, inspecting },
 					},
 				]
 			: [];
@@ -69,13 +57,12 @@ function buildModuleRoutes(
 
 	const kernel = createHttpKernel(dependencies);
 
-	const maps = surfaces.map(([surface, sets]) => {
+	const maps = surfaces.map(([, sets]) => {
 		const plan = compileRoutePlan(
 			sets.flatMap(({ routes, compile }) => compileRouteSet(routes, { kernel, ...compile })),
-			surface === 'api' ? options.apiPrefix : '',
 		);
 
-		return publishRoutePlan(plan, kernel.routes(plan.routes, { surface }));
+		return publishRoutePlan(plan);
 	});
 
 	const [only, ...others] = maps;

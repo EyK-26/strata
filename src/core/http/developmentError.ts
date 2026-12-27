@@ -254,6 +254,10 @@ function databaseHint(node: unknown): string | undefined {
 		return 'PostgreSQL rejected the login. Check the user and password in the database URL.';
 	}
 
+	if (failure?.kind === 'pool-timeout') {
+		return 'No database connection was available in time. If all of them stayed in use, shorten the work that holds one or raise DB_POOL_MAX; otherwise check that PostgreSQL answers.';
+	}
+
 	if (failure?.kind === 'connection') {
 		return 'Cannot connect to PostgreSQL. Check the database URL and that the server is running.';
 	}

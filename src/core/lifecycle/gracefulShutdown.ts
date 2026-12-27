@@ -364,6 +364,11 @@ function installGracefulShutdownSignals(
 			return;
 		}
 
+		// A shutdown the program started itself is its caller's to report and to end.
+		if (lifecycle.isShuttingDown) {
+			return;
+		}
+
 		exiting = true;
 		void lifecycle.shutdown(signal).then(
 			(result) => {

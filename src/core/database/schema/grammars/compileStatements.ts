@@ -100,21 +100,20 @@ function compileAlterTable(blueprint: Blueprint): string[] {
 	const table = quoteIdentifier(blueprint.table);
 
 	for (const column of blueprint.columns) {
-		statements.push(
-			`ALTER TABLE ${table}\nADD COLUMN IF NOT EXISTS ${compileColumn(column, 'alter')}`,
-		);
+		statements.push(`ALTER TABLE ${table}\nADD COLUMN ${compileColumn(column, 'alter')}`);
 	}
 
 	for (const constraint of compileTableConstraints(blueprint)) {
 		statements.push(`ALTER TABLE ${table} ADD ${constraint}`);
 	}
 
-	for (const columnName of blueprint.droppedColumns) {
-		statements.push(`ALTER TABLE ${table} DROP COLUMN IF EXISTS ${quoteIdentifier(columnName)}`);
-	}
-
+	// Indexes first: dropping a column also drops the indexes on it.
 	for (const indexName of blueprint.droppedIndexes) {
 		statements.push(compileDropIndex(blueprint.table, indexName));
+	}
+
+	for (const columnName of blueprint.droppedColumns) {
+		statements.push(`ALTER TABLE ${table} DROP COLUMN ${quoteIdentifier(columnName)}`);
 	}
 
 	for (const index of blueprint.indexes) {
@@ -131,7 +130,7 @@ function compileAlterTable(blueprint: Blueprint): string[] {
 function compileDropTable(tableName: string): string[] {
 	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
-	return [`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)} CASCADE`];
+	return [`DROP TABLE ${quoteIdentifier(tableName)}`];
 }
 
 function postgresStringLiteral(value: string): string {
@@ -212,10 +211,9 @@ function compileIndex(tableName: string, index: IndexDefinition): string {
 
 	const unique = index.kind === 'unique' ? 'UNIQUE ' : '';
 
-	// A failed concurrent build can leave an invalid index. Never mark it applied on retry.
-	const mode = index.concurrently ? 'CONCURRENTLY' : 'IF NOT EXISTS';
+	const mode = index.concurrently ? 'CONCURRENTLY ' : '';
 
-	return `CREATE ${unique}INDEX ${mode} ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
+	return `CREATE ${unique}INDEX ${mode}${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
 }
 
 function compileSpecialIndex(tableName: string, index: IndexDefinition): string[] {
@@ -233,20 +231,20 @@ function compileSpecialIndex(tableName: string, index: IndexDefinition): string[
 			const unique = index.kind === 'uniquePartial' ? 'UNIQUE ' : '';
 
 			return [
-				`CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns}) WHERE ${index.where}`,
+				`CREATE ${unique}INDEX ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns}) WHERE ${index.where}`,
 			];
 		}
 		case 'gin':
 			return [
-				`CREATE INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${columns})`,
+				`CREATE INDEX ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${columns})`,
 			];
 		case 'fullText': {
 			const vector = fullTextVector(index.columns, index.config, quoteIdentifier);
 
-			const mode = index.concurrently ? 'CONCURRENTLY' : 'IF NOT EXISTS';
+			const mode = index.concurrently ? 'CONCURRENTLY ' : '';
 
 			return [
-				`CREATE INDEX ${mode} ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${vector})`,
+				`CREATE INDEX ${mode}${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${vector})`,
 			];
 		}
 		default:
@@ -295,7 +293,7 @@ function compileDropIndex(tableName: string, name: string): string {
 	quoteIdentifier(name);
 	quoteIdentifier(tableName);
 
-	return `DROP INDEX IF EXISTS ${quoteIdentifier(indexIdentifier(name))}`;
+	return `DROP INDEX ${quoteIdentifier(indexIdentifier(name))}`;
 }
 
 function compileBlueprint(blueprint: Blueprint): string[] {

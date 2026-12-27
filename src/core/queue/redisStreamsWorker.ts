@@ -1,5 +1,6 @@
 import { RedisClient } from 'bun';
 
+import { databaseUnavailable } from '../database/errors';
 import { appLogger } from '../logging/logger';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
@@ -8,6 +9,7 @@ import { runWithTraceparent } from '../tracing/traceContext';
 import type { JobRegistry } from './jobRegistry';
 import { admitQueueMessage, runQueueJob } from './jobRunner';
 import {
+	DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	type QueueRetryPolicy,
@@ -36,6 +38,8 @@ const FAILURE_STORAGE_DELIVERY_LIMIT = 5;
 
 const CONNECTION_WARNING_INTERVAL_MS = 30_000;
 
+const RECOVERY_PAUSE_MS = 250;
+
 function isRedisConnectionClosed(error: unknown): boolean {
 	return (
 		error !== null &&
@@ -52,6 +56,34 @@ function isGroupMissing(error: unknown): boolean {
 
 type StreamWorkerServices = Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> &
 	Partial<Pick<QueueServices, 'assertStorageReady'>>;
+
+/**
+ * How long a reply that is past its limit still has. A job that keeps the event loop busy lets the
+ * limit pass before the connection is read, and this gives it the turn to read it.
+ */
+const LATE_REPLY_GRACE_MS = 50;
+
+/**
+ * A connection that closes itself when a reply is later than `timeoutMs`, so a lost reply ends
+ * like a lost connection. The worker sends no blocking command.
+ */
+function openClient(url: string, timeoutMs: number): RedisClient {
+	const client = new RedisClient(url, { autoReconnect: false });
+
+	client.send = async (command, args) => {
+		let expiry = setTimeout(() => {
+			expiry = setTimeout(() => client.close(), LATE_REPLY_GRACE_MS);
+		}, timeoutMs);
+
+		try {
+			return await RedisClient.prototype.send.call(client, command, args);
+		} finally {
+			clearTimeout(expiry);
+		}
+	};
+
+	return client;
+}
 
 class RedisStreamsWorker {
 	private readonly retryPolicy: QueueRetryPolicy;
@@ -79,12 +111,13 @@ class RedisStreamsWorker {
 		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
 		private readonly visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 		private readonly concurrency = 1,
+		private readonly commandTimeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	) {
 		this.queueKeys = Object.freeze([...queueKeys]);
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 		snapshotQueueConcurrency(concurrency);
 		readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(this.visibilityMs) });
-		this.client = new RedisClient(redisUrl, { autoReconnect: false });
+		this.client = openClient(redisUrl, commandTimeoutMs);
 	}
 	requestStop(): void {
 		this.stopping = true;
@@ -654,6 +687,8 @@ class RedisStreamsWorker {
 
 		const failures: unknown[] = [];
 
+		let databaseLost = false;
+
 		// A pending Redis poll must not delay cancellation of admitted siblings.
 		const fail = (error: unknown) => {
 			this.runFailed = true;
@@ -694,13 +729,13 @@ class RedisStreamsWorker {
 						return;
 					}
 
-					await Bun.sleep(250);
+					await Bun.sleep(RECOVERY_PAUSE_MS);
 
 					if (this.stopping) {
 						return;
 					}
 
-					this.client = new RedisClient(this.redisUrl, { autoReconnect: false });
+					this.client = openClient(this.redisUrl, this.commandTimeoutMs);
 					this.initialized = false;
 					this.cursors.clear();
 					this.runFailed = false;
@@ -716,6 +751,12 @@ class RedisStreamsWorker {
 					}
 
 					return;
+				}
+
+				if (databaseLost) {
+					databaseLost = false;
+					await Bun.sleep(RECOVERY_PAUSE_MS);
+					continue;
 				}
 
 				if (active.size >= this.concurrency) {
@@ -737,7 +778,14 @@ class RedisStreamsWorker {
 
 					if (next) {
 						const attempt = this.handle(next.key, next.reservation)
-							.catch(fail)
+							.catch((error: unknown) => {
+								// The message stays pending, so its failure is stored when it is delivered again.
+								if (databaseUnavailable(error)) {
+									databaseLost = true;
+								} else {
+									fail(error);
+								}
+							})
 							.finally(() => {
 								active.delete(slot);
 								releaseCapacity?.();

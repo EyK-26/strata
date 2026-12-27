@@ -1,6 +1,8 @@
 import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
+import { API_PREFIX } from '#core/http/apiPrefix';
+
 import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
@@ -278,7 +280,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	if (createdViewsDirectory) {
 		console.log(`Created web view scaffold in: ${appRelativePath(createdViewsDirectory)}/`);
-		console.log(`API routes use API_PREFIX (default /api/v1); HTML collection: /${pluralSlug}`);
+		console.log(`API routes: ${API_PREFIX}; HTML collection: /${pluralSlug}`);
 	}
 
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);

@@ -94,8 +94,8 @@ const get = (responses: Loose = { '200': json(record) }, extra: Loose = {}) => (
 	get: { responses, ...extra },
 });
 
-const render = (paths: Loose, components?: Loose, prefix = '/api/v1') =>
-	renderTypeScriptSdk(document(paths, components), prefix);
+const render = (paths: Loose, components?: Loose) =>
+	renderTypeScriptSdk(document(paths, components));
 
 /** A stub server recording what the client sent. */
 function server(respond: (url: string, init: RequestInit, count: number) => Response) {

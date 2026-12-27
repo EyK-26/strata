@@ -240,7 +240,7 @@ console.log('installed inflection contract passed');
 
 		const addCategory = (await readFile(schema, 'utf8')).replace(
 			'table.timestamps();',
-			`table.foreignId("category_id", "integer").nullable().constrained("shop_categories");
+			`table.foreignId("category_id").nullable().constrained("shop_categories");
       table.timestamps();`,
 		);
 

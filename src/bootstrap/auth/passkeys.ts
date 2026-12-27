@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
@@ -25,28 +25,79 @@ interface Device {
 
 type Purpose = 'session' | 'token' | 'register';
 
-// Some authenticators omit topOrigin in cross-origin frames. This flow is same-origin only.
-function sameOrigin(clientData: string) {
-	try {
-		if (typeof clientData !== 'string') {
-			return false;
-		}
+type Database = Pick<SelectedSession, 'execute'>;
 
-		const data: { crossOrigin?: boolean; topOrigin?: string } = JSON.parse(
+/** The challenge the browser says it answered. */
+function answeredChallenge(clientData: unknown) {
+	// Only text is an answer.
+	if (typeof clientData !== 'string') {
+		return null;
+	}
+
+	try {
+		const data: { challenge?: unknown; crossOrigin?: boolean; topOrigin?: string } = JSON.parse(
 			Buffer.from(clientData, 'base64url').toString('utf8'),
 		);
 
-		return !data.crossOrigin && data.topOrigin === undefined;
+		return typeof data.challenge === 'string'
+			? // Some authenticators omit topOrigin in cross-origin frames. This flow is same-origin only.
+				{ challenge: data.challenge, sameOrigin: !data.crossOrigin && data.topOrigin === undefined }
+			: null;
 	} catch {
-		return false;
+		return null;
 	}
+}
+
+const challengeId = (challenge: string) => createHash('sha256').update(challenge).digest('hex');
+
+/** One row per issued challenge, found again by the answer to it. */
+async function storeChallenge(
+	database: Database,
+	challenge: string,
+	owner: { id: number; auth_version: number } | null,
+	purpose: Purpose,
+	workspace: string,
+) {
+	await database.execute({
+		text: `INSERT INTO auth_passkey_challenges (id,user_id,purpose,workspace,auth_version,expires_at)
+			VALUES ($1,$2,$3,$4,$5,clock_timestamp() + interval '5 minutes')`,
+		params: [
+			challengeId(challenge),
+			owner?.id ?? null,
+			purpose,
+			workspace,
+			owner?.auth_version ?? 0,
+		],
+	});
+}
+
+/**
+ * Sign-in options and the stored challenge they ask for. An address with no account to sign
+ * in to gets both as well, owned by nobody, so it cannot be told apart.
+ */
+export async function passkeySignInOptions(
+	protocol: Pick<Protocol, 'generateAuthenticationOptions'>,
+	config: Pick<Config, 'appUrl'>,
+	database: Database,
+	owner: { id: number; auth_version: number } | null,
+	purpose: 'session' | 'token',
+	workspace: string,
+) {
+	const options = await protocol.generateAuthenticationOptions({
+		rpID: new URL(config.appUrl).hostname,
+		userVerification: 'required',
+	});
+
+	await storeChallenge(database, options.challenge, owner, purpose, workspace);
+
+	return options;
 }
 
 /** Operations run in the current account's locked transaction and identifier scope. */
 export function passkeyAccount(
 	protocol: Protocol,
 	config: Config,
-	database: Pick<SelectedSession, 'execute'>,
+	database: Database,
 	account: { id: number; email: string; name?: string | null; auth_version: number },
 	workspace: string,
 	/** The origin of the request's host, from `passkeyOrigin`. */
@@ -90,48 +141,51 @@ export function passkeyAccount(
 	}
 
 	async function begin(purpose: Purpose) {
-		const options =
-			purpose === 'register'
-				? await protocol.generateRegistrationOptions({
-						rpID,
-						rpName: config.appName,
-						userID,
-						userName: account.email,
-						userDisplayName: account.name?.trim() || account.email,
-						authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
-						excludeCredentials: (await devices()).map(({ id }) => ({ id })),
-					})
-				: await protocol.generateAuthenticationOptions({ rpID, userVerification: 'required' });
+		if (purpose !== 'register') {
+			return passkeySignInOptions(protocol, config, database, account, purpose, workspace);
+		}
 
-		await database.execute({
-			text: `INSERT INTO auth_passkey_challenges (user_id,purpose,workspace,auth_version,challenge,expires_at)
-				VALUES ($1,$2,$3,$4,$5,clock_timestamp() + interval '5 minutes')
-				ON CONFLICT (user_id,purpose) DO UPDATE SET workspace = EXCLUDED.workspace, auth_version = EXCLUDED.auth_version,
-					challenge = EXCLUDED.challenge, expires_at = EXCLUDED.expires_at`,
-			params: [user, purpose, workspace, account.auth_version, options.challenge],
+		const options = await protocol.generateRegistrationOptions({
+			rpID,
+			rpName: config.appName,
+			userID,
+			userName: account.email,
+			userDisplayName: account.name?.trim() || account.email,
+			authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+			excludeCredentials: (await devices()).map(({ id }) => ({ id })),
 		});
+
+		await storeChallenge(database, options.challenge, account, purpose, workspace);
 
 		return options;
 	}
 
-	async function consume(purpose: Purpose) {
-		const [row] = await database.execute<{ challenge: string }>({
-			text: `DELETE FROM auth_passkey_challenges WHERE user_id = $1 AND purpose = $2 AND workspace = $3 AND auth_version = $4
-			AND expires_at > clock_timestamp() RETURNING challenge`,
-			params: [user, purpose, workspace, account.auth_version],
+	/** Spends the challenge `clientData` answers, and no other; undefined when it answers none. */
+	async function consume(purpose: Purpose, clientData: string) {
+		const answered = answeredChallenge(clientData);
+
+		if (!answered) {
+			return undefined;
+		}
+
+		const rows = await database.execute({
+			text: `DELETE FROM auth_passkey_challenges WHERE id = $1 AND user_id = $2 AND purpose = $3
+				AND workspace = $4 AND auth_version = $5 AND expires_at > clock_timestamp() RETURNING id`,
+			params: [challengeId(answered.challenge), user, purpose, workspace, account.auth_version],
 		});
 
-		return row?.challenge;
+		return rows.length === 1 && answered.sameOrigin ? answered.challenge : undefined;
 	}
 
 	async function register(response: RegistrationResponseJSON, name: string) {
-		const expectedChallenge = await consume('register');
+		// The library decodes it without looking at its type.
+		if (typeof response.response?.attestationObject !== 'string') {
+			return false;
+		}
 
-		if (
-			!expectedChallenge ||
-			!sameOrigin(response.response?.clientDataJSON) ||
-			(await devices()).length >= 10
-		) {
+		const expectedChallenge = await consume('register', response.response.clientDataJSON);
+
+		if (!expectedChallenge || (await devices()).length >= 10) {
 			return false;
 		}
 
@@ -169,11 +223,10 @@ export function passkeyAccount(
 	}
 
 	async function authenticate(purpose: 'session' | 'token', response: AuthenticationResponseJSON) {
-		const expectedChallenge = await consume(purpose);
+		const expectedChallenge = await consume(purpose, response.response?.clientDataJSON);
 
 		if (
 			!expectedChallenge ||
-			!sameOrigin(response.response?.clientDataJSON) ||
 			response.response.userHandle !== userID.toString('base64url') ||
 			typeof response.id !== 'string' ||
 			!/^[a-zA-Z0-9_-]{1,1364}$/.test(response.id)
@@ -232,7 +285,7 @@ export function passkeyAccount(
 	return { devices, rename, remove, begin, register, authenticate };
 }
 
-export async function forgetPasskeys(database: Pick<SelectedSession, 'execute'>, user: number) {
+export async function forgetPasskeys(database: Database, user: number) {
 	await database.execute({
 		text: 'DELETE FROM auth_passkey_challenges WHERE user_id = $1',
 		params: [user],

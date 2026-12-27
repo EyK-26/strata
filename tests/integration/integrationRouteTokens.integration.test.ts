@@ -173,14 +173,19 @@ test.each(['none', 'rls'] as const)(
 				try {
 					const call = async (
 						path: string,
-						{ token, body, method = body ? 'POST' : 'GET' }: Record<string, string> = {},
+						{
+							token,
+							body,
+							type = 'application/json',
+							method = body ? 'POST' : 'GET',
+						}: Record<string, string> = {},
 					) => {
 						const response = await fetch(new URL(path, server.server.url), {
 							method,
 							body,
 							headers: {
 								accept: 'application/json',
-								'content-type': 'application/json',
+								'content-type': type,
 								...(token ? { authorization: `Bearer ${token}` } : {}),
 							},
 						});
@@ -288,6 +293,7 @@ test.each(['none', 'rls'] as const)(
 
 					expect(created).toMatchObject({ status: 201 });
 					expect((await call(list, { token, body: '{' })).status).toBe(400);
+					expect((await call(list, { token, body: '{}', type: 'text/plain' })).status).toBe(415);
 
 					const one = `${list}/${JSON.parse(created.text).id}`;
 

@@ -6,7 +6,6 @@ import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { defineModel, type ModelObserver } from '#core/database/definitions';
 import { Model, ModelQuery } from '#core/database/model';
-import { hasMany } from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
@@ -79,20 +78,6 @@ try {
 		assert.ok(page.data[0] instanceof QueryEntryEntity);
 		assert.equal(page.data[0]?.label(), 'query first');
 		assert.deepEqual(retrieved, [first.id]);
-
-		const grouped = await QueryEntry.where({ id: first.id })
-			.withHasMany(
-				'same_scope',
-				hasMany<Row, Row>({ name: 'same_scope', localKey: 'scope', foreignKey: 'scope' }),
-				database.table(table),
-				{ orderBy: { id: 'asc' } },
-			)
-			.first();
-		assert.ok(grouped instanceof QueryEntryEntity);
-		assert.deepEqual(Reflect.get(grouped.toObject(), 'same_scope'), [
-			{ id: first.id, scope: 'query-visible', label: 'query first' },
-			{ id: last.id, scope: 'query-visible', label: 'query last' },
-		]);
 
 		const direct = QueryEntry.query();
 		assert.equal('query' in direct, false);

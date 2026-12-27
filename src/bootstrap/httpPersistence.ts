@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { isTokenCredential } from '#core/auth/authContext';
 import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
 import { CredentialAdmissionError } from '#core/auth/basicAuthGuard';
@@ -14,7 +16,9 @@ import {
 	InvalidCredentialsError,
 	NOT_A_MEMBER,
 } from '#core/errors/http';
-import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { receiveBody } from '#core/http/bodySizeLimitMiddleware';
+import { mapDatabaseHttpError } from '#core/http/databaseError';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { errorResponse } from '#core/http/response';
 import { webErrorResponse } from '#core/http/webErrorResponse';
 import { type ApplicationConfig, prepareExecutionMetadata } from '#core/runtime/application';
@@ -36,11 +40,11 @@ import type { GuestRedirect, RouteAudience } from './httpRoutePolicy';
 import { businessPorts } from './ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
-	BusinessRouteHandler,
 	EstablishedRequest,
 	HttpPersistenceOptions,
 	IdentityPolicyMode,
 	MetadataPorts,
+	RouteEntry,
 	VerifiedTenantResolver,
 } from './persistenceContracts';
 
@@ -50,7 +54,10 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 	const auth = validatedAuthOutcome(input);
 
 	if (auth.status === 'error') {
-		throw Object.assign(new InternalServerError(), { cause: auth.error });
+		// Only a missing database is told: any other reason says something about the credential.
+		throw mapDatabaseHttpError(auth.error).status === 503
+			? auth.error
+			: Object.assign(new InternalServerError(), { cause: auth.error });
 	}
 
 	const user = auth.user;
@@ -300,7 +307,7 @@ export function createHttpPersistence(
 
 	return async <T extends Request>(
 		request: T,
-		handler: BusinessRouteHandler<T>,
+		entry: RouteEntry<T>,
 		identity?: readonly IdentityPolicyMode[],
 		scim = false,
 		admit?: (request: T) => Promise<Response | undefined>,
@@ -621,10 +628,6 @@ export function createHttpPersistence(
 			}
 		}
 
-		if (transport) {
-			transport.phase = identity ? 'identity-operation' : 'business';
-		}
-
 		return invoke(
 			{
 				kind: 'request',
@@ -676,41 +679,71 @@ export function createHttpPersistence(
 					bindScimCredentialRevocation(policy, ports.policy, established.tenant.id);
 				}
 
-				const work = (database: BusinessRequestPorts['database']) =>
+				const { tenant, workspaceHostname: host } = established;
+
+				const within = <R>(scoped: () => R | Promise<R>) =>
 					runWithEstablishedAuth(request, established.auth, () =>
-						runWithMembershipSnapshot(established.memberships, () => {
-							const execute = () =>
-								handler(
-									request,
-									businessPorts({
-										database,
-										auth: establishedAuthReader,
-										established,
-										policy,
-										execution,
-									}),
-								);
-
-							// RLS selection belongs to the policy callback after SET LOCAL.
-							const scoped = () =>
-								!identity && options.tenancy !== 'rls' ? DB.run(database, execute) : execute();
-
-							const { tenant, workspaceHostname: host } = established;
-
-							return runWithTenant(
+						runWithMembershipSnapshot(established.memberships, () =>
+							runWithTenant(
 								tenant,
 								host === undefined ? scoped : () => runWithWorkspaceHost(tenant.id, host, scoped),
-							);
-						}),
+							),
+						),
 					);
 
-				return !identity && options.tenancy === 'rls'
-					? ports.policy.run(
-							ports.database,
-							{ kind: 'tenant', tenantId: established.tenant.id },
-							work,
-						)
-					: work(ports.database);
+				const outside = AsyncLocalStorage.snapshot();
+
+				const run: Parameters<RouteEntry<T>>[1] = (work) => {
+					if (transport) {
+						transport.phase = identity ? 'identity-operation' : 'business';
+					}
+
+					const execute = (database: BusinessRequestPorts['database']) =>
+						work(
+							request,
+							businessPorts({
+								database,
+								auth: establishedAuthReader,
+								established,
+								policy,
+								execution,
+							}),
+						);
+
+					if (identity) {
+						return execute(ports.database);
+					}
+
+					if (options.tenancy === 'none') {
+						return DB.run(ports.database, () => execute(ports.database));
+					}
+
+					// What follows the commit, such as a job of the inline queue, belongs to no visitor.
+					const presented = currentRequestMeta();
+
+					return outside(() =>
+						ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, (database) =>
+							within(() => runWithRequestMeta(presented, () => execute(database))),
+						),
+					);
+				};
+
+				// No transaction or connection waits for the client to send the rest of a body.
+				const open: typeof run = (work) => {
+					const arriving = receiveBody(request);
+
+					if (!arriving) {
+						return run(work);
+					}
+
+					if (transport) {
+						transport.phase = 'body';
+					}
+
+					return arriving.then(() => run(work));
+				};
+
+				return within(() => entry(request, open));
 			},
 		);
 	};

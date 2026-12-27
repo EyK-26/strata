@@ -48,9 +48,7 @@ return window
 const REFUND_THROTTLE = `
 if redis.call('HGET', KEYS[1], 'window') == ARGV[2] then
   local count = tonumber(redis.call('HGET', KEYS[1], 'count') or '0')
-  if count > 0 then
-    redis.call('HINCRBY', KEYS[1], 'count', -1)
-  end
+  redis.call('HINCRBY', KEYS[1], 'count', -math.min(count, tonumber(ARGV[3])))
 end
 return 0
 `;
@@ -58,7 +56,8 @@ return 0
 const THROTTLE_WINDOW = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type RedisReservation =
-	{ kind: 'reserve'; limit: number; window: string } | { kind: 'refund'; window: string };
+	| { kind: 'reserve'; limit: number; window: string }
+	| { kind: 'refund'; window: string; attempts: number };
 
 const disposedError = () => new Error('Throttle consumer is disposed.');
 
@@ -94,7 +93,7 @@ function throttleCommand(
 			args.push(String(reservation.limit), reservation.window);
 		} else if (reservation?.kind === 'refund') {
 			args[0] = REFUND_THROTTLE;
-			args.push(reservation.window);
+			args.push(reservation.window, String(reservation.attempts));
 		}
 
 		const result = await client.send('EVAL', args);
@@ -184,10 +183,10 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 
 				let refunded = false;
 
-				return async () => {
+				return async (attempts = 1) => {
 					if (!refunded) {
 						refunded = true;
-						await consume(key, decaySeconds, { kind: 'refund', window });
+						await consume(key, decaySeconds, { kind: 'refund', window, attempts });
 					}
 				};
 			} catch {

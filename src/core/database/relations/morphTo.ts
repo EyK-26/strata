@@ -97,21 +97,13 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		);
 	}
 
-	hydrateEager(row: Record<string, unknown>, alias: string, forNestedLoading = false): unknown {
+	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
 		const value = row[alias];
 
-		// Flat morph-to eager results retain their existing plain-record shape.
-		// Explicit nested paths need the concrete model's relation methods instead.
-		if (!forNestedLoading || typeof value !== 'object' || value === null) {
-			return value;
-		}
-
-		const type = row[this.relation.morphTypeKey];
-
-		const related =
-			type === undefined || type === null ? undefined : this.relatedByType[String(type)];
-
-		return related ? related.newFromTrustedRecord(value) : value;
+		// The eager loader found the target through the model registered for the row's type.
+		return typeof value === 'object' && value !== null
+			? this.relatedByType[String(row[this.relation.morphTypeKey])]?.newFromTrustedRecord(value)
+			: value;
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {

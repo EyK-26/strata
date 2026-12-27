@@ -28,7 +28,7 @@ const BUILDER_COLUMNS: Record<string, KeyColumn> = {
 	bigId: 'bigint',
 	integer: 'integer',
 	bigInteger: 'bigint',
-	foreignId: 'bigint',
+	foreignId: 'integer',
 	uuid: 'uuid',
 	text: 'text',
 	string: 'text',
@@ -61,9 +61,7 @@ function keyColumnIn(definition: string, key: string): KeyColumn | undefined {
 		/\.(id|bigId|integer|bigInteger|foreignId|uuid|text|string)\(\s*(?:["']([^"']*)["'])?([^)]*)/g,
 	)) {
 		if ((named ?? (method.endsWith('d') && method !== 'uuid' ? 'id' : undefined)) === key) {
-			return method === 'foreignId' && rest.includes('integer')
-				? 'integer'
-				: BUILDER_COLUMNS[method];
+			return method === 'foreignId' && rest.includes('bigint') ? 'bigint' : BUILDER_COLUMNS[method];
 		}
 	}
 

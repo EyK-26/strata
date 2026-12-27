@@ -27,7 +27,6 @@ function compileColumnType(column: ColumnDefinition): string {
 		case 'integer':
 			return 'INTEGER';
 		case 'bigInteger':
-		case 'foreignId':
 			return 'BIGINT';
 		case 'decimal':
 			return column.precision === undefined

@@ -26,7 +26,7 @@ export default defineMigration({
 		});
 		schema.createTenantTable('tasks', (table) => {
 			table.id();
-			table.foreignId('project_id', 'integer').constrainedToTenant('projects').cascadeOnDelete();
+			table.foreignId('project_id').constrainedToTenant('projects').cascadeOnDelete();
 			table.string('title');
 		});
 	},
@@ -43,7 +43,7 @@ export default defineMigration({
 - A key to `users` is a plain `constrained('users')`: accounts belong to no workspace. Where a column names a member, validate it with [`activeWorkspaceMember()`](validation.md).
 - Never accept `tenant_id` from a request.
 
-You can then use models as usual. A query sees the current workspace only.
+You can then use models as usual. A query sees the current workspace only. A request holds one database connection until its handler ends, so slow calls to other services belong in a [job](jobs.md).
 
 ## Which workspace a request belongs to
 

@@ -37,7 +37,6 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 	const read = async ({ request }: Context) => new Response(await request.text());
 
 	const routes = buildModuleRoutes(dependencies, {
-		apiPrefix: '/api',
 		modules: [
 			{
 				name: 'application',
@@ -59,7 +58,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 	});
 
 	const send = (path: string, method: string, bytes: number) =>
-		fetch(new URL(`/api${path}`, server.url), { method, body: 'x'.repeat(bytes) });
+		fetch(new URL(`/api/v1${path}`, server.url), { method, body: 'x'.repeat(bytes) });
 
 	try {
 		const plain = await send('/body', 'POST', 8);
@@ -88,7 +87,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 		expect(await upload.text()).toBe('x'.repeat(32));
 		expect(await largest.text()).toBe('x'.repeat(64));
 
-		const streamed = await fetch(new URL('/api/body', server.url), {
+		const streamed = await fetch(new URL('/api/v1/body', server.url), {
 			method: 'POST',
 			body: new ReadableStream<Uint8Array>({
 				start(controller) {

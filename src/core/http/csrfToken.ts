@@ -4,6 +4,7 @@ import { type EnvRecord, isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 
+import { receiveBody } from './bodySizeLimitMiddleware';
 import { readRequestCookie } from './cookies.ts';
 import { currentRequestMeta } from './requestMetaContext';
 
@@ -108,6 +109,9 @@ async function readSubmittedCsrfTokenFromBody(request: Request): Promise<string 
 		contentType.includes('application/x-www-form-urlencoded') ||
 		contentType.includes('multipart/form-data')
 	) {
+		// The copies share a received body.
+		await receiveBody(request);
+
 		const formData = await request.clone().formData();
 
 		const field = formData.get('_token');

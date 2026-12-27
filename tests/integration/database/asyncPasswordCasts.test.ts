@@ -235,38 +235,32 @@ describe('awaited password write casts', () => {
 		}, {});
 	});
 
-	test('hydration, merge and re-saving existing bcrypt/argon2 hashes never hash', async () => {
+	test('a write hashes what it is given once; hydration, merge and saving again never hash', async () => {
 		await fixture(async ({ Account }) => {
-			const bcrypt = await Bun.password.hash('original', { algorithm: 'bcrypt', cost: 4 });
+			const submitted = await Bun.password.hash('original', { algorithm: 'bcrypt', cost: 4 });
 
-			const argon = await Bun.password.hash('original', { algorithm: 'argon2id' });
+			const account = await Account.create({ name: 'one', password: submitted });
 
+			const stored = (await Account.findOrFail(account.id)).get('password');
+
+			expect(stored).not.toBe(submitted);
+			expect(await Bun.password.verify(submitted, String(stored))).toBe(true);
 			const hash = spyOn(Bun.password, 'hash').mockRejectedValue(new Error('unexpected hash'));
-
-			const syncHash = spyOn(Bun.password, 'hashSync').mockImplementation(() => {
-				throw new Error('unexpected sync hash');
-			});
 
 			try {
 				const hydrated = Account.hydrate({ id: 1, name: 'one', password: 'stored-plaintext' });
 
 				hydrated.mergeAttributes({ password: 'another-plaintext' });
 				expect(hydrated.get('password')).toBe('another-plaintext');
-				for (const password of [bcrypt, argon, null]) {
-					await (async () => {
-						const account = await Account.create({ name: 'one', password });
+				const found = await Account.findOrFail(account.id);
 
-						await account.save();
-						expect((await Account.findOrFail(account.id)).get('password')).toBe(password);
-					})();
-				}
-
+				await found.set('name', 'two').save();
+				await account.save();
+				expect((await Account.findOrFail(account.id)).get('password')).toBe(stored);
 				expect(await dehydrateValue(undefined, 'hashed')).toBeUndefined();
 				expect(hash).not.toHaveBeenCalled();
-				expect(syncHash).not.toHaveBeenCalled();
 			} finally {
 				hash.mockRestore();
-				syncHash.mockRestore();
 			}
 		}, {});
 	});
@@ -377,21 +371,26 @@ describe('awaited password write casts', () => {
 
 	test('hash failure rolls back earlier writes and their deferred events', async () => {
 		await fixture(async ({ db, query, delivered }) => {
-			const existing = await Bun.password.hash('existing', { algorithm: 'bcrypt', cost: 4 });
+			const hash = spyOn(Bun.password, 'hash')
+				.mockResolvedValueOnce('$2b$12$resolved')
+				.mockRejectedValue(new Error('hash failed'));
 
-			const hash = spyOn(Bun.password, 'hash').mockRejectedValue(new Error('hash failed'));
+			let written: readonly unknown[] = [];
 
 			try {
-				await (async () => {
-					await expect(
-						db.transaction(async (tx) => {
-							const Account = tx.model(AccountDefinition);
+				await expect(
+					db.transaction(async (tx) => {
+						const Account = tx.model(AccountDefinition);
 
-							await Account.create({ name: 'before', password: existing });
-							await Account.create({ name: 'failed', password: 'plain' });
-						}),
-					).rejects.toThrow('hash failed');
-				})();
+						await Account.create({ name: 'before', password: 'first' });
+						written = await tx.execute({
+							text: 'SELECT name FROM async_password_accounts',
+							params: [],
+						});
+						await Account.create({ name: 'failed', password: 'plain' });
+					}),
+				).rejects.toThrow('hash failed');
+				expect(written).toEqual([{ name: 'before' }]);
 				expect(await query('SELECT * FROM async_password_accounts')).toEqual([]);
 				expect(delivered).toEqual([]);
 			} finally {

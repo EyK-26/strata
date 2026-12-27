@@ -2,6 +2,7 @@ import { createServiceToken } from '#core/contracts/token';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { isProductionEnv } from '#core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
 import type { ViewEngine, WebErrorViewOptions, WebLayoutDataOptions } from '#core/view/index';
 import {
@@ -110,7 +111,7 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 			const renderer = await createRenderer({
 				root,
 				serving,
-				production: env.APP_ENV === 'production',
+				production: isProductionEnv(env),
 				recording: env.APP_ENV === 'test',
 				route: (name) => namedRoute(container, name),
 			});

@@ -43,6 +43,20 @@ export async function assertCredentialReservations(
 	await refund();
 	expect((await from(address))?.status).toBe(429);
 	expect(await from('192.0.2.2')).toBeUndefined();
+
+	// A verified passkey sign-in gives back both requests of its ceremony, and no more.
+	const passkey = (release?: (refund: () => Promise<void>) => void) =>
+		runWithRequestMeta({ ipAddress: '192.0.2.3', userAgent: null }, () =>
+			admit(request, email, release, 'passkey'),
+		);
+
+	expect(await passkey()).toBeUndefined();
+	expect(await passkey(reserve)).toBeUndefined();
+	expect((await passkey())?.status).toBe(429);
+	await refund();
+	expect(await passkey()).toBeUndefined();
+	expect(await passkey()).toBeUndefined();
+	expect((await passkey())?.status).toBe(429);
 }
 
 const purposes = ['login', 'recovery-request', 'recovery-complete'] as const;

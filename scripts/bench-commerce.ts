@@ -132,7 +132,6 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 			APP_URL: `http://127.0.0.1:${port}`,
 			PORT: String(port),
 			APP_KEY_PREFIX: prefix,
-			API_PREFIX: '/api/v1',
 			CACHE_DRIVER: 'redis',
 			QUEUE_DRIVER: 'redis',
 			REDIS_URL: redisUrl,

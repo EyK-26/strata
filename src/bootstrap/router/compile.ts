@@ -51,9 +51,7 @@ interface CompileOptions {
 	readonly kernel: HttpKernel;
 	readonly dependencies: AppDependencies;
 	readonly surface: 'api' | 'web';
-	/** Put in front of every compiled path; empty when the composer prefixes the sources. */
-	readonly prefix: string;
-	/** The prefix `url()` answers with. */
+	/** Put in front of every compiled path, and of the paths `url()` answers with. */
 	readonly mount: string;
 	/** The module that declares the routes; its name is in front of their names. */
 	readonly module: string;
@@ -640,15 +638,12 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 	return source(
 		compile,
 		name,
-		joinRoutePath(compile.prefix, entry.path),
+		joinRoutePath(compile.mount, entry.path),
 		Object.fromEntries(methods.map((verb) => [verb, described])),
 	);
 }
 
-type RouteSetOptions = Pick<
-	CompileOptions,
-	'dependencies' | 'surface' | 'prefix' | 'mount' | 'module'
->;
+type RouteSetOptions = Pick<CompileOptions, 'dependencies' | 'surface' | 'mount' | 'module'>;
 
 /** The entries a surface serves: web forms have no API route. */
 function servedEntries(routes: RouteSet, surface: CompileOptions['surface']) {
@@ -696,12 +691,12 @@ function compileRouteSet(routes: RouteSet, compile: CompileOptions): RouteSource
 		const name = routeName(compile, entry.name);
 
 		try {
-			if (/^\/_strata(?:\/|$)/i.test(joinRoutePath(compile.prefix, entry.path))) {
+			if (/^\/_strata(?:\/|$)/i.test(joinRoutePath(compile.mount, entry.path))) {
 				throw new TypeError('Paths under /_strata/ belong to the framework.');
 			}
 
 			if (entry.kind === 'asset') {
-				return source(compile, name, joinRoutePath(compile.prefix, entry.path), entry.value);
+				return source(compile, name, joinRoutePath(compile.mount, entry.path), entry.value);
 			}
 
 			if (compile.surface === 'api' && entry.resource?.form) {

@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table
-					.foreignId('current_organization_id', 'integer')
+					.foreignId('current_organization_id')
 					.nullable()
 					.constrained('organization')
 					.nullOnDelete();

@@ -517,6 +517,22 @@ test(
 					);
 
 					expect(kept.map((row: { tenant_id: number }) => row.tenant_id)).toEqual([1, 2, 2]);
+
+					// An aborted signal ends the walk at the visit it arrived in.
+					const stop = new AbortController();
+
+					visited.length = 0;
+
+					await expect(
+						commandScope.forEachWorkspace(async (_database, _accounts, id) => {
+							visited.push(id);
+
+							if (id === 2) {
+								stop.abort(new Error('stopped by the operator'));
+							}
+						}, stop.signal),
+					).rejects.toThrow('stopped by the operator');
+					expect(visited).toEqual([1, 2]);
 				} finally {
 					await command.application.stop();
 				}

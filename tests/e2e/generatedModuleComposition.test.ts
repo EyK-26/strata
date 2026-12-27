@@ -12,7 +12,7 @@ import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { allowRolePolicy } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
-test('installed generated modules enforce create policy and use their boot API prefix', async () => {
+test('installed generated modules enforce create policy and serve their API and page', async () => {
 	const fixture = await createGeneratedSecurityApp(
 		'none',
 		[

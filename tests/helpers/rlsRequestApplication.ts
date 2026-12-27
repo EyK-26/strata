@@ -16,8 +16,9 @@ import { createApplication } from '#core/runtime/application';
 import { AuthEvents } from '#core/security/securityEvents';
 import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
 
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { createHttpKernel, type HttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { CORE_HTTP_CLEANUP_TOKEN } from '../../src/core/contracts/serviceTokens';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -31,7 +32,7 @@ const secret = 'rls-request-application-secret-0123456789';
 
 const password = 'Traffic!Password123';
 
-class Note extends defineModel({
+export class Note extends defineModel({
 	table: 'notes',
 	fields: { id: field.number(), tenant_id: field.number(), title: field.string() },
 }) {
@@ -45,6 +46,8 @@ interface Settings {
 	readonly environment?: Readonly<Record<string, string>>;
 	readonly services?: Partial<AccountServicesOptions>;
 	readonly http?: Partial<HttpPersistenceOptions>;
+	/** Seconds a request waits for the one connection. */
+	readonly poolTimeout?: number;
 }
 
 function accountServices(settings: Settings) {
@@ -67,7 +70,7 @@ function accountServices(settings: Settings) {
 			credentialAdmission: async () => undefined,
 			mail: { send: async () => {} },
 			runInTenant: async () => {},
-			dispatchPasswordReset() {},
+			dispatchAccountMail: Object.assign(() => {}, { send() {} }),
 			...settings.services,
 		},
 		{
@@ -104,7 +107,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 
 	let app: ReturnType<typeof createApplication>;
 
-	const kernels: ReturnType<typeof createHttpKernel>[] = [];
+	const kernels: HttpKernel[] = [];
 
 	const fixture = {
 		email: 'traffic@example.test',
@@ -123,6 +126,8 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 		services: ReturnType<typeof accountServices>;
 		invoke: ReturnType<typeof createPersistenceInvocation>;
 		handle: (request: Request) => Promise<Response>;
+		/** A kernel over the application for routes of the test's own. */
+		kernel: (container?: ServiceContainer, metadata?: MetadataFactory) => HttpKernel;
 		/** The same routes over lookups of the test's own. */
 		serve: (metadata: MetadataFactory) => (request: Request) => Promise<Response>;
 	};
@@ -156,7 +161,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { url: counter.url, max: 1 } },
+				connections: { main: { url: counter.url, max: 1, poolTimeout: settings.poolTimeout } },
 				models: [User, ApiToken, AuthOneTimeToken, Note],
 			}),
 		});
@@ -234,9 +239,12 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 		fixture.token = signedIn.token?.status === 'issued' ? signedIn.token.token : '';
 		await admin.unsafe('UPDATE api_tokens SET tenant_id = 1');
 
-		fixture.serve = (metadata) => {
+		fixture.kernel = (container = new ServiceContainer(), metadata = services.metadata) => {
+			// The kernels of this application serve every test of the file.
+			container.set(CORE_HTTP_CLEANUP_TOKEN, () => {});
+
 			const kernel = createHttpKernel(
-				createMockDependencies(new ServiceContainer(), undefined, undefined, invoke, {
+				createMockDependencies(container, undefined, undefined, invoke, {
 					tenancy: 'rls',
 					metadata,
 					...settings.http,
@@ -244,6 +252,11 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 			);
 
 			kernels.push(kernel);
+
+			return kernel;
+		};
+		fixture.serve = (metadata) => {
+			const kernel = fixture.kernel(undefined, metadata);
 
 			const read = kernel.route(
 				async () =>

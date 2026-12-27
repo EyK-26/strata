@@ -6,9 +6,11 @@ import {
 	ConflictError,
 	ForbiddenError,
 	HttpError,
+	ServiceUnavailableError,
 	UnprocessableEntityError,
 } from '#core/errors/http';
 import { mapDatabaseHttpError, uniqueFieldError } from '#core/http/databaseError';
+import { errorResponse } from '#core/http/response';
 
 describe('mapDatabaseHttpError', () => {
 	test('returns existing http errors unchanged', () => {
@@ -337,6 +339,121 @@ test('database unavailability maps a native connection failure to 503', () => {
 	expect(result.status).toBe(503);
 	expect(result.message).toBe('Database is temporarily unavailable.');
 	expect(result.cause).toBe(native);
+});
+
+test('a lost connection answers 503 without Retry-After: its statement may have been stored', () => {
+	const cause = { code: 'ERR_POSTGRES_CONNECTION_CLOSED', message: 'connection closed' };
+
+	const statement = new PersistenceError('DATABASE_UNAVAILABLE', { cause });
+
+	// The statement and the ROLLBACK after it lose the same connection.
+	const transaction = new PersistenceError('DATABASE_TRANSACTION_FAILED', {
+		data: 'rolled-back',
+		cause: new AggregateError([statement, cause]),
+	});
+
+	// A savepoint cannot tell what became of its work; the transaction around it can.
+	const nested = new PersistenceError('DATABASE_TRANSACTION_FAILED', {
+		data: 'rolled-back',
+		cause: new AggregateError([
+			new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', {
+				data: 'unknown',
+				cause: new AggregateError([statement, cause]),
+			}),
+			cause,
+		]),
+	});
+
+	for (const failure of [
+		cause,
+		statement,
+		new PersistenceError('DATABASE_TRANSACTION_FAILED', { data: 'rolled-back', cause }),
+		new PersistenceError('DATABASE_TRANSACTION_ROLLBACK_ONLY', {
+			data: 'rolled-back',
+			cause: statement,
+		}),
+		transaction,
+		nested,
+		new AggregateError([transaction, statement]),
+	]) {
+		const response = errorResponse(failure, undefined, false);
+
+		expect(response.status).toBe(503);
+		expect(response.headers.has('retry-after')).toBe(false);
+	}
+});
+
+test.each(['not-started', 'rolled-back'] as const)(
+	'a full connection pool answers 503 when the transaction is %s',
+	(data) => {
+		const cause = { code: 'ERR_POSTGRES_POOL_TIMEOUT', message: 'pool timed out' };
+
+		for (const failure of [
+			cause,
+			new PersistenceError('DATABASE_TRANSACTION_FAILED', { data, cause }),
+		]) {
+			const result = mapDatabaseHttpError(failure);
+
+			expect(result).toBeInstanceOf(ServiceUnavailableError);
+			expect(result.message).toBe('Database is temporarily unavailable.');
+			expect(errorResponse(failure, undefined, false).headers.get('retry-after')).toBe('1');
+		}
+	},
+);
+
+test('several failures answer 503 only when each of them missed the database', () => {
+	const wait = { code: 'ERR_POSTGRES_POOL_TIMEOUT', message: 'pool timed out' };
+
+	const statement = new PersistenceError('DATABASE_TRANSACTION_FAILED', {
+		data: 'not-started',
+		cause: wait,
+	});
+
+	const together = new AggregateError([statement, wait, wait]);
+
+	for (const failure of [together, new AggregateError([statement, together])]) {
+		const result = mapDatabaseHttpError(failure);
+
+		expect(result).toBeInstanceOf(ServiceUnavailableError);
+		expect(result.cause).toBe(failure);
+	}
+
+	const lost = { code: 'ERR_POSTGRES_CONNECTION_CLOSED', message: 'connection closed' };
+
+	const rejected = { code: 'ERR_POSTGRES_AUTHENTICATION_FAILED', errno: '28P01' };
+
+	for (const failure of [lost, rejected]) {
+		const result = mapDatabaseHttpError(new AggregateError([statement, failure]));
+
+		expect(result.status).toBe(503);
+		expect(result).not.toBeInstanceOf(ServiceUnavailableError);
+	}
+
+	for (const failures of [
+		[],
+		[statement, new Error('other')],
+		[lost, new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', { data: 'unknown', cause: lost })],
+		[lost, new PersistenceError('DATABASE_TRANSACTION_FAILED', { data: 'committed', cause: lost })],
+		[lost, new PersistenceError('DATABASE_POST_COMMIT_FAILED', { cause: lost })],
+	]) {
+		expect(mapDatabaseHttpError(new AggregateError(failures)).status).toBe(500);
+	}
+
+	const unreadable = Object.assign(new AggregateError([statement]), { errors: null });
+
+	expect(mapDatabaseHttpError(unreadable).status).toBe(500);
+});
+
+test('a transaction whose outcome is unknown is never offered for a retry', () => {
+	const lost = { code: 'ERR_POSTGRES_CONNECTION_CLOSED' };
+
+	for (const cause of [lost, new AggregateError([lost, lost])]) {
+		const result = mapDatabaseHttpError(
+			new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', { data: 'unknown', cause }),
+		);
+
+		expect(result.status).toBe(500);
+	}
 });
 
 describe('uniqueFieldError', () => {

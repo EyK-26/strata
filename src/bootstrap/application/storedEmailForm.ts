@@ -1,7 +1,10 @@
-import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { type FieldEncryptionKeyring, normalizeEmail } from '#core/crypto/fieldEncryption';
 import { isSealedValue } from '#core/database/encryptedColumns';
 import { classifyPostgresFailure } from '#core/database/errors';
+import type { DatabaseManager } from '#core/database/manager';
+import type { SqlStatement } from '#core/database/session';
 import type { LogWriter } from '#core/logging/logger';
 
 import { bootRefusal } from '../bootRefusal';
@@ -11,16 +14,18 @@ interface StoredEmail {
 	readonly email_lookup?: unknown;
 }
 
-function permissionDenied(error: unknown): boolean {
+function sqlState(error: unknown): string | undefined {
 	for (let current = error, depth = 0; current instanceof Error && depth < 8; depth++) {
-		if (classifyPostgresFailure(current)?.sqlState === '42501') {
-			return true;
+		const state = classifyPostgresFailure(current)?.sqlState;
+
+		if (state) {
+			return state;
 		}
 
 		current = current.cause;
 	}
 
-	return false;
+	return undefined;
 }
 
 /** The keyring must still read what it wrote, or sign-in would fail for every account. */
@@ -49,11 +54,12 @@ function assertReadable(
 /**
  * Refuse to start over accounts stored the other way than `encryptEmail` says, or under a
  * keyring that cannot read them. It reads the oldest and newest account: a write or a rotation
- * covers the whole table, so those two show which setting wrote it. Encrypted addresses need the
- * grant to read them; a database that cannot be read otherwise is left to the readiness checks.
+ * covers the whole table, so those two show which setting wrote it. Without the table there is
+ * nothing to check, and only encrypted addresses require the grant to read them. Any other failure
+ * to read refuses.
  */
 async function assertStoredEmailForm(
-	invoke: PersistenceInvocation,
+	read: (statement: SqlStatement) => Promise<readonly StoredEmail[]>,
 	keyring: FieldEncryptionKeyring | undefined,
 	logger: LogWriter,
 ): Promise<void> {
@@ -64,20 +70,23 @@ async function assertStoredEmailForm(
 	let rows: readonly StoredEmail[];
 
 	try {
-		rows = await invoke(
-			{ kind: 'command', actor: { kind: 'system', policy: 'boot.account-emails' } },
-			({ database }) =>
-				database.execute<StoredEmail & Record<string, unknown>>({
-					text: `(SELECT ${columns} FROM users ORDER BY id LIMIT 1) UNION ALL (SELECT ${columns} FROM users ORDER BY id DESC LIMIT 1)`,
-					params: [],
-				}),
-		);
+		rows = await read({
+			text: `(SELECT ${columns} FROM users ORDER BY id LIMIT 1) UNION ALL (SELECT ${columns} FROM users ORDER BY id DESC LIMIT 1)`,
+			params: [],
+		});
 	} catch (error) {
-		if (encrypted && permissionDenied(error)) {
+		const state = sqlState(error);
+
+		if (encrypted && state === '42501') {
 			throw bootRefusal(
 				`Cannot read accounts at start: GRANT SELECT (id, ${columns}) ON users to its database role (the operations role with workspaces).`,
 				{ cause: error },
 			);
+		}
+
+		// No users table, or no grant to read plaintext addresses.
+		if (state !== '42P01' && state !== '42501') {
+			throw error;
 		}
 
 		logger.debug('Could not read the stored form of account emails at start.', { error });
@@ -100,4 +109,37 @@ async function assertStoredEmailForm(
 	}
 }
 
-export { assertStoredEmailForm };
+/** Runs the check before any transport is admitted, over the connection that reads all accounts. */
+function createStoredEmailReadiness(
+	database: ServiceToken<DatabaseManager>,
+	keyring: () => FieldEncryptionKeyring | undefined,
+	logger: LogWriter,
+): ServiceDeclaration {
+	return resourceService(createServiceToken<boolean>('accounts.email-form'), {
+		lifetime: 'application',
+		dependencies: [database] as const,
+		create: (manager) => ({
+			name: 'accounts.email-form',
+			async open(signal) {
+				try {
+					await assertStoredEmailForm(
+						async (statement) =>
+							manager.connection().execute<Record<'email' | 'email_lookup', unknown>>(statement, {
+								signal,
+								cancel: signal,
+							}),
+						keyring(),
+						logger,
+					);
+
+					return { ok: true as const, value: true };
+				} catch (error) {
+					return { ok: false as const, error, disposition: 'not-acquired' as const };
+				}
+			},
+			close: () => undefined,
+		}),
+	});
+}
+
+export { assertStoredEmailForm, createStoredEmailReadiness };

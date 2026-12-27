@@ -172,7 +172,6 @@ try {
 		const env = {
 			PATH: process.env.PATH,
 			DATABASE_URL: fixture.runtimeUrl,
-			API_PREFIX: '/api/v1',
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl,
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			APP_ENV: 'local',

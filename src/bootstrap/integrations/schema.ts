@@ -120,7 +120,7 @@ export function createWebhooksSchemaMigration(
 				schema[create]('webhook_deliveries', (table) => {
 					table.bigId();
 
-					const webhook = table.foreignId('webhook_id', 'integer');
+					const webhook = table.foreignId('webhook_id');
 
 					if (rls) {
 						webhook.constrainedToTenant('webhooks');

@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 
 import {
+	ACCOUNT_MAIL_MAX_IN_FLIGHT,
+	accountMailMaxPending,
 	accountRequestContracts,
 	authenticatePasswordAccount,
 	completeAccountToken,
-	createPasswordResetDispatcher,
+	createAccountMailDispatcher,
 	deliverPasswordResetMail,
 	grantTokenAbilities,
 	parseCredentialManagement,
@@ -12,7 +14,6 @@ import {
 	parseLoginCredentials,
 	parseRegisterCredentials,
 	parseTokenCredentials,
-	passwordResetMaxPending,
 	prepareAccountMail,
 	registerAccount,
 	requestAccountMail,
@@ -888,28 +889,32 @@ test('password reset work is bounded and application shutdown drains accepted ta
 
 	const logs: unknown[] = [];
 
-	const dispatch = createPasswordResetDispatcher(invoke, {
-		error(...args) {
-			logs.push(args);
-			throw new Error('Logger unavailable');
+	const dispatch = createAccountMailDispatcher(
+		invoke,
+		{
+			error(...args) {
+				logs.push(args);
+				throw new Error('Logger unavailable');
+			},
+			warn(...args) {
+				logs.push(args);
+				throw new Error('Logger unavailable');
+			},
 		},
-		warn(...args) {
-			logs.push(args);
-			throw new Error('Logger unavailable');
-		},
-	});
+		{ maxPending: 32 },
+	);
 
 	const release = Promise.withResolvers<void>();
 
-	const allEntered = Promise.withResolvers<void>();
+	const placesTaken = Promise.withResolvers<void>();
 
 	let entered = 0;
 
 	let finished = 0;
 
 	const work = async () => {
-		if (++entered === 32) {
-			allEntered.resolve();
+		if (++entered === ACCOUNT_MAIL_MAX_IN_FLIGHT) {
+			placesTaken.resolve();
 		}
 
 		await release.promise;
@@ -926,14 +931,18 @@ test('password reset work is bounded and application shutdown drains accepted ta
 		}
 
 		expect(entered).toBe(0);
-		expect(dispatch.snapshot()).toEqual({ pending: 32, maxPending: 32, dropped: 1 });
+		expect(dispatch.snapshot()).toEqual({
+			pending: 32,
+			maxPending: 32,
+			dropped: 1,
+		});
 		expect(logs).toEqual([
 			[
-				'Password reset dispatcher full; requests dropped',
-				{ maxPending: 32, strata_password_reset_dropped_total: 1 },
+				'Account mail dispatcher full; mail dropped',
+				{ maxPending: 32, strata_account_mail_dropped_total: 1 },
 			],
 		]);
-		await allEntered.promise;
+		await placesTaken.promise;
 
 		let stopped = false;
 
@@ -951,15 +960,29 @@ test('password reset work is bounded and application shutdown drains accepted ta
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		expect(stopped).toBe(false);
 		expect(finished).toBe(0);
+		let settled = false;
+
+		const settling = dispatch.settled().then(() => {
+			settled = true;
+		});
+
+		await Promise.resolve();
+		expect(settled).toBe(false);
 		release.resolve();
+		await settling;
+		expect(finished).toBe(32);
 		await stopping;
 		await application.completion;
 		expect(entered).toBe(32);
 		expect(finished).toBe(32);
-		expect(dispatch.snapshot()).toEqual({ pending: 0, maxPending: 32, dropped: 1 });
+		expect(dispatch.snapshot()).toEqual({
+			pending: 0,
+			maxPending: 32,
+			dropped: 1,
+		});
 		// No production flag was given, so the message stays out of the log.
 		expect(logs.slice(1)).toEqual([
-			['Password reset work unavailable', { codes: [], error: 'Error' }],
+			['Account mail work unavailable', { codes: [], error: 'Error' }],
 		]);
 
 		const refused = Promise.withResolvers<void>();
@@ -983,7 +1006,7 @@ test('a failed reset logs why outside production, and only its kind in productio
 	] as const) {
 		const report = Promise.withResolvers<unknown>();
 
-		const dispatch = createPasswordResetDispatcher(
+		const dispatch = createAccountMailDispatcher(
 			async () => {
 				throw new TypeError('No host serves the workspace.');
 			},
@@ -996,12 +1019,12 @@ test('a failed reset logs why outside production, and only its kind in productio
 	}
 });
 
-test('password reset work runs as a draining system command for its tenant', async () => {
+test('account mail work runs as a draining system command for its tenant', async () => {
 	const calls: unknown[] = [];
 
 	const done = Promise.withResolvers<void>();
 
-	const dispatch = createPasswordResetDispatcher(
+	const dispatch = createAccountMailDispatcher(
 		async (envelope, work, options) => {
 			calls.push([envelope, options]);
 			const result = await work({} as never);
@@ -1021,7 +1044,7 @@ test('password reset work runs as a draining system command for its tenant', asy
 			{
 				kind: 'command',
 				tenant: { id: 7 },
-				actor: { kind: 'system', policy: 'auth.password-reset' },
+				actor: { kind: 'system', policy: 'auth.account-mail' },
 			},
 			{ drainOnStop: true },
 		],
@@ -1040,10 +1063,10 @@ test("account-specific reset work never starts in the caller's microtask continu
 	await application.start();
 
 	try {
-		const dispatch = createPasswordResetDispatcher(
-			createPersistenceInvocation(application, 'main'),
-			{ error() {}, warn() {} },
-		);
+		const dispatch = createAccountMailDispatcher(createPersistenceInvocation(application, 'main'), {
+			error() {},
+			warn() {},
+		});
 
 		const entered = Promise.withResolvers<void>();
 
@@ -1067,14 +1090,14 @@ test("account-specific reset work never starts in the caller's microtask continu
 	}
 });
 
-test('the reset bound is configurable, and drops are counted with a rate-limited warning', async () => {
+test('the bound is configurable, and drops are counted with a rate-limited warning', async () => {
 	const warnings: unknown[] = [];
 
 	let now = 0;
 
 	const release = Promise.withResolvers<void>();
 
-	const dispatch = createPasswordResetDispatcher(
+	const dispatch = createAccountMailDispatcher(
 		async (_envelope, work) => await work({} as never),
 		{
 			error() {
@@ -1091,7 +1114,11 @@ test('the reset bound is configurable, and drops are counted with a rate-limited
 
 	dispatch(1, gated);
 	dispatch(1, gated);
-	expect(dispatch.snapshot()).toEqual({ pending: 2, maxPending: 2, dropped: 0 });
+	expect(dispatch.snapshot()).toEqual({
+		pending: 2,
+		maxPending: 2,
+		dropped: 0,
+	});
 
 	for (const at of [0, 1, 29_999, 30_000, 30_001, 60_000]) {
 		now = at;
@@ -1100,51 +1127,55 @@ test('the reset bound is configurable, and drops are counted with a rate-limited
 		});
 	}
 
-	expect(dispatch.snapshot()).toEqual({ pending: 2, maxPending: 2, dropped: 6 });
+	expect(dispatch.snapshot()).toEqual({
+		pending: 2,
+		maxPending: 2,
+		dropped: 6,
+	});
 	// One warning per 30 seconds, carrying the running total and no account data.
 	expect(warnings).toEqual([
 		[
-			'Password reset dispatcher full; requests dropped',
-			{ maxPending: 2, strata_password_reset_dropped_total: 1 },
+			'Account mail dispatcher full; mail dropped',
+			{ maxPending: 2, strata_account_mail_dropped_total: 1 },
 		],
 		[
-			'Password reset dispatcher full; requests dropped',
-			{ maxPending: 2, strata_password_reset_dropped_total: 4 },
+			'Account mail dispatcher full; mail dropped',
+			{ maxPending: 2, strata_account_mail_dropped_total: 4 },
 		],
 		[
-			'Password reset dispatcher full; requests dropped',
-			{ maxPending: 2, strata_password_reset_dropped_total: 6 },
+			'Account mail dispatcher full; mail dropped',
+			{ maxPending: 2, strata_account_mail_dropped_total: 6 },
 		],
 	]);
 
 	const metrics = createMetricsRoutes({
 		authorization: { production: false },
-		passwordResets: dispatch,
+		accountMail: dispatch,
 	});
 
 	const body = await (await metrics['/metrics'](new Request('http://localhost/metrics'))).text();
 
-	expect(body).toContain('# TYPE strata_password_reset_dropped_total counter');
-	expect(body).toContain('strata_password_reset_dropped_total 6\n');
-	expect(body).toContain('strata_password_reset_pending 2\n');
-	expect(body).toContain('strata_password_reset_max_pending 2\n');
+	expect(body).toContain('# TYPE strata_account_mail_dropped_total counter');
+	expect(body).toContain('strata_account_mail_dropped_total 6\n');
+	expect(body).toContain('strata_account_mail_pending 2\n');
+	expect(body).toContain('strata_account_mail_max_pending 2\n');
 	release.resolve();
 
 	for (const maxPending of [0, -1, 1.5, Number.NaN]) {
 		expect(() =>
-			createPasswordResetDispatcher(
+			createAccountMailDispatcher(
 				async () => undefined as never,
 				{ error() {}, warn() {} },
 				{
 					maxPending,
 				},
 			),
-		).toThrow('Password reset maxPending must be a positive integer.');
+		).toThrow('Account mail maxPending must be a positive integer.');
 	}
 
 	const failing = createMetricsRoutes({
 		authorization: { production: false },
-		passwordResets: {
+		accountMail: {
 			snapshot() {
 				throw new Error('private');
 			},
@@ -1153,16 +1184,90 @@ test('the reset bound is configurable, and drops are counted with a rate-limited
 
 	expect(
 		await (await failing['/metrics'](new Request('http://localhost/metrics'))).text(),
-	).toContain('strata_password_reset_collector_success 0');
+	).toContain('strata_account_mail_collector_success 0');
 });
 
-test('PASSWORD_RESET_MAX_PENDING defaults to 32 and accepts 1 to 1024', () => {
-	expect(passwordResetMaxPending({})).toBe(32);
-	expect(passwordResetMaxPending({ PASSWORD_RESET_MAX_PENDING: '1' })).toBe(1);
-	expect(passwordResetMaxPending({ PASSWORD_RESET_MAX_PENDING: '1024' })).toBe(1024);
+test('account mail goes out a few at a time, in order of arrival, and all of it is waited for', async () => {
+	const failures: unknown[] = [];
+
+	const dispatch = createAccountMailDispatcher(async (_envelope, work) => await work({} as never), {
+		error: (...args) => failures.push(args),
+		warn() {},
+	});
+
+	const total = ACCOUNT_MAIL_MAX_IN_FLIGHT * 3;
+
+	const gates = Array.from({ length: total }, () => Promise.withResolvers<void>());
+
+	const started: number[] = [];
+
+	let starts = Promise.withResolvers<void>();
+
+	// Resets and written messages share the places, whether they succeed or not.
+	gates.forEach(({ promise }, index) => {
+		const work = async () => {
+			started.push(index);
+			starts.resolve();
+			await promise;
+		};
+
+		if (index % 2) {
+			dispatch.send(work);
+		} else {
+			dispatch(1, work);
+		}
+	});
+	expect(dispatch.snapshot().pending).toBe(total);
+	let settled = false;
+
+	const settling = dispatch.settled().then(() => {
+		settled = true;
+	});
+
+	const order = gates.map((_gate, index) => index);
+
+	// A timer of zero after theirs: every place is taken by then.
+	await Bun.sleep(1);
+	expect(started).toEqual(order.slice(0, ACCOUNT_MAIL_MAX_IN_FLIGHT));
+
+	for (const [index, gate] of gates.entries()) {
+		starts = Promise.withResolvers<void>();
+
+		if (index === 1) {
+			gate.reject(new Error('The mail server refused it.'));
+		} else {
+			gate.resolve();
+		}
+
+		const next = ACCOUNT_MAIL_MAX_IN_FLIGHT + index + 1;
+
+		if (next <= total) {
+			// Each mail that ends lets exactly one more start.
+			await starts.promise;
+			expect(started).toEqual(order.slice(0, next));
+			expect(settled).toBe(false);
+		}
+	}
+
+	await settling;
+	expect(started).toEqual(order);
+	expect(dispatch.snapshot()).toEqual({ pending: 0, maxPending: 256, dropped: 0 });
+	expect(failures).toEqual([['Account mail work unavailable', { codes: [], error: 'Error' }]]);
+
+	// The places are free again.
+	const later = Promise.withResolvers<void>();
+
+	dispatch.send(async () => later.resolve());
+	await later.promise;
+});
+
+test('ACCOUNT_MAIL_MAX_PENDING defaults to 256 and accepts 1 to 1024', () => {
+	expect(accountMailMaxPending({})).toBe(256);
+	expect(accountMailMaxPending({ ACCOUNT_MAIL_MAX_PENDING: '1' })).toBe(1);
+	expect(accountMailMaxPending({ ACCOUNT_MAIL_MAX_PENDING: '1024' })).toBe(1024);
 	for (const value of ['0', '1025', '-1', '12O', '1.5']) {
-		expect(() => passwordResetMaxPending({ PASSWORD_RESET_MAX_PENDING: value }), value).toThrow(
-			'PASSWORD_RESET_MAX_PENDING',
+		expect(() => accountMailMaxPending({ ACCOUNT_MAIL_MAX_PENDING: value }), value).toThrow(
+			'ACCOUNT_MAIL_MAX_PENDING',
 		);
 	}
 });

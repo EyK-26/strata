@@ -14,7 +14,6 @@ import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { refusedFormErrors } from '#core/http/formState';
 import { isProductionEnv } from '#core/runtime/appEnv';
-import { apiPrefix } from '#core/runtime/appKeyPrefix';
 import { StorageManager } from '#core/storage/storage';
 import type { TenantContext } from '#core/tenant/tenantContext';
 import { runWithTenant } from '#core/tenant/tenantContext';
@@ -285,7 +284,19 @@ export async function startTestApplication(options: UseApplicationOptions) {
 	// What the application reads: these settings with its definition's own defaults.
 	const resolved = testTools.environment;
 
-	const dispatch = createInProcessHandler({ routes: booted.routes, environment: resolved });
+	const inProcess = createInProcessHandler({ routes: booted.routes, environment: resolved });
+
+	// Account mail goes out after its response: a test reads it once the answer is back.
+	const dispatch = Object.assign(
+		async (request: Request) => {
+			const response = await inProcess(request);
+
+			await testTools.accountMailSent();
+
+			return response;
+		},
+		{ drain: inProcess.drain },
+	);
 
 	const origin = new URL(resolved.APP_URL ?? 'http://test.local').origin;
 
@@ -297,7 +308,6 @@ export async function startTestApplication(options: UseApplicationOptions) {
 	const host: ClientHost = {
 		origin,
 		csrf,
-		apiPrefix: apiPrefix(resolved),
 		url: (name, params) => String(Reflect.apply(booted.url, undefined, [name, params])),
 		dispatch,
 		// Only an application with web forms has the settings, so they are read for such a cookie.

@@ -109,6 +109,7 @@ function createQueueWorker(
 		snapshotQueueConcurrency(
 			options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,
 		),
+		runtime.commandTimeoutMs,
 	);
 }
 

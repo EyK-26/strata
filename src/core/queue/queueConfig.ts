@@ -46,7 +46,10 @@ interface QueueRuntimeConfig {
 	readonly concurrency?: number;
 	readonly visibilityMs: number;
 	readonly queueKeys: readonly [string, string, string];
-	/** Bound on one dispatch's Redis calls; omitted means DEFAULT_QUEUE_COMMAND_TIMEOUT_MS. */
+	/**
+	 * Bound on one dispatch's Redis calls and on each call of a worker; omitted means
+	 * DEFAULT_QUEUE_COMMAND_TIMEOUT_MS.
+	 */
 	readonly commandTimeoutMs?: number;
 }
 

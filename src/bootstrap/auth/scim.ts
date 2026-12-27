@@ -1,6 +1,9 @@
 import { revokeUserSessions } from '#core/auth/oneTimeToken';
 import type { SelectedSession } from '#core/contracts/persistence';
 import { isUniqueConstraintError } from '#core/database/errors';
+import { HttpError } from '#core/errors/http';
+import { mapRequestError } from '#core/http/requestError';
+import { logServerError } from '#core/http/webErrorResponse';
 import type { OpenApiRouteMap } from '#core/openapi/registeredRoute';
 import type { AuthEvents } from '#core/security/securityEvents';
 
@@ -145,13 +148,12 @@ function scimDiscovery(appUrl: string) {
 }
 
 export function createScimHandler(options: {
-	readonly enabled: boolean;
 	readonly appUrl: string;
 	readonly accounts: AccountStore;
 	readonly definition: AccountDirectoryDefinition;
 	readonly events: AuthEvents;
 }): BusinessRouteHandler & { readonly openApi: OpenApiRouteMap } {
-	const { accounts, definition, enabled, appUrl, events } = options;
+	const { accounts, definition, appUrl, events } = options;
 
 	const { user: User } = definition.models;
 
@@ -457,10 +459,6 @@ export function createScimHandler(options: {
 
 	const dispatch: BusinessRouteHandler = async (request, ports) => {
 		try {
-			if (!enabled) {
-				throw NOT_FOUND;
-			}
-
 			const url = new URL(request.url);
 
 			let path: string;
@@ -517,7 +515,18 @@ export function createScimHandler(options: {
 
 			events.record('provisioning', 'unavailable', 'scim');
 
-			return scimError(503, 'Provisioning is temporarily unavailable.');
+			// Only an unavailable database is worth a provider's retry; the rest is for an operator.
+			const unavailable = mapRequestError(error).status === 503;
+
+			const detail = unavailable
+				? 'Provisioning is temporarily unavailable.'
+				: 'Provisioning failed.';
+
+			const failure = new HttpError(unavailable ? 503 : 500, detail);
+
+			logServerError(error, failure);
+
+			return scimError(failure.status, detail);
 		}
 	};
 
