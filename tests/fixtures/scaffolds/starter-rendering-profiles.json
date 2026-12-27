@@ -5,7 +5,7 @@
 	},
 	{
 		"name": "react-cookie-tools",
-		"args": ["--frontend=react", "--cache=redis", "--queue=redis", "--mail=smtp", "--docker"]
+		"args": ["--frontend=react", "--cache=redis", "--queue=redis", "--mail=smtp"]
 	},
 	{
 		"name": "react-combined-rls",
@@ -15,56 +15,33 @@
 			"--tenancy=rls",
 			"--scim",
 			"--metrics",
-			"--oauth-github",
+			"--github",
 			"--oidc",
 			"--billing",
 			"--webhooks",
 			"--cache=redis",
 			"--queue=redis",
-			"--mail=smtp",
-			"--docker"
+			"--mail=smtp"
 		]
 	},
 	{
 		"name": "react-cookie-token-local",
-		"args": ["--frontend=react", "--api-tokens", "--mail=smtp", "--no-docker"]
+		"args": ["--frontend=react", "--api-tokens", "--mail=smtp"]
 	},
 	{
-		"name": "api-token-rls-partial-tools",
-		"args": [
-			"--frontend=api",
-			"--auth=token",
-			"--tenancy=rls",
-			"--cache=redis",
-			"--queue=redis",
-			"--mail=smtp",
-			"--docker-services=postgres,adminer"
-		]
+		"name": "api-token-rls-redis-smtp",
+		"args": ["--frontend=api", "--tenancy=rls", "--cache=redis", "--queue=redis", "--mail=smtp"]
 	},
 	{
-		"name": "api-cookie-token-rls-local",
-		"args": [
-			"--frontend=api",
-			"--auth=cookie-token",
-			"--tenancy=rls",
-			"--scim",
-			"--metrics",
-			"--no-docker"
-		]
+		"name": "api-token-rls-scim-metrics",
+		"args": ["--frontend=api", "--tenancy=rls", "--scim", "--metrics"]
 	},
 	{
 		"name": "react-cookie-local",
-		"args": ["--frontend=react", "--auth=cookie", "--no-docker"]
+		"args": ["--frontend=react"]
 	},
 	{
 		"name": "react-cookie-redis-tools",
-		"args": [
-			"--frontend=react",
-			"--tenancy=rls",
-			"--cache=redis",
-			"--queue=sync",
-			"--mail=log",
-			"--docker"
-		]
+		"args": ["--frontend=react", "--tenancy=rls", "--cache=redis", "--queue=sync", "--mail=log"]
 	}
 ]

@@ -12,9 +12,6 @@ const fixture = await createGeneratedSecurityApp('rls', [
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
-	'--no-scim',
-	'--no-metrics',
-	'--no-docker',
 ]);
 
 const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });

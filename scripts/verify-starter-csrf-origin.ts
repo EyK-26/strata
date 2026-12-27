@@ -17,17 +17,7 @@ import { launchChromium } from './playwright-chromium';
 
 const fixture = await createGeneratedSecurityApp(
 	'none',
-	[
-		'--frontend=react',
-		'--auth=cookie',
-		'--tenancy=none',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
-	],
+	['--frontend=react', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=log'],
 	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT, runtimeRole: 'dedicated' },
 );
 

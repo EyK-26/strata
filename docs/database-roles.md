@@ -1,6 +1,6 @@
 # Database roles
 
-In production the application connects as a login that cannot change the schema. Without Docker's ready-made roles, you create the logins and grant them their rights.
+In production the application connects as a login that cannot change the schema. You create the logins and grant them their rights.
 
 | Login      | Setting                   | Rights                                                                            |
 | ---------- | ------------------------- | --------------------------------------------------------------------------------- |
@@ -8,7 +8,7 @@ In production the application connects as a login that cannot change the schema.
 | Runtime    | `DATABASE_URL`            | Reads and writes rows. `NOSUPERUSER NOBYPASSRLS`.                                 |
 | Operations | `OPERATIONS_DATABASE_URL` | [Workspaces](workspaces.md) only. A second login with `BYPASSRLS`, same database. |
 
-Never give the server or workers the owner URL. Locally, the generated Compose file creates these logins.
+Never give the server or workers the owner URL. Outside `APP_ENV=production`, `migrate` creates the logins itself.
 
 ## Create the logins
 

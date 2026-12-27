@@ -4,7 +4,6 @@
 		"tests/e2e/auditExportContracts.test.ts": 2643,
 		"tests/e2e/formMultiplicity.test.ts": 2787,
 		"tests/e2e/generatedAdminReset.test.ts": 26920,
-		"tests/e2e/generatedAdminer.test.ts": 25700,
 		"tests/e2e/generatedApp.security.test.ts": 3792,
 		"tests/e2e/generatedAuthJourneys.test.ts": 90703,
 		"tests/e2e/generatedBillingRollback.test.ts": 37595,

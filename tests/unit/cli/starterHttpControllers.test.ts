@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { renderHttpFiles } from '../../../packages/create-strata/src/renderHttp.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { renderWorkTrackerHttp } from '../../helpers/workTracker/renderWorkTracker.ts';
 
 test('rendered routes and controllers parse and keep service resolution in constructors', () => {
 	for (const frontend of ['api', 'react'] as const) {
-		const plan = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs([`--frontend=${frontend}`, '--tenancy=rls'])),
-		);
+		const plan = decide(parseFlags([`--frontend=${frontend}`, '--tenancy=rls']));
 
 		const files = { ...renderHttpFiles(plan), ...renderWorkTrackerHttp().files };
 
@@ -30,6 +28,5 @@ test('rendered routes and controllers parse and keep service resolution in const
 
 		// Account routes and controllers are the framework's.
 		expect(Object.values(files).join('\n')).not.toContain('/api/v1/auth/');
-		expect(Object.keys(files)).not.toContain('http/controllers/AuthController.ts');
 	}
 });

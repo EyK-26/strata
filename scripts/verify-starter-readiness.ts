@@ -166,7 +166,6 @@ try {
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
-			'--docker',
 		],
 		root,
 		0,

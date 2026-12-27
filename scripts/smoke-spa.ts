@@ -3,13 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parseFlags } from '../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate.ts';
 import {
 	createIsolatedPostgres,
 	type IsolatedPostgres,
 } from '../tests/helpers/isolatedPostgres.ts';
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
-import { fixtureLayers, parseFixtureArgs } from '../tests/helpers/starterFixture.ts';
 
 import { candidatePackage, useStrataPackage } from './candidate-packages';
 import { loadGeneratedApp } from './generated-app.ts';
@@ -74,20 +74,14 @@ async function main(): Promise<void> {
 	let database: IsolatedPostgres | undefined;
 
 	try {
-		const flags = parseFixtureArgs([
-			'react-smoke',
-			'--frontend=react',
-			'--tenancy=none',
-			'--auth=cookie',
-			'--yes',
-		]);
+		const flags = parseFlags(['react-smoke', '--frontend=react', '--tenancy=none', '--yes']);
 
 		const app = join(root, 'react-smoke');
 
 		generateProject({
 			projectName: 'react-smoke',
 			targetDir: app,
-			layers: fixtureLayers(flags),
+			flags: flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 

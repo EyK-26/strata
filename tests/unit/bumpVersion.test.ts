@@ -310,8 +310,9 @@ describe('bump workspace install contract', () => {
 
 			await write(
 				'generated.ts',
-				`import { renderPackageJson } from './packages/create-strata/src/renderProjectMetadata.ts';
-const manifest = JSON.parse(renderPackageJson('shop'));
+				`import { decide } from './packages/create-strata/src/decisions.ts';
+import { renderPackageJson } from './packages/create-strata/src/renderProjectMetadata.ts';
+const manifest = JSON.parse(renderPackageJson('shop', decide({})));
 if (manifest.dependencies['@getstrata/framework'] !== '2.0.0') {
 	throw new Error(manifest.dependencies['@getstrata/framework']);
 }

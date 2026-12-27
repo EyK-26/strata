@@ -17,14 +17,10 @@ postgresAdminTest(
 	async () => {
 		const fixture = await createGeneratedSecurityApp('rls', [
 			'--frontend=api',
-			'--auth=token',
 			'--tenancy=rls',
 			'--cache=array',
 			'--queue=sync',
 			'--mail=log',
-			'--no-docker',
-			'--no-scim',
-			'--no-metrics',
 		]);
 
 		const admin = new SQL(postgresUrlOptions(fixture.migrationUrl));

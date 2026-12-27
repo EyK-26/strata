@@ -1,13 +1,4 @@
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PLACEHOLDER = /\{\{PROJECT_NAME\}\}/g;
@@ -68,8 +59,8 @@ function generatedFileMode(name: string, executable: boolean): number {
 /**
  * Give a generated tree explicit modes: directories 0755, files 0644 (0755 when executable),
  * dotenv files 0600. Node applies the umask to every `mode` it creates with, so under a
- * restrictive umask (0077) source files would be 0600 and a container's non-root user (and
- * the Postgres init scripts mounted into Docker) could not read them.
+ * restrictive umask (0077) source files would be 0600 and a container's non-root user could
+ * not read them.
  */
 function applyGeneratedModes(directory: string, includeRoot = true): void {
 	if (includeRoot) {
@@ -94,12 +85,6 @@ function applyGeneratedModes(directory: string, includeRoot = true): void {
 	}
 }
 
-function removeIfExists(path: string): void {
-	if (existsSync(path)) {
-		rmSync(path, { recursive: true, force: true });
-	}
-}
-
 /** Only call on a newly rendered tree owned by the generator. */
 export function formatGeneratedTree(directory: string): void {
 	// Bun 1.5.0 still needs a second pass for nested method chains in the account controller.
@@ -116,4 +101,4 @@ export function formatGeneratedTree(directory: string): void {
 	}
 }
 
-export { applyGeneratedModes, copyTree, removeIfExists, writeText };
+export { applyGeneratedModes, copyTree, writeText };

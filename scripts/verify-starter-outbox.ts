@@ -25,9 +25,6 @@ const fixture = await createGeneratedSecurityApp('rls', [
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
-	'--no-docker',
-	'--no-scim',
-	'--no-metrics',
 ]);
 
 const env: Record<string, string | undefined> = {

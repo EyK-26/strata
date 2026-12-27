@@ -7,14 +7,10 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const fixture = await createGeneratedSecurityApp('none', [
 	'--frontend=react',
-	'--auth=cookie',
 	'--tenancy=none',
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
-	'--no-scim',
-	'--no-metrics',
-	'--no-docker',
 ]);
 
 const env = {

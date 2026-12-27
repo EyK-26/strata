@@ -12,17 +12,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
-import { renderAuthConfig } from '../../../packages/create-strata/src/renderAuth.ts';
 import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap.ts';
-import { renderEnvExample } from '../../../packages/create-strata/src/renderEnv.ts';
+import { renderEnvExample } from '../../../packages/create-strata/src/renderEnvironment.ts';
 import { renderHttpFiles } from '../../../packages/create-strata/src/renderHttp.ts';
-import { exampleAppLayers } from '../../../scripts/exampleApps.ts';
+import { exampleAppFlags } from '../../../scripts/exampleApps.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
@@ -37,7 +35,7 @@ function fixture() {
 	return {
 		projectName: 'app',
 		targetDir: join(directory, 'app'),
-		layers: defaultLayers(),
+		flags: {},
 		templateRoot: resolveTemplateRoot(),
 	};
 }
@@ -62,86 +60,17 @@ describe('starter feature compilation', () => {
 		expect(indexed).toContain('ON api_tokens (expires_at, id) WHERE expires_at IS NOT NULL');
 	});
 
-	test('freezes an independent snapshot and derives capabilities and requirements', () => {
-		const input = exampleAppLayers('strata-enterprise');
+	test.each(['github', 'oidc', 'saml'] as const)(
+		'refuses %s on an API before creating even the output parent',
+		(extra) => {
+			const options = fixture();
 
-		const plan = compileStarterFeatures(input);
-
-		expect(plan.decisions).toMatchObject({
-			cookie: true,
-			tenantTable: true,
-		});
-		expect(plan.requirements).toContainEqual({ feature: 'scim', capability: 'auth:users' });
-		expect(plan.conflicts).toEqual([]);
-		input.extras.scim = false;
-		input.docker.services.postgres = false;
-		expect(plan.layers.extras.scim).toBe(true);
-		expect(Object.isFrozen(plan.layers.docker.services)).toBe(true);
-		expect(Object.isFrozen(plan.requirements[0])).toBe(true);
-		expect(Object.isFrozen(plan.artifacts)).toBe(true);
-		const unknown = { ...defaultLayers(), unvalidated: { mutable: true } };
-
-		expect('unvalidated' in compileStarterFeatures(unknown).layers).toBe(false);
-	});
-
-	test('rejects a passkeys setting that is not a boolean', () => {
-		expect(() => compileStarterFeatures({ ...defaultLayers(), passkeys: 'yes' as never })).toThrow(
-			'Invalid passkeys setting.',
-		);
-	});
-
-	test('rejects missing layers', () => {
-		// @ts-expect-error Runtime callers can omit the required layer manifest.
-		expect(() => compileStarterFeatures()).toThrow('Starter layers are required.');
-	});
-
-	test.each([
-		{ tenancy: 'invalid' },
-		{ auth: 'invalid' },
-		{ frontend: 'removed' },
-		{ extras: null },
-		{ extras: { ...defaultLayers().extras, scim: 'true' } },
-		{ docker: { ...defaultLayers().docker, enabled: 1 } },
-		{ registration: 'false' },
-	])('rejects invalid inputs before acquiring output: %j', (invalid) => {
-		const options = fixture();
-
-		Object.assign(options.layers, invalid);
-		expect(() => generateProject(options)).toThrow();
-		expect(existsSync(options.targetDir)).toBe(false);
-	});
-
-	test('browser SSO requires React cookies while API cookies retain JSON MFA', () => {
-		const layers = { ...defaultLayers(), frontend: 'api' as const };
-
-		const plan = compileStarterFeatures(layers);
-
-		expect(plan.decisions).toMatchObject({
-			jsonCookieAccounts: true,
-			htmlAuth: false,
-			serverViews: false,
-		});
-		for (const extra of ['oauthGithub', 'oidc', 'saml'] as const) {
-			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
-
-			expect(() => compileStarterFeatures(selected)).toThrow(
-				'requires React with cookie authentication',
-			);
-			const browser = compileStarterFeatures({ ...selected, frontend: 'react' });
-
-			expect(browser.requirements).toContainEqual({
-				feature: extra,
-				capability: 'frontend:react',
-			});
-		}
-	});
-
-	test('rejects malformed booleans at the programmatic boundary', () => {
-		const layers = defaultLayers();
-
-		Object.assign(layers.docker.services, { redis: 'false' });
-		expect(() => compileStarterFeatures(layers)).toThrow('Invalid Docker service redis');
-	});
+			options.targetDir = join(options.targetDir, 'missing', 'app');
+			options.flags = { frontend: 'api', [extra]: true };
+			expect(() => generateProject(options)).toThrow(`leave out --frontend api or --${extra}`);
+			expect(existsSync(join(options.targetDir, '..'))).toBe(false);
+		},
+	);
 
 	test('supports new parent directories while exclusively acquiring the target', () => {
 		const options = fixture();
@@ -152,14 +81,12 @@ describe('starter feature compilation', () => {
 		expect(() => generateProject(options)).toThrow('Output path already exists');
 	});
 
-	test('preserves existing output even with force', () => {
+	test('preserves existing output', () => {
 		const options = fixture();
 
 		mkdirSync(options.targetDir);
 		writeFileSync(join(options.targetDir, 'sentinel'), 'user data');
-		expect(() => generateProject({ ...options, force: true })).toThrow(
-			'existing projects are never overwritten',
-		);
+		expect(() => generateProject(options)).toThrow('existing projects are never overwritten');
 		expect(readFileSync(join(options.targetDir, 'sentinel'), 'utf8')).toBe('user data');
 	});
 
@@ -167,9 +94,7 @@ describe('starter feature compilation', () => {
 		const options = fixture();
 
 		symlinkSync(join(options.targetDir, 'missing'), options.targetDir);
-		expect(() => generateProject({ ...options, force: true })).toThrow(
-			'Output path already exists',
-		);
+		expect(() => generateProject(options)).toThrow('Output path already exists');
 		expect(lstatSync(options.targetDir).isSymbolicLink()).toBe(true);
 	});
 
@@ -180,7 +105,6 @@ describe('starter feature compilation', () => {
 
 		mkdirSync(join(brokenTemplate, 'resources/js/layout.tsx'), { recursive: true });
 		writeFileSync(join(brokenTemplate, 'partial.txt'), 'partially copied');
-		options.layers.frontend = 'react';
 		expect(() => generateProject({ ...options, templateRoot: brokenTemplate })).toThrow();
 		expect(existsSync(options.targetDir)).toBe(false);
 		generateProject(options);
@@ -190,63 +114,27 @@ describe('starter feature compilation', () => {
 		expect(layout).toContain('export default function Layout');
 		expect(existsSync(join(options.targetDir, 'frontend'))).toBe(false);
 	});
-
-	test.each(['strata-hobby', 'strata-team', 'strata-enterprise'] as const)(
-		'renders compiled artifacts and records selected layers for %s',
-		(profile) => {
-			const options = fixture();
-
-			options.layers = exampleAppLayers(profile);
-			generateProject(options);
-			const plan = compileStarterFeatures(options.layers);
-
-			for (const artifact of plan.artifacts) {
-				expect(existsSync(join(options.targetDir, artifact))).toBe(true);
-			}
-		},
-	);
 });
 
-describe('compiled decision consumption', () => {
+describe('account routes and signing secrets', () => {
 	test.each(['react', 'api'] as const)(
-		'%s consumers use the same immutable capability snapshot',
+		'%s apps declare no account routes of their own',
 		(frontend) => {
-			const options = fixture();
+			const plan = decide({ ...exampleAppFlags('strata-team'), frontend });
 
-			options.layers = { ...exampleAppLayers('strata-team'), frontend };
-			const plan = compileStarterFeatures(options.layers);
-
-			// Mutating the caller's selections cannot change any renderer's decisions.
-			options.layers.auth = 'token';
-			const auth = Object.values(renderHttpFiles(plan)).join('\n');
-
-			const env = renderEnvExample('app', plan);
-
-			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			// Account routes are the framework's; the application's route files declare none.
-			expect(auth).not.toContain('"/api/v1/auth/register"');
-			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
-			expect(env.includes('\nCSRF_SECRET=')).toBe(!plan.decisions.cookie);
-			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');
-			expect(plan.artifacts.includes('resources/js/pages/auth/mfa-setup.tsx')).toBe(
-				frontend === 'react',
+			expect(Object.values(renderHttpFiles(plan)).join('\n')).not.toContain(
+				'"/api/v1/auth/register"',
 			);
+			expect(renderEnvExample('app', plan).includes('\nSESSION_SECRET=')).toBe(plan.cookie);
 		},
 	);
 
 	test('token API account flows receive a dedicated signed URL secret', async () => {
-		const layers = { ...defaultLayers(), frontend: 'api' as const, auth: 'token' as const };
-
-		layers.extras.scim = true;
-		const plan = compileStarterFeatures(layers);
+		const plan = decide({ frontend: 'api', scim: true });
 
 		const env = renderEnvExample('app', plan);
 
-		expect(plan.requirements).toContainEqual({
-			feature: 'auth:accounts',
-			capability: 'config:signed-urls',
-		});
-		expect(plan.decisions.dedicatedSigningSecret).toBe(true);
 		expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 		expect(env).not.toContain('\nSESSION_SECRET=');
 		expect(env).not.toContain('\nCSRF_SECRET=');
@@ -276,27 +164,6 @@ describe('compiled decision consumption', () => {
 
 		expect(configured.signatureSecret).toBe('configured-dedicated-signing-secret');
 	});
-
-	// Auth stacks the starter no longer offers are refused like any unknown value.
-	test.each(['headers', 'jwt', 'cookie-token-jwt'])('refuses the %s auth stack', (auth) => {
-		const layers = Object.assign(defaultLayers(), { frontend: 'api', auth });
-
-		expect(() => compileStarterFeatures(layers)).toThrow('Invalid starter auth.');
-	});
-
-	test.each(['oauthGithub', 'oidc', 'saml'] as const)(
-		'rejects unsupported %s before creating even the output parent',
-		(extra) => {
-			const options = fixture();
-
-			options.targetDir = join(options.targetDir, 'missing', 'app');
-			options.layers.frontend = 'api';
-			options.layers.auth = 'token';
-			options.layers.extras[extra] = true;
-			expect(() => generateProject(options)).toThrow('requires React with cookie authentication');
-			expect(existsSync(join(options.targetDir, '..'))).toBe(false);
-		},
-	);
 });
 
 test.each([false, true])(
@@ -304,8 +171,7 @@ test.each([false, true])(
 	async (views) => {
 		const options = fixture();
 
-		options.layers.frontend = views ? 'react' : 'api';
-		options.layers.auth = views ? 'cookie' : 'token';
+		options.flags = { frontend: views ? 'react' : 'api' };
 		generateProject(options);
 		writeFileSync(
 			join(options.targetDir, '.env'),
@@ -385,8 +251,6 @@ console.log("owned-route-assembly-pass");`,
 
 		expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
 		expect(stdout).toContain('owned-route-assembly-pass');
-		expect(renderApplicationTs('shop', compileStarterFeatures(options.layers))).toContain(
-			'defineApplication({',
-		);
+		expect(renderApplicationTs('shop', decide(options.flags))).toContain('defineApplication({');
 	},
 );

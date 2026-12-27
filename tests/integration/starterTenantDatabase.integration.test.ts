@@ -5,7 +5,8 @@ import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
+import { decide } from '../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import {
@@ -19,28 +20,25 @@ import { createFrameworkSchemaMigration } from '../../src/core/database/migratio
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
 
 const name = 'starter-tenancy';
 
 async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
-	const plan = compileStarterFeatures(
-		fixtureLayers(
-			parseFixtureArgs([
-				name,
-				'--yes',
-				'--frontend=react',
-				'--auth=cookie-token',
-				`--tenancy=${tenancy}`,
-				'--saml',
-				'--billing',
-				'--webhooks',
-				'--passkeys',
-			]),
-		),
+	const plan = decide(
+		parseFlags([
+			name,
+			'--yes',
+			'--frontend=react',
+			'--api-tokens',
+			`--tenancy=${tenancy}`,
+			'--saml',
+			'--billing',
+			'--webhooks',
+			'--passkeys',
+		]),
 	);
 
-	const rls = plan.decisions.rls;
+	const rls = plan.rls;
 
 	const schema = createAccountSchemaMigration('0002_account_schema', { rls });
 
@@ -499,9 +497,7 @@ postgresAdminTest(
 				generateProject({
 					projectName: 'workspace-migrations',
 					targetDir: app,
-					layers: fixtureLayers(
-						parseFixtureArgs(['workspace-migrations', '--yes', '--frontend=api', '--tenancy=rls']),
-					),
+					flags: parseFlags(['workspace-migrations', '--yes', '--frontend=api', '--tenancy=rls']),
 					templateRoot: resolveTemplateRoot(),
 				});
 

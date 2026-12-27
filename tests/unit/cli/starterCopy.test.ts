@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { copyTree, removeIfExists } from '../../../packages/create-strata/src/copy';
+import { copyTree, formatGeneratedTree } from '../../../packages/create-strata/src/copy';
 
 test('copied templates never include local dependencies or build artifacts', () => {
 	const root = mkdtempSync(join(tmpdir(), 'strata-copy-'));
@@ -25,11 +25,17 @@ test('copied templates never include local dependencies or build artifacts', () 
 		for (const name of ['node_modules', 'dist', 'coverage', '.git']) {
 			expect(existsSync(join(target, 'frontend', name))).toBe(false);
 		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
-		// A regenerated application loses the files its new selection does not have.
-		removeIfExists(target);
-		removeIfExists(target);
-		expect(existsSync(target)).toBe(false);
+test('a generated file that cannot be formatted fails the generation', () => {
+	const root = mkdtempSync(join(tmpdir(), 'strata-format-'));
+
+	try {
+		writeFileSync(join(root, 'broken.ts'), 'const = ;\n');
+		expect(() => formatGeneratedTree(root)).toThrow('Could not format starter files');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

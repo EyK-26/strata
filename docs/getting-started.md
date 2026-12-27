@@ -8,7 +8,7 @@ server or newer.
 ## Create the application
 
 ```sh
-bunx create-strata my-app --frontend react --docker --yes
+bunx create-strata my-app --frontend react --yes
 cd my-app
 docker compose up -d --wait
 bun install
@@ -19,6 +19,7 @@ bun run dev
 
 Choose other parts when you create it: `--tenancy rls`, `--cache redis`, `--queue redis`,
 `--mail smtp`, `--registration`, or `--frontend api`. `bunx create-strata --help` lists all.
+Without `--yes` it asks for the directory, the frontend and workspaces, unless a flag set them.
 
 Open <http://localhost:3000>. `db:seed` created a member you can sign in with:
 `demo@example.com`, password `StrataDemo!ChangeMe`.

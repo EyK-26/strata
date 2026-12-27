@@ -5,11 +5,9 @@ import {
 	appDatabaseName,
 	GENERATED_POSTGRES_APP_ROLE,
 	operationsRoleName,
-	usesComposePostgres,
 } from './databaseDefaults.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
-import { dockerImageName, renderDockerCompose } from './renderDocker.ts';
-import { renderSupportingToolsReadme } from './renderSupportingTools.ts';
+import { authLabel, type Decisions, selectedExtras, type Service } from './decisions.ts';
+import { COMPOSE_UP, dockerImageName } from './renderDocker.ts';
 import { STARTER_VERSION } from './version.ts';
 
 /** The oldest Redis a Strata app boots against (`MINIMUM_REDIS_VERSION` in the bootstrap). */
@@ -17,8 +15,8 @@ const GENERATED_REDIS_MINIMUM = '8.12';
 
 const GUIDES = 'https://github.com/EyK-26/strata/blob/main/docs';
 
-/** The first feature test an author reads, in the README and in AGENTS.md. */
-export const FEATURE_TEST_EXAMPLE = `import { test } from "bun:test";
+/** The first feature test an author reads, in the README. */
+const FEATURE_TEST_EXAMPLE = `import { test } from "bun:test";
 import { useApplication } from "@getstrata/framework/testing";
 
 const app = useApplication();
@@ -40,216 +38,17 @@ test("an administrator creates a project", async () => {
 });
 `;
 
-function accountSetup(plan: StarterFeaturePlan): string {
-	const { cookie } = plan.decisions;
-
-	const csrf = cookie
-		? `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. Refresh the token after a successful session sign-in, session logout or browser MFA enrollment because the CSRF cookie rotates. Send the calling page’s \`Origin\`. By default it must match the request URL’s origin (scheme, host and port) as seen by the server. Production also accepts the origin of \`APP_URL\` behind a TLS-terminating proxy. An explicit \`CSRF_TARGET_ORIGIN\` requires that single origin and a matching \`Host\`. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.`
-		: 'Bearer-only apps accept anonymous account requests and bearer-authenticated writes without CSRF cookies or an Origin header.';
-
-	return `${csrf}
-
-With \`APP_ENV=local\`, account mail is printed in the server log with its link.`;
-}
-
-/**
- * Written per layer so it can only list routes this app actually serves.
- * A static template drifts the moment the auth stack changes.
- */
-function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
-	const layers = plan.layers;
-
-	const tokenPath = plan.decisions.tokenLoginPath;
-
-	const rows = ['| Method | Path | Notes |', '| --- | --- | --- |'];
-
-	rows.push(
-		'| `GET` | `/live` | Plain text `ok` while the HTTP process responds. |',
-		'| `GET` | `/health` | Plain text readiness result, `ok` (200) or `degraded` (503). |',
-		'| `GET` | `/ready` | JSON readiness result. It checks dependency access and the complete migration inventory and returns 503 when unavailable. |',
-	);
-
-	if (plan.decisions.token) {
-		rows.push(
-			`| \`POST\` | \`${tokenPath}\` | \`{ email, password, token_name?, abilities?, expires_in_days?, mfa_code? }\` returns \`{ token, expires_at }\`.${plan.decisions.cookie ? ' Requires cookie CSRF protection.' : ''} |`,
-			plan.decisions.cookie
-				? '| `GET` | `/api/v1/auth/me` | Current user from the session or bearer token. |'
-				: '| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
-		);
-	}
-
-	rows.push(
-		`| \`POST\` | \`/api/v1/auth/register\` | With \`registration: true\` in \`src/config/auth.ts\`, returns neutral \`{ ok: true }\` (201); 404 otherwise.${plan.decisions.rls ? ' With the query of an invitation link, creates the invited account as a verified member.' : ''} Sign in separately. |`,
-		'| `POST` | `/api/v1/auth/forgot-password` | Accepts a reset request and returns neutral `{ ok: true }`. Eligible accounts are mailed a signed link in the background. |',
-		'| `POST` | `/api/v1/auth/reset-password` | Consumes the signed link. |',
-		...(plan.decisions.bearerApi
-			? ['| `GET` | `/api/user` | Current user for the active guard. |']
-			: []),
-		...(plan.decisions.cookie
-			? ['| `GET` | `/api/v1/auth/csrf` | Issues the current browser CSRF token. |']
-			: []),
-		`| \`POST\` | \`/api/v1/auth/logout\` | ${plan.decisions.cookie ? 'Ends the browser session and rotates CSRF.' : 'Revokes the submitted opaque token.'}${plan.decisions.cookie && plan.decisions.token ? ' With an opaque token, revokes that token instead.' : ''} |`,
-		'| `PATCH` | `/api/v1/auth/name` | Submit `{ name }` to change your name. |',
-		'| `PATCH` | `/api/v1/auth/email` | Submit `{ current_password, email }` to change your email, which revokes credentials. Where addresses are verified, it changes once you open the link mailed to the new one, signed in. |',
-		'| `PATCH` | `/api/v1/auth/password` | Submit `{ current_password, password }` to update your password and revoke credentials. |',
-		...(plan.decisions.rls
-			? [
-					'| `GET` | `/api/v1/workspace/invitations` | List the pending invitations, with `workspace:manage`. |',
-					'| `POST` | `/api/v1/workspace/memberships` | Invite an account by email, or change, suspend, resume or remove a member, with `workspace:manage`. |',
-					'| `POST` | `/api/v1/auth/workspace-invitation` | Accept your invitation to the selected workspace, from a verified account or with the query of your invitation link. |',
-				]
-			: []),
-	);
-
-	if (plan.decisions.cookie) {
-		rows.push(
-			`| \`POST\` | \`/api/v1/auth/login\` | \`{ email, password, mfa_code? }\` sets the session cookie and returns \`{ ok: true }\`. Requires CSRF and rotates it on success. Supply a current code or one-use recovery code for an enrolled account. |`,
-		);
-
-		if (!plan.decisions.token) {
-			rows.push('| `GET` | `/api/v1/auth/me` | Current user from the session cookie. |');
-		}
-	}
-
-	rows.push(
-		'| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification link, signed in to its account. |',
-	);
-
-	rows.push(
-		`| \`POST\` | \`/api/v1/auth/credentials\` | ${plan.decisions.cookie ? 'Use the browser session with CSRF and supply `{ password }` or a recent session-bound confirmation.' : 'Use the current opaque token and supply `{ password }`.'} Include a returned handle as \`revoke\` to revoke it. |`,
-	);
-
-	rows.push(
-		'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. A 503 means delivery is unavailable. Try again later. |',
-	);
-
-	rows.push(
-		`| \`POST\` | \`/api/v1/auth/confirm-password\` | ${plan.decisions.cookie ? 'Confirm the password in the verified browser session. Send CSRF and retain the confirmation cookie.' : 'Confirm the password with the current token. Returns `{ confirmation, expiresAt }`; send the value as `X-Password-Confirmation`.'} |`,
-	);
-
-	rows.push(
-		`| \`GET\` | \`/api/v1/auth/mfa\` | Use a verified ${plan.decisions.cookie ? 'browser session' : 'bearer account'}. Requires the ${plan.decisions.cookie ? 'confirmation cookie' : '`X-Password-Confirmation` header'} (423 without it). Returns \`{ secret, otpauth, setupToken }\` for a new enrollment, or the enrolled status and remaining recovery-code count.${plan.decisions.cookie ? ' Return the setup cookie to keep the same secret.' : ''} |`,
-		`| \`POST\` | \`/api/v1/auth/mfa\` | ${plan.decisions.cookie ? 'Submit `{ code, setupToken }` with the same confirmed session and CSRF. Keep the replacement session and fetch a fresh CSRF token.' : 'Submit `{ code, setupToken }` with the current token and `X-Password-Confirmation`. Keep the replacement identity-only token.'} Save the returned recovery codes. Enrollment revokes prior credentials. |`,
-		`| \`POST\` | \`/api/v1/auth/mfa/management\` | Submit \`{ action, code${plan.decisions.cookie ? '' : ', password'} }\` with \`action\` set to \`regenerate\` or \`disable\`.${plan.decisions.cookie ? ' Use the confirmed session and CSRF.' : ''} Both actions revoke current credentials without issuing a replacement. Regeneration returns new recovery codes once. |`,
-	);
-
-	if (layers.extras.metrics) {
-		rows.push(
-			'| `GET` | `/metrics` | Prometheus text. Requires `Authorization: Bearer <METRICS_TOKEN>` in every environment; the generated `.env` sets the token. |',
-		);
-	}
-
-	if (layers.extras.billing) {
-		rows.push(
-			"| `POST` | `/billing/webhooks/stripe` | Declares `csrf: 'exempt'` and verifies the Stripe signature and applies each subscription event of a linked customer once. Name the plan of each Stripe price with `billing: { plans }` in `src/app.ts`. |",
-			"| `GET` | `/api/v1/billing/subscription` | The caller's plan and status. |",
-		);
-	}
-
-	if (layers.extras.webhooks) {
-		rows.push(
-			'| `GET`, `POST` | `/api/v1/webhooks` | List and create subscriptions. Creation returns the signing secret once. |',
-			'| `DELETE` | `/api/v1/webhooks/:id` | Remove a subscription and its signing secret. |',
-			'| `POST` | `/api/v1/webhooks/:id/test` | Queue a test delivery. |',
-			'| `GET` | `/api/v1/webhooks/:id/deliveries` | Read recent delivery outcomes. |',
-		);
-	}
-
-	if (plan.decisions.scim) {
-		rows.push(
-			'| `GET` | `/scim/v2/ServiceProviderConfig` | SCIM provider capabilities. |',
-			'| `GET` | `/scim/v2/Schemas`, `/scim/v2/Schemas/:id` | List or read advertised schemas. |',
-			'| `GET` | `/scim/v2/ResourceTypes`, `/scim/v2/ResourceTypes/:id` | List or read supported resource types. |',
-			'| `GET`, `POST` | `/scim/v2/Users` | List or create accounts in the credential’s workspace. |',
-			'| `GET`, `PUT`, `PATCH`, `DELETE` | `/scim/v2/Users/:id` | Read, update or remove an account. |',
-		);
-	}
-
-	if (plan.decisions.github) {
-		rows.push(
-			'| `GET` | `/auth/github` | Redirects to GitHub. |',
-			'| `GET` | `/auth/github/callback` | Exchanges the code, JIT user, MFA gate, cookie session. |',
-		);
-	}
-
-	if (plan.decisions.oidc) {
-		rows.push(
-			'| `GET` | `/auth/oidc` | OIDC `createAuthorization()` plus `oidc_pkce` cookie. |',
-			'| `GET` | `/auth/oidc/callback` | Reads PKCE, exchanges the code, JIT user, MFA gate, cookie session. |',
-		);
-	}
-
-	if (plan.decisions.saml) {
-		rows.push(
-			'| `GET` | `/auth/saml` | Start sign-in on the workspace host. Use this URL for the provider tile. |',
-			'| `GET` | `/auth/saml/metadata` | Download the service provider metadata for this workspace. |',
-			'| `POST` | `/auth/saml/acs` | Complete a browser-initiated sign-in with the signed SAML response and matching RelayState. |',
-		);
-	}
-
-	const authNote = plan.decisions.token
-		? `Sign in with \`POST ${tokenPath}\`${plan.decisions.cookie ? ' after fetching the CSRF token' : ''}. Send \`Authorization: Bearer <token>\` on token requests. Tokens are stored hashed in \`api_tokens\`. The response includes \`expires_at\` and \`expires_in_days\` can request a shorter lifetime than \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`).`
-		: `Fetch \`GET /api/v1/auth/csrf\`, then call \`POST /api/v1/auth/login\` with the CSRF cookie and token. A successful response sets the session cookie, rotates the CSRF cookie and returns \`{ ok: true }\`. Fetch a fresh token before your next JSON write.`;
-
-	return `# ${projectName} API
-
-${
-	plan.decisions.apiDocs
-		? 'This API serves JSON. The root path is available for your application.'
-		: 'Bun serves React pages alongside the API.'
-}
-
-## Routes this app serves today
-
-${rows.join('\n')}
-
-Add application resources with the CLI commands below. The starter contains only the models required by your selected features.
-
-## Auth
-
-${authNote}
-
-${accountSetup(plan)}
-
-
-## Adding a route
-
-For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The generated module registers the model, policy and routes at boot and grants members its token abilities (\`products:list\`, \`:view\`, \`:create\`, \`:update\`, \`:delete\`). Review the migration. The policy allows ${plan.decisions.rls ? 'the administrators of the workspace' : 'administrators'} and refuses everyone else; change it to decide who else may act. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
-
-Declare the columns with \`--fields="name:string,price:decimal,shop:belongsTo"\`. After a migration changes a table, \`bun strata model:check\` reports what differs and \`bun strata model:sync Product\` rewrites the model's fields and prints the lines that expose each new column.
-
-For individual files, use the commands below. Declare each route and its access rules in ${plan.decisions.serverViews ? '`src/routes/api.ts` or `src/routes/web.ts`' : '`src/routes/api.ts`'} with \`defineRoutes\`. A controller is built once from the application's services, and each action receives the request context.
-
-\`\`\`sh
-bun strata make:model Product -mfs
-bun strata make:controller ProductController --resource --model=Product
-bun strata make:policy ProductPolicy
-bun strata make:test ProductTest
-\`\`\`
-
-Review the model, fillable fields and migration. Add your policy to \`src/policies\` and run \`bun run db:migrate\`. Declare its routes with \`resource("/products", ProductController, { model: Product })\`, which checks your policy before each action. See [commands](https://github.com/EyK-26/strata/blob/main/docs/commands.md), [routing](https://github.com/EyK-26/strata/blob/main/docs/routing.md) and [authorization](https://github.com/EyK-26/strata/blob/main/docs/authorization.md).
-
-Optional modules in \`src/modules/\` compose features from the same route declarations.
-
-## Docs
-
-- [Getting started](https://github.com/EyK-26/strata/blob/main/docs/getting-started.md)
-- [Sign-in](https://github.com/EyK-26/strata/blob/main/docs/auth.md)
-- [Models](https://github.com/EyK-26/strata/blob/main/docs/models.md)
-`;
-}
-
-function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
-	const { extras } = plan.layers;
+function renderIntegrationsReadme(decisions: Decisions): string {
+	const { extras } = decisions;
 
 	const lines = [
-		extras.oauthGithub
+		extras.github
 			? '- GitHub sign-in (`/auth/github`): set `OAUTH_STATE_SECRET`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.'
 			: null,
 		extras.oidc
 			? '- OIDC sign-in (`/auth/oidc`): set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.'
 			: null,
-		plan.decisions.saml
+		extras.saml
 			? '- SAML sign-in (`/auth/saml`, metadata at `/auth/saml/metadata`): set `OAUTH_STATE_SECRET` and the `SAML_*` settings. Use HTTPS outside loopback.'
 			: null,
 		extras.scim
@@ -277,71 +76,102 @@ See the [guides](${GUIDES}/README.md) on single sign-on, SCIM, billing, webhooks
 }
 
 /** The first production administrator, then what a local one needs. */
-function renderFirstAdmin({ decisions }: StarterFeaturePlan): string {
-	const tenant = decisions.tenantTable ? ' --tenant 1' : '';
+function renderFirstAdmin({ rls }: Decisions): string {
+	const tenant = rls ? ' --tenant 1' : '';
 
 	return `Create the first administrator after migrating, with a password from a private file (16 characters or more):
 
 \`\`\`sh
-${decisions.rls ? 'bun strata workspace:create approved-slug   # prints the workspace ID for --tenant\n' : ''}bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${tenant} < /run/secrets/initial_admin_password
+${rls ? 'bun strata workspace:create approved-slug   # prints the workspace ID for --tenant\n' : ''}bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${tenant} < /run/secrets/initial_admin_password
 \`\`\`
 
 Administrators verify their email and enroll MFA before using privileges. On a disposable local database, add \`--local-mfa\` to do both at once.`;
 }
 
-/** The database logins of the local Compose services, each with a development password. */
-function databaseRoles(projectName: string, rls: boolean): string {
-	const app = `\`${GENERATED_POSTGRES_APP_ROLE}\` (the app)`;
+function renderAccountsReadme(decisions: Decisions): string {
+	const { cookie, token: bearer, rls, extras } = decisions;
 
-	return rls
-		? `\`postgres\` (migrations), ${app} and \`${operationsRoleName(projectName)}\` (\`OPERATIONS_DATABASE_URL\`)`
-		: `\`postgres\` (migrations) and ${app}`;
-}
-
-function renderAccountsReadme(plan: StarterFeaturePlan): string {
-	const { layers, decisions } = plan;
-
-	const login = decisions.cookie
+	const login = cookie
 		? 'JSON clients fetch `GET /api/v1/auth/csrf`, keep the cookie and send the token as `X-CSRF-Token`; refresh it after sign-in and sign-out.'
 		: '';
 
-	const token = decisions.token
-		? `Token sign-in is \`POST ${decisions.tokenLoginPath}\` with \`{ "email", "password" }\`; send \`Authorization: Bearer <token>\`. Omitted \`abilities\` grant identity only.`
+	const token = bearer
+		? `Token sign-in is \`POST ${cookie ? '/api/v1/auth/tokens' : '/api/v1/auth/login'}\` with \`{ "email", "password" }\`; send \`Authorization: Bearer <token>\`. Omitted \`abilities\` grant identity only.`
 		: '';
 
-	const pages = decisions.htmlCookieAccounts
-		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\`, \`/account\` and \`/account/mfa\`.${decisions.rls ? ' Invitation mails link to `/invitation`, and owners and administrators manage members on `/members`.' : ''}`
+	const pages = cookie
+		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\`, \`/account\` and \`/account/mfa\`.${rls ? ' Invitation mails link to `/invitation`, and owners and administrators manage members on `/members`.' : ''}`
 		: '';
 
 	return `## Accounts and sign-in
 
-\`src/config/auth.ts\` selects what the framework serves. Public registration is ${layers.registration ? 'on' : decisions.rls ? 'off; an invitation link still registers its address' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${layers.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${decisions.tenantUsers ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}${decisions.rls ? ` [Members and access](${GUIDES}/workspace-members.md) says who may call a route and how people join.` : ''}
+\`src/config/auth.ts\` selects what the framework serves. Public registration is ${extras.registration ? 'on' : rls ? 'off; an invitation link still registers its address' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${extras.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${rls ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}${rls ? ` [Members and access](${GUIDES}/workspace-members.md) says who may call a route and how people join.` : ''}
 
-${renderFirstAdmin(plan)}
+${renderFirstAdmin(decisions)}
 
 Run \`bun run db:seed\` to create the local member \`demo@example.com\` with password \`StrataDemo!ChangeMe\`. With \`APP_ENV=local\`, account mail is printed in the server log with its link.
 
-${renderInstallers(plan)}
+${renderInstallers(decisions)}
 
-${decisions.apiDocs ? "See the [API guide](docs/API.md) for this app's account routes. " : ''}The [sign-in guide](${GUIDES}/auth.md) covers the account routes, credentials, MFA and encrypted email.
+${decisions.react ? '' : '`bun strata route:list` lists the account routes. '}The [sign-in guide](${GUIDES}/auth.md) covers the account routes, credentials, MFA and encrypted email.
 `;
 }
 
-function renderProductionReadme(projectName: string, plan: StarterFeaturePlan): string {
-	const { decisions, layers } = plan;
+/** The Compose port variables of each service, with their defaults. */
+const COMPOSE_PORTS: Record<Service, string> = {
+	postgres: '`POSTGRES_PORT` (5432)',
+	redis: '`REDIS_PORT` (6379), `TEST_REDIS_PORT` (6380)',
+	mailpit: '`MAILPIT_SMTP_PORT` (1025), `MAILPIT_UI_PORT` (8025)',
+};
+
+const SERVICE_NAMES: Record<Service, string> = {
+	postgres: 'PostgreSQL',
+	redis: 'Redis',
+	mailpit: 'SMTP (Mailpit)',
+};
+
+function renderSupportingToolsReadme({ services }: Decisions): string {
+	return `## Supporting tools
+
+\`docker-compose.yml\` has ${services.map((name) => SERVICE_NAMES[name]).join(', ')}.
+
+\`\`\`bash
+${COMPOSE_UP}
+\`\`\`
+
+Wait for this command to succeed before migrating. It waits up to 180 seconds for the services to be healthy; inspect \`docker compose ps\` and \`docker compose logs\` if it fails. Increasing \`--wait-timeout\` can accommodate a slow first initialization. These checks do not run application migrations.
+
+Services listen on localhost only. If a port is taken (a local Postgres, or another app), set ${services.map((name) => COMPOSE_PORTS[name]).join(', ')} in \`.env\` and change the port in the matching URLs there; Compose reads \`.env\` too. To use servers already on this machine, point the URLs in \`.env\` at them.
+`;
+}
+
+function renderProductionReadme(projectName: string, decisions: Decisions): string {
+	const { cookie, rls, redis, extras } = decisions;
 
 	const image = dockerImageName(projectName);
 
 	const secrets = [
 		'`TOKEN_HASH_PEPPER`',
-		...(decisions.sessionSecret ? ['`SESSION_SECRET`'] : []),
-		...(decisions.dedicatedSigningSecret ? ['`SIGNED_URL_SECRET`'] : []),
-		...(layers.extras.metrics ? ['`METRICS_TOKEN`'] : []),
+		cookie ? '`SESSION_SECRET`' : '`SIGNED_URL_SECRET`',
+		...(extras.metrics ? ['`METRICS_TOKEN`'] : []),
 	];
+
+	const logins = [
+		`\`${GENERATED_POSTGRES_APP_ROLE}\` (the app)`,
+		...(rls ? [`\`${operationsRoleName(projectName)}\` (\`OPERATIONS_DATABASE_URL\`)`] : []),
+	].join(' and ');
+
+	const start = `\`docker compose --profile prod up -d app${decisions.redisQueue ? ' queue' : ''}\``;
+
+	const startSteps = rls
+		? `3. Run \`docker compose --profile prod run --rm migrate\`.
+4. [Grant the operations login](${GUIDES}/database-roles.md#grant-the-operations-login) its rights, in \`docker compose exec postgres psql -U postgres -d ${appDatabaseName(projectName)}\`. On a new database the server and workers cannot start without them.
+5. Run ${start}.`
+		: `3. Run \`docker compose --profile prod run --rm migrate\`, then ${start}.`;
 
 	const tenancy = decisions.rls
 		? `
-- \`DATABASE_URL\` is a \`NOBYPASSRLS\` role (\`${GENERATED_POSTGRES_APP_ROLE}\`, from \`db/ensure-postgres-app-role.sql\`), and \`OPERATIONS_DATABASE_URL\` a separate non-superuser \`BYPASSRLS\` login to the same database.
+- \`DATABASE_URL\` is a \`NOBYPASSRLS\` role (\`${GENERATED_POSTGRES_APP_ROLE}\`), and \`OPERATIONS_DATABASE_URL\` a separate non-superuser \`BYPASSRLS\` login to the same database.
 - Guest pages run in workspace 1 on the \`APP_URL\` host; a guest request for any other hostname answers 403. Set \`tenants.subdomains\` in \`src/app.ts\` to serve each workspace at \`<slug>.\` in front of that host, or \`tenants.publicHost\` for custom domains.
 - Reference tenant-owned tables with tenant-scoped keys, and declare shared tables in \`src/db/runtimeGrants.ts\`. See [workspaces](${GUIDES}/workspaces.md).`
 		: '';
@@ -355,26 +185,20 @@ docker build -t ${image} .
 docker run --rm --env-file .env.production --env-file .env.migrate ${image} bun ./node_modules/.bin/strata migrate
 docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${image}
 \`\`\`
-${
-	usesComposePostgres(plan)
-		? `
-With the local Compose services, production needs an \`APP_URL\` that is not localhost (\`http://app.localhost:3000\` works) and passwords of its own, since the development ones are refused:
+${rls ? `\nAfter the first \`migrate\`, [grant the operations login](${GUIDES}/database-roles.md#grant-the-operations-login) its rights before you start the server.\n` : ''}
+To run it against the Compose services, production needs an \`APP_URL\` that is not localhost (\`http://app.localhost:3000\` works) and passwords of its own, since the development ones are refused:
 
-1. Change the password of each role, ${databaseRoles(projectName, decisions.rls)}, with \`docker compose exec postgres psql -U postgres -c "ALTER ROLE <role> PASSWORD '<password>'"\`${plan.services.docker.includes('redis') ? ", and Redis's with `REDIS_PASSWORD` in `.env`" : ''}.
+1. Create the login${rls ? 's' : ''}, ${logins}, as in [database roles](${GUIDES}/database-roles.md), with ${rls ? 'passwords of their own' : 'a password of its own'}. One that \`bun run db:migrate\` already made needs only a new password: \`docker compose exec postgres psql -U postgres -c "ALTER ROLE <role> PASSWORD '<password>'"\`. Give \`postgres\` one the same way${redis ? ', and Redis one with `REDIS_PASSWORD` in `.env`' : ''}.
 2. Put the new passwords in the URLs of \`.env\` too: development and tests use the same services.
-3. Run \`docker compose --profile prod run --rm migrate\`, then \`docker compose --profile prod up -d app${decisions.redisQueue ? ' queue' : ''}\`.
+${startSteps}
 
-\`DATABASE_URL\` uses \`${GENERATED_POSTGRES_APP_ROLE}\`; repair roles on an existing volume with \`docker compose exec -T postgres psql -U postgres -d ${appDatabaseName(projectName)} < db/ensure-postgres-app-role.sql\`.
-`
-		: ''
-}
-Workers run from the same image: ${decisions.redisQueue ? '`strata queue:work` and ' : ''}\`strata outbox:work\` for durable listeners. Configure HTTP readiness on \`/ready\` and HTTP liveness on \`/live\`; \`GET /ready\` and \`GET /health\` return 503 until all migrations in the deployed code are recorded. Worker containers have no HTTP probe by default. Choose a stop timeout longer than \`SHUTDOWN_TIMEOUT_MS\`.${plan.services.docker.includes('redis') ? ' Set `REDIS_PASSWORD` on the Compose service and use it in `REDIS_URL`.' : decisions.redis ? ' Supply `REDIS_URL` for an external Redis server reachable from the containers.' : ''} Behind a TLS-intercepting proxy, build with \`--secret id=proxy_ca,src=/path/to/proxy-ca.pem\`.
+Workers run from the same image: ${decisions.redisQueue ? '`strata queue:work` and ' : ''}\`strata outbox:work\` for durable listeners. Configure HTTP readiness on \`/ready\` and HTTP liveness on \`/live\`; \`GET /ready\` and \`GET /health\` return 503 until all migrations in the deployed code are recorded. Worker containers have no HTTP probe by default. Choose a stop timeout longer than \`SHUTDOWN_TIMEOUT_MS\`.${redis ? ' Set `REDIS_PASSWORD` on the Compose service and use it in `REDIS_URL`.' : ''} Behind a TLS-intercepting proxy, build with \`--secret id=proxy_ca,src=/path/to/proxy-ca.pem\`.
 
 ## Production
 
 Run \`APP_ENV=production bun strata secrets:check\` with the deployment environment first. An unset \`APP_ENV\` counts as production.
 
-- Set \`APP_URL\` to the public origin. ${decisions.sessionSecret ? 'Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. ' : ''}Set \`APP_KEY_PREFIX\` to a unique value when sharing Redis.
+- Set \`APP_URL\` to the public origin. ${cookie ? 'Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. ' : ''}Set \`APP_KEY_PREFIX\` to a unique value when sharing Redis.
 - Set ${secrets.join(', ')} and \`KMS_ENCRYPTION_KEYRING\` where used, each 32 characters or more; \`change-me\` values are refused.
 - Set \`DATABASE_URL\`, \`QUEUE_DRIVER\`, \`CACHE_DRIVER\` and \`STORAGE_DRIVER\`; the image carries none of \`.env\`.
 - Set \`MAIL_DRIVER=smtp\` and the SMTP settings.${decisions.token ? '\n- Set `API_TOKEN_DEFAULT_EXPIRY_DAYS`, the lifetime of API tokens in days.' : ''}
@@ -387,32 +211,17 @@ Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_
 `;
 }
 
-function renderReadme(projectName: string, plan: StarterFeaturePlan): string {
-	const { layers, decisions } = plan;
-
-	const docker = renderDockerCompose(projectName, plan);
-
-	const next = [`cd ${projectName}`, 'bun install', 'bun strata env:init'];
-
-	if (docker) {
-		next.push(decisions.composeUpCommand);
-	}
-
-	next.push('bun run db:migrate', 'bun run dev');
-
-	const extras = [
-		...Object.entries(layers.extras)
-			.filter(([, on]) => on)
-			.map(([key]) => key),
-		...(layers.registration ? ['registration'] : []),
-		...(layers.passkeys ? ['passkeys'] : []),
-		...(decisions.cookie && decisions.token ? ['api-tokens'] : []),
+function renderReadme(projectName: string, decisions: Decisions): string {
+	const next = [
+		`cd ${projectName}`,
+		'bun install',
+		'bun strata env:init',
+		COMPOSE_UP,
+		'bun run db:migrate',
+		'bun run dev',
 	];
 
-	const dockerServices = plan.services.docker;
-
-	const dockerLabel =
-		dockerServices.length > 0 ? dockerServices.join(', ') : 'off (local installs)';
+	const extras = selectedExtras(decisions);
 
 	return `# ${projectName}
 
@@ -420,15 +229,15 @@ Strata app generated by \`create-strata\` ${STARTER_VERSION}. AI coding agents: 
 
 ## Run it
 
-${docker ? `It needs PostgreSQL, which \`${decisions.composeUpCommand}\` starts.` : 'It needs a running PostgreSQL server: after `env:init`, point `DATABASE_URL` in `.env` at it.'}
+It needs PostgreSQL, which \`${COMPOSE_UP}\` starts.
 
 \`\`\`sh
 ${next.join('\n')}
 \`\`\`
 
-${decisions.serverViews ? 'Open http://localhost:3000.' : 'Check the API at http://localhost:3000/ready.'} The local server listens on 127.0.0.1 only; set \`HOST=0.0.0.0\` to open it to other machines. ${decisions.rls ? 'On an empty local database, `db:migrate` creates the default workspace (ID 1). It does not create accounts. ' : ''}\`env:init\` creates a private \`.env\` from \`.env.example\`; keep it out of version control.
+${decisions.react ? 'Open http://localhost:3000.' : 'Check the API at http://localhost:3000/ready.'} The local server listens on 127.0.0.1 only; set \`HOST=0.0.0.0\` to open it to other machines. ${decisions.rls ? 'On an empty local database, `db:migrate` creates the default workspace (ID 1). It does not create accounts. ' : ''}\`env:init\` creates a private \`.env\` from \`.env.example\`; keep it out of version control.
 
-${renderSupportingToolsReadme(projectName, plan)}
+${renderSupportingToolsReadme(decisions)}
 ## A first resource
 
 \`\`\`sh
@@ -451,17 +260,17 @@ After a migration changes a table, \`bun strata model:check\` reports what diffe
 
 ## Layout
 
-- ${decisions.serverViews ? '`src/routes/web.ts`, `src/routes/api.ts`' : '`src/routes/api.ts`'}: your routes.
+- ${decisions.react ? '`src/routes/web.ts`, `src/routes/api.ts`' : '`src/routes/api.ts`'}: your routes.
 - \`src/http/\`: controllers and request validation.
 - \`src/models/\` and \`src/policies/\`: models and access rules, registered because they are there.
 - \`src/db/migrations/\`: schema changes, applied in file-name order (\`db:fresh\` resets development).
 - \`src/config/auth.ts\`: accounts and sign-in.
 - \`src/app.ts\`: the application definition.
-${decisions.serverViews ? '- `resources/js/`: React pages rendered on the server, in `pages/` (such as `resources/js/pages/home.tsx`), with `layout.tsx` around them. A page runs in the browser only when it exports `hydrate = true`.\n' : ''}
+${decisions.react ? '- `resources/js/`: React pages rendered on the server, in `pages/` (such as `resources/js/pages/home.tsx`), with `layout.tsx` around them. A page runs in the browser only when it exports `hydrate = true`.\n' : ''}
 \`dev\` and \`start\` run HTTP only. ${decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`). ' : ''}Durable events need \`bun run outbox:work\`; apps that publish no durable events do not need it. Schedule tasks in \`src/schedule.ts\` and run \`bun strata schedule:run\` every minute. \`bun strata help\` lists commands and \`bun strata doctor\` checks your services.
 
-${renderAccountsReadme(plan)}
-${renderIntegrationsReadme(plan)}
+${renderAccountsReadme(decisions)}
+${renderIntegrationsReadme(decisions)}
 ## Test
 
 \`\`\`sh
@@ -474,43 +283,41 @@ A feature test talks HTTP to the application, for example after \`make:resource 
 \`\`\`ts
 ${FEATURE_TEST_EXAMPLE}\`\`\`
 
-\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? (plan.services.docker.includes('redis') ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ' The tests of the Redis drivers use `TEST_REDIS_URL`, a second Redis server that keeps nothing: `redis-server --port 6380`.') : ''}${layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
+\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ''}${decisions.ci ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
 
 ## OpenAPI
 
 \`bun strata openapi:generate\` writes the contract and \`bun strata openapi:check\` verifies it in CI; add \`--sdk\` for a typed client. See [commands](${GUIDES}/commands.md#typed-api-client).
 
-${renderProductionReadme(projectName, plan)}
+${renderProductionReadme(projectName, decisions)}
 ## Reference
 
 | Layer | Choice |
 |-------|--------|
-| Frontend | \`${layers.frontend}\` |
+| Frontend | \`${decisions.react ? 'react' : 'api'}\` |
 | Database | \`postgres\` |
-| Auth | \`${layers.auth}\` |
-| Tenancy | \`${layers.tenancy}\` |
-| Cache | \`${layers.cache}\` |
-| Queue | \`${layers.queue}\` |
-| Mail | \`${layers.mail}\` |
-| Docker Compose | ${dockerLabel} |
+| Auth | \`${authLabel(decisions)}\` |
+| Tenancy | \`${decisions.rls ? 'rls' : 'none'}\` |
+| Cache | \`${decisions.redisCache ? 'redis' : 'array'}\` |
+| Queue | \`${decisions.redisQueue ? 'redis' : 'sync'}\` |
+| Mail | \`${decisions.smtp ? 'smtp' : 'log'}\` |
+| Docker Compose | ${decisions.services.join(', ')} |
 ${extras.length > 0 ? `| Extras | ${extras.join(', ')} |\n` : ''}
 Framework guides: [all guides](${GUIDES}/README.md), [getting started](${GUIDES}/getting-started.md), [routing](${GUIDES}/routing.md), [sign-in](${GUIDES}/auth.md), [commands](${GUIDES}/commands.md).
 `;
 }
 
 /** Capabilities this app lacks, which the CLI switches on. */
-function renderInstallers(plan: StarterFeaturePlan): string {
-	const browser = plan.decisions.serverViews;
-
+function renderInstallers({ react, token, extras }: Decisions): string {
 	const missing = [
-		...(plan.layers.extras.scim ? [] : ['`scim`']),
-		...(browser && !plan.decisions.github ? ['`github`'] : []),
-		...(browser && !plan.decisions.oidc ? ['`oidc`'] : []),
-		...(browser && !plan.decisions.saml ? ['`saml`'] : []),
-		...(browser && plan.layers.auth === 'cookie' ? ['`api-tokens`'] : []),
-		...(plan.layers.passkeys ? [] : ['`passkeys`']),
-		...(plan.layers.extras.billing ? [] : ['`billing`']),
-		...(plan.layers.extras.webhooks ? [] : ['`webhooks`']),
+		...(extras.scim ? [] : ['`scim`']),
+		...(react && !extras.github ? ['`github`'] : []),
+		...(react && !extras.oidc ? ['`oidc`'] : []),
+		...(react && !extras.saml ? ['`saml`'] : []),
+		...(react && !token ? ['`api-tokens`'] : []),
+		...(extras.passkeys ? [] : ['`passkeys`']),
+		...(extras.billing ? [] : ['`billing`']),
+		...(extras.webhooks ? [] : ['`webhooks`']),
 	];
 
 	return missing.length === 0
@@ -518,4 +325,4 @@ function renderInstallers(plan: StarterFeaturePlan): string {
 		: `Add a capability later with \`bun strata install <name>\`: ${missing.join(', ')}. It adds the package, settings and tables the capability needs, sets its flag in \`src/config/auth.ts\` (\`src/app.ts\` for billing and webhooks) and prints what is left to do.`;
 }
 
-export { GENERATED_REDIS_MINIMUM, renderApiDocs, renderReadme };
+export { GENERATED_REDIS_MINIMUM, renderReadme };

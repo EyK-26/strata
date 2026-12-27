@@ -54,8 +54,6 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
-			'--docker',
-			'--docker-services=postgres,redis,mailpit,adminer',
 		],
 	},
 	{
@@ -93,7 +91,7 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 			'rls',
 			'--scim',
 			'--metrics',
-			'--oauth-github',
+			'--github',
 			'--oidc',
 			'--billing',
 			'--webhooks',

@@ -70,7 +70,6 @@ try {
 			`--frontend=${frontend}`,
 			...(auth === 'cookie-token' ? ['--api-tokens'] : []),
 			'--yes',
-			'--no-docker',
 		]);
 		const app = join(root, name);
 

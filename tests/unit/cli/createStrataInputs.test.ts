@@ -4,8 +4,9 @@ import { chmodSync, existsSync, readdirSync, statSync, symlinkSync } from 'node:
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { PassThrough } from 'node:stream';
 
-import { postgresAppRoleSql } from '#core/tenant/enableTenantRls';
+import { postgresAppRoleSql } from '#core/tenant/postgresAppRole';
 
 import {
 	BUN_TYPES_RANGE,
@@ -16,17 +17,15 @@ import {
 	appDatabaseName,
 	operationsRoleName,
 } from '../../../packages/create-strata/src/databaseDefaults.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags, usage } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveProjectTarget,
 	resolveTemplateRoot,
 	runCreateStrata,
 } from '../../../packages/create-strata/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/create-strata/src/parseArgs.ts';
-import { resolveStarterPlan } from '../../../packages/create-strata/src/prompt.ts';
+import { askQuestions } from '../../../packages/create-strata/src/questions.ts';
 import { dockerImageName } from '../../../packages/create-strata/src/renderDocker.ts';
 import { GENERATED_REDIS_MINIMUM } from '../../../packages/create-strata/src/renderDocumentation.ts';
 import { GENERATED_DEPENDENCY_VERSIONS } from '../../../packages/create-strata/src/renderProjectMetadata.ts';
@@ -58,7 +57,7 @@ function generateInto(targetDir: string, argv: string[] = ['--yes'], templateRoo
 	return generateProject({
 		projectName: resolveProjectTarget(targetDir, '/').projectName,
 		targetDir,
-		layers: layersFromFlags(parseCreateStrataArgs(argv)),
+		flags: parseFlags(argv),
 		templateRoot: templateRoot ?? resolveTemplateRoot(),
 	});
 }
@@ -104,12 +103,12 @@ describe('database names derived from project names', () => {
 		}
 	});
 
-	test('generated environment, Compose and init SQL use the derived name', async () => {
+	test('generated environment and Compose use the derived name', async () => {
 		const root = await tempDir();
 
 		const app = join(root, 'user');
 
-		generateInto(app, ['--yes', '--docker']);
+		generateInto(app);
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
@@ -118,38 +117,257 @@ describe('database names derived from project names', () => {
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
 			'POSTGRES_DB: user_app',
 		);
-		expect(await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8')).toContain(
-			'user_app',
-		);
 	});
 });
 
 describe('create-strata arguments', () => {
-	test('a second positional argument is refused', () => {
-		expect(() => parseCreateStrataArgs(['a', 'b', '--yes'])).toThrow(
-			'Unexpected argument "b". Pass one project name or path',
-		);
-		expect(parseCreateStrataArgs(['a', '--yes']).projectName).toBe('a');
+	test.each([
+		[['a', 'b'], 'Unexpected argument "b". Pass one project name or path'],
+		[['--frontnd=api'], 'Unknown option --frontnd. Did you mean --frontend?'],
+		[['--tenancy-rls'], 'Unknown option --tenancy-rls.'],
+		[['--wrong'], 'Unknown option --wrong. Pass --help to list the flags.'],
+		[['-x'], 'Unknown option -x.'],
+		[['--frontend=api', '--frontend=react'], 'Specify --frontend only once.'],
+		[['--scim', '--scim'], 'Specify --scim only once.'],
+		[['-y', '--yes'], 'Specify --yes only once.'],
+		[['--scim=false'], '--scim takes no value.'],
+		[['--frontend'], 'Missing value for --frontend. Expected react, api.'],
+		[['--frontend', '--yes'], 'Missing value for --frontend. Expected react, api.'],
+		[['--cache='], 'Missing value for --cache. Expected array, redis.'],
+		[['--tenancy=schema'], 'Unknown tenancy "schema". Expected none, rls.'],
+		[['--queue', 'sqs'], 'Unknown queue "sqs". Expected sync, redis.'],
+		[['--version', '--yes'], 'Run --version on its own.'],
+	])('%j is refused', (argv, message) => {
+		expect(() => parseFlags(argv)).toThrow(message);
 	});
 
-	test('docker service subsets require a compatible feature and preserve explicit PostgreSQL', () => {
-		expect(() =>
-			layersFromFlags(
-				parseCreateStrataArgs(['app', '--docker', '--docker-services', 'redis', '--yes']),
-			),
-		).toThrow('--docker-services redis requires a selected feature');
-		expect(() =>
-			layersFromFlags(parseCreateStrataArgs(['app', '--docker-services=adminer'])),
-		).toThrow('adminer requires postgres');
-
-		const layers = layersFromFlags(
-			parseCreateStrataArgs(['app', '--docker-services=postgres,adminer,mailpit', '--mail=smtp']),
-		);
-
-		expect(layers.docker).toMatchObject({
-			enabled: true,
-			services: { postgres: true, adminer: true, mailpit: true, redis: false },
+	test('the flags given are returned under their own names, with the directory', () => {
+		expect(
+			parseFlags(['shop', '-y', '--frontend', 'api', '--queue=redis', '--api-tokens']),
+		).toEqual({
+			directory: 'shop',
+			yes: true,
+			frontend: 'api',
+			queue: 'redis',
+			'api-tokens': true,
 		});
+		expect(parseFlags([])).toEqual({});
+		expect(parseFlags(['-h'])).toEqual({ help: true });
+	});
+
+	test('--help lists every flag with its choices', () => {
+		const text = usage();
+
+		for (const line of [
+			'--frontend react|api',
+			'--tenancy none|rls',
+			'--cache array|redis',
+			'--queue sync|redis',
+			'--mail log|smtp',
+			'--ci none|github',
+			'--registration',
+			'--passkeys',
+			'--api-tokens',
+			'--github',
+			'--oidc',
+			'--saml',
+			'--scim',
+			'--billing',
+			'--webhooks',
+			'--metrics',
+			'-y, --yes',
+			'-h, --help',
+			'--version',
+		]) {
+			expect(text).toContain(line);
+		}
+	});
+
+	test('a React app signs in with sessions, an API app with tokens', () => {
+		expect(decide({})).toMatchObject({ cookie: true, token: false, services: ['postgres'] });
+		expect(decide({ 'api-tokens': true })).toMatchObject({ cookie: true, token: true });
+		expect(decide({ frontend: 'api' })).toMatchObject({ cookie: false, token: true });
+		expect(decide({ cache: 'redis', mail: 'smtp' }).services).toEqual([
+			'postgres',
+			'redis',
+			'mailpit',
+		]);
+		// Public signup and passkeys are choices of their own.
+		expect(decide({}).extras).toMatchObject({ registration: false, passkeys: false });
+		expect(decide({ frontend: 'api', registration: true }).extras.registration).toBe(true);
+		expect(Object.isFrozen(decide({}))).toBe(true);
+		expect(Object.isFrozen(decide({}).extras)).toBe(true);
+		expect(Object.isFrozen(decide({}).services)).toBe(true);
+	});
+});
+
+describe('questions', () => {
+	async function ask(flags: Parameters<typeof askQuestions>[0], answers: Array<string | null>) {
+		const input = new PassThrough();
+
+		const output = new PassThrough();
+
+		const asked: string[] = [];
+
+		output.on('data', (chunk) => {
+			const text = String(chunk);
+
+			if (!/\?|\): /.test(text)) {
+				return;
+			}
+
+			asked.push(text);
+			const answer = answers.shift();
+
+			setImmediate(() => (answer === null ? input.end() : input.write(`${answer}\n`)));
+		});
+
+		const check = (directory: string) => resolveProjectTarget(directory, '/');
+
+		return { result: await askQuestions(flags, input, output, check), asked };
+	}
+
+	test('empty answers take the defaults', async () => {
+		const { result, asked } = await ask({}, ['', '', '']);
+
+		expect(result).toEqual({ directory: 'strata-app', frontend: 'react', tenancy: 'none' });
+		expect(asked).toHaveLength(3);
+	});
+
+	test('only what no flag set is asked, and an unknown answer is asked again', async () => {
+		const { result, asked } = await ask({ directory: 'shop' }, ['vue', 'API', 'yes']);
+
+		expect(result).toEqual({ directory: 'shop', frontend: 'api', tenancy: 'rls' });
+		expect(asked).toHaveLength(3);
+		expect((await ask({ directory: 'a', frontend: 'api', tenancy: 'rls' }, [])).asked).toEqual([]);
+	});
+
+	test('a directory name that cannot be a project is asked again at once', async () => {
+		const { result, asked } = await ask({}, ['bad name', 'shop', 'api', 'no']);
+
+		expect(result).toEqual({ directory: 'shop', frontend: 'api', tenancy: 'none' });
+		expect(asked.slice(0, 2)).toEqual(['Directory (strata-app): ', 'Directory (strata-app): ']);
+		expect(asked).toHaveLength(4);
+	});
+
+	test('a sign-in that needs the React pages leaves the frontend unasked', async () => {
+		for (const provider of ['github', 'oidc', 'saml'] as const) {
+			const { result, asked } = await ask({ directory: 'shop', [provider]: true }, ['no']);
+
+			expect(result).toMatchObject({ frontend: 'react', tenancy: 'none' });
+			expect(asked).toEqual([expect.stringContaining('workspaces')]);
+		}
+	});
+
+	test('input that ends before the last answer gives no flags', async () => {
+		expect((await ask({}, ['shop', null])).result).toBeUndefined();
+	});
+
+	/** Streams that say they are a terminal, and press the next of `keys` at each question. */
+	function terminal(...keys: string[]) {
+		const stdin = Object.assign(new PassThrough(), { isTTY: true });
+
+		const stdout = Object.assign(new PassThrough(), { isTTY: true });
+
+		stdout.on('data', (chunk) => {
+			if (/\?|\): /.test(String(chunk))) {
+				const key = keys.shift();
+
+				setImmediate(() => stdin.write(key ?? ''));
+			}
+		});
+
+		return { stdin, stdout };
+	}
+
+	test('on a terminal the answers decide the app, and Ctrl+C writes nothing', async () => {
+		const root = await tempDir();
+
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			const piped = { stdin: new PassThrough(), stdout: new PassThrough() };
+
+			expect(await runCreateStrata([], root, piped)).toBe(1);
+			expect(error).toHaveBeenLastCalledWith(expect.stringContaining('Pass --yes'));
+
+			expect(await runCreateStrata([], root, terminal('\x03'))).toBe(130);
+			expect(error).toHaveBeenLastCalledWith('\nCancelled; nothing was written.');
+			expect(readdirSync(root)).toEqual([]);
+
+			for (const [args, refusal] of [
+				[['bad name'], 'Project name must contain only'],
+				[['shop', '--github', '--frontend', 'api'], '--github'],
+			] as const) {
+				const streams = terminal();
+
+				const asks = spyOn(streams.stdout, 'write');
+
+				expect(await runCreateStrata([...args], root, streams)).toBe(1);
+				expect(error).toHaveBeenLastCalledWith(expect.stringContaining(refusal));
+				expect(asks).not.toHaveBeenCalled();
+			}
+
+			expect(
+				await runCreateStrata(
+					['--tenancy', 'none'],
+					root,
+					terminal('bad name\r', 'shop\r', 'api\r'),
+				),
+			).toBe(0);
+			expect(existsSync(join(root, 'shop/src/app.ts'))).toBe(true);
+			expect(existsSync(join(root, 'shop/resources'))).toBe(false);
+		} finally {
+			log.mockRestore();
+			error.mockRestore();
+		}
+	});
+
+	test('a failure other than the end of input is reported', async () => {
+		const output = new PassThrough();
+
+		const write = output.write.bind(output);
+
+		output.write = () => {
+			output.write = write;
+			throw new Error('the terminal is gone');
+		};
+
+		await expect(askQuestions({}, new PassThrough(), output, () => {})).rejects.toThrow(
+			'the terminal is gone',
+		);
+	});
+
+	test.each([
+		['Ctrl+C', '\x03'],
+		['the end of input', '\x04'],
+	])('%s on a terminal exits 130 and writes nothing', async (_name, key) => {
+		const root = await tempDir();
+
+		let text = '';
+
+		let sent = false;
+
+		const child = Bun.spawn([process.execPath, join(repoRoot, 'packages/create-strata/cli.ts')], {
+			cwd: root,
+			terminal: {
+				data(terminal, chunk) {
+					text += new TextDecoder().decode(chunk);
+
+					if (!sent && text.includes('Directory (strata-app): ')) {
+						sent = true;
+						terminal.write(key);
+					}
+				},
+			},
+		});
+
+		expect(await child.exited).toBe(130);
+		child.terminal?.close();
+		expect(text).toContain('Cancelled; nothing was written.');
+		expect(readdirSync(root)).toEqual([]);
 	});
 });
 
@@ -232,7 +450,6 @@ describe('generated file modes', () => {
 				join(repoRoot, 'packages/create-strata/cli.ts'),
 				'umask-app',
 				'--yes',
-				'--docker',
 				`--frontend=${frontend}`,
 			],
 			cwd: root,
@@ -269,21 +486,7 @@ describe('generated file modes', () => {
 		visit(app);
 		expect(wrong).toEqual([]);
 
-		const dotenv = statSync(join(app, '.env'));
-
-		const postgresDir = statSync(join(app, 'db'));
-
-		const postgresInit = statSync(join(app, 'db/ensure-postgres-app-role.sql'));
-
-		expect(dotenv.isFile()).toBe(true);
-		expect(dotenv.mode & 0o7777).toBe(0o600);
-		expect(postgresDir.isDirectory()).toBe(true);
-		expect(postgresDir.mode & 0o7777).toBe(0o755);
-		expect(postgresInit.isFile()).toBe(true);
-		expect(postgresInit.mode & 0o7777).toBe(0o644);
-		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
-			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
-		);
+		expect(statSync(join(app, '.env')).mode & 0o7777).toBe(0o600);
 	});
 
 	test('the image makes source readable by its non-root user without changing ownership', async () => {
@@ -487,7 +690,7 @@ describe('explicit modes for a generated tree', () => {
 });
 
 describe('generated server minimums', () => {
-	test('the README and AGENTS.md name the Redis and PostgreSQL minimums boot enforces', async () => {
+	test('the README names the Redis and PostgreSQL minimums boot enforces', async () => {
 		expect(GENERATED_REDIS_MINIMUM).toBe(
 			`${MINIMUM_REDIS_VERSION.major}.${MINIMUM_REDIS_VERSION.minor}`,
 		);
@@ -498,13 +701,8 @@ describe('generated server minimums', () => {
 		generateInto(app);
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		const agents = await readFile(join(app, 'AGENTS.md'), 'utf8');
-
 		expect(readme).toContain(
 			'PostgreSQL 19 or newer and, whenever `REDIS_URL` is set, Redis 8.12 or newer (boot refuses an older server)',
-		);
-		expect(agents).toContain(
-			'Servers: PostgreSQL 19 or newer, and Redis 8.12 or newer whenever REDIS_URL is set;',
 		);
 	});
 });
@@ -514,7 +712,7 @@ test('the starter configures HTTP probes outside its shared web and worker image
 
 	const app = join(root, 'prod-workers');
 
-	generateInto(app, ['--yes', '--docker', '--queue=redis']);
+	generateInto(app, ['--yes', '--queue=redis']);
 
 	const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
 
@@ -531,25 +729,23 @@ test('the starter configures HTTP probes outside its shared web and worker image
 	expect(env).toContain('APP_KEY_PREFIX=prod-workers');
 });
 
-test('unattended generation requires consent and validates conflicting options before writing', async () => {
+test('without a terminal the questions are refused, and bad input writes nothing', async () => {
 	const root = await tempDir();
 
-	const launch = (...argv: string[]) =>
+	const launch = (cwd: string, ...argv: string[]) =>
 		Bun.spawnSync({
 			cmd: [process.execPath, join(repoRoot, 'packages/create-strata/cli.ts'), ...argv],
-			cwd: root,
+			cwd,
 			stdio: ['ignore', 'pipe', 'pipe'],
 		});
 
 	for (const [argv, error] of [
 		[['app'], 'Pass --yes'],
-		[['app', '--yes', '--docker', '--no-docker'], 'Conflicting options'],
-		[['app', '--yes', '--no-docker', '--docker-services=postgres'], 'Conflicting options'],
-		[['app', '--yes', '--registration', '--no-registration'], 'Conflicting options'],
-		[['app', '--yes', '--frontend=api', '--frontend=react'], 'Specify --frontend only once'],
-		[['app', '--frontend', '--yes'], 'Missing value for --frontend'],
+		[['app', '--yes', '--frontend=react', '--frontend=api'], 'Specify --frontend only once'],
+		[['app', '--yes', '--frontend=api', '--saml'], 'leave out --frontend api or --saml'],
+		[['make:widget', '--yes'], 'Project name must contain only'],
 	] as const) {
-		const output = launch(...argv);
+		const output = launch(root, ...argv);
 
 		expect(output.exitCode).toBe(1);
 		expect(output.stderr.toString()).toContain(error);
@@ -557,46 +753,26 @@ test('unattended generation requires consent and validates conflicting options b
 
 	expect(readdirSync(root)).toEqual([]);
 
-	const version = launch('--version');
+	const version = launch(root, '--version');
 
 	expect(version.exitCode).toBe(0);
 	expect(version.stdout.toString()).toMatch(/^create-strata \d+\.\d+\.\d+/);
-	const generated = launch(
-		'app',
-		'--yes',
-		'--frontend=api',
-		'--no-docker',
-		'--api-tokens',
-		'--saml',
-	);
-
-	expect(generated.exitCode).toBe(0);
-	expect(generated.stderr.toString()).toContain('API apps already use bearer tokens');
-	expect(generated.stderr.toString()).toContain('Ignoring --saml');
+	expect(launch(root, 'app', '--yes').exitCode).toBe(0);
 	expect(readdirSync(root)).toEqual(['app']);
 
-	const nested = Bun.spawnSync({
-		cmd: [
-			process.execPath,
-			join(repoRoot, 'packages/create-strata/cli.ts'),
-			'misspelling',
-			'--yes',
-		],
-		cwd: join(root, 'app'),
-		stdio: ['ignore', 'pipe', 'pipe'],
-	});
+	const nested = launch(join(root, 'app'), 'misspelling', '--yes');
 
 	expect(nested.exitCode).toBe(1);
 	expect(nested.stderr.toString()).toContain('already a Strata project');
 	expect(existsSync(join(root, 'app/misspelling'))).toBe(false);
 });
 
-test('help, version and a mistyped command leave an existing project unchanged', async () => {
+test('help, version and a refused argument leave an existing project unchanged', async () => {
 	const root = await tempDir();
 
 	const app = join(root, 'sample');
 
-	generateInto(app, ['--yes', '--frontend=api', '--no-docker']);
+	generateInto(app, ['--yes', '--frontend=api']);
 	const inventory = join(app, 'package.json');
 
 	const before = await readFile(inventory, 'utf8');
@@ -610,9 +786,8 @@ test('help, version and a mistyped command leave an existing project unchanged',
 		expect(output.mock.calls.flat().join(' ')).toContain('strata install');
 		expect(await runCreateStrata(['--version'], app)).toBe(0);
 		expect(output.mock.calls.at(-1)?.[0]).toMatch(/^create-strata \d+\.\d+\.\d+$/);
-		expect(() => parseCreateStrataArgs(['project', '--apply'])).toThrow('Unknown option');
-		expect(await runCreateStrata(['make:widget'], app)).toBe(1);
-		expect(error.mock.calls.at(-1)?.[0]).toContain('Unknown command make:widget');
+		expect(await runCreateStrata(['project', '--apply'], app)).toBe(1);
+		expect(error.mock.calls.at(-1)?.[0]).toContain('Unknown option --apply');
 		expect(await runCreateStrata(['accidental', '--yes'], app)).toBe(1);
 		expect(error.mock.calls.at(-1)?.[0]).toContain('already a Strata project');
 		expect(existsSync(join(app, 'accidental'))).toBe(false);
@@ -621,62 +796,6 @@ test('help, version and a mistyped command leave an existing project unchanged',
 	} finally {
 		output.mockRestore();
 		error.mockRestore();
-	}
-});
-
-test('the wizard applies an explicit Docker subset after choosing its queue and cache', async () => {
-	const layers = await resolveStarterPlan(
-		parseCreateStrataArgs(['interactive', '--frontend=api', '--docker-services=postgres,redis']),
-		{
-			async select(message, _options, defaultValue) {
-				if (message === 'Queue') {
-					const redis = _options.find(({ value }) => value === 'redis');
-
-					if (redis) {
-						return redis.value;
-					}
-				}
-
-				return defaultValue;
-			},
-			async question(_message, defaultValue) {
-				return defaultValue ?? '';
-			},
-			async confirm(_message, defaultValue) {
-				return defaultValue ?? false;
-			},
-			async multiSelect() {
-				return [];
-			},
-			close() {},
-		},
-	);
-
-	expect(layers.projectName).toBe('interactive');
-	expect(layers.layers.queue).toBe('redis');
-	expect(layers.layers.docker.services).toMatchObject({
-		postgres: true,
-		redis: true,
-		mailpit: false,
-	});
-});
-
-test('Docker instructions distinguish external Redis from a generated service', async () => {
-	const root = await tempDir();
-
-	for (const services of ['postgres', 'postgres,redis']) {
-		const app = join(root, services.includes('redis') ? 'internal' : 'external');
-
-		generateInto(app, ['--yes', '--cache=redis', '--mail=smtp', '--docker-services=' + services]);
-		const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-		const compose = await readFile(join(app, 'docker-compose.yml'), 'utf8');
-
-		const redis = compose.includes('  redis:');
-
-		expect(redis).toBe(services.includes('redis'));
-		expect(readme.includes('Set `REDIS_PASSWORD` on the Compose service')).toBe(redis);
-		expect(readme.includes('an external Redis server')).toBe(!redis);
 	}
 });
 

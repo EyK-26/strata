@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { loadAppCommands, resolveApp } from '#cli/resolveApp';
 import { runCli } from '#cli/runCli';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 import { captureConsole, repoRoot } from './helpers';
 
@@ -37,14 +37,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseFixtureArgs(argv);
+	const flags = parseFlags(argv);
 
-	const name = flags.projectName ?? 'app';
+	const name = flags.directory ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: fixtureLayers(flags),
+		flags: flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 

@@ -21,13 +21,10 @@ const fixture = await createGeneratedSecurityApp(
 	'none',
 	[
 		`--frontend=${frontend}`,
-		'--auth=cookie',
 		'--tenancy=none',
 		'--cache=array',
 		`--queue=${queue}`,
 		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
 		...(mode === 'sso' ? ['--oidc'] : []),
 		...(mode === 'webhook' ? ['--webhooks'] : []),
 	],

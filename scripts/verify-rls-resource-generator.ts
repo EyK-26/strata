@@ -11,6 +11,7 @@ import { awaitReady } from '../tests/helpers/awaitReady';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, mergeCookies } from '../tests/helpers/jsonCsrf';
+import { publicAuthFlags } from '../tests/helpers/starterFixture';
 
 import { applicationSpecifier } from './generated-app.ts';
 
@@ -438,17 +439,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 	assert.ok(redis, 'RLS resource qualification requires REDIS_URL.');
 	const fixture = await createGeneratedSecurityApp(
 		'rls',
-		[
-			`--frontend=${frontend}`,
-			`--auth=${auth}`,
-			'--cache=redis',
-			'--queue=sync',
-			'--mail=log',
-			'--no-scim',
-			'--no-metrics',
-			'--no-saml',
-			'--no-docker',
-		],
+		[...publicAuthFlags(auth), '--cache=redis', '--queue=sync', '--mail=log'],
 		{ runtimeRole: 'dedicated' },
 	);
 

@@ -20,8 +20,6 @@ import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
 import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
 
-export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
-
 type Environment = Readonly<Record<string, string | undefined>>;
 
 const POSTGRES_SCHEMES: readonly string[] = Object.freeze(['postgres', 'postgresql']);

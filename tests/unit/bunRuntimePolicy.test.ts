@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { renderPackageJson } from '../../packages/create-strata/src/renderProjectMetadata';
 
 const manifests = [
@@ -35,7 +36,7 @@ test('published package requirements reject Bun 1.4.5 and allow 1.5.0 plus futur
 });
 
 test('generated applications require Bun 1.5.0 for their formatter and matching type packages', () => {
-	const manifest = JSON.parse(renderPackageJson('runtime-policy'));
+	const manifest = JSON.parse(renderPackageJson('runtime-policy', decide({})));
 
 	expect(manifest.scripts.format).toBe('bun fmt');
 	expect(manifest.scripts['format:check']).toBe('bun fmt --check');

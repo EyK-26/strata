@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { renderPackageJson } from '../../../packages/create-strata/src/renderProjectMetadata';
 import type { AssemblyStep } from '../../../src/bootstrap/application/assembly';
 import { createBootContainer } from '../../../src/bootstrap/application/bootContainer';
@@ -11,7 +12,9 @@ import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 
 describe('starter template CLI', () => {
 	test('depends on the framework alone and uses strata scripts', async () => {
-		const packageJson = JSON.parse(renderPackageJson('template-contract')) as {
+		const packageJson = JSON.parse(
+			renderPackageJson('template-contract', decide({ frontend: 'api' })),
+		) as {
 			scripts: Record<string, string>;
 			dependencies: Record<string, string>;
 		};
@@ -42,15 +45,10 @@ describe('starter template CLI', () => {
 });
 
 test('CORS guidance stays outside slim env and preserves explicit safe policy', async () => {
-	const { renderEnvExample } = await import('../../../packages/create-strata/src/renderEnv.ts');
+	const { renderEnvExample } =
+		await import('../../../packages/create-strata/src/renderEnvironment.ts');
 
-	const { layersFromFlags, parseCreateStrataArgs } =
-		await import('../../../packages/create-strata/src/parseArgs.ts');
-
-	const env = renderEnvExample(
-		'cors-app',
-		compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['cors-app']))),
-	);
+	const env = renderEnvExample('cors-app', decide(parseFlags(['cors-app'])));
 
 	const docs = await readFile(join(import.meta.dir, '../../../docs/deployment.md'), 'utf8');
 
@@ -108,14 +106,10 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 });
 
 test('CSRF deployment guidance and env example describe the optional public target', async () => {
-	const { renderEnvExample } = await import('../../../packages/create-strata/src/renderEnv.ts');
+	const { renderEnvExample } =
+		await import('../../../packages/create-strata/src/renderEnvironment.ts');
 
-	const { layersFromFlags, parseCreateStrataArgs } =
-		await import('../../../packages/create-strata/src/parseArgs.ts');
-
-	const layers = layersFromFlags(parseCreateStrataArgs(['csrf-app']));
-
-	const env = renderEnvExample('csrf-app', compileStarterFeatures(layers));
+	const env = renderEnvExample('csrf-app', decide({}));
 
 	const docs = await readFile(join(import.meta.dir, '../../../docs/deployment.md'), 'utf8');
 

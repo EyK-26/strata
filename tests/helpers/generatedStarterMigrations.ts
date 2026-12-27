@@ -2,12 +2,11 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { composeIntegrations } from '../../src/bootstrap/integrations/compose';
 import type { Migration } from '../../src/core/database/migrations/types';
 import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';
-
-import { fixtureLayers, parseFixtureArgs } from './starterFixture.ts';
 
 type Tenancy = 'rls' | 'none';
 
@@ -17,7 +16,6 @@ function fullStarterArgs(name: string, tenancy: Tenancy): string[] {
 		name,
 		'--yes',
 		'--frontend=react',
-		'--auth=cookie-token',
 		'--api-tokens',
 		`--tenancy=${tenancy}`,
 		'--saml',
@@ -71,7 +69,7 @@ async function withGeneratedStarterMigrations<T>(
 		generateProject({
 			projectName: 'migrations',
 			targetDir: app,
-			layers: fixtureLayers(parseFixtureArgs(fullStarterArgs('migrations', tenancy))),
+			flags: parseFlags(fullStarterArgs('migrations', tenancy)),
 			templateRoot: resolveTemplateRoot(),
 		});
 

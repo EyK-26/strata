@@ -10,6 +10,8 @@ import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
 
+import { authLabel } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -17,7 +19,6 @@ import {
 import { STARTER_VERSION } from '../../../packages/create-strata/src/version.ts';
 import baselines from '../../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const repoRoot = join(import.meta.dir, '../../..');
 
@@ -35,6 +36,9 @@ const eslint = new ESLint({ cwd: repoRoot, fix: false });
  */
 const VERSION_PHRASES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
 	'README.md': [[`\`create-strata\` ${STARTER_VERSION}.`, '`create-strata` <version>.']],
+	'package.json': [
+		[`"@getstrata/framework": "${STARTER_VERSION}"`, '"@getstrata/framework": "<version>"'],
+	],
 };
 
 function withoutStarterVersion(relative: string, contents: Buffer): Buffer {
@@ -61,30 +65,27 @@ for (const baseline of baselines) {
 	const { name, args } = baseline;
 
 	test(`starter rendering matches the canonical file inventory and every byte: ${name}`, async () => {
-		const layers = fixtureLayers(parseFixtureArgs(args));
+		const flags = parseFlags(args);
 
 		const root = await mkdtemp(join(tmpdir(), 'strata-starter-rendering-'));
 
 		const directory = join(root, 'app');
 
 		try {
-			generateProject({
+			const app = generateProject({
 				projectName: 'render-contract',
 				targetDir: directory,
-				layers,
+				flags,
 				templateRoot: resolveTemplateRoot(),
-				// Exercise the existing workspace output mode so unrelated release bumps
-				// do not rewrite these byte baselines. Published dependencies have their
-				// own compiler, package and installed-runtime acceptance gates.
-				workspaceDependencies: true,
 			});
+
 			const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
 
 			const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
 
 			expect(agents).toContain('# Building render-contract');
 			expect(agents).toContain(
-				`frontend=${layers.frontend}; database=postgres; auth=${layers.auth};`,
+				`frontend=${app.react ? 'react' : 'api'}; database=postgres; auth=${authLabel(app)};`,
 			);
 			expect(agents).toContain('src/models/');
 			expect(agents).toContain('Product.where({ name:');
@@ -92,15 +93,15 @@ for (const baseline of baselines) {
 			expect(agents).not.toContain('validate:host');
 			expect(agents).not.toContain('src/core/');
 			expect(agents).not.toContain('STRATA_SCHEMA');
-			for (const [, command] of agents.matchAll(/^bun run ([\w:]+)$/gm)) {
+			for (const [, command] of agents.matchAll(/`bun run ([\w:]+)`/g)) {
 				expect(manifest.scripts[command as string]).toBeString();
 			}
 
-			expect(agents.includes('resources/js/pages/')).toBe(layers.frontend === 'react');
-			expect(agents.includes('PostgreSQL RLS is selected')).toBe(layers.tenancy === 'rls');
-			expect(agents.includes('No tenancy is selected')).toBe(layers.tenancy === 'none');
+			expect(agents.includes('resources/js/pages/')).toBe(app.react);
+			expect(agents.includes('PostgreSQL RLS is selected')).toBe(app.rls);
+			expect(agents.includes('No tenancy is selected')).toBe(!app.rls);
 			expect(agents).not.toContain('Development header auth is selected');
-			expect(agents.includes('Redis queued work needs')).toBe(layers.queue === 'redis');
+			expect(agents.includes('Redis queued work needs')).toBe(app.redisQueue);
 			const readme = await readFile(join(directory, 'README.md'), 'utf8');
 
 			expect(readme).toContain('[AGENTS.md](AGENTS.md)');

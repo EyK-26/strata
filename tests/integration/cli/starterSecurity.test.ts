@@ -7,14 +7,11 @@ import type { ExecutionPersistence } from '#core/contracts/persistence';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/create-strata/src/parseArgs.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import type { SeedContext } from '../../../src/bootstrap/contracts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -100,14 +97,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseCreateStrataArgs(argv);
+	const flags = parseFlags(argv);
 
-	const name = flags.projectName ?? 'app';
+	const name = flags.directory ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: layersFromFlags(flags),
+		flags: flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 

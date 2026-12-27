@@ -233,7 +233,9 @@ function idpShapedHeaders(): Record<string, string> {
 }
 
 beforeAll(async () => {
-	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim'], { sources: true });
+	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim', '--metrics'], {
+		sources: true,
+	});
 	// The app resolves paths from its own root. Changing cwd splits Bun’s JUnit file identity.
 	appRoot = fixture.app;
 	process.env.DATABASE_URL = process.env.APP_DATABASE_URL = fixture.runtimeUrl;

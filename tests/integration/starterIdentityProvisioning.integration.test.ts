@@ -9,6 +9,7 @@ import { SQL } from 'bun';
 import type { BootstrappedApp } from '#bootstrap/application';
 import { oidcAccessTokenHash } from '#core/auth/oauth/oidcIdToken';
 
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { encryptAccountEmails, loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -18,7 +19,6 @@ import { bootOnFreePort } from '../helpers/freePort.ts';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 import {
 	installGeneratedAppDependencies,
 	repoRoot,
@@ -157,18 +157,16 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: fixtureLayers(
-				parseFixtureArgs([
-					'app',
-					'--frontend=react',
-					'--tenancy=rls',
-					'--scim',
-					'--oidc',
-					'--api-tokens',
-					'--registration',
-					'--yes',
-				]),
-			),
+			flags: parseFlags([
+				'app',
+				'--frontend=react',
+				'--tenancy=rls',
+				'--scim',
+				'--oidc',
+				'--api-tokens',
+				'--registration',
+				'--yes',
+			]),
 			templateRoot: resolveTemplateRoot(),
 		});
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));

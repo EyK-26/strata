@@ -15,8 +15,7 @@ import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
 import { runWithTenant } from '#core/tenant/tenantContext';
 import { runWithTraceContext } from '#core/tracing/traceContext';
 
-import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
-import { defaultLayers } from '../../packages/create-strata/src/presets';
+import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { auditLogStatements } from '../../src/core/audit/auditSchema';
@@ -78,15 +77,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 					grantRuntimePrivileges: false,
 				};
 
-				const plan = compileStarterFeatures({
-					...defaultLayers(),
-					frontend: 'api',
-					auth: 'token',
-					tenancy,
-				});
+				const plan = decide({ frontend: 'api', tenancy });
 
 				const generated = createFrameworkSchemaMigration('0001_framework', {
-					rls: plan.decisions.rls,
+					rls: plan.rls,
 				});
 
 				operations = await createOperationsRole(database.url);
@@ -95,7 +89,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					async (selected) => {
 						await generated.up(selected);
 						await createAccountSchemaMigration('0002_account_schema', {
-							rls: plan.decisions.rls,
+							rls: plan.rls,
 						}).up(selected);
 						// The starter creates 64-bit audit identifiers.
 						expect(

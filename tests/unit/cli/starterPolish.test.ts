@@ -1,25 +1,16 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import { usage } from '../../../packages/create-strata/src/parseArgs.ts';
-import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
 import { renderAuthConfig } from '../../../packages/create-strata/src/renderAuth.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import { publicAuthFlags } from '../../helpers/starterFixture.ts';
 
 const owned: string[] = [];
 
@@ -35,12 +26,12 @@ function generate(args: string[] = []) {
 	owned.push(root);
 	const directory = join(root, 'app');
 
-	const layers = fixtureLayers(parseFixtureArgs(['app', '--yes', ...args]));
+	const flags = parseFlags(['app', '--yes', ...args]);
 
 	const plan = generateProject({
 		projectName: 'app',
 		targetDir: directory,
-		layers,
+		flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -92,15 +83,13 @@ test('default generation omits unused integration settings, providers, routes an
 	expect(auth).toContain('github: false');
 	expect(auth).toContain('scim: false');
 	expect(api).not.toContain('/auth/');
-	expect(existsSync(join(directory, 'src/bootstrap/auth.ts'))).toBe(false);
-	expect(existsSync(join(directory, 'src/http/controllers/AuthController.ts'))).toBe(false);
 });
 
-test('SAML is an explicit complete React-cookie feature and honors negative flags and variants', () => {
-	for (const auth of ['cookie', 'cookie-token']) {
-		const { directory, plan } = generate([`--auth=${auth}`, '--saml']);
+test('SAML is an explicit complete React-cookie feature and stays off unless asked for', () => {
+	for (const auth of ['cookie', 'cookie-token'] as const) {
+		const { directory, plan } = generate([...publicAuthFlags(auth), '--saml']);
 
-		expect(plan.decisions.saml).toBe(true);
+		expect(plan.extras.saml).toBe(true);
 		const config = readFileSync(join(directory, 'src/config/auth.ts'), 'utf8');
 
 		const env = readFileSync(join(directory, '.env.example'), 'utf8');
@@ -114,23 +103,13 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(env).toContain('# ENTERPRISE_SSO_SESSION_REVISION=1');
 		expect(env).toContain('OAUTH_STATE_SECRET=');
 		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
-		const disabled = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs([`--auth=${auth}`, '--no-saml'])),
-		);
+		const disabled = decide(parseFlags(publicAuthFlags(auth)));
 
-		expect(disabled.decisions.saml).toBe(false);
+		expect(disabled.extras.saml).toBe(false);
 		expect(renderAuthConfig(disabled)).toContain('saml: false');
 	}
 
-	for (const layers of [
-		{ ...defaultLayers(), frontend: 'api' as const },
-		{ ...defaultLayers(), auth: 'token' as const },
-	]) {
-		layers.extras.saml = true;
-		expect(() => compileStarterFeatures(layers)).toThrow(
-			'requires React with cookie authentication',
-		);
-	}
+	expect(() => decide({ frontend: 'api', saml: true })).toThrow('leave out --frontend api');
 });
 
 test('generation is deterministic, starts no formatter processes and pins native developer tools', () => {
@@ -167,8 +146,6 @@ test('generation is deterministic, starts no formatter processes and pins native
 	} finally {
 		subprocess.mockRestore();
 	}
-	expect(() => parseFixtureArgs(['app', '--force'])).toThrow();
-	expect(usage()).not.toContain('--force');
 });
 
 test('the template root of a published package is its dist directory', () => {

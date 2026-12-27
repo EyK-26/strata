@@ -3,16 +3,16 @@ import { join } from 'node:path';
 
 import { withFreshSecrets } from '#cli/environmentFile';
 
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 import { renderEnvExample } from './renderEnvironment.ts';
 
 /** Private CLI output is separate from reproducible source rendering. */
 function createProjectEnvironment(
 	targetDir: string,
 	projectName: string,
-	plan: StarterFeaturePlan,
+	decisions: Decisions,
 ): void {
-	const content = withFreshSecrets(renderEnvExample(projectName, plan));
+	const content = withFreshSecrets(renderEnvExample(projectName, decisions));
 
 	try {
 		writeFileSync(join(targetDir, '.env'), content, { flag: 'wx', mode: 0o600 });

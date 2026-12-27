@@ -8,9 +8,6 @@ export const STARTUP_PROBE_OPTIONS = [
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
-	'--no-scim',
-	'--no-metrics',
-	'--no-docker',
 ];
 
 export async function installStartupProbe(app: string) {

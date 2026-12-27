@@ -1,29 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
-import type { StarterLayers } from '../../../packages/create-strata/src/types';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import type { Flags } from '../../../packages/create-strata/src/flags.ts';
 import { createStarterPairwiseInventory } from '../../helpers/starterPairwiseProfiles';
 
 // Deliberately independent of the generator's dimension list and completion logic.
 const axes: Record<string, readonly (string | boolean)[]> = {
 	frontend: ['react', 'api'],
-	auth: ['cookie', 'token', 'cookie-token'],
 	tenancy: ['none', 'rls'],
 	cache: ['array', 'redis'],
 	queue: ['sync', 'redis'],
 	mail: ['log', 'smtp'],
-	'extras.scim': [false, true],
-	'extras.metrics': [false, true],
-	'extras.oauthGithub': [false, true],
-	'extras.oidc': [false, true],
-	'extras.billing': [false, true],
-	'extras.webhooks': [false, true],
+	'api-tokens': [false, true],
+	scim: [false, true],
+	metrics: [false, true],
+	github: [false, true],
+	oidc: [false, true],
+	billing: [false, true],
+	webhooks: [false, true],
 	passkeys: [false, true],
-	'docker.enabled': [false, true],
-	'docker.services.postgres': [false, true],
-	'docker.services.redis': [false, true],
-	'docker.services.mailpit': [false, true],
-	'docker.services.adminer': [false, true],
 };
 
 type Value = string | boolean;
@@ -36,15 +31,11 @@ const key = (a: string, av: Value, b: string, bv: Value) =>
 		[b, bv],
 	]);
 
-function valueAt(layers: StarterLayers, path: string): Value {
-	let value: unknown = layers;
-
-	for (const part of path.split('.')) {
-		value = (value as Record<string, unknown>)[part];
-	}
+function valueAt(flags: Flags, axis: string): Value {
+	const value: unknown = Reflect.get(flags, axis);
 
 	if (typeof value !== 'string' && typeof value !== 'boolean') {
-		throw new Error(`Invalid profile ${path}`);
+		throw new Error(`Invalid profile ${axis}`);
 	}
 
 	return value;
@@ -53,18 +44,8 @@ function valueAt(layers: StarterLayers, path: string): Value {
 function unsupportedPair(a: string, av: Value, b: string, bv: Value): boolean {
 	const chosen: Record<string, Value> = { [a]: av, [b]: bv };
 
-	if (
-		chosen.frontend === 'api' &&
-		['extras.oauthGithub', 'extras.oidc'].some((extra) => chosen[extra] === true)
-	) {
-		return true;
-	}
-
-	// Browser SSO needs a cookie session; the token stack has none.
-	return (
-		chosen.auth === 'token' &&
-		['extras.oauthGithub', 'extras.oidc'].some((extra) => chosen[extra] === true)
-	);
+	// The browser sign-ins need the React pages.
+	return chosen.frontend === 'api' && (chosen.github === true || chosen.oidc === true);
 }
 
 const inventory = createStarterPairwiseInventory();
@@ -77,14 +58,14 @@ describe('starter constrained pairwise planning inventory', () => {
 		const covered = new Set<string>();
 
 		for (const profile of inventory.profiles) {
-			expect(() => compileStarterFeatures(profile.layers)).not.toThrow();
+			expect(() => decide(profile.flags)).not.toThrow();
 			for (let left = 0; left < entries.length; left++) {
 				for (let right = left + 1; right < entries.length; right++) {
 					const [a] = entries[left] as [string, readonly Value[]];
 
 					const [b] = entries[right] as [string, readonly Value[]];
 
-					covered.add(key(a, valueAt(profile.layers, a), b, valueAt(profile.layers, b)));
+					covered.add(key(a, valueAt(profile.flags, a), b, valueAt(profile.flags, b)));
 				}
 			}
 		}
@@ -120,49 +101,20 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 646, feasible: 642, covered: 642, impossible: 4 });
+		}).toEqual({ total: 312, feasible: 310, covered: 310, impossible: 2 });
 		for (const [axis, values] of entries) {
-			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
+			expect(new Set(inventory.profiles.map(({ flags }) => valueAt(flags, axis)))).toEqual(
 				new Set(values),
 			);
 		}
 	});
 
-	test('impossible pair examples reject in the actual compiler and carry explanations', () => {
-		const base = inventory.profiles.find(({ name }) => name === 'rls-api-token-local')?.layers;
-
-		if (!base) {
-			throw new Error('Missing explicit token seed.');
-		}
-
+	test('impossible pair examples are refused and carry explanations', () => {
 		for (const { pair, reasons } of inventory.unsupportedPairs) {
-			const invalid = structuredClone(base);
-
-			invalid.tenancy = 'none';
-			for (const extra of Object.keys(invalid.extras) as (keyof typeof invalid.extras)[]) {
-				invalid.extras[extra] = false;
-			}
-
-			for (const { dimension, value } of pair) {
-				const path = dimension.split('.');
-
-				let target = invalid as unknown as Record<string, unknown>;
-
-				for (const part of path.slice(0, -1)) {
-					target = target[part] as Record<string, unknown>;
-				}
-
-				const final = path.at(-1);
-
-				if (!final) {
-					throw new Error('Invalid pair path.');
-				}
-
-				target[final] = value;
-			}
+			const flags = Object.fromEntries(pair.map(({ dimension, value }) => [dimension, value]));
 
 			expect(reasons.length).toBeGreaterThan(0);
-			expect(() => compileStarterFeatures(invalid)).toThrow(/Invalid starter feature plan:/);
+			expect(() => decide(flags)).toThrow('signs browsers in on the React pages');
 		}
 	});
 
@@ -173,12 +125,12 @@ describe('starter constrained pairwise planning inventory', () => {
 			'rls-cookie-all-extras',
 			'rls-api-token-local',
 			'rls-react-combined-redis-smtp',
-			'cookie-rls-no-docker',
+			'cookie-rls-sso',
 		]);
-		expect(inventory.profiles).toHaveLength(12);
+		expect(inventory.profiles).toHaveLength(10);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('c7d366e90dbf1c4dea5291defdf986472ed365284ce1832ea815ae3080d080b0');
+		).toBe('e437ebe7bf8cc417c1b779f6170beaf5c7232682cc865133e432111a0dc6e638');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.kind).toBe('compiler-valid-planning-inventory');
 	});

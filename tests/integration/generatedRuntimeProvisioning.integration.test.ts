@@ -8,6 +8,8 @@ import { SQL } from 'bun';
 
 import { loadMigrationsFromDirectory, migrateDatabase } from '#core/database/migrations/runner';
 
+import { authLabel } from '../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages.ts';
@@ -17,12 +19,11 @@ import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
+import { publicAuthFlags } from '../helpers/starterFixture';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
 for (const [frontend, auth, tenancy] of [
 	['react', 'cookie', 'none'],
-	['api', 'cookie-token', 'none'],
 	['api', 'token', 'none'],
 	['api', 'token', 'rls'],
 	['react', 'cookie-token', 'none'],
@@ -76,35 +77,16 @@ for (const [frontend, auth, tenancy] of [
 
 				const app = join(dir, 'app');
 
-				// Run all six public profiles through the shipping flags. Keep the extra
-				// guard-specific fixtures separate from those production defaults.
-				const standard =
-					frontend === 'react' ? auth === 'cookie' || auth === 'cookie-token' : auth === 'token';
-
 				const plan = generateProject({
 					projectName: 'runtime',
 					targetDir: app,
-					layers: fixtureLayers(
-						parseFixtureArgs([
-							'runtime',
-							`--tenancy=${tenancy}`,
-							`--frontend=${frontend}`,
-							...(standard
-								? auth === 'cookie-token'
-									? ['--api-tokens']
-									: []
-								: [`--auth=${auth}`]),
-							'--yes',
-						]),
-					),
+					flags: parseFlags(['runtime', `--tenancy=${tenancy}`, ...publicAuthFlags(auth), '--yes']),
 					templateRoot: resolveTemplateRoot(),
 				});
 
-				expect(plan.layers.auth).toBe(auth);
+				expect(authLabel(plan)).toBe(auth);
 
-				if (standard) {
-					expect(plan.layers.registration).not.toBe(true);
-				}
+				expect(plan.extras.registration).toBe(false);
 
 				const manifest = await Bun.file(join(app, 'package.json')).json();
 

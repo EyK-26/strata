@@ -6,6 +6,7 @@ Creates a [Strata](https://github.com/EyK-26/strata/blob/main/README.md) applica
 bunx create-strata my-app
 ```
 
-The wizard asks what to include. `bunx create-strata --help` lists the flags for unattended runs.
+In a terminal it asks for the directory, for React pages or a JSON API only, and whether you need
+separate workspaces. `--yes` asks nothing. `bunx create-strata --help` lists the flags.
 
 Read [getting started](https://github.com/EyK-26/strata/blob/main/docs/getting-started.md) and the other [guides](https://github.com/EyK-26/strata/blob/main/docs/README.md).

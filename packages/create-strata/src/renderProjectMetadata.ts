@@ -1,7 +1,7 @@
 import { capability, type CapabilityName } from '#cli/capabilities';
 
 import { BUN_TYPES_RANGE, SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 import { STARTER_VERSION } from './version.ts';
 
 /**
@@ -49,15 +49,9 @@ function renderPrettierIgnore(): string {
 	return '/sdk/\n';
 }
 
-function renderPackageJson(
-	projectName: string,
-	options: {
-		workspaceDependencies?: boolean;
-		plan?: StarterFeaturePlan;
-	} = {},
-): string {
+function renderPackageJson(projectName: string, decisions: Decisions): string {
 	const coreDeps: Record<string, string> = {
-		'@getstrata/framework': options.workspaceDependencies ? 'workspace:*' : STARTER_VERSION,
+		'@getstrata/framework': STARTER_VERSION,
 	};
 
 	const devDependencies: Record<string, string> = {
@@ -65,22 +59,19 @@ function renderPackageJson(
 		typescript: caret('typescript'),
 	};
 
-	if (options.plan?.decisions.serverViews) {
+	if (decisions.react) {
 		coreDeps.react = caret('react');
 		coreDeps['react-dom'] = caret('react-dom');
+		coreDeps['qrcode.react'] = caret('qrcode.react');
 		devDependencies['@types/react'] = caret('@types/react');
 		devDependencies['@types/react-dom'] = caret('@types/react-dom');
 	}
 
-	if (options.plan?.decisions.htmlAuth) {
-		coreDeps['qrcode.react'] = caret('qrcode.react');
-	}
-
-	if (options.plan?.layers.passkeys) {
+	if (decisions.extras.passkeys) {
 		coreDeps['@simplewebauthn/server'] = caret('@simplewebauthn/server');
 	}
 
-	if (options.plan?.decisions.saml) {
+	if (decisions.extras.saml) {
 		coreDeps['@node-saml/node-saml'] = caret('@node-saml/node-saml');
 	}
 
@@ -92,7 +83,7 @@ function renderPackageJson(
 		'db:seed': 'strata db:seed',
 		'db:fresh': 'strata migrate:fresh',
 		'db:fresh:test': 'strata migrate:fresh --test',
-		...(options.plan?.decisions.redisQueue ? { 'queue:work': 'strata queue:work' } : {}),
+		...(decisions.redisQueue ? { 'queue:work': 'strata queue:work' } : {}),
 		'outbox:work': 'strata outbox:work',
 		check: 'tsc --noEmit',
 		test: 'bun test',

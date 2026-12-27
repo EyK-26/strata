@@ -17,6 +17,7 @@ import {
 	installQualificationNotes,
 	qualificationNotesModule,
 } from '../tests/helpers/qualificationNotes';
+import { publicAuthFlags } from '../tests/helpers/starterFixture';
 
 import { applicationSpecifier } from './generated-app.ts';
 import { launchChromium } from './playwright-chromium';
@@ -25,7 +26,7 @@ const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
 
 const frontend = process.argv.find((a) => a.startsWith('--frontend='))?.slice(11);
 
-assert.ok(auth && ['cookie', 'cookie-token'].includes(auth));
+assert.ok(auth === 'cookie' || auth === 'cookie-token');
 assert.equal(frontend, 'react');
 
 const mfa = process.argv.includes('--mfa');
@@ -35,18 +36,8 @@ const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10) 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
 const fixture = await createGeneratedSecurityApp(
 	tenancy,
-	[
-		`--frontend=${frontend}`,
-		`--auth=${auth}`,
-		`--tenancy=${tenancy}`,
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-docker',
-		'--no-scim',
-		'--no-metrics',
-	],
-	{ publicProfile: true, runtimeRole: 'dedicated' },
+	[...publicAuthFlags(auth), `--tenancy=${tenancy}`, '--cache=array', '--queue=sync', '--mail=log'],
+	{ runtimeRole: 'dedicated' },
 );
 
 let origin = '';

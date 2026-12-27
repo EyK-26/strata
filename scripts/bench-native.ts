@@ -78,11 +78,10 @@ async function measure(name: string, work: () => Promise<unknown>, operations = 
 }
 
 async function generated() {
-	const fixture = await createGeneratedSecurityApp(
-		'none',
-		['--auth=cookie', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
-		{ runtimeRole: 'dedicated', sources: true },
-	);
+	const fixture = await createGeneratedSecurityApp('none', ['--frontend=react'], {
+		runtimeRole: 'dedicated',
+		sources: true,
+	});
 
 	try {
 		const env = {

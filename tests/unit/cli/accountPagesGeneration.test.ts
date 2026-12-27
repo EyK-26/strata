@@ -9,11 +9,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { translate, type Values } from '#core/language/translate';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const EVERYTHING = [
 	'--frontend=react',
@@ -23,7 +23,7 @@ const EVERYTHING = [
 	'--passkeys',
 	'--oidc',
 	'--saml',
-	'--oauth-github',
+	'--github',
 	'--scim',
 ];
 
@@ -37,9 +37,8 @@ async function pages(args: string[], name: string, more: string[] = []) {
 		generateProject({
 			projectName: name,
 			targetDir: directory,
-			layers: fixtureLayers(parseFixtureArgs(args)),
+			flags: parseFlags(args),
 			templateRoot: resolveTemplateRoot(),
-			workspaceDependencies: true,
 		});
 
 		const resources = join(directory, 'resources/js');

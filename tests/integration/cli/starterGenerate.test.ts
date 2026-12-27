@@ -2,12 +2,13 @@ import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { generateTotp } from '#core/security/totp';
 
-import { exampleAppLayers } from '../../../scripts/exampleApps.ts';
+import { exampleAppFlags } from '../../../scripts/exampleApps.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureUserObserver } from '../../helpers/fixtureObserver';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
+import { publicAuthFlags } from '../../helpers/starterFixture';
 
 function requiredServer<T>(server: T | undefined): T {
 	if (!server) {
@@ -61,22 +62,13 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { authLabel, decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags, usage } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 	runCreateStrata,
 } from '../../../packages/create-strata/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-	usage,
-} from '../../../packages/create-strata/src/parseArgs.ts';
-import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
-import {
-	type Prompter,
-	promptLayers,
-	resolveStarterPlan,
-} from '../../../packages/create-strata/src/prompt.ts';
 import { collectSpawnOutput } from '../../../scripts/bun-test-output.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -91,11 +83,6 @@ import {
 import { isolatedRuntimeEnvironment } from '../../helpers/isolatedRuntimeEnvironment';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
-import {
-	fixtureLayers,
-	parseFixtureArgs,
-	publishedStarterArgs,
-} from '../../helpers/starterFixture.ts';
 import {
 	appTest,
 	installGeneratedAppDependencies,
@@ -263,14 +250,14 @@ function routePaths(routes: Record<string, unknown>): Set<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseFixtureArgs(argv);
+	const flags = parseFlags(argv);
 
-	const name = flags.projectName ?? 'app';
+	const name = flags.directory ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: fixtureLayers(flags),
+		flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -429,321 +416,23 @@ for (const tenancy of ['none', 'rls'] as const) {
 	);
 }
 
-function scriptedPrompter(script: {
-	select?: string[];
-	confirm?: boolean[];
-	registration?: boolean;
-	passkeys?: boolean;
-	question?: string[];
-	multiSelect?: string[][];
-	onMultiSelect?: (message: string, values: string[]) => void;
-	onConfirm?: (message: string, defaultValue: boolean | undefined) => void;
-}): Prompter {
-	const select = [...(script.select ?? [])];
-
-	const confirm = [...(script.confirm ?? [])];
-
-	const question = [...(script.question ?? [])];
-
-	const multiSelect = [...(script.multiSelect ?? [])];
-
-	return {
-		async question(_message, defaultValue) {
-			if (question.length === 0) {
-				return defaultValue ?? '';
-			}
-
-			return question.shift() ?? defaultValue ?? '';
-		},
-		async confirm(message, defaultValue) {
-			script.onConfirm?.(message, defaultValue);
-
-			if (message === 'Allow public registration?') {
-				return script.registration ?? false;
-			}
-
-			if (message === 'Offer passkeys (WebAuthn) alongside passwords?') {
-				return script.passkeys ?? false;
-			}
-
-			if (confirm.length === 0) {
-				throw new Error(`unexpected confirm: ${message}`);
-			}
-
-			return confirm.shift() ?? false;
-		},
-		async select(message, choices, defaultValue) {
-			if (select.length === 0) {
-				throw new Error(`unexpected select: ${message}`);
-			}
-
-			const value = select.shift();
-
-			if (!value || !choices.some((choice) => choice.value === value)) {
-				throw new Error(`scripted select "${value}" is not in choices for: ${message}`);
-			}
-
-			return value as typeof defaultValue;
-		},
-		async multiSelect<T extends string>(
-			_message: string,
-			choices: Array<{ value: T; label: string; enabled: boolean }>,
-		): Promise<T[]> {
-			script.onMultiSelect?.(
-				_message,
-				choices.map((choice) => choice.value),
-			);
-
-			if (multiSelect.length === 0) {
-				throw new Error(`unexpected multiSelect: ${_message}`);
-			}
-
-			const values = multiSelect.shift() ?? [];
-
-			for (const value of values) {
-				if (!choices.some((choice) => choice.value === value)) {
-					throw new Error(`scripted multiSelect "${value}" is not in choices for: ${_message}`);
-				}
-			}
-
-			return values as T[];
-		},
-		close() {},
-	};
-}
-
-describe('create-strata args', () => {
-	test('defaults to server-rendered React with cookie auth without docker', () => {
-		const flags = parseCreateStrataArgs(['acme', '--yes']);
-
-		expect(flags.projectName).toBe('acme');
-		const layers = layersFromFlags(flags);
-
-		expect(layers.frontend).toBe('react');
-		expect(layers.auth).toBe('cookie');
-		expect(layers.docker.enabled).toBe(false);
-	});
-
-	test.each(['--frontend=api', '--frontend=react'])('account defaults for %s', (frontend) => {
-		const layers = layersFromFlags(parseCreateStrataArgs(['demo', frontend, '--yes']));
-
-		expect(layers.registration).toBeFalsy();
-		const flags = parseCreateStrataArgs(['demo', frontend, '--registration']);
-
-		expect(layersFromFlags(flags)).toMatchObject({
-			registration: true,
-		});
-	});
-
-	test('interactive public signup is a separate choice', async () => {
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-				registration: true,
-			}),
-		);
-
-		expect(layers.registration).toBe(true);
-	});
-
-	test('the wizard does not ask for a layer given as a flag', async () => {
-		const asked: string[] = [];
-
-		const prompter = scriptedPrompter({
-			// Tenancy and Cache come from flags; a Tenancy prompt would receive 'sync' and fail.
-			select: ['react', 'sync', 'log', 'local'],
-			multiSelect: [[]],
-			confirm: [false],
-		});
-
-		const select = prompter.select.bind(prompter);
-
-		prompter.select = (message, choices, defaultValue) => {
-			asked.push(message);
-
-			return select(message, choices, defaultValue);
-		};
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo', '--tenancy', 'rls', '--cache=redis']),
-			prompter,
-		);
-
-		expect(asked).toEqual([
-			'Frontend',
-			'Queue',
-			'Mail',
-			expect.stringContaining('supporting tools'),
-		]);
-		expect(layers.tenancy).toBe('rls');
-		expect(layers.cache).toBe('redis');
-	});
-
-	test('the wizard offers passkeys, off by default, unless --passkeys decided it', async () => {
-		const defaults = new Map<string, boolean | undefined>();
-
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-				passkeys: true,
-				onConfirm: (message, defaultValue) => defaults.set(message, defaultValue),
-			}),
-		);
-
-		expect(layers.passkeys).toBe(true);
-		expect(defaults.get('Offer passkeys (WebAuthn) alongside passwords?')).toBe(false);
-		const declined = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-			}),
-		);
-
-		expect(declined.passkeys).toBeUndefined();
-		const asked: string[] = [];
-
-		await promptLayers(
-			parseCreateStrataArgs(['demo', '--passkeys']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-				onConfirm: (message) => asked.push(message),
-			}),
-		);
-		expect(asked.some((message) => message.includes('passkeys'))).toBe(false);
-	});
-
-	test('API apps use tokens and React apps can add external clients', () => {
-		expect(layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--yes'])).auth).toBe(
-			'token',
-		);
-		const flags = parseCreateStrataArgs(['demo', '--api-tokens', '--no-interactive']);
-
-		expect(layersFromFlags(flags).auth).toBe('cookie-token');
-	});
-
-	test('unattended API creation derives tokens without prompting', async () => {
-		const flags = parseCreateStrataArgs(['--frontend', 'api', '--no-interactive']);
-
-		const plan = await resolveStarterPlan(flags, scriptedPrompter({}));
-
-		expect(plan.projectName).toBe('strata-app');
-		expect(plan.layers.auth).toBe('token');
-		expect(plan.layers.frontend).toBe('api');
-	});
-
-	test('published smoke tests use real starter choices and refuse unsupported profiles', () => {
-		const flags = ['--frontend=api', '--auth=cookie'];
-
-		expect(() => publishedStarterArgs(flags)).toThrow('api/cookie');
-		expect(publishedStarterArgs(['--frontend=react', '--auth', 'cookie-token'])).toEqual([
-			'--frontend=react',
-			'--api-tokens',
-		]);
-		expect(publishedStarterArgs(['--frontend=api', '--auth=token'])).toEqual(['--frontend=api']);
-		// The fixture selection replaces a public `--api-tokens` given before it.
-		expect(publishedStarterArgs(['--frontend=react', '--api-tokens', '--auth=cookie'])).toEqual([
-			'--frontend=react',
-		]);
-	});
-
-	test('fixtures refuse an unknown auth stack', () => {
-		expect(() => parseFixtureArgs(['--auth=oauth'])).toThrow('Invalid fixture auth: oauth.');
-	});
-
-	test('rejects an unknown frontend', () => {
-		expect(() => parseCreateStrataArgs(['demo', '--frontend=hybrid'])).toThrow(
-			'Expected react, api',
-		);
-	});
-
-	test('parses layer overrides and docker flags', () => {
-		const flags = parseCreateStrataArgs([
-			'acme',
-			'--frontend=react',
-			'--api-tokens',
-			'--cache=redis',
-			'--queue=redis',
-			'--docker',
-			'--yes',
-		]);
-
-		const layers = layersFromFlags(flags);
-
-		expect(layers.frontend).toBe('react');
-		expect(layers.auth).toBe('cookie-token');
-		expect(layers.cache).toBe('redis');
-		expect(layers.docker.enabled).toBe(true);
-		// Every app needs PostgreSQL, so --docker always includes it.
-		expect(layers.docker.services.postgres).toBe(true);
-		expect(layers.docker.services.redis).toBe(true);
-		expect(layers.docker.services.adminer).toBe(false);
-	});
-
-	test('parses Docker selections and refuses conflicting flags', () => {
-		const docker = parseCreateStrataArgs([
-			'acme',
-			'--cache=redis',
-			'--queue=redis',
-			'--docker',
-			'--yes',
-		]);
-
-		expect(docker.docker).toBe(true);
-		expect(layersFromFlags(docker).docker.services.postgres).toBe(true);
-		expect(layersFromFlags(docker).docker.services.redis).toBe(true);
-		expect(layersFromFlags(docker).docker.services.adminer).toBe(false);
-
-		expect(() => parseCreateStrataArgs(['acme', '--docker', '--no-docker', '--yes'])).toThrow(
-			'Conflicting options',
-		);
-		expect(layersFromFlags(parseCreateStrataArgs(['acme', '--no-docker'])).docker.enabled).toBe(
-			false,
-		);
-
-		const subset = parseCreateStrataArgs([
-			'acme',
-			'--cache=redis',
-			'--queue=redis',
-			'--docker-services=postgres,redis',
-			'--yes',
-		]);
-
-		expect(subset.dockerServices).toEqual(['postgres', 'redis']);
-
-		expect(() => parseCreateStrataArgs(['acme', '--docker-services=mongo'])).toThrow(
-			/Unknown docker service/,
-		);
-	});
-
-	test('an unknown option is rejected', () => {
-		expect(() => parseCreateStrataArgs(['demo', '--unknown=value'])).toThrow(/Unknown option/);
-	});
-});
-
 describe('create-strata generate', () => {
 	test('each auth choice selects its guards, pages and secrets', async () => {
 		const root = await tempDir();
 
-		for (const auth of ['cookie', 'token', 'cookie-token']) {
-			const app = generateFromArgs(root, [`minimal-${auth}`, `--auth=${auth}`, '--yes']);
+		for (const auth of ['cookie', 'token', 'cookie-token'] as const) {
+			const app = generateFromArgs(root, [`minimal-${auth}`, ...publicAuthFlags(auth), '--yes']);
 
 			expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
 			const config = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
 
 			expect(config.includes('"session"')).toBe(auth.includes('cookie'));
 			expect(config.includes('"api"')).toBe(auth.includes('token'));
-			expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(true);
-			expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(
-				auth.includes('cookie'),
-			);
+			expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(auth !== 'token');
+			expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(auth !== 'token');
 			const environment = await readFile(join(app, '.env.example'), 'utf8');
 
-			expect(environment).toContain('\nSESSION_SECRET=');
+			expect(environment.includes('\nSESSION_SECRET=')).toBe(auth.includes('cookie'));
 			expect(environment).not.toContain('\nCSRF_SECRET=');
 		}
 	});
@@ -771,14 +460,13 @@ describe('create-strata generate', () => {
 			expect(existsSync(join(app, path))).toBe(true);
 		}
 
-		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
 	});
 
-	test('the API starter runs without docker compose', async () => {
+	test('the API starter names no option it did not select', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['hobby-app', '--frontend=api', '--yes']);
@@ -789,13 +477,8 @@ describe('create-strata generate', () => {
 			/^DATABASE_URL=postgresql:\/\/strata_app:dev-strata-app-change-me@localhost:5432\/hobby_app$/m,
 		);
 		expect(env).toContain('AUTH_DEV_HEADERS=false');
-		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
-
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('Docker Compose | off (local installs)');
-		expect(readme).not.toContain('docker compose up -d');
-		expect(readme).not.toContain('Laravel');
 		expect(readme).not.toContain('—');
 		expect(readme).toContain('docs/README.md');
 		expect(readme).toContain('openapi:generate');
@@ -834,26 +517,18 @@ describe('create-strata generate', () => {
 
 		expect(readme).toContain('until all migrations in the deployed code are recorded');
 		expect(healthBootstrap).toContain('routes: { api: apiRoutes },');
-
-		const api = await readFile(join(app, 'docs/API.md'), 'utf8');
-
-		expect(api).toContain('src/routes/api.ts');
-		expect(api).toContain('the complete migration inventory');
-		expect(api).not.toContain('/webhooks');
-		expect(api).not.toContain('/billing');
 	});
 
-	test('postgres HTML with docker writes postgres, redis, and mailpit', async () => {
+	test('Redis and SMTP selections add their Compose services and settings', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'ent-app',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
-			'--docker',
 			'--yes',
 		]);
 
@@ -862,14 +537,9 @@ describe('create-strata generate', () => {
 		expect(compose).toContain('postgres:');
 		expect(compose).toContain('redis:');
 		expect(compose).toContain('mailpit:');
-		expect(compose).not.toContain('adminer:');
 		expect(compose).toContain(`"127.0.0.1:\${POSTGRES_PORT:-5432}:5432"`);
-		expect(compose).toContain(
-			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
-		);
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).not.toContain('http://localhost:8080');
 		expect(readme).toContain('strata_app');
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
@@ -898,20 +568,6 @@ describe('create-strata generate', () => {
 			resolveSmtpConfig({ ...productionMail, MAIL_ALLOW_INSECURE_LOCAL: 'true' }),
 		).toThrow('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.');
 		expect(env).toContain('MAIL_ALLOW_INSECURE_LOCAL=true');
-		const init = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
-
-		expect(init).toContain('CREATE ROLE "strata_app" LOGIN');
-		expect(init).toContain('NOBYPASSRLS');
-		expect(init).toContain('NOSUPERUSER');
-		expect(init).toContain('GRANT CONNECT ON DATABASE "ent_app" TO "strata_app"');
-		expect(init).toContain('REVOKE TEMPORARY ON DATABASE "ent_app" FROM PUBLIC;');
-		expect(init).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
-		expect(init).toContain('already-existing volume');
-		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
-		expect(await readFile(join(app, '.env.example'), 'utf8')).toContain(
-			'postgresql://strata_app:dev-strata-app-change-me@localhost:5432/ent_app',
-		);
-
 		expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/pages/auth/register.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/pages/auth/forgot-password.tsx'))).toBe(true);
@@ -924,103 +580,21 @@ describe('create-strata generate', () => {
 		);
 	});
 
-	test('postgres --no-docker skips compose and documents local installs', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, [
-			'team-local',
-			'--frontend=react',
-			'--auth=cookie',
-			'--cache=redis',
-			'--queue=redis',
-			'--no-docker',
-			'--yes',
-		]);
-
-		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
-		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
-		const ensureSql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
-
-		expect(ensureSql).toContain('already-existing volume');
-		// A role that already exists keeps its password.
-		expect(ensureSql).toContain('CREATE ROLE "strata_app" LOGIN PASSWORD');
-		expect(ensureSql).toContain('ALTER ROLE "strata_app" WITH LOGIN\n');
-		expect(ensureSql).toContain(
-			'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public',
-		);
-		const env = await readFile(join(app, '.env.example'), 'utf8');
-
-		expect(env).toMatch(
-			/^DATABASE_URL=postgresql:\/\/strata_app:dev-strata-app-change-me@localhost:5432\/team_local$/m,
-		);
-		expect(env).not.toMatch(/^DATABASE_URL=postgresql:\/\/postgres:/m);
-		expect(env).toContain(
-			'MIGRATION_DATABASE_URL=postgresql://postgres:dev-postgres-change-me@localhost:5432/team_local',
-		);
-		const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-		expect(readme).toContain('off (local installs)');
-		expect(readme).toContain('Use local installs for Postgres, Redis');
-		expect(readme).not.toContain('docker compose up -d');
-	});
-
-	test('--docker-services=postgres writes only postgres', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, [
-			'team-pg',
-			'--cache=redis',
-			'--queue=redis',
-			'--docker-services=postgres',
-			'--yes',
-		]);
-
-		const compose = await readFile(join(app, 'docker-compose.yml'), 'utf8');
-
-		expect(compose).toContain('postgres:');
-		expect(compose).not.toContain('redis:');
-		expect(compose).not.toContain('adminer:');
-	});
-
-	test('--docker-services=postgres,adminer writes Adminer next to Postgres', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, [
-			'team-pg-ui',
-			'--cache=redis',
-			'--queue=redis',
-			'--docker-services=postgres,adminer',
-			'--yes',
-		]);
-
-		const compose = await readFile(join(app, 'docker-compose.yml'), 'utf8');
-
-		expect(compose).toContain('postgres:');
-		expect(compose).toContain('adminer:');
-		expect(compose).toContain('ADMINER_DEFAULT_SERVER: postgres');
-		expect(compose).not.toContain('redis:');
-		const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-		expect(readme).toContain('Adminer: http://localhost:8080');
-		expect(readme).toContain('password `dev-postgres-change-me`');
-		expect(readme).toContain('skips FORCE RLS');
-	});
-
 	test('example app maps retain distinct React hobby, team and enterprise capabilities', () => {
-		expect(exampleAppLayers('strata-hobby').frontend).toBe('react');
-		expect(exampleAppLayers('strata-team').frontend).toBe('react');
-		expect(exampleAppLayers('strata-enterprise').frontend).toBe('react');
-		expect(exampleAppLayers('strata-enterprise').tenancy).toBe('rls');
-		expect(exampleAppLayers('strata-enterprise').auth).toBe('cookie-token');
-		expect(exampleAppLayers('strata-hobby').docker.services.adminer).toBe(false);
-		expect(exampleAppLayers('strata-team').docker.services.adminer).toBe(false);
-		expect(exampleAppLayers('strata-enterprise').docker.services.adminer).toBe(false);
+		for (const id of ['strata-hobby', 'strata-team', 'strata-enterprise'] as const) {
+			expect(decide(exampleAppFlags(id)).react).toBe(true);
+		}
+
+		const enterprise = decide(exampleAppFlags('strata-enterprise'));
+
+		expect(enterprise.rls).toBe(true);
+		expect(authLabel(enterprise)).toBe('cookie-token');
 	});
 
 	test('--tenancy=rls writes a tenant table', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['tenant-rls', '--auth=cookie', '--tenancy=rls', '--yes']);
+		const app = generateFromArgs(root, ['tenant-rls', '--tenancy=rls', '--yes']);
 
 		expect(await readFile(join(app, 'src/db/migrations/0002_account_schema.ts'), 'utf8')).toContain(
 			'rls: true',
@@ -1042,7 +616,7 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'acme',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=rls',
 			'--saml',
 			'--yes',
@@ -1067,7 +641,7 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('auth_saml_assertions');
 		const routes = await generatedRouteInventory([
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=rls',
 			'--saml',
 		]);
@@ -1096,20 +670,17 @@ describe('create-strata generate', () => {
 				.filter((line) => /\/_strata_acme_[0-9a-f]{12}_test$/.test(line))
 				.map((line) => line.slice(0, line.indexOf('='))),
 		).toEqual(['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_OPERATIONS_DATABASE_URL']);
-		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		// RLS migrations grant the runtime role what src/db/runtimeGrants.ts declares.
 		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  runtimeGrants,\n');
 	});
 
-	test('postgres rls with docker still ships repeatable SQL and a NOBYPASSRLS URL', async () => {
+	test('an RLS app serves as the runtime role and probes its migrations', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'acme-docker',
 			'--frontend=react',
-			'--auth=cookie',
 			'--tenancy=rls',
-			'--docker',
 			'--yes',
 		]);
 
@@ -1119,11 +690,6 @@ describe('create-strata generate', () => {
 			/^DATABASE_URL=postgresql:\/\/strata_app:dev-strata-app-change-me@localhost:5432\/acme_docker$/m,
 		);
 		expect(env).not.toMatch(/^DATABASE_URL=postgresql:\/\/postgres:/m);
-		const init = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
-
-		expect(init).toContain('already-existing volume');
-		expect(init).toContain("WHEN 'failed_job' THEN NULL");
-		expect(init).toContain("WHEN 'tenant' THEN NULL");
 		expect(await readFile(join(app, 'src/routes/web.ts'), 'utf8')).not.toContain('/health');
 		const healthBootstrap = await readFile(join(app, 'src/app.ts'), 'utf8');
 
@@ -1136,13 +702,7 @@ describe('create-strata generate', () => {
 	test('cookie extras write MFA schema, verify views, and a SCIM module', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'extras-app',
-			'--frontend=react',
-			'--auth=cookie',
-			'--scim',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['extras-app', '--frontend=react', '--scim', '--yes']);
 
 		const schema = await accountSchemaSql(false);
 
@@ -1150,7 +710,7 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('mfa_enabled');
 		expect(existsSync(join(app, 'resources/js/pages/auth/mfa-challenge.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/pages/auth/verify-email.tsx'))).toBe(true);
-		const routes = await generatedRouteInventory(['--auth=cookie', '--scim']);
+		const routes = await generatedRouteInventory(['--scim']);
 
 		expect(routes['/scim/v2/Users GET']).toMatchObject({ options: { csrf: 'exempt' } });
 		expect(routes['/api/v1/auth/mfa POST']).toMatchObject({
@@ -1176,7 +736,7 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'model-app',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=rls',
 			'--scim',
 			'--yes',
@@ -1237,7 +797,7 @@ describe('create-strata generate', () => {
 		expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(false);
 	});
 
-	test('refuses an existing directory without --force', async () => {
+	test('refuses an existing directory', async () => {
 		const root = await tempDir();
 
 		generateFromArgs(root, ['taken', '--yes']);
@@ -1272,13 +832,13 @@ describe('create-strata entry in process', () => {
 			[...usage().matchAll(/(?<![\w-])(--?[a-z][a-z-]*)/g)].map(([, option]) => option ?? ''),
 		);
 
-		expect(documented.size).toBeGreaterThan(20);
+		expect(documented.size).toBeGreaterThan(18);
 
 		for (const option of documented) {
 			let message = '';
 
 			try {
-				parseCreateStrataArgs(['', option]);
+				parseFlags(['', option]);
 			} catch (error) {
 				message = error instanceof Error ? error.message : String(error);
 			}
@@ -1286,7 +846,7 @@ describe('create-strata entry in process', () => {
 			expect(message, option).not.toContain('Unknown option');
 		}
 
-		expect(parseCreateStrataArgs(['', '-h']).help).toBe(true);
+		expect(parseFlags(['', '-h']).help).toBe(true);
 	});
 
 	test('prints help and exits 0', async () => {
@@ -1296,17 +856,16 @@ describe('create-strata entry in process', () => {
 		expect(result.logs).toEqual([usage()]);
 	});
 
-	test('creates a project and prints the compose and Adminer next steps', async () => {
+	test('creates a project and prints the Compose next step', async () => {
 		const root = await tempDir();
 
-		const result = await run(['ui-app', '--docker-services=postgres,adminer', '--yes'], root);
+		const result = await run(['ui-app', '--yes'], root);
 
 		expect(result.errors).toEqual([]);
 		expect(result.code).toBe(0);
 		expect(existsSync(join(root, 'ui-app/src/app.ts'))).toBe(true);
 		expect(result.logs).toContain('  cd ui-app');
 		expect(result.logs.some((line) => line.trim().startsWith('docker compose'))).toBe(true);
-		expect(result.logs).toContain('  Adminer: http://localhost:8080');
 	});
 
 	test('exits 1 with the reason when the arguments or the target are refused', async () => {
@@ -1340,8 +899,6 @@ describe('create-strata CLI', () => {
 		expect(out).toContain('create-strata');
 		expect(out).toContain('--frontend');
 		expect(out).toContain('--api-tokens');
-		expect(out).toContain('--docker');
-		expect(out).toContain('adminer');
 	});
 
 	test('scaffolds with --yes', async () => {
@@ -1359,347 +916,14 @@ describe('create-strata CLI', () => {
 
 		expect(out).toContain('bun run db:migrate');
 		expect(out).toContain('bun run dev');
-		expect(out).toContain('docker=local');
-		expect(out).not.toContain('docker compose up -d');
+		expect(out).toContain('docker compose up -d --wait --wait-timeout 180');
 		expect(existsSync(join(root, 'cli-hobby/src/app.ts'))).toBe(true);
-	});
-
-	test('scaffolds HTML with --no-docker', async () => {
-		const root = await tempDir();
-
-		const result = Bun.spawnSync({
-			cmd: [
-				'bun',
-				join(repoRoot, 'packages/create-strata/cli.ts'),
-				'cli-team-local',
-				'--frontend',
-				'react',
-				'--cache',
-				'redis',
-				'--queue',
-				'redis',
-				'--no-docker',
-				'--yes',
-			],
-			cwd: root,
-			stdout: 'pipe',
-			stderr: 'pipe',
-		});
-
-		expect(result.exitCode).toBe(0);
-		const out = result.stdout.toString();
-
-		expect(out).toContain('docker=local');
-		expect(out).toContain('Point env at local postgres, redis');
-		expect(existsSync(join(root, 'cli-team-local/docker-compose.yml'))).toBe(false);
-	});
-
-	test('fully specified API extras skip the picker without disabling administrator capabilities', async () => {
-		const layers = await promptLayers(
-			parseCreateStrataArgs([
-				'demo',
-				'--frontend=api',
-				'--no-scim',
-				'--no-metrics',
-				'--no-billing',
-				'--no-webhooks',
-				'--no-docker',
-			]),
-			scriptedPrompter({
-				select: ['none', 'array', 'sync', 'log'],
-				onMultiSelect: () => {
-					throw new Error('All optional extras were specified');
-				},
-			}),
-		);
-
-		expect(layers.auth).toBe('token');
-		expect(layers.registration).toBe(false);
-		expect(layers.extras).toMatchObject({
-			scim: false,
-			metrics: false,
-			billing: false,
-			webhooks: false,
-		});
-	});
-
-	test('wizard derives API tokens without asking for credentials', async () => {
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-			}),
-		);
-
-		expect(layers.frontend).toBe('api');
-		expect(layers.auth).toBe('token');
-		expect(layers.docker.enabled).toBe(false);
-		expect(layers.extras).toEqual({
-			scim: false,
-			metrics: false,
-			oauthGithub: false,
-			oidc: false,
-			saml: false,
-			billing: false,
-			webhooks: false,
-		});
-	});
-
-	test.each([false, true])('React wizard supports external API clients: %s', async (enabled) => {
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
-				confirm: [enabled],
-				multiSelect: [[]],
-			}),
-		);
-
-		expect(layers.auth).toBe(enabled ? 'cookie-token' : 'cookie');
-	});
-
-	for (const mode of ['docker', 'mix'] as const) {
-		for (const adminer of [false, true]) {
-			test(`Adminer is offered once for postgres/${mode}, accepted=${adminer}`, async () => {
-				const confirmations: string[] = [];
-
-				const adminerDefaults: Array<boolean | undefined> = [];
-
-				const layers = await promptLayers(
-					parseCreateStrataArgs(['adminer-choice']),
-					scriptedPrompter({
-						select: ['react', 'none', 'array', 'sync', 'smtp', mode],
-						multiSelect: [[]],
-						confirm: mode === 'docker' ? [false, adminer] : [false, true, false, adminer],
-						onConfirm: (message, defaultValue) => {
-							confirmations.push(message);
-
-							if (message.includes('Adminer')) {
-								adminerDefaults.push(defaultValue);
-							}
-						},
-					}),
-				);
-
-				expect(confirmations.filter((message) => message.includes('Adminer'))).toHaveLength(1);
-				expect(adminerDefaults).toEqual([false]);
-				expect(layers.docker.services.postgres).toBe(true);
-				expect(layers.docker.services.mailpit).toBe(mode === 'docker');
-				expect(layers.docker.services.adminer).toBe(adminer);
-				expect(layers.docker.services.redis).toBe(false);
-			});
-		}
-	}
-
-	test('Adminer is not offered for a local postgres database in mix mode', async () => {
-		const confirmations: string[] = [];
-
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['adminer-local']),
-			scriptedPrompter({
-				select: ['react', 'none', 'array', 'sync', 'smtp', 'mix'],
-				multiSelect: [[]],
-				confirm: [false, false, true],
-				onConfirm: (message) => confirmations.push(message),
-			}),
-		);
-
-		expect(confirmations.some((message) => message.includes('Adminer'))).toBe(false);
-		expect(layers.docker.services.adminer).toBe(false);
-		expect(layers.docker.services.postgres).toBe(false);
-		expect(layers.docker.services.mailpit).toBe(true);
-	});
-	test('Adminer CLI and README start its debug profile for postgres', async () => {
-		const root = await tempDir();
-
-		const result = Bun.spawnSync({
-			cmd: [
-				'bun',
-				join(repoRoot, 'packages/create-strata/cli.ts'),
-				'adminer-guide',
-				'--docker-services=postgres,adminer',
-				'--yes',
-			],
-			cwd: root,
-			stdout: 'pipe',
-			stderr: 'pipe',
-		});
-
-		expect(result.exitCode).toBe(0);
-		expect(result.stdout.toString()).toContain('docker compose --profile debug up -d');
-		const readme = await readFile(join(root, 'adminer-guide/README.md'), 'utf8');
-
-		expect(readme).toContain('docker compose --profile debug up -d');
-		expect(readme).toContain('database `adminer_guide`');
-		expect(readme).toContain('plain `docker compose up -d` does not start Adminer');
-	});
-
-	test('wizard can choose local tools or a docker mix', async () => {
-		const local = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['react', 'none', 'redis', 'redis', 'log', 'local'],
-				confirm: [false],
-				multiSelect: [[]],
-			}),
-		);
-
-		expect(local.docker.enabled).toBe(false);
-
-		const mix = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['react', 'none', 'redis', 'redis', 'log', 'mix'],
-				multiSelect: [[]],
-				confirm: [false, true, false, true],
-			}),
-		);
-
-		expect(mix.docker.services.postgres).toBe(true);
-		expect(mix.docker.services.redis).toBe(false);
-		expect(mix.docker.services.adminer).toBe(true);
-
-		const dbLocal = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['react', 'none', 'redis', 'redis', 'log', 'mix'],
-				multiSelect: [[]],
-				confirm: [false, false, true],
-			}),
-		);
-
-		expect(dbLocal.docker.services.postgres).toBe(false);
-		expect(dbLocal.docker.services.redis).toBe(true);
-		expect(dbLocal.docker.services.adminer).toBe(false);
-	});
-
-	test('wizard enables SCIM independently of permanent account capabilities', async () => {
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
-				confirm: [false],
-				multiSelect: [['scim']],
-			}),
-		);
-
-		expect(layers.extras.scim).toBe(true);
-		expect(layers.extras.metrics).toBe(false);
-	});
-
-	test('API extras include account services and omit browser features', async () => {
-		let extraValues: string[] = [];
-
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [['metrics']],
-				onMultiSelect: (_message, values) => {
-					extraValues = values;
-				},
-			}),
-		);
-
-		expect(extraValues).toEqual(['scim', 'metrics', 'billing', 'webhooks']);
-		expect(layers.extras.scim).toBe(false);
-		expect(layers.extras.metrics).toBe(true);
-	});
-
-	test('wizard extras skip items already set by flags', async () => {
-		let extraValues: string[] = [];
-
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['demo', '--no-metrics']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-				onMultiSelect: (_message, values) => {
-					extraValues = values;
-				},
-			}),
-		);
-
-		expect(extraValues).toEqual(['scim', 'billing', 'webhooks']);
-		expect(layers.extras.metrics).toBe(false);
-		expect(layers.extras.billing).toBe(false);
-		expect(layers.extras.webhooks).toBe(false);
-
-		extraValues = [];
-		const cookie = await promptLayers(
-			parseCreateStrataArgs(['demo', '--no-metrics', '--api-tokens']),
-			scriptedPrompter({
-				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-				onMultiSelect: (_message, values) => {
-					extraValues = values;
-				},
-			}),
-		);
-
-		expect(cookie.auth).toBe('cookie-token');
-		expect(extraValues).toEqual(['scim', 'oauthGithub', 'oidc', 'saml', 'billing', 'webhooks']);
-		expect(cookie.extras.metrics).toBe(false);
-
-		await promptLayers(
-			parseCreateStrataArgs(['demo', '--no-metrics']),
-			scriptedPrompter({
-				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
-				confirm: [false],
-				multiSelect: [[]],
-				onMultiSelect: (_message, values) => {
-					extraValues = values;
-				},
-			}),
-		);
-		expect(extraValues).toEqual(['scim', 'oauthGithub', 'oidc', 'saml', 'billing', 'webhooks']);
-
-		const allFlagged = await promptLayers(
-			parseCreateStrataArgs(['demo', '--scim', '--metrics']),
-			scriptedPrompter({
-				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
-				confirm: [false],
-				multiSelect: [[]],
-			}),
-		);
-
-		expect(allFlagged.extras).toEqual({
-			scim: true,
-			metrics: true,
-			oauthGithub: false,
-			oidc: false,
-			saml: false,
-			billing: false,
-			webhooks: false,
-		});
-	});
-
-	test('token auth offers JSON MFA without browser pages', async () => {
-		let extraValues: string[] = [];
-
-		await promptLayers(
-			parseCreateStrataArgs(['demo']),
-			scriptedPrompter({
-				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [[]],
-				onMultiSelect: (_message, values) => {
-					extraValues = values;
-				},
-			}),
-		);
-		expect(extraValues).toEqual(['scim', 'metrics', 'billing', 'webhooks']);
 	});
 
 	appTest('a generated application awaits module registration before it is ready', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'probe-providers',
-			'--frontend=api',
-			'--auth=token',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['probe-providers', '--frontend=api', '--yes']);
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
@@ -1776,7 +1000,6 @@ export default probeModule;
 		const app = generateFromArgs(root, [
 			'metrics-runtime-boot',
 			'--frontend=api',
-			'--auth=token',
 			'--metrics',
 			'--yes',
 		]);
@@ -1858,7 +1081,7 @@ export default probeModule;
 	appTest('API app boots and answers GET /health', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--yes']);
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
@@ -1959,27 +1182,23 @@ export default probeModule;
 	test('React generators use scoped renderers and serve complete pages', async () => {
 		const root = await tempDir();
 
-		for (const auth of ['cookie', 'cookie-token']) {
+		for (const auth of ['cookie', 'cookie-token'] as const) {
 			const app = generateFromArgs(root, [
 				`views-${auth}`,
-				'--frontend=react',
-				`--auth=${auth}`,
+				...publicAuthFlags(auth),
 				'--oidc',
 				'--yes',
 			]);
 
-			expect(existsSync(join(app, 'src/lib/view.ts'))).toBe(false);
 			const composition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 			expect(composition).toContain('frontend: "react",');
-			expect(existsSync(join(app, 'src/bootstrap/providers/view.ts'))).toBe(false);
 			const webRoutes = await readFile(join(app, 'src/routes/web.ts'), 'utf8');
 
 			expect(webRoutes).toContain('view(Home, { signedIn: visitor !== null }');
-			expect(webRoutes).not.toContain('renderHtmx');
 		}
 
-		const routes = await generatedRouteInventory(['--frontend=react', '--auth=cookie', '--oidc']);
+		const routes = await generatedRouteInventory(['--frontend=react', '--oidc']);
 
 		expect(routes['/register POST']).toMatchObject({ options: { surface: 'web' } });
 		expect(routes['/auth/oidc GET']).toMatchObject({
@@ -1998,7 +1217,7 @@ export default probeModule;
 		const app = generateFromArgs(root, [
 			'tenant-runtime',
 			'--frontend=api',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=rls',
 			'--scim',
 			'--yes',
@@ -2174,11 +1393,9 @@ export default probeModule;
 
 			expect(outside.status).toBe(200);
 			expect(await outside.json()).toMatchObject({ id: second.get('id') });
-			const csrf = await jsonCsrfHeaders(origin);
-
-			const refused = await fetch(`${origin}/api/v1/auth/tokens`, {
+			const refused = await fetch(`${origin}/api/v1/auth/login`, {
 				method: 'POST',
-				headers: { ...csrf.headers, 'x-tenant-id': '1' },
+				headers: { 'content-type': 'application/json', 'x-tenant-id': '1' },
 				body: JSON.stringify({
 					email: 'tenant-second@example.test',
 					password: 'Initial!Password123',
@@ -2243,7 +1460,7 @@ export default probeModule;
 				const app = generateFromArgs(root, [
 					'scim-runtime',
 					'--frontend=api',
-					'--auth=cookie-token',
+					'--api-tokens',
 					`--tenancy=${tenancy}`,
 					'--scim',
 					'--yes',
@@ -2680,7 +1897,7 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				'verify-runtime',
 				'--frontend=react',
-				'--auth=cookie-token',
+				'--api-tokens',
 				'--yes',
 			]);
 
@@ -3142,7 +2359,7 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				'reset-runtime',
 				'--frontend=react',
-				'--auth=cookie-token',
+				'--api-tokens',
 				'--yes',
 			]);
 
@@ -3520,7 +2737,6 @@ export default probeModule;
 			'cookie-app',
 			'--oidc',
 			'--frontend=react',
-			'--auth=cookie',
 			'--registration',
 			'--yes',
 		]);
@@ -3614,33 +2830,9 @@ export default probeModule;
 				expect(homeHtml.replaceAll('<!-- -->', '')).toContain('Welcome to cookie-app');
 				expect(homeHtml).toContain('<div id="page-content">');
 				expect(homeHtml).toContain('<html');
-				expect(homeHtml).not.toContain('hx-target=');
-				const representations: Record<string, string>[] = [
-					{ 'HX-Request': 'true' },
-					{ 'HX-Request': 'true', 'HX-Boosted': 'true' },
-					{ 'HX-Request': 'true', 'HX-History-Restore-Request': 'true' },
-				];
-
-				for (const headers of representations) {
-					const response = await fetch(`${origin}/`, { headers });
-
-					const html = await response.text();
-
-					expect(response.status).toBe(200);
-					expect(html.replaceAll('<!-- -->', '')).toContain('Welcome to cookie-app');
-					expect(html).toContain('<div id="page-content">');
-					expect(html).toContain('<html');
-					expect(html).not.toContain('hx-target=');
-					expect(response.headers.get('vary')?.toLowerCase() ?? '').not.toContain('hx-');
-				}
-
-				const requestedLogin = await fetch(`${origin}/login`, {
-					headers: { 'HX-Request': 'true' },
-				});
-
-				expect(await requestedLogin.text()).toContain('<div id="page-content">');
 				expect(login.status).toBe(200);
 				expect(loginHtml).toContain('Sign in');
+				expect(loginHtml).toContain('<div id="page-content">');
 				expect(loginHtml).toContain('name="_token"');
 				expect(register.status).toBe(200);
 				expect(await register.text()).toContain('Create account');
@@ -3684,7 +2876,7 @@ export default probeModule;
 				expect(csrfRejected.status).toBe(403);
 				const invalidLogin = await fetch(`${origin}/login`, {
 					method: 'POST',
-					headers: { cookie: cookies, origin, 'HX-Request': 'true' },
+					headers: { cookie: cookies, origin },
 					body: new URLSearchParams({
 						_token: token ?? '',
 						email: 'demo@example.com',
@@ -3965,7 +3157,7 @@ export default probeModule;
 	});
 });
 
-test('an invalid frontend cannot erase an existing forced target', async () => {
+test('refused flags leave an existing directory as it was', async () => {
 	const root = await tempDir();
 
 	const target = join(root, 'protected-app');
@@ -3976,23 +3168,17 @@ test('an invalid frontend cannot erase an existing forced target', async () => {
 		generateProject({
 			projectName: 'protected-app',
 			targetDir: target,
-			force: true,
-			layers: { ...defaultLayers(), frontend: 'hybrid' as never },
+			flags: { frontend: 'api', saml: true },
 			templateRoot: resolveTemplateRoot(),
 		}),
-	).toThrow('Invalid starter frontend.');
+	).toThrow('leave out --frontend api or --saml');
 	expect(await readFile(join(target, 'keep.txt'), 'utf8')).toBe('preserved');
 });
 
 appTest('a generated application discovers its policies without a module policy list', async () => {
 	const root = await tempDir();
 
-	const app = generateFromArgs(root, [
-		'policy-registry',
-		'--frontend=api',
-		'--auth=token',
-		'--yes',
-	]);
+	const app = generateFromArgs(root, ['policy-registry', '--frontend=api', '--yes']);
 
 	await mkdir(join(app, 'src/policies'), { recursive: true });
 	await writeFile(

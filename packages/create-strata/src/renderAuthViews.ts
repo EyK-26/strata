@@ -1,6 +1,6 @@
 import { FIELD_COMPONENT } from '#cli/scaffold/fieldComponent';
 
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 import { passkeyPanel } from './renderPasskeys.ts';
 
 function renderSiteCss(): string {
@@ -192,25 +192,19 @@ export default function ErrorPage({ title, message, errors }: Props) {
 `;
 
 /** The layout alone is given what the request knows; no page is. */
-function renderLayout(project: string, auth: boolean): string {
-	return `import { ${auth ? 'Form, useForm, ' : ''}useLanguage } from "@getstrata/framework/react";
+function renderLayout(project: string): string {
+	return `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import type { ReactNode } from "react";
 
 interface LayoutProps {
   title?: string;
   description?: string;
   flash: { level: string; message: string } | null;
-${
-	auth
-		? `  currentUser: { email: string; abilities: readonly string[] } | null;
+  currentUser: { email: string; abilities: readonly string[] } | null;
   registrationEnabled: boolean;
-`
-		: ''
-}  children: ReactNode;
+  children: ReactNode;
 }
-${
-	auth
-		? `
+
 function Account({ currentUser, registrationEnabled }: LayoutProps) {
   const logout = useForm("auth.logout", {});
 
@@ -236,9 +230,7 @@ function Account({ currentUser, registrationEnabled }: LayoutProps) {
     </>
   );
 }
-`
-		: ''
-}
+
 export default function Layout(props: LayoutProps) {
   const { language, t } = useLanguage();
 
@@ -256,7 +248,10 @@ export default function Layout(props: LayoutProps) {
       <body>
         <header className="site-header">
           <a className="brand" href="/">${project}</a>
-${auth ? '          <nav aria-label={t("Account")}>\n            <Account {...props} />\n          </nav>\n' : ''}        </header>
+          <nav aria-label={t("Account")}>
+            <Account {...props} />
+          </nav>
+        </header>
         <main>
           {flash && (
             <p className={"flash flash-" + flash.level} role="status">
@@ -272,15 +267,13 @@ ${auth ? '          <nav aria-label={t("Account")}>\n            <Account {...pr
 `;
 }
 
-function renderHomePage(plan: StarterFeaturePlan, project: string): string {
-	const auth = plan.decisions.htmlAuth;
-
+function renderHomePage(decisions: Decisions, project: string): string {
 	const restyle =
 		'Edit <code>resources/js/pages/home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.';
 
 	// A signed-in account that is no member of the workspace sees this page too, and the header
 	// already offers to sign in.
-	const invitation = plan.decisions.rls
+	const invitation = decisions.rls
 		? `          <p className="lede">{t("This workspace is for its members.")} ${restyle}</p>
           <p><a href="/invitation">{t("Have an invitation?")}</a></p>`
 		: `          <p className="lede">{t("Sign in to continue.")} ${restyle}</p>
@@ -296,31 +289,23 @@ ${invitation}
         <>
           <p className="lede">{t("You are signed in.")}</p>
 ${
-	plan.layers.passkeys ? `          ${passkeyPanel(true)}\n` : ''
+	decisions.extras.passkeys ? `          ${passkeyPanel(true)}\n` : ''
 }          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
         </>
       )}
 `;
 
-	const anonymous = `      <p className="lede">${restyle}</p>
-      <p className="muted">Auth stack: <code>${plan.layers.auth}</code>.</p>
-`;
-
-	const props = auth
-		? 'export default function Home({ signedIn }: { signedIn: boolean }) {'
-		: 'export default function Home() {';
-
 	return `import { useLanguage } from "@getstrata/framework/react";
 
-${props}
+export default function Home({ signedIn }: { signedIn: boolean }) {
   const { t } = useLanguage();
 
   return (
     <section className="section hero">
       <h1>{t("Welcome to :app", { app: "${project}" })}</h1>
       <p><a href="/">{t("Refresh this page")}</a></p>
-${auth ? signedOut : anonymous}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
-${plan.decisions.token && !auth ? `      <p className="muted">API token: <code>POST ${plan.decisions.tokenLoginPath}</code> with email and password.</p>\n` : ''}    </section>
+${signedOut}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
+    </section>
   );
 }
 `;
@@ -512,7 +497,7 @@ export default function Members({ members, invitations, viewerId, owner }: Props
 }
 `;
 
-function renderAccountPages(plan: StarterFeaturePlan): Record<string, string> {
+function renderAccountPages(decisions: Decisions): Record<string, string> {
 	const files: Record<string, string> = {
 		'resources/js/components/auth-form.tsx': AUTH_FORM,
 		'resources/js/components/field.tsx': FIELD_COMPONENT,
@@ -631,9 +616,8 @@ export default function ResetPassword() {
 
 	files['resources/js/pages/auth/account.tsx'] = ACCOUNT_PAGE;
 
-	if (plan.decisions.cookie) {
-		files['resources/js/pages/auth/mfa-challenge.tsx'] =
-			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
+	files['resources/js/pages/auth/mfa-challenge.tsx'] =
+		`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -652,8 +636,8 @@ export default function MfaChallenge() {
   );
 }
 `;
-		files['resources/js/pages/auth/confirm-password.tsx'] =
-			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
+	files['resources/js/pages/auth/confirm-password.tsx'] =
+		`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -691,8 +675,8 @@ export default function ConfirmPassword({ passwordless, providers = [] }: Props)
   );
 }
 `;
-		files['resources/js/pages/auth/mfa-setup.tsx'] =
-			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
+	files['resources/js/pages/auth/mfa-setup.tsx'] =
+		`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { QRCodeSVG } from "qrcode.react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
@@ -753,9 +737,8 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
   );
 }
 `;
-	}
 
-	if (plan.decisions.rls) {
+	if (decisions.rls) {
 		files['resources/js/pages/auth/members.tsx'] = MEMBERS_PAGE;
 		files['resources/js/pages/auth/invitation.tsx'] =
 			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
@@ -879,16 +862,14 @@ export default function VerifyEmail({ otherAccount }: { otherAccount?: boolean }
 }
 
 function renderReactPages(
-	plan: StarterFeaturePlan,
+	decisions: Decisions,
 	projectName: string,
 ): Readonly<Record<string, string>> {
-	const auth = plan.decisions.htmlAuth;
-
 	return Object.freeze({
-		'resources/js/layout.tsx': renderLayout(projectName, auth),
-		'resources/js/pages/home.tsx': renderHomePage(plan, projectName),
+		'resources/js/layout.tsx': renderLayout(projectName),
+		'resources/js/pages/home.tsx': renderHomePage(decisions, projectName),
 		'resources/js/pages/errors/error.tsx': ERROR_PAGE,
-		...(auth ? renderAccountPages(plan) : {}),
+		...renderAccountPages(decisions),
 	});
 }
 

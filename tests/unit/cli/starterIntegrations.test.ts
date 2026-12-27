@@ -4,13 +4,13 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags, usage } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import { usage } from '../../../packages/create-strata/src/parseArgs.ts';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
 
@@ -33,14 +33,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseFixtureArgs(argv);
+	const flags = parseFlags(argv);
 
-	const name = flags.projectName ?? 'app';
+	const name = flags.directory ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: fixtureLayers(flags),
+		flags: flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -51,50 +51,35 @@ describe('create-strata integration extras', () => {
 	test('usage lists oauth, billing, and webhook flags', () => {
 		const text = usage();
 
-		expect(text).toContain('--oauth-github');
+		expect(text).toContain('--github');
 		expect(text).toContain('--oidc');
 		expect(text).toContain('--billing');
 		expect(text).toContain('--webhooks');
 	});
 
-	test('token API keeps billing and webhooks and omits explicitly selected GitHub OAuth', () => {
-		const layers = fixtureLayers(
-			parseFixtureArgs([
-				'app',
-				'--frontend=api',
-				'--oauth-github',
-				'--billing',
-				'--webhooks',
-				'--yes',
-			]),
-		);
+	test('an API keeps billing and webhooks and refuses the browser sign-ins', () => {
+		const flags = parseFlags(['app', '--frontend=api', '--billing', '--webhooks', '--yes']);
 
-		expect(layers.extras.oauthGithub).toBe(false);
-		expect(layers.extras.billing).toBe(true);
-		expect(layers.extras.webhooks).toBe(true);
+		expect(decide(flags).extras).toMatchObject({ billing: true, webhooks: true });
+
+		for (const name of ['github', 'oidc', 'saml'] as const) {
+			expect(() => decide({ ...flags, [name]: true })).toThrow(
+				`--${name} signs browsers in on the React pages`,
+			);
+		}
 	});
 
-	test('--oauth-github writes GitHub cookie routes and a login link', async () => {
+	test('--github writes GitHub cookie routes and a login link', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'gh-app',
-			'--frontend=react',
-			'--auth=cookie',
-			'--oauth-github',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['gh-app', '--frontend=react', '--github', '--yes']);
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('github: true');
 		expect(env).toContain('GITHUB_REDIRECT_URI=http://localhost:3000/auth/github/callback');
 		expect(env).toMatch(/^OAUTH_STATE_SECRET=.*change-me/m);
-		const routes = await generatedRouteInventory([
-			'--frontend=react',
-			'--auth=cookie',
-			'--oauth-github',
-		]);
+		const routes = await generatedRouteInventory(['--frontend=react', '--github']);
 
 		expect(routes['/auth/github GET']).toBeDefined();
 		expect(routes['/auth/github/callback GET']).toMatchObject({
@@ -109,13 +94,7 @@ describe('create-strata integration extras', () => {
 	test('--oidc writes PKCE cookie routes that start through createAuthorization', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'oidc-app',
-			'--frontend=react',
-			'--auth=cookie',
-			'--oidc',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['oidc-app', '--frontend=react', '--oidc', '--yes']);
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
@@ -160,7 +139,7 @@ describe('create-strata integration extras', () => {
 			}
 		}
 
-		const routes = await generatedRouteInventory(['--frontend=react', '--auth=cookie', '--oidc']);
+		const routes = await generatedRouteInventory(['--frontend=react', '--oidc']);
 
 		expect(routes['/auth/oidc GET']).toBeDefined();
 		expect(routes['/auth/oidc/callback GET']).toMatchObject({
@@ -173,12 +152,6 @@ describe('create-strata integration extras', () => {
 		const definition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		expect(definition).toContain('frontend: "react",');
-	});
-
-	test('token API omits --oidc', () => {
-		const layers = fixtureLayers(parseFixtureArgs(['app', '--frontend=api', '--oidc', '--yes']));
-
-		expect(layers.extras.oidc).toBe(false);
 	});
 
 	test.each([

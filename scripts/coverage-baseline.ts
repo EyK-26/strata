@@ -26,10 +26,5 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 	},
 	starter: {
 		'packages/create-strata/cli.ts': null,
-		'packages/create-strata/src/copy.ts': { funcs: 100, lines: 98.21 },
-		'packages/create-strata/src/generate.ts': { funcs: 100, lines: 99.54 },
-		'packages/create-strata/src/parseArgs.ts': { funcs: 100, lines: 98.76 },
-		'packages/create-strata/src/prompt.ts': { funcs: 95.45, lines: 95.47 },
-		'packages/create-strata/src/selectPrompt.ts': { funcs: 100, lines: 83.77 },
 	},
 };

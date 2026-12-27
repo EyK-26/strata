@@ -2,10 +2,9 @@ import type { SQL } from 'bun';
 
 import { defineModel, field } from '#core/database/model';
 
-import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
+import { decide } from '../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
-
-import { fixtureLayers, parseFixtureArgs } from './starterFixture';
 
 const userFields = {
 	id: field.number(),
@@ -95,19 +94,11 @@ class AuthOneTimeToken extends defineModel({
 }
 
 async function createAccountFlowSchema(admin: SQL) {
-	const plan = compileStarterFeatures(
-		fixtureLayers(
-			parseFixtureArgs([
-				'--frontend=react',
-				'--auth=cookie-token',
-				'--passkeys',
-				'--oidc',
-				'--tenancy=rls',
-			]),
-		),
+	const plan = decide(
+		parseFlags(['--frontend=react', '--api-tokens', '--passkeys', '--oidc', '--tenancy=rls']),
 	);
 
-	await createAccountSchemaMigration('0001_account_schema', { rls: plan.decisions.rls }).up({
+	await createAccountSchemaMigration('0001_account_schema', { rls: plan.rls }).up({
 		async unsafe<T>(statement: string, params: readonly unknown[] = []) {
 			return admin.unsafe<T[]>(statement, [...params]);
 		},

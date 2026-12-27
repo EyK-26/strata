@@ -13,15 +13,11 @@ const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(
 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
 const fixture = await createGeneratedSecurityApp(tenancy, [
-	'--frontend=api',
-	'--auth=cookie',
+	'--frontend=react',
 	`--tenancy=${tenancy}`,
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
-	'--no-docker',
-	'--no-scim',
-	'--no-metrics',
 ]);
 
 const env = {

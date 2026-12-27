@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path';
 import { installCommand } from '#cli/commands/install';
 
 import { createProjectEnvironment } from '../../../packages/create-strata/src/createEnvironment';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../../packages/create-strata/src/generate';
 import { sourceTsconfig, stubReact } from '../../helpers/generatedRouteInventory';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 const repository = resolve(import.meta.dir, '../../..');
 
@@ -81,7 +81,7 @@ test('strata install switches every capability on in an edited application', asy
 			{
 				projectName: 'install-app',
 				targetDir: join(generated, 'app'),
-				layers: fixtureLayers(parseFixtureArgs(['install-app', '--yes'])),
+				flags: parseFlags(['install-app', '--yes']),
 				templateRoot: resolveTemplateRoot(),
 			},
 			'bun',

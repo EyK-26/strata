@@ -9,6 +9,7 @@ import { generateTotp } from '#core/security/totp';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
+import { publicAuthFlags } from '../helpers/starterFixture';
 
 const email = 'demo@example.com';
 
@@ -29,13 +30,8 @@ for (const api of [false, true]) {
 		api ? 'passkey ceremonies on API' : 'passkey ceremonies on React and RLS',
 		async () => {
 			const fixture = await createGeneratedSecurityApp(api ? 'none' : 'rls', [
-				api ? '--frontend=api' : '--frontend=react',
-				api ? '--auth=token' : '--auth=cookie-token',
+				...publicAuthFlags(api ? 'token' : 'cookie-token'),
 				'--passkeys',
-				'--no-saml',
-				'--no-scim',
-				'--no-metrics',
-				'--no-docker',
 				'--queue=sync',
 				'--cache=array',
 				'--mail=log',

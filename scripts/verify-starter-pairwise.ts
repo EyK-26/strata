@@ -5,8 +5,9 @@ import { join } from 'node:path';
 
 import { CAPABILITIES } from '#cli/capabilities';
 
+import { authLabel, decide } from '../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate';
-import { layersFromFlags, parseCreateStrataArgs } from '../packages/create-strata/src/parseArgs';
 import { createBunSqlPool } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
@@ -22,26 +23,20 @@ import { candidatePackage, useStrataPackage } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
 
-// A guard renderer can support combinations that the public CLI intentionally
-// does not offer. Keep those compiler checks distinct from public starter evidence.
 const inventory = createStarterPairwiseInventory();
 
 const publicProfiles = starterJourneyProfiles.map(({ name, frontend, tenancy, auth }) => {
-	const layers = layersFromFlags(
-		parseCreateStrataArgs([
-			name,
-			'--yes',
-			`--frontend=${frontend}`,
-			`--tenancy=${tenancy}`,
-			...(auth === 'cookie-token' ? ['--api-tokens'] : []),
-		]),
-	);
+	const flags = parseFlags([
+		name,
+		'--yes',
+		`--frontend=${frontend}`,
+		`--tenancy=${tenancy}`,
+		...(auth === 'cookie-token' ? ['--api-tokens'] : []),
+	]);
 
-	assert.equal(layers.auth, auth);
-	assert.equal(layers.frontend, frontend);
-	assert.equal(layers.tenancy, tenancy);
+	assert.equal(authLabel(decide(flags)), auth);
 
-	return { name: `public-${name}`, layers, source: 'public' as const };
+	return { name: `public-${name}`, flags, source: 'public' as const };
 });
 
 assert.equal(publicProfiles.length, 6);
@@ -171,7 +166,7 @@ try {
 		generateProject({
 			projectName: profile.name,
 			targetDir: app,
-			layers: profile.layers,
+			flags: profile.flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 		record.stages.generation = 'pass';
@@ -239,7 +234,7 @@ try {
 					const databases: Awaited<ReturnType<typeof createStarterPairwiseDatabase>>[] = [];
 
 					try {
-						const fixture = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
+						const fixture = await createStarterPairwiseDatabase(item.profile.flags.tenancy);
 
 						databases.push(fixture);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
@@ -293,7 +288,7 @@ try {
 						record.stages.boot = 'pass';
 
 						// The generated tests migrate their own database and run on a copy of it.
-						const test = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
+						const test = await createStarterPairwiseDatabase(item.profile.flags.tenancy);
 
 						databases.push(test);
 						const testing = {
@@ -312,7 +307,7 @@ try {
 						});
 
 						// Verify that test migrations alone prepare the documented local workspace.
-						if (item.profile.layers.tenancy === 'rls') {
+						if (item.profile.flags.tenancy === 'rls') {
 							const db = createBunSqlPool({ url: test.migrationUrl, max: 1 });
 
 							try {

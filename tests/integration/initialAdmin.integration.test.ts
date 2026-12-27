@@ -7,11 +7,9 @@ import { SQL } from 'bun';
 
 import type { MigrationDatabase } from '#core/database/migrations/types';
 
+import { authLabel, decide } from '../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/create-strata/src/parseArgs.ts';
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -32,18 +30,16 @@ async function exercise(
 ) {
 	const rls = tenancy === 'rls';
 
-	const layers = layersFromFlags(
-		parseCreateStrataArgs(['admin-app', ...(rls ? ['--tenancy', 'rls'] : []), '--yes']),
-	);
+	const flags = parseFlags(['admin-app', ...(rls ? ['--tenancy', 'rls'] : []), '--yes']);
 
-	expect(layers.auth).toBe('cookie');
-	expect(layers.tenancy).toBe(tenancy);
+	expect(authLabel(decide(flags))).toBe('cookie');
+	expect(decide(flags).rls).toBe(rls);
 	const app = join(directory, 'app');
 
 	generateProject({
 		projectName: 'admin-app',
 		targetDir: app,
-		layers,
+		flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 	const manifest = await Bun.file(join(app, 'package.json')).json();

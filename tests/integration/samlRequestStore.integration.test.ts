@@ -2,8 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { createSqlSamlRequestCache, SAML_REQUEST_TTL_MS } from '#core/auth/saml/samlRequestStore';
 
-import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
-import { defaultLayers } from '../../packages/create-strata/src/presets';
+import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -17,15 +16,10 @@ test('PostgreSQL SAML requests share scoped, atomic consumption and expire with 
 
 		try {
 			await owner.run(async (database) => {
-				const layers = defaultLayers();
-
-				const plan = compileStarterFeatures({
-					...layers,
-					extras: { ...layers.extras, saml: true },
-				});
+				const plan = decide({ saml: true });
 
 				const migration = createAccountSchemaMigration('0001_account_schema', {
-					rls: plan.decisions.rls,
+					rls: plan.rls,
 				});
 
 				await database.transaction(async (selected) => {

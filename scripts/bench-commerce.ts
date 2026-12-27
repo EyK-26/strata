@@ -106,16 +106,11 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 	const [framework] = runtime;
 
 	assert(framework);
-	const fixture = await createGeneratedSecurityApp(
-		tenancy,
-		['--cache=redis', '--queue=redis', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
-		{
-			publicProfile: true,
-			sources: true,
-			installed: { generator: generator.entry, archive: framework.archive },
-			runtimeRole: 'dedicated',
-		},
-	);
+	const fixture = await createGeneratedSecurityApp(tenancy, ['--cache=redis', '--queue=redis'], {
+		sources: true,
+		installed: { generator: generator.entry, archive: framework.archive },
+		runtimeRole: 'dedicated',
+	});
 
 	const { app } = fixture;
 

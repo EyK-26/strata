@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto';
 
 import { POSTGRES_SYSTEM_DATABASES } from '#core/tenant/enableTenantRls';
 
-import type { StarterFeaturePlan } from './featurePlan.ts';
-
 const GENERATED_POSTGRES_APP_ROLE = 'strata_app';
 
 const GENERATED_POSTGRES_APP_PASSWORD = 'dev-strata-app-change-me';
@@ -52,10 +50,6 @@ function appDatabaseName(projectName: string): string {
 		: `${name.slice(0, POSTGRES_IDENTIFIER_BYTES - 17)}_${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
 }
 
-function usesComposePostgres(plan: StarterFeaturePlan): boolean {
-	return plan.services.docker.includes('postgres');
-}
-
 function defaultDatabaseUrl(projectName: string): string {
 	const database = appDatabaseName(projectName);
 
@@ -85,10 +79,7 @@ export {
 	defaultDatabaseUrl,
 	defaultMigrationDatabaseUrl,
 	defaultOperationsDatabaseUrl,
-	GENERATED_POSTGRES_APP_PASSWORD,
 	GENERATED_POSTGRES_APP_ROLE,
-	GENERATED_POSTGRES_OPERATIONS_PASSWORD,
 	GENERATED_POSTGRES_SUPERUSER_PASSWORD,
 	operationsRoleName,
-	usesComposePostgres,
 };

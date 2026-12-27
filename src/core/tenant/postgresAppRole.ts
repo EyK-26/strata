@@ -12,10 +12,9 @@ import {
  * migrate, and migrate:fresh DROP TABLE. Tables are owned by the role that ran
  * CREATE TABLE, so the NOBYPASSRLS runtime role cannot drop them. Runtime
  * DATABASE_URL / APP_DATABASE_URL must be this NOBYPASSRLS role.
- * docker-entrypoint-initdb.d only runs on an empty volume; call
- * ensurePostgresDatabaseAndAppRole() during explicit provisioning/migration so
- * existing volumes get the role and table GRANTs after migrate:fresh. Production
- * runtime processes only connect through the already-provisioned restricted role.
+ * Outside production `migrate` calls ensurePostgresDatabaseAndAppRole(), which
+ * creates the role and repairs its GRANTs. Production runtime processes only
+ * connect through the already-provisioned restricted role.
  *
  * Admin DDL (table grants, CREATE TABLE, DROP TABLE) must run on the
  * application database. postgres/template1 are only for CREATE DATABASE.
@@ -999,7 +998,7 @@ function postgresAppRoleSql(
 
 	return `-- Application login role. FORCE RLS applies because this role is NOSUPERUSER and NOBYPASSRLS.
 -- Superuser remains for CREATE ROLE / CREATE DATABASE / GRANT / migrate / migrate:fresh DROP.
--- This script is repeatable on an already-existing volume (not only docker-entrypoint-initdb.d).
+-- Repeatable: outside production, migrate runs it to create the role and repair its grants.
 ${POSTGRES_PRIVILEGE_LOCK_SQL};
 ${postgresAppRoleCreateSql(options)};
 

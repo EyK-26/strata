@@ -1,9 +1,5 @@
-import {
-	type LivePostgresRole,
-	POSTGRES_RUNTIME_ROLE_SQL,
-	postgresAppRoleSql,
-} from '#core/tenant/enableTenantRls';
-import type { PostgresSql } from '#core/tenant/postgresAppRole';
+import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from '#core/tenant/enableTenantRls';
+import { postgresAppRoleSql, type PostgresSql } from '#core/tenant/postgresAppRole';
 
 /** Create the restricted role and its grants on the connection's database, as provisioning does. */
 export async function ensurePostgresAppRole(

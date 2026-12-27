@@ -1,15 +1,11 @@
-import type { StarterFeaturePlan } from './featurePlan';
+import type { Decisions } from './decisions.ts';
 
 /** The generated application's smoke test: a real boot, over a copy of its test database. */
-export function renderHttpTest(plan: StarterFeaturePlan): string {
-	const { redisQueue, serverViews } = plan.decisions;
-
-	const redisCache = plan.layers.cache === 'redis';
-
-	const redis = redisCache || redisQueue;
+export function renderHttpTest(decisions: Decisions): string {
+	const { redis, redisQueue, redisCache, react } = decisions;
 
 	return [
-		serverViews || redis
+		react || redis
 			? 'import { expect, test } from "bun:test";'
 			: 'import { test } from "bun:test";',
 		...(redisQueue ? ['import { bootApplication } from "@getstrata/framework/application";'] : []),
@@ -25,7 +21,7 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		'test("the application is ready", async () => {',
 		'  (await app.get("/ready")).assertOk().assertJson({ status: "ready" });',
 		'});',
-		...(serverViews
+		...(react
 			? [
 					'',
 					'test("the home page renders", async () => {',

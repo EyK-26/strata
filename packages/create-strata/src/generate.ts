@@ -2,38 +2,24 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
-import {
-	applyGeneratedModes,
-	copyTree,
-	formatGeneratedTree,
-	removeIfExists,
-	writeText,
-} from './copy.ts';
+import { applyGeneratedModes, copyTree, formatGeneratedTree, writeText } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
-import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import type { ParsedFlags } from './parseArgs.ts';
-import { parseCreateStrataArgs, usage } from './parseArgs.ts';
-import { resolveStarterPlan } from './prompt.ts';
+import { authLabel, decide, type Decisions } from './decisions.ts';
+import { type Flags, parseFlags, usage } from './flags.ts';
+import { askQuestions } from './questions.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
 import { renderAuthConfig } from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import { renderApplicationTs } from './renderBootstrap.ts';
 import { CI_WORKFLOW, renderCiWorkflow } from './renderCi.ts';
 import {
-	POSTGRES_ROLE_SCRIPT,
+	COMPOSE_UP,
 	renderDockerCompose,
 	renderDockerfile,
 	renderDockerignore,
 } from './renderDocker.ts';
-import {
-	renderApiDocs,
-	renderEnvExample,
-	renderGitignore,
-	renderPackageJson,
-	renderPostgresAppRoleInitSql,
-	renderPrettierIgnore,
-	renderReadme,
-} from './renderEnv.ts';
+import { renderReadme } from './renderDocumentation.ts';
+import { renderEnvExample } from './renderEnvironment.ts';
 import { renderHttpFiles } from './renderHttp.ts';
 import { renderIntegrationMigrations } from './renderIntegrationMigrations.ts';
 import {
@@ -42,10 +28,21 @@ import {
 	renderSeedTs,
 } from './renderMigrations.ts';
 import { renderUserModel } from './renderModels.ts';
+import {
+	renderGitignore,
+	renderPackageJson,
+	renderPrettierIgnore,
+} from './renderProjectMetadata.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
-import type { GenerateOptions } from './types.ts';
 import { STARTER_VERSION } from './version.ts';
+
+interface GenerateOptions {
+	projectName: string;
+	targetDir: string;
+	flags: Flags;
+	templateRoot: string;
+}
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/i;
 
@@ -92,78 +89,59 @@ function resolveProjectTarget(
 	return { projectName, targetDir };
 }
 
-function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan): void {
-	const { decisions } = plan;
-
+function writeGeneratedFiles(options: GenerateOptions, decisions: Decisions): void {
 	const { targetDir, projectName } = options;
 
 	const src = join(targetDir, 'src');
 
 	writeText(join(targetDir, '.bun-version'), `${SUPPORTED_BUN_VERSION}\n`);
-	writeText(join(targetDir, 'AGENTS.md'), renderAgentInstructions(projectName, plan));
-	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
+	writeText(join(targetDir, 'AGENTS.md'), renderAgentInstructions(projectName, decisions));
+	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, decisions));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
 	writeText(join(targetDir, '.prettierignore'), renderPrettierIgnore());
-	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, { ...options, plan }));
-	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan));
+	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, decisions));
+	writeText(join(targetDir, 'README.md'), renderReadme(projectName, decisions));
+	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(decisions));
 
-	if (decisions.apiDocs) {
-		writeText(join(targetDir, 'docs/API.md'), renderApiDocs(projectName, plan));
-	} else {
-		removeIfExists(join(targetDir, 'docs/API.md'));
+	if (decisions.ci) {
+		writeText(join(targetDir, CI_WORKFLOW), renderCiWorkflow(projectName, decisions));
 	}
 
-	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(plan));
-
-	if (plan.layers.ci === 'github') {
-		writeText(join(targetDir, CI_WORKFLOW), renderCiWorkflow(projectName, plan));
-	} else {
-		removeIfExists(join(targetDir, CI_WORKFLOW));
-	}
-
-	writeText(join(targetDir, 'Dockerfile'), renderDockerfile(plan.decisions.serverViews));
+	writeText(join(targetDir, 'Dockerfile'), renderDockerfile(decisions.react));
 	writeText(join(targetDir, '.dockerignore'), renderDockerignore());
+	writeText(join(targetDir, 'docker-compose.yml'), renderDockerCompose(projectName, decisions));
 
-	const compose = renderDockerCompose(projectName, plan);
+	writeText(join(src, 'config/auth.ts'), renderAuthConfig(decisions));
+	writeText(join(src, 'app.ts'), renderApplicationTs(projectName, decisions));
 
-	if (compose) {
-		writeText(join(targetDir, 'docker-compose.yml'), compose);
-	} else {
-		removeIfExists(join(targetDir, 'docker-compose.yml'));
-	}
-
-	const postgresInit = renderPostgresAppRoleInitSql(projectName, plan);
-
-	// Compose mounts this one file as its init script; rerun it by hand on an existing volume.
-	writeText(join(targetDir, POSTGRES_ROLE_SCRIPT), postgresInit);
-
-	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
-	writeText(join(src, 'app.ts'), renderApplicationTs(projectName, plan));
-
-	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
+	writeText(join(src, 'models/User.ts'), renderUserModel(decisions));
 
 	if (decisions.rls) {
 		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs());
-	} else {
-		removeIfExists(join(src, 'db/runtimeGrants.ts'));
 	}
 
-	writeText(join(src, 'db/migrations/0001_framework.ts'), renderFrameworkSchemaMigration(plan));
-	writeText(join(src, 'db/migrations/0002_account_schema.ts'), renderAccountSchemaMigration(plan));
+	writeText(
+		join(src, 'db/migrations/0001_framework.ts'),
+		renderFrameworkSchemaMigration(decisions),
+	);
+	writeText(
+		join(src, 'db/migrations/0002_account_schema.ts'),
+		renderAccountSchemaMigration(decisions),
+	);
 
-	for (const [path, source] of Object.entries(renderIntegrationMigrations(plan))) {
+	for (const [path, source] of Object.entries(renderIntegrationMigrations(decisions))) {
 		writeText(join(src, path), source);
 	}
 
 	writeText(join(src, 'db/seed.ts'), renderSeedTs());
-	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
+	for (const [path, source] of Object.entries(renderHttpFiles(decisions))) {
 		writeText(join(src, path), source);
 	}
 
-	if (decisions.serverViews) {
+	if (decisions.react) {
 		writeText(join(targetDir, 'public/assets/site.css'), renderSiteCss());
 
-		for (const [path, source] of Object.entries(renderReactPages(plan, projectName))) {
+		for (const [path, source] of Object.entries(renderReactPages(decisions, projectName))) {
 			writeText(join(targetDir, path), source);
 		}
 	}
@@ -172,26 +150,10 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, 'storage/.gitkeep'), '');
 }
 
-function printNextSteps(
-	projectName: string,
-	plan: StarterFeaturePlan,
-	compose: boolean,
-	cdTarget = projectName,
-): void {
-	const layers = plan.layers;
-
-	const dockerOn = plan.services.docker;
-
-	const neededTools = plan.services.required;
-
-	const localOn = plan.services.local;
-
-	const dockerSummary =
-		dockerOn.length > 0 ? dockerOn.join('+') : neededTools.length === 0 ? 'none' : 'local';
-
+function printNextSteps(projectName: string, decisions: Decisions, cdTarget = projectName): void {
 	console.log(`\nCreated Strata app in ${projectName}/\n`);
 	console.log(
-		`frontend=${layers.frontend}  db=postgres  auth=${layers.auth}  docker=${dockerSummary}`,
+		`frontend=${decisions.react ? 'react' : 'api'}  db=postgres  auth=${authLabel(decisions)}  services=${decisions.services.join('+')}`,
 	);
 	console.log('\nNext steps:');
 
@@ -202,23 +164,11 @@ function printNextSteps(
 	console.log(
 		'  Review .env for local services and provider credentials (private keys are ready).',
 	);
-
-	if (compose) {
-		console.log(`  ${plan.decisions.composeUpCommand}`);
-	}
-
-	if (dockerOn.includes('adminer')) {
-		console.log('  Adminer: http://localhost:8080');
-	}
-
-	if (localOn.length > 0) {
-		console.log(`  Point env at local ${localOn.join(', ')} (see README).`);
-	}
-
+	console.log(`  ${COMPOSE_UP}`);
 	console.log('  bun install');
 
 	console.log(
-		plan.decisions.rls
+		decisions.rls
 			? '  bun run db:migrate # Initializes workspace 1 on an empty local database'
 			: '  bun run db:migrate',
 	);
@@ -259,9 +209,9 @@ function claimTarget(targetDir: string): ReadonlySet<string> | undefined {
 	);
 }
 
-function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFeaturePlan {
+function generateProject(options: GenerateOptions, formatter?: 'bun'): Decisions {
 	assertProjectName(options.projectName);
-	const plan = compileStarterFeatures(options.layers);
+	const decisions = decide(options.flags);
 
 	mkdirSync(dirname(options.targetDir), { recursive: true });
 	const adopted = claimTarget(options.targetDir);
@@ -275,12 +225,7 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 			options.projectName,
 			new Set(['overlays', 'public', 'views']),
 		);
-		writeGeneratedFiles({ ...options, layers: plan.layers }, plan);
-		for (const artifact of plan.artifacts) {
-			if (!lstatSync(join(options.targetDir, artifact)).isFile()) {
-				throw new Error(`Feature plan artifact was not rendered: ${artifact}`);
-			}
-		}
+		writeGeneratedFiles(options, decisions);
 
 		if (formatter) {
 			formatGeneratedTree(options.targetDir);
@@ -316,14 +261,24 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 		throw error;
 	}
 
-	return plan;
+	return decisions;
 }
 
-async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<number> {
-	let flags: ParsedFlags;
+/** The streams the questions are asked on. */
+type Terminal = {
+	stdin: NodeJS.ReadableStream & { isTTY?: boolean };
+	stdout: NodeJS.WritableStream & { isTTY?: boolean };
+};
+
+async function runCreateStrata(
+	argv: string[],
+	cwd = process.cwd(),
+	{ stdin, stdout }: Terminal = process,
+): Promise<number> {
+	let flags: Flags;
 
 	try {
-		flags = parseCreateStrataArgs(argv);
+		flags = parseFlags(argv);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 
@@ -343,7 +298,7 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	}
 
 	try {
-		const target = flags.projectName;
+		const target = flags.directory;
 
 		const explicitPath =
 			target && (target.startsWith('./') || target.startsWith('../') || isAbsolute(target));
@@ -354,23 +309,45 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 			);
 		}
 
-		const plan = await resolveStarterPlan(flags);
+		if (!flags.yes) {
+			if (!(stdin.isTTY && stdout.isTTY)) {
+				throw new Error(
+					'The questions need a terminal. Pass --yes to generate an app with the flags given and the defaults.',
+				);
+			}
 
-		const { projectName, targetDir } = resolveProjectTarget(plan.projectName, cwd);
+			// What the command line already gets wrong is refused before the first question.
+			decide(flags);
 
-		const features = generateProject(
-			{
-				projectName,
-				targetDir,
-				layers: plan.layers,
-				templateRoot: resolveTemplateRoot(),
-			},
+			if (target) {
+				resolveProjectTarget(target, cwd);
+			}
+
+			const answered = await askQuestions(flags, stdin, stdout, (directory) =>
+				resolveProjectTarget(directory, cwd),
+			);
+
+			if (!answered) {
+				console.error('\nCancelled; nothing was written.');
+
+				return 130;
+			}
+
+			flags = answered;
+		}
+
+		const directory = flags.directory ?? 'strata-app';
+
+		const { projectName, targetDir } = resolveProjectTarget(directory, cwd);
+
+		const decisions = generateProject(
+			{ projectName, targetDir, flags, templateRoot: resolveTemplateRoot() },
 			'bun',
 		);
 
-		createProjectEnvironment(targetDir, projectName, features);
+		createProjectEnvironment(targetDir, projectName, decisions);
 
-		printNextSteps(projectName, features, features.services.docker.length > 0, plan.projectName);
+		printNextSteps(projectName, decisions, directory);
 
 		return 0;
 	} catch (error) {
@@ -380,6 +357,7 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	}
 }
 
+export type { GenerateOptions };
 export {
 	generateProject,
 	printNextSteps,

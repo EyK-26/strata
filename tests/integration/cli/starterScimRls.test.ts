@@ -14,6 +14,7 @@ import type {
 } from '#core/contracts/persistence';
 import type { Model } from '#core/database/model';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -25,7 +26,6 @@ import { fixtureUserObserver } from '../../helpers/fixtureObserver';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import { createOperationsRole } from '../../helpers/operationsRole';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import {
 	installGeneratedAppDependencies,
 	repoRoot,
@@ -79,11 +79,11 @@ for (const encryptEmail of [false, true]) {
 			try {
 				const app = join(root, 'app');
 
-				const flags = parseFixtureArgs([
+				const flags = parseFlags([
 					'app',
 					'--frontend=api',
 					'--tenancy=rls',
-					'--auth=cookie-token',
+					'--api-tokens',
 					'--scim',
 					'--yes',
 				]);
@@ -91,7 +91,7 @@ for (const encryptEmail of [false, true]) {
 				generateProject({
 					projectName: 'app',
 					targetDir: app,
-					layers: fixtureLayers(flags),
+					flags: flags,
 					templateRoot: resolveTemplateRoot(),
 				});
 				const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));

@@ -6,8 +6,8 @@ import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { createAppSchedule } from '#bootstrap/schedule';
 import { runDueScheduledTasks } from '#core/scheduler/schedule';
 
-import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
-import { exampleAppLayers } from '../../scripts/exampleApps.ts';
+import { decide } from '../../packages/create-strata/src/decisions.ts';
+import { exampleAppFlags } from '../../scripts/exampleApps.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -45,10 +45,10 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 	let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
 
 	try {
-		const plan = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
+		const plan = decide(exampleAppFlags('strata-enterprise'));
 
 		const schema = createAccountSchemaMigration('0001_account_schema', {
-			rls: plan.decisions.rls,
+			rls: plan.rls,
 		});
 
 		await schema.up(admin);

@@ -7,8 +7,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { SQL } from 'bun';
-
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
 import { bootOnFreePort } from '../helpers/freePort';
 import { createIsolatedPostgresDatabases } from '../helpers/isolatedPostgres';
@@ -137,19 +135,7 @@ test('the getting-started guide works as written', async () => {
 			useStrataPackage(manifest, await candidatePackage('package', parent), 'package');
 			await writeFile(join(directory, 'package.json'), JSON.stringify(manifest, null, 2));
 		} else if (words[0] === 'docker') {
-			// The test's PostgreSQL server stands in for the Compose service, which creates the
-			// application's login when it first starts.
-			const [development] = databases;
-
-			const script = await readFile(join(directory, 'db/ensure-postgres-app-role.sql'), 'utf8');
-
-			const sql = new SQL({ url: development.url, database: development.name, max: 1 });
-
-			try {
-				await sql.unsafe(script.replaceAll('"my_app"', `"${development.name}"`)).simple();
-			} finally {
-				await sql.close();
-			}
+			// The test's PostgreSQL server stands in for the Compose service.
 		} else if (line === 'bun run dev') {
 			const started = await bootOnFreePort(async (port) => {
 				await configure(port);

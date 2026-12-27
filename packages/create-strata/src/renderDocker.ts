@@ -1,6 +1,9 @@
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import { appDatabaseName, GENERATED_POSTGRES_SUPERUSER_PASSWORD } from './databaseDefaults.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
+
+/** Starts the services of `docker-compose.yml` and returns when each is healthy. */
+const COMPOSE_UP = 'docker compose up -d --wait --wait-timeout 180';
 
 /** A Docker repository name: lowercase letters and digits joined by single hyphens. */
 function dockerImageName(projectName: string): string {
@@ -22,26 +25,16 @@ function renderServiceHealthcheck(test: string[]): string {
       start_period: 5s`;
 }
 
-/** The single role script: Compose runs it on a fresh volume, and it reruns safely by hand. */
-const POSTGRES_ROLE_SCRIPT = 'db/ensure-postgres-app-role.sql';
-
-function renderDockerCompose(projectName: string, plan: StarterFeaturePlan): string | null {
-	const selected = plan.services.docker;
-
-	if (selected.length === 0) {
-		return null;
-	}
-
-	const selectedSet = new Set(selected);
+function renderDockerCompose(projectName: string, decisions: Decisions): string {
+	const selected = new Set(decisions.services);
 
 	const services: string[] = [];
 
 	const image = `${dockerImageName(projectName)}:local`;
 
-	if (selectedSet.has('postgres')) {
-		const database = appDatabaseName(projectName);
+	const database = appDatabaseName(projectName);
 
-		services.push(`  postgres:
+	services.push(`  postgres:
     image: postgres:19.0
     environment:
       POSTGRES_USER: postgres
@@ -52,26 +45,9 @@ ${renderServiceHealthcheck(['CMD-SHELL', 'PGPASSWORD="$$POSTGRES_PASSWORD" psql 
       # Localhost only. Do not publish this port on a production host.
       - "127.0.0.1:\${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql
-      - ./${POSTGRES_ROLE_SCRIPT}:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro`);
-	}
+      - pgdata:/var/lib/postgresql`);
 
-	if (selectedSet.has('adminer')) {
-		services.push(`  adminer:
-    image: adminer:5.4.2
-    profiles:
-      - debug
-    environment:
-      ADMINER_DEFAULT_SERVER: postgres
-    depends_on:
-      postgres:
-        condition: service_healthy
-${renderServiceHealthcheck(['CMD', 'php', '-r', "exit(@file_get_contents('http://127.0.0.1:8080/') === false ? 1 : 0);"])}
-    ports:
-      - "127.0.0.1:\${ADMINER_PORT:-8080}:8080"`);
-	}
-
-	if (selectedSet.has('redis')) {
+	if (selected.has('redis')) {
 		services.push(`  redis:
     image: redis:8.12-alpine
     environment:
@@ -92,7 +68,7 @@ ${renderServiceHealthcheck(['CMD', 'redis-cli', 'ping'])}
       - "127.0.0.1:\${TEST_REDIS_PORT:-6380}:6379"`);
 	}
 
-	if (selectedSet.has('mailpit')) {
+	if (selected.has('mailpit')) {
 		services.push(`  mailpit:
     image: axllent/mailpit:v1.35.1
 ${renderServiceHealthcheck(['CMD', '/mailpit', 'readyz'])}
@@ -101,13 +77,12 @@ ${renderServiceHealthcheck(['CMD', '/mailpit', 'readyz'])}
       - "127.0.0.1:\${MAILPIT_UI_PORT:-8025}:8025"`);
 	}
 
-	if (selectedSet.has('postgres')) {
-		const dependencies = ['postgres', ...(selectedSet.has('redis') ? ['redis'] : [])]
-			.map((name) => `      ${name}:\n        condition: service_healthy`)
-			.join('\n');
+	const dependencies = ['postgres', ...(selected.has('redis') ? ['redis'] : [])]
+		.map((name) => `      ${name}:\n        condition: service_healthy`)
+		.join('\n');
 
-		services.push(`  # The production image against these services (README "Deploy"). Inside this
-  # network the hosts are postgres${selectedSet.has('redis') ? ' and redis' : ''}, not localhost.
+	services.push(`  # The production image against these services (README "Deploy"). Inside this
+  # network the hosts are postgres${selected.has('redis') ? ' and redis' : ''}, not localhost.
   migrate:
     profiles:
       - prod
@@ -134,11 +109,11 @@ ${dependencies}
     ports:
       - "127.0.0.1:\${APP_PORT:-3000}:3000"`);
 
-		for (const [service, command] of [
-			...(plan.decisions.redisQueue ? [['queue', 'queue:work']] : []),
-			['outbox', 'outbox:work'],
-		]) {
-			services.push(`  ${service}:
+	for (const [service, command] of [
+		...(decisions.redisQueue ? [['queue', 'queue:work']] : []),
+		['outbox', 'outbox:work'],
+	]) {
+		services.push(`  ${service}:
     profiles:
       - prod
     image: ${image}
@@ -148,22 +123,16 @@ ${dependencies}
     stop_grace_period: 35s
     depends_on:
 ${dependencies}`);
-		}
 	}
 
-	const volumes: string[] = [];
-
-	if (selectedSet.has('postgres')) {
-		volumes.push('  pgdata:');
-	}
-
-	if (selectedSet.has('redis')) {
-		volumes.push('  redisdata:');
-	}
+	const volumes = ['  pgdata:', ...(selected.has('redis') ? ['  redisdata:'] : [])];
 
 	return `services:
 ${services.join('\n\n')}
-${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
+
+volumes:
+${volumes.join('\n')}
+`;
 }
 
 function renderDockerfile(serverViews: boolean): string {
@@ -219,10 +188,4 @@ function renderDockerignore(): string {
 	return `${lines.join('\n')}\n`;
 }
 
-export {
-	dockerImageName,
-	POSTGRES_ROLE_SCRIPT,
-	renderDockerCompose,
-	renderDockerfile,
-	renderDockerignore,
-};
+export { COMPOSE_UP, dockerImageName, renderDockerCompose, renderDockerfile, renderDockerignore };

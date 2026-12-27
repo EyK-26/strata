@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate.ts';
 
 import { useStrataPackage } from './candidate-packages';
-import { exampleAppLayers } from './exampleApps.ts';
+import { exampleAppFlags } from './exampleApps.ts';
 
 // Build input for the framework's acceptance image, never a deployable product demo.
 const app = resolve(process.argv[2] ?? '/opt/strata-acceptance');
@@ -15,7 +15,7 @@ await mkdir(packs, { recursive: true });
 generateProject({
 	projectName: 'docker-acceptance',
 	targetDir: app,
-	layers: exampleAppLayers('strata-enterprise'),
+	flags: exampleAppFlags('strata-enterprise'),
 	templateRoot: resolveTemplateRoot(),
 });
 const manifestPath = join(app, 'package.json');

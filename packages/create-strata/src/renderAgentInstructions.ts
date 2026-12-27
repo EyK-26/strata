@@ -1,20 +1,8 @@
-import { MINIMUM_POSTGRES_MAJOR } from '#core/tenant/enableTenantRls';
-
-import type { StarterFeaturePlan } from './featurePlan.ts';
-import { FEATURE_TEST_EXAMPLE, GENERATED_REDIS_MINIMUM } from './renderDocumentation.ts';
+import { authLabel, type Decisions, selectedExtras } from './decisions.ts';
 
 /** Consumer instructions follow the selected app, never the framework contributor workspace. */
-export function renderAgentInstructions(projectName: string, plan: StarterFeaturePlan): string {
-	const { layers, decisions, services } = plan;
-
-	const extras = [
-		...Object.entries(layers.extras)
-			.filter(([, enabled]) => enabled)
-			.map(([name]) => name),
-		...(layers.registration ? ['registration'] : []),
-		...(layers.passkeys ? ['passkeys'] : []),
-		...(decisions.cookie && decisions.token ? ['api-tokens'] : []),
-	].sort();
+export function renderAgentInstructions(projectName: string, decisions: Decisions): string {
+	const extras = selectedExtras(decisions).sort();
 
 	return `# Building ${projectName}
 
@@ -30,15 +18,13 @@ choices live in src/app.ts, src/config/auth.ts and the environment.
 Update this guide when the app's structure or stack changes. Do not print secrets
 from .env or commit credentials.
 
-Starting stack: frontend=${layers.frontend}; database=postgres; auth=${layers.auth};
-tenancy=${layers.tenancy}; cache=${layers.cache}; queue=${layers.queue}; mail=${layers.mail}.
+Starting stack: frontend=${decisions.react ? 'react' : 'api'}; database=postgres; auth=${authLabel(decisions)};
+tenancy=${decisions.rls ? 'rls' : 'none'}; cache=${decisions.redisCache ? 'redis' : 'array'}; queue=${decisions.redisQueue ? 'redis' : 'sync'}; mail=${decisions.smtp ? 'smtp' : 'log'}.
 Selected extras: ${extras.join(', ') || 'none'}.
-Servers: PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer, and Redis ${GENERATED_REDIS_MINIMUM} or newer whenever REDIS_URL is set;
-boot refuses older servers.
 
 ## Where features belong
 
-- ${decisions.serverViews ? 'src/routes/api.ts and src/routes/web.ts' : 'src/routes/api.ts'}: endpoints and their middleware.
+- ${decisions.react ? 'src/routes/api.ts and src/routes/web.ts' : 'src/routes/api.ts'}: endpoints and their middleware.
 - src/http/controllers/: named actions; create a controller when needed.
 - src/http/requests/: input validation and request authorization when needed.
 - src/policies/: resource access rules when needed.
@@ -46,9 +32,9 @@ boot refuses older servers.
   src/observers, src/commands and src/providers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 - src/db/seed.ts: development data; accounts.create adds an account once per email.
-- src/lang/: translations, one file per language (bun strata make:language de); the English text is the key, for t()${decisions.serverViews ? ' and, in pages, useLanguage()' : ''}.
+- src/lang/: translations, one file per language (bun strata make:language de); the English text is the key, for t()${decisions.react ? ' and, in pages, useLanguage()' : ''}.
 - src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.
-${decisions.serverViews ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/framework/react.\n' : ''}
+${decisions.react ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/framework/react.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
@@ -62,11 +48,11 @@ with each supported credential and keep token scopes narrow.
 ## Add a feature
 
 For coordinated CRUD use bun strata make:resource Product --crud. Review the
-migration and the policy. The generated module registers
-the model, policy and routes. Test denied access and conditional writes.
+migration and the policy. The routes are added to src/routes; the model and policy are registered
+because of where they are. Test denied access and conditional writes.
 
-Pass --fields="name:string,price:decimal,shop:belongsTo" to declare columns. The database is the
-source of truth: change it in a migration, run bun strata model:sync, then add the lines it prints.
+The database is the source of truth for columns: change it in a migration, run bun strata model:sync,
+then add the lines it prints.
 
 For individual files, use the local CLI from this directory; inspect each command's help before guessing flags:
 
@@ -110,7 +96,7 @@ ${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. N
 
 Keep the generated authentication and account-state checks. Authentication, abilities and resource policies are separate checks; do not bypass them in a new endpoint.
 ${decisions.cookie ? `Preserve the existing cookie/CSRF handshake and server-side session handling. JSON clients refresh the CSRF token after session sign-in, session logout or browser MFA enrollment. Do not store session credentials in browser storage or mint cookies in controllers.\n` : ''}${decisions.token ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns and tenant-aware models. The generated model migration defaults tenant_id to app_current_tenant_id() inside the workspace transaction. Keep tenant_id outside the fillable fields. If a custom schema needs an explicit owner, use Product.create(values, { tenant_id: established.tenant.id }). Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers. A new table forces RLS with a policy; declare narrower runtime access, or none, in src/db/runtimeGrants.ts.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
-${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail transport before relying on delivered account emails.\n' : 'SMTP is selected; use the configured transport and preserve failure/retry handling without logging credentials.\n'}
+${!decisions.smtp ? 'Mail is logged locally; configure an actual mail transport before relying on delivered account emails.\n' : 'SMTP is selected; use the configured transport and preserve failure/retry handling without logging credentials.\n'}
 ## Feature work
 
 - Use createProductFactory().make() for in-memory attributes. Call .create() inside
@@ -130,27 +116,14 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
 - Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}
 - Start a feature test with bun strata make:test ProductTest. useApplication() boots the
   application over its own copy of the test database, reset before every test. Check the status,
-  payload and stored state:
+  payload and stored state; [Test](README.md#test) in README.md has an example.
 
-\`\`\`ts
-${FEATURE_TEST_EXAMPLE}\`\`\`
-
-${decisions.serverViews ? '- Use bun strata make:resource Product --crud --web for pages with create, edit and delete forms. For one page use bun strata make:view products/summary, import it in src/routes/web.ts, return view(Summary, { title: "Products" }) from the handler and declare the GET there.\n' : ''}
+${decisions.react ? '- Use bun strata make:resource Product --crud --web for pages with create, edit and delete forms. For one page use bun strata make:view products/summary, import it in src/routes/web.ts, return view(Summary, { title: "Products" }) from the handler and declare the GET there.\n' : ''}
 ## Commands and validation
 
-Use the Bun version in .bun-version. Follow README.md for environment setup and
-${services.docker.length ? `selected Docker services (${services.docker.join(', ')}).` : services.local.length ? `local services (${services.local.join(', ')}).` : 'local startup; this selection needs no supporting service containers.'}
-
-\`\`\`sh
-bun install
-bun strata env:init
-bun run check
-bun run format:check
-bun run db:migrate:test   # the TEST_* databases in .env, before bun run test
-bun run test
-bun run db:migrate
-bun run dev
-\`\`\`
+Use the Bun version in .bun-version. README.md has the setup commands and the Docker Compose
+services (${decisions.services.join(', ')}). Check a change with \`bun run check\`,
+\`bun run format:check\` and, after \`bun run db:migrate:test\`, \`bun run test\`.
 
 Run migrations against the intended development database after reviewing the changes.
 db:fresh and db:fresh:test (the test database) are destructive; never use them on shared or

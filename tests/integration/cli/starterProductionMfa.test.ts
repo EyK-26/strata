@@ -6,13 +6,14 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import { publicAuthFlags } from '../../helpers/starterFixture';
 import { installGeneratedAppDependencies, useRepositoryPackages } from '../../unit/cli/helpers';
 
 const adminSource = process.env.MIGRATION_DATABASE_URL;
@@ -172,7 +173,7 @@ try {
 process.exit(0);
 `;
 
-for (const mode of ['token', 'cookie', 'cookie-token']) {
+for (const mode of ['token', 'cookie', 'cookie-token'] as const) {
 	test.skipIf(!adminSource)(
 		`a production ${mode} app enrolls MFA with only the documented variables`,
 		async () => {
@@ -188,16 +189,13 @@ for (const mode of ['token', 'cookie', 'cookie-token']) {
 				generateProject({
 					projectName: 'app',
 					targetDir: app,
-					layers: fixtureLayers(
-						parseFixtureArgs([
-							'app',
-							'--frontend=api',
-							`--auth=${mode}`,
-							'--tenancy=none',
-							'--registration',
-							'--yes',
-						]),
-					),
+					flags: parseFlags([
+						'app',
+						...publicAuthFlags(mode),
+						'--tenancy=none',
+						'--registration',
+						'--yes',
+					]),
 					templateRoot: resolveTemplateRoot(),
 				});
 				const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
@@ -255,7 +253,7 @@ test('a production token app documents no session secret', async () => {
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: fixtureLayers(parseFixtureArgs(['app', '--frontend=api', '--auth=token', '--yes'])),
+			flags: parseFlags(['app', '--frontend=api', '--yes']),
 			templateRoot: resolveTemplateRoot(),
 		});
 		expect(Object.keys(await productionEnvironment(app))).not.toContain('SESSION_SECRET');

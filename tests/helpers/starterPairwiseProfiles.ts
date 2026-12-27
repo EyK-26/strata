@@ -1,15 +1,7 @@
 /** Planning inventory only: these compiler-valid profiles have not run generated apps. */
-import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
-import {
-	AUTH_STACKS,
-	CACHE_DRIVERS,
-	DOCKER_SERVICE_NAMES,
-	FRONTENDS,
-	MAIL_DRIVERS,
-	QUEUE_DRIVERS,
-	type StarterLayers,
-	TENANCY_DRIVERS,
-} from '../../packages/create-strata/src/types';
+
+import { decide } from '../../packages/create-strata/src/decisions.ts';
+import { FLAGS, type Flags } from '../../packages/create-strata/src/flags.ts';
 
 type Value = string | boolean;
 
@@ -17,23 +9,23 @@ type Selection = Readonly<Record<string, Value>>;
 
 export type Dimension = Readonly<{ key: string; values: readonly Value[] }>;
 
-const extras = ['scim', 'metrics', 'oauthGithub', 'oidc', 'billing', 'webhooks'] as const;
+const switches = [
+	'api-tokens',
+	'scim',
+	'metrics',
+	'github',
+	'oidc',
+	'billing',
+	'webhooks',
+	'passkeys',
+] as const;
+
+const choices = ['frontend', 'tenancy', 'cache', 'queue', 'mail'] as const;
 
 export const starterPairwiseDimensions: readonly Dimension[] = Object.freeze(
 	[
-		{ key: 'frontend', values: FRONTENDS },
-		{ key: 'auth', values: AUTH_STACKS },
-		{ key: 'tenancy', values: TENANCY_DRIVERS },
-		{ key: 'cache', values: CACHE_DRIVERS },
-		{ key: 'queue', values: QUEUE_DRIVERS },
-		{ key: 'mail', values: MAIL_DRIVERS },
-		...extras.map((key) => ({ key: `extras.${key}`, values: [false, true] })),
-		{ key: 'passkeys', values: [false, true] },
-		{ key: 'docker.enabled', values: [false, true] },
-		...DOCKER_SERVICE_NAMES.map((key) => ({
-			key: `docker.services.${key}`,
-			values: [false, true],
-		})),
+		...choices.map((key) => ({ key, values: FLAGS[key].values })),
+		...switches.map((key) => ({ key, values: [false, true] })),
 	].map((dimension) =>
 		Object.freeze({ ...dimension, values: Object.freeze([...dimension.values]) }),
 	),
@@ -46,7 +38,7 @@ export type Pair = readonly [Assignment, Assignment];
 export type InventoryProfile = Readonly<{
 	name: string;
 	source: 'risk-seed' | 'pairwise';
-	layers: StarterLayers;
+	flags: Flags;
 }>;
 
 export type UnsupportedPair = Readonly<{ pair: Pair; reasons: readonly string[] }>;
@@ -60,27 +52,6 @@ export type StarterPairwiseInventory = Readonly<{
 	unsupportedPairs: readonly UnsupportedPair[];
 	totalPairs: number;
 }>;
-
-function layers(selection: Selection): StarterLayers {
-	return {
-		passkeys: selection.passkeys === true,
-		frontend: selection.frontend as StarterLayers['frontend'],
-		auth: selection.auth as StarterLayers['auth'],
-		tenancy: selection.tenancy as StarterLayers['tenancy'],
-		cache: selection.cache as StarterLayers['cache'],
-		queue: selection.queue as StarterLayers['queue'],
-		mail: selection.mail as StarterLayers['mail'],
-		extras: Object.fromEntries(
-			extras.map((key) => [key, selection[`extras.${key}`]]),
-		) as unknown as StarterLayers['extras'],
-		docker: {
-			enabled: selection['docker.enabled'] as boolean,
-			services: Object.fromEntries(
-				DOCKER_SERVICE_NAMES.map((key) => [key, selection[`docker.services.${key}`]]),
-			) as StarterLayers['docker']['services'],
-		},
-	};
-}
 
 export function starterPairKey(pair: Pair): string {
 	return JSON.stringify(pair.map(({ dimension, value }) => [dimension, value]));
@@ -111,7 +82,7 @@ function pairsFor(input: Selection): Pair[] {
 
 function valid(input: Selection): boolean {
 	try {
-		compileStarterFeatures(layers(input));
+		decide(input);
 
 		return true;
 	} catch {
@@ -129,74 +100,53 @@ export const starterHighRiskSeeds = Object.freeze([
 		name: 'rls-cookie-all-extras',
 		overrides: {
 			tenancy: 'rls',
-			auth: 'cookie',
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'smtp',
-			'docker.enabled': true,
-			...Object.fromEntries(extras.map((key) => [`extras.${key}`, true])),
-			...Object.fromEntries(DOCKER_SERVICE_NAMES.map((key) => [`docker.services.${key}`, true])),
+			...Object.fromEntries(
+				switches.filter((key) => key !== 'api-tokens').map((key) => [key, true]),
+			),
 		},
 	},
 	{
 		name: 'rls-api-token-local',
-		overrides: { tenancy: 'rls', frontend: 'api', auth: 'token' },
+		overrides: { tenancy: 'rls', frontend: 'api' },
 	},
 	{
 		name: 'rls-react-combined-redis-smtp',
 		overrides: {
 			tenancy: 'rls',
-			frontend: 'react',
-			auth: 'cookie-token',
+			'api-tokens': true,
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'smtp',
-			'extras.billing': true,
-			'extras.webhooks': true,
-			'docker.enabled': true,
-			'docker.services.postgres': true,
-			'docker.services.redis': true,
-			'docker.services.mailpit': true,
-			'docker.services.adminer': true,
+			billing: true,
+			webhooks: true,
 		},
 	},
 	{
-		name: 'cookie-rls-no-docker',
-		overrides: {
-			tenancy: 'rls',
-			frontend: 'react',
-			auth: 'cookie',
-			'extras.oauthGithub': true,
-			'extras.oidc': true,
-		},
+		name: 'cookie-rls-sso',
+		overrides: { tenancy: 'rls', github: true, oidc: true },
 	},
 ] as const);
 
 /**
- * Compiler constraints depend on authentication and frontend. For each fixed pair,
- * enumerate at most 12 selector completions.
- * Compiler rejection is authoritative; no full Cartesian profile set is built.
+ * The only constraints depend on the frontend, so each fixed pair has at most two completions.
+ * The refusal of `decide` is authoritative; no full Cartesian profile set is built.
  */
 function completions(fixed: Selection): { candidates: Record<string, Value>[]; reasons: string[] } {
 	const candidates: Record<string, Value>[] = [];
 
 	const reasons = new Set<string>();
 
-	for (const frontend of fixed.frontend === undefined ? FRONTENDS : [fixed.frontend]) {
-		for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
-			const candidate: Record<string, Value> = {
-				...defaults,
-				...fixed,
-				frontend,
-				auth,
-			};
+	for (const frontend of fixed.frontend === undefined ? FLAGS.frontend.values : [fixed.frontend]) {
+		const candidate: Record<string, Value> = { ...defaults, ...fixed, frontend };
 
-			try {
-				compileStarterFeatures(layers(candidate));
-				candidates.push(candidate);
-			} catch (error) {
-				reasons.add(error instanceof Error ? error.message : String(error));
-			}
+		try {
+			decide(candidate);
+			candidates.push(candidate);
+		} catch (error) {
+			reasons.add(error instanceof Error ? error.message : String(error));
 		}
 	}
 
@@ -245,8 +195,8 @@ export function createStarterPairwiseInventory(): StarterPairwiseInventory {
 	const profiles: InventoryProfile[] = [];
 
 	const cover = (chosen: Selection, name: string, source: InventoryProfile['source']) => {
-		compileStarterFeatures(layers(chosen));
-		profiles.push({ name, source, layers: layers(chosen) });
+		decide(chosen);
+		profiles.push({ name, source, flags: Object.freeze({ ...chosen }) });
 		for (const pair of pairsFor(chosen)) {
 			uncovered.delete(starterPairKey(pair));
 		}
@@ -281,7 +231,7 @@ export function createStarterPairwiseInventory(): StarterPairwiseInventory {
 
 		for (const candidate of candidates) {
 			for (const dimension of starterPairwiseDimensions) {
-				if (Object.hasOwn(fixed, dimension.key) || dimension.key === 'auth') {
+				if (Object.hasOwn(fixed, dimension.key)) {
 					continue;
 				}
 

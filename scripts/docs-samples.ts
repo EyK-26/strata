@@ -115,7 +115,7 @@ export async function docsSampleProblems(
 	const strata = join(directory, 'node_modules/.bin/strata');
 
 	for (const [command, cwd] of [
-		[[GENERATOR, base, '--frontend', 'react', '--no-docker', '--yes'], directory],
+		[[GENERATOR, base, '--frontend', 'react', '--yes'], directory],
 		[[strata, 'make:resource', 'Product', '--crud', '--fields=name:string,price:decimal'], base],
 	] as const) {
 		const made = await run([process.execPath, ...command], cwd);

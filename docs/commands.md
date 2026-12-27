@@ -49,13 +49,14 @@ bun strata make:model Product -a --fields="name:string,price:decimal,active:bool
 Each item is `name:type[?][=default][:unique|:index]` or `relation:belongsTo[:Model][?]`. `?`
 means nullable.
 
-| Types                                 | Notes                                 |
-| ------------------------------------- | ------------------------------------- |
-| `string` (255), `text`, `uuid`        |                                       |
-| `integer`, `float`                    |                                       |
-| `bigint`, `decimal`, `decimal(10,2)`  | Strings in your code, to keep digits. |
-| `boolean`, `enum(draft,published)`    |                                       |
-| `date`, `timestamp`, `json`, `binary` | `binary` must be nullable.            |
+| Types                                 | Notes                                       |
+| ------------------------------------- | ------------------------------------------- |
+| `string` (255), `text`, `uuid`        |                                             |
+| `integer`, `float`                    |                                             |
+| `bigint`, `decimal`, `decimal(10,2)`  | Strings in your code, to keep digits.       |
+| `boolean`, `enum(draft,published)`    |                                             |
+| `date`, `timestamp`, `json`, `binary` | `binary` must be nullable.                  |
+| `encrypted`                           | A string [stored encrypted](encryption.md). |
 
 `shop:belongsTo` adds `shop_id` and a relation to `Shop`; make `Shop` first. `user:belongsTo` is
 the owner: the signed-in user is stored, and no request can set it.
@@ -72,7 +73,8 @@ differences; see [models](models.md).
 
 `bun strata install` lists the capabilities and which are on. `bun strata install passkeys` (or
 `github`, `oidc`, `saml`, `scim`, `api-tokens`, `billing`, `webhooks`) adds the package, settings,
-flag and migration, and prints what is left.
+flag and migration, and prints what is left. `metrics` can only be chosen with
+`create-strata --metrics`: `strata install` cannot add it.
 
 ## Run code
 

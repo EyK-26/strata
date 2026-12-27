@@ -12,7 +12,7 @@
 			"--passkeys",
 			"--oidc",
 			"--saml",
-			"--oauth-github",
+			"--github",
 			"--scim",
 			"--billing",
 			"--webhooks"
@@ -27,44 +27,28 @@
 		"args": ["--frontend=api"]
 	},
 	{
-		"name": "api-cookie-bare",
-		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"]
-	},
-	{
-		"name": "api-cookie-token-bare",
-		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"]
-	},
-	{
 		"name": "react-cookie-bare",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls"]
+		"args": ["--frontend=react", "--tenancy=rls"]
 	},
 	{
 		"name": "react-cookie-all",
-		"args": ["--frontend=react", "--tenancy=rls", "--oauth-github", "--oidc"]
+		"args": ["--frontend=react", "--tenancy=rls", "--github", "--oidc"]
 	},
 	{
 		"name": "react-cookie-github",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oauth-github"]
+		"args": ["--frontend=react", "--tenancy=rls", "--github"]
 	},
 	{
 		"name": "react-cookie-oidc",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oidc"]
-	},
-	{
-		"name": "react-token-bare",
-		"args": ["--frontend=react", "--auth=token", "--tenancy=rls"]
-	},
-	{
-		"name": "react-token-all",
-		"args": ["--frontend=react", "--auth=token", "--tenancy=rls", "--oauth-github", "--oidc"]
+		"args": ["--frontend=react", "--tenancy=rls", "--oidc"]
 	},
 	{
 		"name": "react-cookie-token-bare",
-		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=rls"]
+		"args": ["--frontend=react", "--api-tokens", "--tenancy=rls"]
 	},
 	{
 		"name": "react-cookie-token-all",
-		"args": ["--frontend=react", "--api-tokens", "--tenancy=rls", "--oauth-github", "--oidc"]
+		"args": ["--frontend=react", "--api-tokens", "--tenancy=rls", "--github", "--oidc"]
 	},
 	{
 		"name": "react-no-tenancy-every-capability",
@@ -76,7 +60,7 @@
 			"--passkeys",
 			"--oidc",
 			"--saml",
-			"--oauth-github",
+			"--github",
 			"--scim",
 			"--billing",
 			"--webhooks"

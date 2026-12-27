@@ -19,24 +19,16 @@ import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
 import { createProjectEnvironment } from '../../../packages/create-strata/src/createEnvironment.ts';
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 	runCreateStrata,
 } from '../../../packages/create-strata/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/create-strata/src/parseArgs.ts';
-import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
 import { renderEnvExample } from '../../../packages/create-strata/src/renderEnvironment.ts';
-import {
-	AUTH_STACKS,
-	FRONTENDS,
-	TENANCY_DRIVERS,
-} from '../../../packages/create-strata/src/types.ts';
-import { exampleAppLayers } from '../../../scripts/exampleApps.ts';
+import { exampleAppFlags } from '../../../scripts/exampleApps.ts';
+import { publicAuthFlags } from '../../helpers/starterFixture.ts';
 
 const directories: string[] = [];
 
@@ -86,22 +78,19 @@ afterEach(() => {
 
 describe('starter tenancy and private environment contract', () => {
 	test('accepts only none and RLS while retaining tenant-aware ownership', () => {
-		expect(TENANCY_DRIVERS).toEqual(['none', 'rls']);
-		expect(() => parseCreateStrataArgs(['app', '--yes', '--tenancy=invalid'])).toThrow();
+		expect(() => parseFlags(['app', '--yes', '--tenancy=invalid'])).toThrow();
 
-		const rls = compileStarterFeatures({ ...defaultLayers(), tenancy: 'rls' });
+		const rls = decide({ tenancy: 'rls' });
 
-		expect(rls.decisions.tenantTable).toBe(true);
-		expect(rls.decisions.tenantUsers).toBe(true);
-		expect(rls.decisions.schemaTenants).toBe(true);
-		expect(compileStarterFeatures(defaultLayers()).decisions.tenantTable).toBe(false);
+		expect(rls.rls).toBe(true);
+		expect(decide({}).rls).toBe(false);
 
 		const directory = join(temporaryDirectory(), 'app');
 
 		generateProject({
 			projectName: 'app',
 			targetDir: directory,
-			layers: rls.layers,
+			flags: { tenancy: 'rls' },
 			templateRoot: resolveTemplateRoot(),
 		});
 		expect(readFileSync(join(directory, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
@@ -192,38 +181,32 @@ describe('starter tenancy and private environment contract', () => {
 	});
 
 	test('each frontend and auth stack generates one key for the selected HTTP features', () => {
-		for (const frontend of FRONTENDS) {
-			for (const auth of AUTH_STACKS) {
-				const plan = compileStarterFeatures({ ...defaultLayers(), frontend, auth });
+		for (const auth of ['cookie', 'token', 'cookie-token'] as const) {
+			const plan = decide(parseFlags(publicAuthFlags(auth)));
 
-				const directory = temporaryDirectory();
+			const directory = temporaryDirectory();
 
-				createProjectEnvironment(directory, 'app', plan);
-				const env = readEnvironment(directory);
+			createProjectEnvironment(directory, 'app', plan);
+			const env = readEnvironment(directory);
 
-				const session = frontend === 'react' || auth.includes('cookie');
+			const session = auth.includes('cookie');
 
-				expect(env.CSRF_SECRET).toBeUndefined();
-				expect(plan.decisions.cookie).toBe(auth.includes('cookie'));
-				expect(renderEnvExample('app', plan).includes('\nSESSION_SECRET=')).toBe(session);
-				expect(renderEnvExample('app', plan)).not.toContain('\nCSRF_SECRET=');
+			expect(env.CSRF_SECRET).toBeUndefined();
+			expect(plan.cookie).toBe(auth.includes('cookie'));
+			expect(renderEnvExample('app', plan).includes('\nSESSION_SECRET=')).toBe(session);
+			expect(renderEnvExample('app', plan)).not.toContain('\nCSRF_SECRET=');
 
-				if (session) {
-					expect(env.SESSION_SECRET).toMatch(/^[0-9a-f]{64}$/);
-					expect(csrfTokenOptionsFromEnvironment(env).secret).not.toBe(env.SESSION_SECRET);
-				} else {
-					expect(env.SESSION_SECRET).toBeUndefined();
-				}
+			if (session) {
+				expect(env.SESSION_SECRET).toMatch(/^[0-9a-f]{64}$/);
+				expect(csrfTokenOptionsFromEnvironment(env).secret).not.toBe(env.SESSION_SECRET);
+			} else {
+				expect(env.SESSION_SECRET).toBeUndefined();
 			}
 		}
 	});
 
 	test('active optional keys use accepted formats and service credentials remain matched', () => {
-		const layers = exampleAppLayers('strata-enterprise');
-
-		layers.extras.oauthGithub = true;
-		layers.extras.billing = true;
-		const plan = compileStarterFeatures(layers);
+		const plan = decide({ ...exampleAppFlags('strata-enterprise'), github: true, billing: true });
 
 		const directory = temporaryDirectory();
 
@@ -264,7 +247,7 @@ describe('starter tenancy and private environment contract', () => {
 	});
 
 	test('private MFA keyrings are independent, usable and kept out of source and output', () => {
-		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
+		const plan = decide(parseFlags(['app', '--yes']));
 
 		const first = temporaryDirectory();
 
@@ -351,7 +334,7 @@ describe('starter tenancy and private environment contract', () => {
 	});
 
 	test('exclusive creation preserves an existing environment and symlink target', () => {
-		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
+		const plan = decide(parseFlags(['app', '--yes']));
 
 		const directory = temporaryDirectory();
 
@@ -372,7 +355,7 @@ describe('starter tenancy and private environment contract', () => {
 	});
 
 	test('environment creation reports write failures other than an existing file', () => {
-		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
+		const plan = decide(parseFlags(['app', '--yes']));
 
 		const missing = join(temporaryDirectory(), 'missing');
 

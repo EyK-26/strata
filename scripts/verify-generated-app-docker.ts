@@ -191,7 +191,6 @@ try {
 			'--frontend=react',
 			'--tenancy=rls',
 			'--registration',
-			'--docker-services=postgres,redis',
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=log',
@@ -302,7 +301,7 @@ try {
 
 	try {
 		await compose(['up', '-d', '--wait', '--wait-timeout', '180', 'postgres', 'redis']);
-		// Keep the development init script and logins separate from the deployment.
+		// The deployment gets logins and a database of its own, apart from the development ones.
 		const administer = (target: string, sql: string) =>
 			compose(
 				[
@@ -350,21 +349,6 @@ INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
 		);
 
 		assert.equal(workspace.trim(), '1');
-
-		// The separate production migration must leave both generated development logins usable.
-		for (const key of ['DATABASE_URL', 'OPERATIONS_DATABASE_URL']) {
-			const url = new URL(new RegExp(`^${key}=(.*)$`, 'm').exec(local)?.[1] ?? '');
-
-			url.host = '127.0.0.1:5432';
-			const connected = await administer(
-				'postgres',
-				`\\connect ${url.href}
-SELECT current_user, current_database();
-`,
-			);
-
-			assert.equal(connected.trim(), `${url.username}|${url.pathname.slice(1)}`);
-		}
 
 		await compose([
 			'run',

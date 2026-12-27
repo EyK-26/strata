@@ -1,4 +1,4 @@
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 
 const API_ROUTES = `import { defineRoutes } from "@getstrata/framework/routes";
 
@@ -6,7 +6,7 @@ const API_ROUTES = `import { defineRoutes } from "@getstrata/framework/routes";
 export default defineRoutes({});
 `;
 
-function renderWebRoutes(auth: boolean): string {
+function renderWebRoutes(): string {
 	return `import { t } from "@getstrata/framework/language";
 import { defineRoutes, get, view } from "@getstrata/framework/routes";
 import Home from "../../resources/js/pages/home.tsx";
@@ -19,17 +19,15 @@ const layout = () => ({
 
 /** Your browser endpoints. Account routes come from config/auth.ts. */
 export default defineRoutes({
-  home: get("/", ${auth ? '({ visitor }) => view(Home, { signedIn: visitor !== null }, { layout: layout() })' : '() => view(Home, {}, { layout: layout() })'}),
+  home: get("/", ({ visitor }) => view(Home, { signedIn: visitor !== null }, { layout: layout() })),
 });
 `;
 }
 
 /** The application's route files; only an application with pages has web routes. */
-export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<string, string>> {
+export function renderHttpFiles(decisions: Decisions): Readonly<Record<string, string>> {
 	return {
 		'routes/api.ts': API_ROUTES,
-		...(plan.decisions.serverViews
-			? { 'routes/web.ts': renderWebRoutes(plan.decisions.htmlAuth) }
-			: {}),
+		...(decisions.react ? { 'routes/web.ts': renderWebRoutes() } : {}),
 	};
 }

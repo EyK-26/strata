@@ -121,7 +121,6 @@ export {
 	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_SUPERUSER_PASSWORD,
 	POSTGRES_SYSTEM_DATABASES,
-	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	postgresTenantSchemaProblemsSql,

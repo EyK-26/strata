@@ -8,16 +8,7 @@ import { applicationSpecifier } from './generated-app.ts';
 
 const fixture = await createGeneratedSecurityApp(
 	'none',
-	[
-		'--frontend=api',
-		'--tenancy=none',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=smtp',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
-	],
+	['--frontend=api', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=smtp'],
 	{ sources: true },
 );
 

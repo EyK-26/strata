@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { createProjectEnvironment } from '../packages/create-strata/src/createEnvironment.ts';
+import { parseFlags } from '../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate.ts';
-import { layersFromFlags, parseCreateStrataArgs } from '../packages/create-strata/src/parseArgs.ts';
 import {
 	createIsolatedPostgres,
 	type IsolatedPostgres,
@@ -97,11 +97,11 @@ async function main(): Promise<void> {
 	let database: IsolatedPostgres | undefined;
 
 	try {
-		const flags = parseCreateStrataArgs([
+		const flags = parseFlags([
 			'integrations-smoke',
 			'--frontend=react',
 			'--tenancy=none',
-			'--oauth-github',
+			'--github',
 			'--oidc',
 			'--billing',
 			'--webhooks',
@@ -113,7 +113,7 @@ async function main(): Promise<void> {
 		const features = generateProject({
 			projectName: 'integrations-smoke',
 			targetDir: app,
-			layers: layersFromFlags(flags),
+			flags: flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 

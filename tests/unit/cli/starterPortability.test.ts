@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	printNextSteps,
@@ -15,7 +16,7 @@ import { testDatabaseUrl } from '../../../packages/create-strata/src/renderEnvir
 import { gitEnvironment } from '../../../scripts/git-environment.ts';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { git } from '../../helpers/git.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import { publicAuthFlags } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
 
@@ -38,14 +39,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseFixtureArgs(argv);
+	const flags = parseFlags(argv);
 
-	const name = flags.projectName ?? 'app';
+	const name = flags.directory ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: fixtureLayers(flags),
+		flags: flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -85,12 +86,7 @@ describe('database portability', () => {
 	test('the starter schema keeps unbounded TEXT columns', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'pg-text',
-			'--frontend=react',
-			'--auth=cookie-token',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['pg-text', '--frontend=react', '--api-tokens', '--yes']);
 
 		const migrate = await readFile(join(app, 'src/db/migrations/0002_account_schema.ts'), 'utf8');
 
@@ -140,40 +136,6 @@ describe('database name resolution', () => {
 	});
 });
 
-describe('extras flags match the wizard', () => {
-	test('token auth supports SCIM', () => {
-		const layers = fixtureLayers(parseFixtureArgs(['app', '--auth=token', '--scim', '--yes']));
-
-		expect(layers.extras.scim).toBe(true);
-	});
-
-	test('API cookies keep JSON extras and omit browser SSO', () => {
-		const layers = fixtureLayers(
-			parseFixtureArgs([
-				'api-cookie',
-				'--frontend=api',
-				'--auth=cookie',
-				'--scim',
-				'--oauth-github',
-				'--oidc',
-				'--yes',
-			]),
-		);
-
-		expect(layers.extras.scim).toBe(true);
-		expect(layers.extras.oauthGithub).toBe(false);
-		expect(layers.extras.oidc).toBe(false);
-	});
-
-	test('cookie auth keeps every extra', () => {
-		const layers = fixtureLayers(
-			parseFixtureArgs(['app', '--frontend=react', '--auth=cookie', '--scim', '--yes']),
-		);
-
-		expect(layers.extras.scim).toBe(true);
-	});
-});
-
 describe('server-rendered React wiring', () => {
 	test('React renders inside the app without a client package or build step', async () => {
 		const root = await tempDir();
@@ -195,57 +157,27 @@ describe('server-rendered React wiring', () => {
 
 		expect(existsSync(join(app, 'resources'))).toBe(false);
 	});
-
-	test('React pages only link to routes the generated backend serves', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, [
-			'react-token',
-			'--frontend=react',
-			'--auth=token',
-			'--yes',
-		]);
-
-		const pages = join(app, 'resources/js/pages');
-
-		const home = await readFile(join(pages, 'home.tsx'), 'utf8');
-
-		expect(home).toContain('/api/v1/auth/login');
-		expect(home).not.toContain('href="/login"');
-		expect(existsSync(join(pages, 'auth/login.tsx'))).toBe(false);
-	});
 });
 
 describe('generated login defaults', () => {
 	test('public auth pages never embed development credentials', async () => {
 		const root = await tempDir();
 
-		for (const [frontend, auth] of [
-			['react', 'token'],
-			['react', 'cookie'],
-			['react', 'cookie-token'],
-		] as const) {
-			const app = generateFromArgs(root, [
-				`login-${frontend}-${auth}`,
-				`--frontend=${frontend}`,
-				`--auth=${auth}`,
-				'--yes',
-			]);
+		for (const auth of ['cookie', 'cookie-token'] as const) {
+			const app = generateFromArgs(root, [`login-${auth}`, ...publicAuthFlags(auth), '--yes']);
 
 			const publicPages = [
 				await readFile(join(app, 'resources/js/pages/home.tsx'), 'utf8'),
 				await readFile(join(app, 'resources/js/layout.tsx'), 'utf8'),
 			];
 
-			if (auth.includes('cookie')) {
-				const login = await readFile(join(app, 'resources/js/pages/auth/login.tsx'), 'utf8');
+			const login = await readFile(join(app, 'resources/js/pages/auth/login.tsx'), 'utf8');
 
-				publicPages.push(login);
-				expect(login).toContain('autoComplete="username"');
-				expect(login).toContain('autoComplete="current-password"');
-				expect(login).not.toContain('export const hydrate');
-				expect(login).not.toContain('defaultValue=');
-			}
+			publicPages.push(login);
+			expect(login).toContain('autoComplete="username"');
+			expect(login).toContain('autoComplete="current-password"');
+			expect(login).not.toContain('export const hydrate');
+			expect(login).not.toContain('defaultValue=');
 
 			for (const page of publicPages) {
 				expect(page).not.toContain('StrataDemo!ChangeMe');
@@ -267,12 +199,12 @@ describe('generated login defaults', () => {
 
 describe('generated API docs', () => {
 	test('CLI points RLS users to workspace setup before starting the server', () => {
-		const layers = fixtureLayers(parseFixtureArgs(['first-run', '--tenancy=rls', '--yes']));
+		const flags = parseFlags(['first-run', '--tenancy=rls', '--yes']);
 
 		const log = spyOn(console, 'log').mockImplementation(() => undefined);
 
 		try {
-			printNextSteps('first-run', compileStarterFeatures(layers), false);
+			printNextSteps('first-run', decide(flags));
 
 			const steps = log.mock.calls.flat().join('\n');
 
@@ -283,18 +215,14 @@ describe('generated API docs', () => {
 		}
 	});
 
-	for (const [frontend, docker] of [
-		['react', '--docker'],
-		['api', '--no-docker'],
-	] as const) {
-		test(`${frontend} RLS setup creates only the default workspace after migration (${docker})`, async () => {
+	for (const frontend of ['react', 'api'] as const) {
+		test(`${frontend} RLS setup creates only the default workspace after migration`, async () => {
 			const root = await tempDir();
 
 			const app = generateFromArgs(root, [
 				'first-run',
 				`--frontend=${frontend}`,
 				'--tenancy=rls',
-				docker,
 				'--yes',
 			]);
 
@@ -306,7 +234,7 @@ describe('generated API docs', () => {
 
 			const bootstrap = await readFile(join(app, 'src/app.ts'), 'utf8');
 
-			expect(run.includes('docker compose up')).toBe(docker === '--docker');
+			expect(run).toContain('docker compose up -d --wait');
 			expect(run).toContain('bun install\nbun strata env:init');
 			expect(run).toContain('bun run db:migrate\nbun run dev');
 			expect(run).toContain('creates the default workspace (ID 1)');
@@ -331,151 +259,49 @@ describe('generated API docs', () => {
 		expect(readme).toContain('bun run db:migrate\nbun run dev');
 	});
 
-	test('Stripe webhook documentation matches the declared exemption and signature check', async () => {
-		const app = generateFromArgs(await tempDir(), [
-			'stripe',
-			'--frontend=api',
-			'--billing',
-			'--yes',
-		]);
+	test('an API README shows bearer sign-in without browser instructions', async () => {
+		const app = generateFromArgs(await tempDir(), ['docs-tok', '--frontend=api', '--yes']);
 
-		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
+		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(docs).toMatch(/\/billing\/webhooks\/stripe.*csrf: 'exempt'.*Stripe signature/);
+		expect(readme).not.toContain('Origin: http://localhost:3000');
+		expect(readme).not.toContain('CSRF_TARGET_ORIGIN');
+		expect(readme).not.toContain('X-CSRF-Token');
+		expect(readme).toContain('account mail is printed in the server log with its link');
 	});
 
-	test('token auth docs list the login routes that exist', async () => {
+	test('a React app serves the account pages and the JSON account routes', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['docs-tok', '--frontend=api', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['cookie-contract', '--yes']);
 
-		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
+		const routes = await generatedRouteInventory(['--frontend=react']);
 
-		for (const guide of [docs, await readFile(join(app, 'README.md'), 'utf8')]) {
-			expect(guide).not.toContain('Origin: http://localhost:3000');
-			expect(guide).not.toContain('CSRF_TARGET_ORIGIN');
-			expect(guide).not.toContain('X-CSRF-Token');
-			expect(guide).toContain('account mail is printed in the server log with its link');
-			expect(guide).not.toContain('redacts');
+		const paths = new Set(Object.keys(routes).map((key) => key.split(' ')[0]));
+
+		const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+		for (const path of [
+			'register',
+			'forgot-password',
+			'reset-password',
+			'verify-email',
+			'verification-notification',
+			'confirm-password',
+			'mfa',
+		]) {
+			expect(paths).toContain(`/api/v1/auth/${path}`);
 		}
 
-		expect(docs).toContain('`GET` | `/health`');
-		expect(docs).toContain('Plain text readiness result, `ok` (200) or `degraded` (503)');
-		// /ready is served by createHealthRoutes() in every generated app; document what it checks.
-		expect(docs).toContain('`GET` | `/ready`');
-		expect(docs).toContain(
-			'checks dependency access and the complete migration inventory and returns 503',
-		);
-		expect(docs).toContain('/api/v1/auth/login');
-		expect(docs).toContain('/api/v1/auth/me');
-	});
+		expect(readme).toContain('resources/js/pages/auth');
 
-	for (const auth of ['cookie', 'token', 'cookie-token'] as const) {
-		test(`${auth} API documentation only advertises emitted auth routes and neutral registration`, async () => {
-			const root = await tempDir();
+		for (const path of ['/login', '/register', '/account/mfa']) {
+			expect(paths).toContain(path);
+		}
 
-			const app = generateFromArgs(root, [
-				'docs-stack',
-				'--frontend=api',
-				`--auth=${auth}`,
-				'--yes',
-			]);
-
-			const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
-
-			const routes = await generatedRouteInventory([`--frontend=api`, `--auth=${auth}`]);
-
-			for (const row of docs.matchAll(/\| `(GET|POST)` \| `([^`]+)`/g)) {
-				const path = row[2];
-
-				if (!path?.startsWith('/api/')) {
-					continue;
-				}
-
-				expect(Object.keys(routes)).toContain(`${path} ${row[1]}`);
-			}
-
-			expect(docs).toContain('`POST` | `/api/v1/auth/register`');
-			expect(docs).toContain('neutral `{ ok: true }`');
-
-			if (auth === 'cookie') {
-				expect(docs).toContain('POST /api/v1/auth/login');
-				expect(docs).not.toContain('`GET` | `/`');
-				expect(docs).not.toContain('`GET` | `/login`');
-			}
+		expect(routes['/api/v1/auth/mfa POST']).toMatchObject({
+			options: { auth: 'verified', passwordConfirm: true, identity: true },
 		});
-	}
-
-	for (const frontend of ['react', 'api'] as const) {
-		test(`${frontend} cookie account routes and documentation match the selected transport`, async () => {
-			const root = await tempDir();
-
-			const app = generateFromArgs(root, [
-				'cookie-contract',
-				`--frontend=${frontend}`,
-				'--auth=cookie',
-				'--yes',
-			]);
-
-			const routes = await generatedRouteInventory([`--frontend=${frontend}`, '--auth=cookie']);
-
-			const paths = new Set(Object.keys(routes).map((key) => key.split(' ')[0]));
-
-			const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-			for (const path of [
-				'register',
-				'forgot-password',
-				'reset-password',
-				'verify-email',
-				'verification-notification',
-				'confirm-password',
-				'mfa',
-			]) {
-				expect(paths).toContain(`/api/v1/auth/${path}`);
-			}
-
-			expect(readme.includes('resources/js/pages/auth')).toBe(frontend === 'react');
-
-			for (const path of ['/login', '/register', '/account/mfa']) {
-				expect(paths.has(path)).toBe(frontend === 'react');
-			}
-
-			expect(routes['/api/v1/auth/mfa POST']).toMatchObject({
-				options: { auth: 'verified', passwordConfirm: true, identity: true },
-			});
-		});
-	}
-
-	test('metrics docs appear only when the extra is on', async () => {
-		const root = await tempDir();
-
-		const withMetrics = generateFromArgs(root, [
-			'docs-m',
-			'--frontend=api',
-			'--auth=token',
-			'--metrics',
-			'--yes',
-		]);
-
-		const without = generateFromArgs(root, [
-			'docs-nm',
-			'--frontend=api',
-			'--auth=token',
-			'--no-metrics',
-			'--yes',
-		]);
-
-		expect(await readFile(join(withMetrics, 'docs/API.md'), 'utf8')).toContain('/metrics');
-		expect(await readFile(join(without, 'docs/API.md'), 'utf8')).not.toContain('/metrics');
-	});
-
-	test('non-api frontends do not ship an API-only doc', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['docs-html', '--frontend=react', '--yes']);
-
-		expect(existsSync(join(app, 'docs/API.md'))).toBe(false);
 	});
 });
 
@@ -495,7 +321,7 @@ describe('production defaults', () => {
 	test('HTML apps explain their environment and where to map tenant hosts', async () => {
 		const root = await tempDir();
 
-		const html = generateFromArgs(root, ['pr-html', '--frontend=react', '--auth=cookie', '--yes']);
+		const html = generateFromArgs(root, ['pr-html', '--frontend=react', '--yes']);
 
 		const env = await readFile(join(html, '.env.example'), 'utf8');
 
@@ -562,12 +388,7 @@ describe('generated deploy files', () => {
 	test('cookie app gets a production Dockerfile without a storage volume', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'deploy-lite',
-			'--frontend=react',
-			'--auth=cookie',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['deploy-lite', '--frontend=react', '--yes']);
 
 		const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
 
@@ -684,7 +505,7 @@ describe('generated deploy files', () => {
 		const app = generateFromArgs(root, [
 			'deploy-react',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--yes',
 		]);
 
@@ -715,7 +536,7 @@ describe('generated deploy files', () => {
 	test('README production list covers APP_URL, proxies, CORS, and the health gate', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['prod-health', '--frontend=api', '--auth=cookie', '--yes']);
+		const app = generateFromArgs(root, ['prod-health', '--yes']);
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
@@ -737,8 +558,8 @@ describe('generated deploy files', () => {
 test('React cookie apps retain HTML and JSON account contracts', async () => {
 	const root = await tempDir();
 
-	for (const auth of ['cookie', 'cookie-token']) {
-		const flags = ['--frontend=react', `--auth=${auth}`];
+	for (const auth of ['cookie', 'cookie-token'] as const) {
+		const flags = publicAuthFlags(auth);
 
 		const app = generateFromArgs(root, [auth, ...flags, '--yes']);
 
@@ -779,8 +600,6 @@ test('every auth stack registers the published AuthManager without a guest-only 
 		expect(source).toContain('export default defineAuth({');
 		expect(source).toContain('model: User');
 		expect(source).not.toContain('process.env');
-		expect(existsSync(join(app, 'src/bootstrap/auth.ts'))).toBe(false);
-		expect(existsSync(join(app, 'src/http/controllers/AuthController.ts'))).toBe(false);
 	}
 });
 

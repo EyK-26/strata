@@ -1,28 +1,21 @@
 import { createHash } from 'node:crypto';
 
-import { postgresOperationsRoleSql } from '#bootstrap/databaseCommands';
 import { capability, type CapabilityName } from '#cli/capabilities';
 import { exampleAddition } from '#cli/environmentFile';
-import { postgresAppRoleSql } from '#core/tenant/enableTenantRls';
 
 import {
-	appDatabaseName,
 	defaultDatabaseUrl,
 	defaultMigrationDatabaseUrl,
 	defaultOperationsDatabaseUrl,
-	GENERATED_POSTGRES_APP_PASSWORD,
 	GENERATED_POSTGRES_APP_ROLE,
-	GENERATED_POSTGRES_OPERATIONS_PASSWORD,
-	operationsRoleName,
 } from './databaseDefaults.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 
-function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
+function postgresAppRoleEnvNotes({ rls }: Decisions): string[] {
 	return [
 		`# Runtime DATABASE_URL is ${GENERATED_POSTGRES_APP_ROLE} (NOSUPERUSER NOBYPASSRLS).`,
 		'# MIGRATION_DATABASE_URL belongs to the explicit migration/provisioning process, never HTTP/workers.',
-		'# db/ensure-postgres-app-role.sql is repeatable on an existing volume, not only docker-entrypoint-initdb.d.',
-		plan.decisions.rls
+		rls
 			? '# RLS is selected in src/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'
 			: '# This app has no tenancy; runtime traffic still requires the restricted PostgreSQL role.',
 	];
@@ -46,28 +39,7 @@ function testDatabaseUrl(url: string): string {
 	return target.href;
 }
 
-function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeaturePlan): string {
-	const operations = plan?.decisions.rls
-		? postgresOperationsRoleSql({
-				database: appDatabaseName(projectName),
-				role: operationsRoleName(projectName),
-				password: GENERATED_POSTGRES_OPERATIONS_PASSWORD,
-			})
-		: '';
-
-	return `BEGIN;
-${postgresAppRoleSql({
-	database: appDatabaseName(projectName),
-	role: GENERATED_POSTGRES_APP_ROLE,
-	rls: plan?.decisions.rls,
-	password: GENERATED_POSTGRES_APP_PASSWORD,
-})}${operations}COMMIT;
-`;
-}
-
-function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string {
-	const { layers, decisions } = plan;
-
+function renderEnvExample(projectName: string, decisions: Decisions): string {
 	const lines = [
 		`APP_NAME=${projectName}`,
 		`APP_KEY_PREFIX=${projectName}`,
@@ -87,7 +59,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# CSRF_TARGET_ORIGIN=',
 		`DATABASE_URL=${defaultDatabaseUrl(projectName)}`,
 		'# APP_DATABASE_URL= (optional separate runtime database URL)',
-		...postgresAppRoleEnvNotes(plan),
+		...postgresAppRoleEnvNotes(decisions),
 		`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(projectName)}`,
 		...(decisions.rls
 			? [
@@ -105,15 +77,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			: []),
 		...(decisions.redis
 			? [
-					plan.services.docker.includes('redis')
-						? '# bun test uses a Redis of its own, the redis-test service of Compose.'
-						: '# bun test needs a Redis of its own: redis-server --port 6380',
+					'# bun test uses a Redis of its own, the redis-test service of Compose.',
 					'TEST_REDIS_URL=redis://127.0.0.1:6380',
 				]
 			: []),
-		`CACHE_DRIVER=${layers.cache}`,
-		`QUEUE_DRIVER=${layers.queue}`,
-		`MAIL_DRIVER=${layers.mail}`,
+		`CACHE_DRIVER=${decisions.redisCache ? 'redis' : 'array'}`,
+		`QUEUE_DRIVER=${decisions.redisQueue ? 'redis' : 'sync'}`,
+		`MAIL_DRIVER=${decisions.smtp ? 'smtp' : 'log'}`,
 		'STORAGE_DRIVER=local',
 		'AUTH_DEV_HEADERS=false',
 		'TENANT_DEV_HEADERS=false',
@@ -121,14 +91,17 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# Account capabilities are in src/config/auth.ts. Production reads none of this file.',
 	];
 
+	const { extras } = decisions;
+
 	const selected: Array<[boolean, CapabilityName]> = [
-		[plan.layers.passkeys === true, 'passkeys'],
-		[decisions.saml, 'saml'],
-		[decisions.github, 'github'],
-		[decisions.oidc, 'oidc'],
-		[decisions.scim, 'scim'],
-		[layers.extras.billing === true, 'billing'],
-		[layers.extras.webhooks === true, 'webhooks'],
+		[decisions.token, 'api-tokens'],
+		[extras.passkeys, 'passkeys'],
+		[extras.saml, 'saml'],
+		[extras.github, 'github'],
+		[extras.oidc, 'oidc'],
+		[extras.scim, 'scim'],
+		[extras.billing, 'billing'],
+		[extras.webhooks, 'webhooks'],
 	];
 
 	if (decisions.redis) {
@@ -138,13 +111,12 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		);
 	}
 
-	if (decisions.sessionSecret) {
-		lines.push('SESSION_SECRET=dev-session-secret-change-me-please-32ch');
-	}
-
-	if (decisions.dedicatedSigningSecret) {
-		lines.push('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
-	}
+	// Sessions and flash messages are signed; without them, account links have their own secret.
+	lines.push(
+		decisions.cookie
+			? 'SESSION_SECRET=dev-session-secret-change-me-please-32ch'
+			: 'SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch',
+	);
 
 	lines.push(
 		'# Keep lookupKey stable when rotating activeKeyId and retain old encryptionKeys for reads.',
@@ -152,11 +124,11 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'KMS_ENCRYPTION_KEYRING=',
 	);
 
-	if (layers.extras.metrics) {
+	if (extras.metrics) {
 		lines.push('METRICS_TOKEN=dev-metrics-token-change-me');
 	}
 
-	if (layers.mail === 'smtp') {
+	if (decisions.smtp) {
 		lines.push(
 			'MAIL_HOST=localhost',
 			'MAIL_PORT=1025',
@@ -166,10 +138,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'MAIL_ALLOW_INSECURE_LOCAL=true',
 			'MAIL_TIMEOUT_MS=10000',
 		);
-	}
-
-	if (decisions.bearerApi) {
-		selected.unshift([true, 'api-tokens']);
 	}
 
 	// Settings an application already has, such as the keyring above, are not repeated.
@@ -188,4 +156,4 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	return `${lines.join('\n')}\n`;
 }
 
-export { renderEnvExample, renderPostgresAppRoleInitSql, testDatabaseUrl };
+export { renderEnvExample, testDatabaseUrl };

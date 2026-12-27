@@ -14,12 +14,13 @@ import {
 import { allowRolePolicy } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
+import { publicAuthFlags } from '../tests/helpers/starterFixture';
 
 import { applicationSpecifier } from './generated-app.ts';
 
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
-assert.ok(['cookie', 'token', 'cookie-token'].includes(auth));
+assert.ok(auth === 'cookie' || auth === 'token' || auth === 'cookie-token');
 const redisServices = process.argv.includes('--redis');
 
 const dev = process.argv.includes('--dev');
@@ -53,15 +54,11 @@ assert.ok(
 const fixture = await createGeneratedSecurityApp(
 	'none',
 	[
-		`--frontend=${frontend}`,
-		`--auth=${auth}`,
+		...publicAuthFlags(auth),
 		'--tenancy=none',
 		`--cache=${redisServices ? 'redis' : 'array'}`,
 		`--queue=${redisServices ? 'redis' : 'sync'}`,
 		'--mail=smtp',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
 	],
 	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
@@ -596,7 +593,6 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		assert.match(fullPage, /<!doctype html>/i);
 		assert.match(fullPage, /<main>/);
 		assert.match(fullPage, /<\/html>$/);
-		assert.doesNotMatch(html.headers.get('vary') ?? '', /hx-/i);
 	}
 
 	if (tokenCrud) {

@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +7,7 @@ import {
 	defaultOperationsDatabaseUrl,
 	operationsRoleName,
 } from '../../../packages/create-strata/src/databaseDefaults.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -17,7 +17,6 @@ import {
 	postgresOperationsRoleSql,
 	resolveLocalOperationsRole,
 } from '../../../src/bootstrap/postgresOperationsRole.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const roots: string[] = [];
 
@@ -26,7 +25,7 @@ afterEach(async () => {
 });
 
 for (const tenancy of ['rls', 'none'] as const) {
-	test(`generated ${tenancy} operations settings and Docker init are explicit`, async () => {
+	test(`generated ${tenancy} operations settings are explicit`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-local-operations-'));
 
 		roots.push(root);
@@ -35,45 +34,18 @@ for (const tenancy of ['rls', 'none'] as const) {
 		generateProject({
 			projectName: 'local-ops',
 			targetDir: app,
-			layers: fixtureLayers(
-				parseFixtureArgs([
-					'local-ops',
-					'--yes',
-					`--tenancy=${tenancy}`,
-					'--frontend=api',
-					'--docker-services=postgres',
-				]),
-			),
+			flags: parseFlags(['local-ops', '--yes', `--tenancy=${tenancy}`, '--frontend=api']),
 			templateRoot: resolveTemplateRoot(),
 		});
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		const sql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
-
-		// One role script: Compose mounts it as the init script, so the copies cannot drift.
-		expect(existsSync(join(app, 'docker/postgres-init'))).toBe(false);
-		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
-			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
-		);
-		expect(sql).toContain(
-			'NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS',
-		);
-
 		if (tenancy === 'rls') {
-			const url = defaultOperationsDatabaseUrl('local-ops');
-
-			expect(env).toContain(`OPERATIONS_DATABASE_URL=${url}`);
-			// The repeatable role script manages the app's declared tables like the migrations.
-			expect(sql).toContain("WHEN 'initial_admin_provisioning' THEN NULL");
+			expect(env).toContain(`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl('local-ops')}`);
+			// `strata migrate` grants the roles what the application declares.
 			expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  runtimeGrants,\n');
-			expect(sql).toContain(`CREATE ROLE "${operationsRoleName('local-ops')}"`);
-			expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS');
-			expect(sql).not.toContain(`ALTER ROLE "${operationsRoleName('local-ops')}"`);
 		} else {
 			expect(env).not.toContain('OPERATIONS_DATABASE_URL');
-			expect(sql).not.toContain('initial_admin_provisioning');
 			expect(await Bun.file(join(app, 'src/db/runtimeGrants.ts')).exists()).toBe(false);
-			expect(sql).not.toContain('NOINHERIT BYPASSRLS');
 		}
 	});
 }

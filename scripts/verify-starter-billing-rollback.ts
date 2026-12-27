@@ -17,17 +17,13 @@ assert.ok(tenancy === 'none' || tenancy === 'rls');
 const fixture = await createGeneratedSecurityApp(
 	tenancy,
 	[
-		'--frontend=api',
-		'--auth=cookie',
+		'--frontend=react',
 		`--tenancy=${tenancy}`,
 		'--billing',
-		webhooks ? '--webhooks' : '--no-webhooks',
+		...(webhooks ? ['--webhooks'] : []),
 		'--cache=array',
 		'--queue=sync',
 		'--mail=log',
-		'--no-docker',
-		'--no-scim',
-		'--no-metrics',
 	],
 	{ sources: true },
 );

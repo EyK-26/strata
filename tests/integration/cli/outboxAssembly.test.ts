@@ -6,8 +6,7 @@ import { join } from 'node:path';
 import { createOutboxFailedCommands } from '#cli/outboxFailed';
 import { createServiceToken } from '#core/contracts/token';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
-import { defaultLayers } from '../../../packages/create-strata/src/presets';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap';
 import {
 	type ApplicationAuthServices,
@@ -25,8 +24,8 @@ import {
 
 for (const tenancy of ['none', 'rls'] as const) {
 	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy`, () => {
-		const plan = compileStarterFeatures({
-			...defaultLayers(),
+		const plan = decide({
+			...{},
 			tenancy,
 		});
 

@@ -1,7 +1,6 @@
 /** External installed app, actual HTTP/CSRF and SMTP through an owned Mailpit.
  * STARTER_JOURNEY_PARENT selects where the app is generated. */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
@@ -21,18 +20,12 @@ import {
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
-import {
-	guardRegressionProfiles,
-	starterJourneyProfiles,
-} from '../tests/helpers/starterJourneyProfiles';
+import { publicAuthFlags } from '../tests/helpers/starterFixture';
+import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
 
 import { encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
 
-const internal = process.argv.includes('--internal-guard');
-
-const selectedProfile = (internal ? guardRegressionProfiles : starterJourneyProfiles).find(
-	(item) => item.name === process.argv[2],
-);
+const selectedProfile = starterJourneyProfiles.find((item) => item.name === process.argv[2]);
 
 assert.ok(selectedProfile, 'Choose a registered starter journey profile.');
 const profile = selectedProfile;
@@ -46,19 +39,14 @@ const resetRace = process.argv.includes('--reset-race');
 const fixture = await createGeneratedSecurityApp(
 	profile.tenancy,
 	[
-		`--frontend=${profile.frontend}`,
-		`--auth=${profile.auth}`,
+		...publicAuthFlags(profile.auth),
 		`--tenancy=${profile.tenancy}`,
 		'--mail=smtp',
 		'--cache=array',
 		'--queue=sync',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
 	],
 	{
 		sources: true,
-		publicProfile: !internal,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
 		runtimeRole: 'dedicated',
 	},
@@ -363,16 +351,6 @@ try {
 		invoke = boot.invoke;
 		assert.ok(boot.server);
 		assert.equal(boot.server.url.origin, origin);
-
-		if (profile.frontend === 'api') {
-			const apiDocs = await readFile(join(fixture.app, 'docs/API.md'), 'utf8');
-
-			for (const row of apiDocs.matchAll(/\| `(GET|POST)` \| `([^`]+)`/g)) {
-				const path = row[2];
-
-				assert.ok(path && path in boot.routes, `Generated docs advertise absent route ${path}.`);
-			}
-		}
 	}
 
 	await bootApplication();

@@ -2,9 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { createProjectEnvironment } from '../../packages/create-strata/src/createEnvironment';
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
-
-import { fixtureLayers, parseFixtureArgs } from './starterFixture';
 
 const repository = resolve(import.meta.dir, '../..');
 
@@ -71,12 +70,12 @@ export async function generatedRouteInventory(
 	const directory = join(parent, 'app');
 
 	try {
-		const layers = fixtureLayers(parseFixtureArgs(['inventory-app', ...args, '--yes']));
+		const flags = parseFlags(['inventory-app', ...args, '--yes']);
 
 		const plan = generateProject({
 			projectName: 'inventory-app',
 			targetDir: directory,
-			layers,
+			flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 

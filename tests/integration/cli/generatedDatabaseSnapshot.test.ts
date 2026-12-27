@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../../packages/create-strata/src/generate';
 import type { IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../../helpers/migrationPostgres';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
 const root = resolve(import.meta.dir, '../../..');
@@ -56,9 +56,7 @@ async function verifySnapshot(
 	generateProject({
 		projectName: 'snapshot',
 		targetDir: directory,
-		layers: fixtureLayers(
-			parseFixtureArgs(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
-		),
+		flags: parseFlags(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
 		templateRoot: resolveTemplateRoot(),
 	});
 	const keyring = JSON.stringify({

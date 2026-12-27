@@ -6,22 +6,20 @@ import { join } from 'node:path';
 import { applicationCommands } from '#cli/applicationCommands';
 import { runCli } from '#cli/runCli';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { renderReadme } from '../../../packages/create-strata/src/renderDocumentation';
 import {
 	commands as repositoryCommands,
 	contracts as repositoryContracts,
 } from '../../../src/cli/register';
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 import { captureConsole, repoRoot } from './helpers';
 
 test('HTTP test instructions join the generated database credentials for each tenancy choice', () => {
 	for (const tenancy of ['none', 'rls']) {
-		const plan = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes', `--tenancy=${tenancy}`])),
-		);
+		const plan = decide(parseFlags(['--frontend=api', '--yes', `--tenancy=${tenancy}`]));
 
 		const readme = renderReadme('app', plan);
 

@@ -76,7 +76,7 @@ MAIL_SECURE=false
 MAIL_ALLOW_INSECURE_LOCAL=true
 ```
 
-`bunx create-strata my-app --mail smtp --docker` writes a Compose file with Mailpit.
+`bunx create-strata my-app --mail smtp` writes a Compose file with Mailpit.
 
 ## Another provider
 

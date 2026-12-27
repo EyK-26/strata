@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
-import { layersFromFlags, parseCreateStrataArgs } from '../../packages/create-strata/src/parseArgs';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { encryptionKeyring } from './encryptionKeyring';
@@ -88,14 +88,7 @@ async function createGeneratedCliApp({
 		{
 			projectName: 'cli-app',
 			targetDir: directory,
-			layers: layersFromFlags(
-				parseCreateStrataArgs([
-					'cli-app',
-					`--frontend=${frontend}`,
-					`--tenancy=${tenancy}`,
-					'--yes',
-				]),
-			),
+			flags: parseFlags(['cli-app', `--frontend=${frontend}`, `--tenancy=${tenancy}`, '--yes']),
 			templateRoot: resolveTemplateRoot(),
 		},
 		'bun',

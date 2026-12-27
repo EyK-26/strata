@@ -5,10 +5,10 @@ import { join } from 'node:path';
 
 import { createScanner, SyntaxKind } from 'typescript/ast';
 
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import profiles from '../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 
 const generated = createGeneratedSourceApps();
 
@@ -25,7 +25,7 @@ if (!integrationProfile) {
 generateProject({
 	projectName: 'rls-fence',
 	targetDir: integrations,
-	layers: fixtureLayers(parseFixtureArgs(integrationProfile.args)),
+	flags: parseFlags(integrationProfile.args),
 	templateRoot: resolveTemplateRoot(),
 });
 afterAll(async () => {

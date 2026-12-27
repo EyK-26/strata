@@ -12,17 +12,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 		async () => {
 			const fixture = await createGeneratedSecurityApp(
 				tenancy,
-				[
-					'--frontend=react',
-					'--auth=cookie',
-					'--no-saml',
-					'--no-scim',
-					'--no-metrics',
-					'--no-docker',
-					'--cache=array',
-					'--queue=sync',
-					'--mail=log',
-				],
+				['--frontend=react', '--cache=array', '--queue=sync', '--mail=log'],
 				{ runtimeRole: 'dedicated' },
 			);
 

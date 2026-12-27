@@ -9,22 +9,17 @@ PostgreSQL 19 or newer, and Redis 8.12 or newer when you use it.
 Install [Bun](https://bun.sh) and Docker, then:
 
 ```sh
-bunx create-strata my-app --frontend react --docker --yes
+bunx create-strata my-app
 cd my-app
-docker compose up -d --wait
 bun install
-bun run db:migrate
-bun run db:seed
-bun run dev
 ```
 
-Open the printed address and sign in as `demo@example.com` / `StrataDemo!ChangeMe`. Then follow
-[getting started](docs/getting-started.md) to add your own resource.
+[Getting started](docs/getting-started.md) goes on from here: start the database and the server,
+sign in and add your own resource.
 
 ## Guides
 
-All [guides](docs/README.md) are one page each. Start with
-[getting started](docs/getting-started.md), [routing](docs/routing.md),
+All [guides](docs/README.md) are one page each, among them [routing](docs/routing.md),
 [models](docs/models.md) and [testing](docs/testing.md). The import paths are listed in the
 [API reference](docs/api-reference.md).
 

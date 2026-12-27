@@ -22,6 +22,7 @@ import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recovery
 import { AuthEvents } from '#core/security/securityEvents';
 import { generateTotp } from '#core/security/totp';
 
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -30,7 +31,6 @@ import { fixtureUserObserver } from '../helpers/fixtureObserver';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 import {
 	installGeneratedAppDependencies,
 	repoRoot,
@@ -78,7 +78,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
-		const flags = parseFixtureArgs([
+		const flags = parseFlags([
 			'app',
 			'--frontend=react',
 			`--tenancy=${tenancy}`,
@@ -93,7 +93,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: fixtureLayers(flags),
+			flags: flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));

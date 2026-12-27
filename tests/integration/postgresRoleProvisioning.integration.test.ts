@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 
 import { SQL } from 'bun';
 
-import { renderPostgresAppRoleInitSql } from '../../packages/create-strata/src/renderEnv.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresAppRoleSql } from '../../src/core/tenant/postgresAppRole.ts';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
@@ -303,12 +302,6 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		expect(await secondResult).toBe('completed');
 		await assertLogin(databases[1], config.role, config.password);
 	}, 15_000);
-
-	test('starter SQL uses the core mechanism and wraps standalone execution transactionally', () => {
-		const script = renderPostgresAppRoleInitSql(databases[0]);
-
-		expect(script).toBe(`BEGIN;\n${postgresAppRoleSql({ database: databases[0] })}COMMIT;\n`);
-	});
 
 	test('existing roles lose elevated capabilities while keeping explicit login credentials', async () => {
 		const config = options(databases[0]);

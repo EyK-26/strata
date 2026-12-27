@@ -1,30 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/create-strata/src/parseArgs.ts';
+import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import {
 	renderDockerCompose,
 	renderDockerfile,
-} from '../../../packages/create-strata/src/renderEnv.ts';
+} from '../../../packages/create-strata/src/renderDocker.ts';
 
 test(`generated postgres and supporting services have real readiness probes`, () => {
-	const layers = layersFromFlags(
-		parseCreateStrataArgs([
-			'--cache=redis',
-			'--queue=redis',
-			'--mail=smtp',
-			`--docker-services=postgres,redis,mailpit,adminer`,
-		]),
-	);
+	const decisions = decide({ cache: 'redis', queue: 'redis', mail: 'smtp' });
 
-	const compose = renderDockerCompose('ready-app', compileStarterFeatures(layers));
-
-	if (!compose) {
-		throw new Error('Expected selected Compose services');
-	}
+	const compose = renderDockerCompose('ready-app', decisions);
 
 	const { services } = Bun.YAML.parse(compose) as {
 		services: Record<
@@ -42,8 +27,6 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 	expect(postgresProbe).toContain('SELECT 1');
 	expect(postgresProbe).toContain('PGPASSWORD');
 	expect(postgresProbe).toContain('-h 127.0.0.1');
-	expect(services.adminer?.healthcheck?.test.join(' ')).toContain('http://127.0.0.1:8080/');
-	expect(services.adminer?.depends_on?.postgres).toEqual({ condition: 'service_healthy' });
 	expect(services.redis?.healthcheck?.test.join(' ')).toContain('redis-cli');
 	expect(services.redis?.healthcheck?.test.join(' ')).toContain('PONG');
 	expect(services.mailpit?.healthcheck?.test).toEqual(['CMD', '/mailpit', 'readyz']);
@@ -61,26 +44,26 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 	// The tests' own server, which .env names in TEST_REDIS_URL: nothing is kept.
 	expect(services['redis-test']?.healthcheck?.test).toEqual(['CMD', 'redis-cli', 'ping']);
 	expect(services['redis-test']?.volumes).toBeUndefined();
-	expect(compileStarterFeatures(layers).decisions.composeUpCommand).toBe(
-		'docker compose --profile debug up -d --wait --wait-timeout 180',
-	);
 });
 
-test('required services without Adminer also wait and Local never adds services', () => {
-	const flags = ['--docker'];
+test('Compose holds exactly the services the application needs', () => {
+	const names = (flags: Parameters<typeof decide>[0]) =>
+		Object.keys(
+			(Bun.YAML.parse(renderDockerCompose('ready-app', decide(flags))) as { services: object })
+				.services,
+		);
 
-	const layers = layersFromFlags(parseCreateStrataArgs(flags));
+	const production = ['migrate', 'app', 'outbox'];
 
-	expect(compileStarterFeatures(layers).decisions.composeUpCommand).toBe(
-		'docker compose up -d --wait --wait-timeout 180',
-	);
-	expect(renderDockerCompose('ready-app', compileStarterFeatures(layers))).not.toContain(
-		'adminer:',
-	);
-	expect(
-		renderDockerCompose(
-			'ready-app',
-			compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['--no-docker']))),
-		),
-	).toBeNull();
+	expect(names({})).toEqual(['postgres', ...production]);
+	expect(names({ cache: 'redis' })).toEqual(['postgres', 'redis', 'redis-test', ...production]);
+	expect(names({ mail: 'smtp' })).toEqual(['postgres', 'mailpit', ...production]);
+	expect(names({ queue: 'redis' })).toEqual([
+		'postgres',
+		'redis',
+		'redis-test',
+		...production.slice(0, 2),
+		'queue',
+		'outbox',
+	]);
 });

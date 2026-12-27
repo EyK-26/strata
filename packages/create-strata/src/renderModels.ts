@@ -1,10 +1,13 @@
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 
 /** The account columns and the secrets among them are the framework's. */
-function renderUserModel(plan: StarterFeaturePlan): string {
-	const fields = plan.decisions.schemaTenants ? '{ tenant_id: field.number() }' : '{}';
+function renderUserModel(decisions: Decisions): string {
+	// SCIM files each account under a workspace, so it needs the column without them too.
+	const tenantColumn = decisions.rls || decisions.extras.scim;
 
-	return `import { defineAccountModel${plan.decisions.schemaTenants ? ', field' : ''}, type ModelAttributes } from "@getstrata/framework/model";
+	const fields = tenantColumn ? '{ tenant_id: field.number() }' : '{}';
+
+	return `import { defineAccountModel${tenantColumn ? ', field' : ''}, type ModelAttributes } from "@getstrata/framework/model";
 
 /** Add your own \`users\` columns to \`fields\`. */
 class User extends defineAccountModel({ fields: ${fields} }) {}

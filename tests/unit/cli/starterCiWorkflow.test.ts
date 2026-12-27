@@ -4,15 +4,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/create-strata/src/parseArgs.ts';
 
 const tempDirectories: string[] = [];
 
@@ -26,14 +22,14 @@ async function generate(argv: string[]): Promise<string> {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-ci-workflow-'));
 
 	tempDirectories.push(directory);
-	const flags = parseCreateStrataArgs(argv);
+	const flags = parseFlags(argv);
 
-	const name = flags.projectName ?? 'app';
+	const name = flags.directory ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: layersFromFlags(flags),
+		flags: flags,
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -47,12 +43,12 @@ function testSettings(content: string): Record<string, string> {
 	);
 }
 
-test('--ci takes github, inline or as the next argument, and nothing else', () => {
-	expect(parseCreateStrataArgs(['app', '--ci', 'github']).ci).toBe('github');
-	expect(parseCreateStrataArgs(['app', '--ci=github']).ci).toBe('github');
-	expect(parseCreateStrataArgs(['app']).ci).toBeUndefined();
-	expect(() => parseCreateStrataArgs(['app', '--ci=gitlab'])).toThrow(
-		'Unknown ci "gitlab". Expected github.',
+test('--ci takes none or github, inline or as the next argument, and nothing else', () => {
+	expect(parseFlags(['app', '--ci', 'github']).ci).toBe('github');
+	expect(parseFlags(['app', '--ci=github']).ci).toBe('github');
+	expect(parseFlags(['app']).ci).toBeUndefined();
+	expect(() => parseFlags(['app', '--ci=gitlab'])).toThrow(
+		'Unknown ci "gitlab". Expected none, github.',
 	);
 });
 
@@ -102,23 +98,11 @@ for (const rls of [false, true]) {
 		expect(
 			job.steps.filter((step) => step.uses).every(({ uses }) => /@[a-f0-9]{40}$/.test(uses ?? '')),
 		).toBe(true);
-		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		expect(await readFile(join(app, 'README.md'), 'utf8')).toContain(
 			'`.github/workflows/ci.yml` runs the same steps',
 		);
 	});
 }
-
-test('the feature plan refuses a CI provider other than GitHub', () => {
-	// Layers parsed from JSON, as an untyped caller passes them.
-	const layers = JSON.parse(
-		JSON.stringify({ ...layersFromFlags(parseCreateStrataArgs(['app'])), ci: 'gitlab' }),
-	);
-
-	expect(() => compileStarterFeatures(layers)).toThrow(
-		'Invalid CI setting: only github is supported.',
-	);
-});
 
 test('GitHub CI provides a disposable Redis service when a Redis driver is generated', async () => {
 	const app = await generate([

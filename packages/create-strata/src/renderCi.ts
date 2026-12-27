@@ -5,7 +5,7 @@ import {
 	defaultOperationsDatabaseUrl,
 	GENERATED_POSTGRES_SUPERUSER_PASSWORD,
 } from './databaseDefaults.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 import { testDatabaseUrl } from './renderEnvironment.ts';
 
 const CI_WORKFLOW = '.github/workflows/ci.yml';
@@ -16,10 +16,10 @@ const CI_WORKFLOW = '.github/workflows/ci.yml';
  * workflow writes one with `strata env:init` and sets the TEST_* URLs itself, with the
  * same development passwords.
  */
-function renderCiWorkflow(projectName: string, plan: StarterFeaturePlan): string {
+function renderCiWorkflow(projectName: string, decisions: Decisions): string {
 	const database = appDatabaseName(projectName);
 
-	const rls = plan.decisions.rls;
+	const rls = decisions.rls;
 
 	const environment = [
 		`      TEST_DATABASE_URL: ${testDatabaseUrl(defaultDatabaseUrl(projectName))}`,
@@ -31,7 +31,7 @@ function renderCiWorkflow(projectName: string, plan: StarterFeaturePlan): string
 			: []),
 	];
 
-	const redis = plan.decisions.redis
+	const redis = decisions.redis
 		? `      redis:
         image: redis:8.12-alpine
         ports:
@@ -44,7 +44,7 @@ function renderCiWorkflow(projectName: string, plan: StarterFeaturePlan): string
 `
 		: '';
 
-	if (plan.decisions.redis) {
+	if (decisions.redis) {
 		environment.push('      TEST_REDIS_URL: redis://127.0.0.1:6380');
 	}
 

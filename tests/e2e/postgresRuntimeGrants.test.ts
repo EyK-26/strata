@@ -19,6 +19,5 @@ test('installed generated Postgres role reserves maintenance while fresh/upgrade
 		expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
 		expect(stdout).toContain('"installedPostgresRuntimeGrants":true');
 		expect(stdout).toContain('"repairedByCli":true');
-		expect(stdout).toContain('"emittedInitAndRepeatableSql":true');
 	});
 }, 185000);

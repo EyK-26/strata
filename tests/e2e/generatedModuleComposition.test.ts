@@ -17,14 +17,11 @@ test('installed generated modules enforce create policy and serve their API and 
 		'none',
 		[
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=none',
 			'--cache=array',
 			'--queue=sync',
 			'--mail=log',
-			'--no-docker',
-			'--no-scim',
-			'--no-metrics',
 		],
 		{ sources: true },
 	);

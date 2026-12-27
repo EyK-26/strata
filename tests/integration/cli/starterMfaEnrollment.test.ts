@@ -19,6 +19,7 @@ import type { MailMessage } from '#core/mail/mailer';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 import { generateTotp } from '#core/security/totp';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -29,7 +30,6 @@ import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import {
 	installGeneratedAppDependencies,
 	repoRoot,
@@ -109,7 +109,7 @@ async function withApp(
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
-		const flags = parseFixtureArgs([
+		const flags = parseFlags([
 			'app',
 			`--frontend=${frontend}`,
 			`--tenancy=${tenancy}`,
@@ -124,7 +124,7 @@ async function withApp(
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: fixtureLayers(flags),
+			flags: flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
@@ -1637,7 +1637,7 @@ for (const frontend of ['react', 'api'] as const) {
 				},
 				frontend,
 				// Single sign-on is what creates accounts without a password.
-				frontend === 'react' ? ['--oauth-github'] : [],
+				frontend === 'react' ? ['--github'] : [],
 			),
 		60000,
 	);

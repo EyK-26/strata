@@ -87,7 +87,6 @@ try {
 			'--queue=redis',
 			'--mail=smtp',
 			'--yes',
-			'--no-docker',
 		],
 		installEnv,
 	);
@@ -109,8 +108,6 @@ try {
 	for (const setting of ['CACHE_DRIVER=redis', 'QUEUE_DRIVER=redis', 'MAIL_DRIVER=smtp']) {
 		assert.ok(environment.includes(setting), setting);
 	}
-
-	assert.equal(await Bun.file(join(shop, 'docker-compose.yml')).exists(), false);
 
 	const candidates = await Bun.file(join(fixture.app, 'package.json')).json();
 

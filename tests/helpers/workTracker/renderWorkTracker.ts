@@ -1,4 +1,4 @@
-import type { StarterFeaturePlan } from '../../../packages/create-strata/src/featurePlan.ts';
+import type { Decisions } from '../../../packages/create-strata/src/decisions.ts';
 
 /** A route's handler: a controller method when the routes have one, else written in place. */
 export function renderWorkTrackerModels(): string {
@@ -230,7 +230,7 @@ export const workTrackerListener:DurableListener={name:"work.notification",event
 `;
 }
 
-export function renderWorkTrackerMigration(plan: StarterFeaturePlan): string {
+export function renderWorkTrackerMigration(plan: Decisions): string {
 	const statements = [
 		'CREATE TABLE work_organizations (id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL, name VARCHAR(200) NOT NULL, UNIQUE (tenant_id,id))',
 		"CREATE TABLE work_members (tenant_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, user_id INTEGER NOT NULL, role VARCHAR(16) NOT NULL CHECK (role IN ('owner','member','viewer')), PRIMARY KEY (tenant_id,organization_id,user_id), FOREIGN KEY (tenant_id,organization_id) REFERENCES work_organizations(tenant_id,id))",
@@ -249,7 +249,7 @@ export function renderWorkTrackerMigration(plan: StarterFeaturePlan): string {
 		'work_organizations',
 	];
 
-	if (plan.decisions.rls) {
+	if (plan.rls) {
 		for (const table of tables) {
 			statements.push(
 				`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,

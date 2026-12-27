@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { candidatePackage, type Kind, useStrataPackage } from '../../scripts/candidate-packages';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -12,7 +13,6 @@ import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAp
 
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 import { generatedRuntimeGrants } from './generatedStarterMigrations';
-import { fixtureLayers, parseFixtureArgs, publishedStarterArgs } from './starterFixture.ts';
 import { generateWorkTrackerProject } from './workTracker/generateWorkTracker.ts';
 
 const repoRoot = join(import.meta.dir, '../..');
@@ -36,7 +36,6 @@ export async function createGeneratedSecurityApp(
 		sources?: boolean;
 		parentDirectory?: string;
 		reference?: 'work-tracker';
-		publicProfile?: boolean;
 		runtimeRole?: 'dedicated';
 	} = {},
 ) {
@@ -81,28 +80,21 @@ export async function createGeneratedSecurityApp(
 		throw new Error('Invalid generated fixture runtime URL protocol.');
 	}
 
-	const flagName = (arg: string) => arg.split('=', 1)[0]?.replace(/^--no-/, '--');
+	const flagName = (arg: string) => arg.split('=', 1)[0];
 
 	const explicitFlags = new Set(extraFlags.map(flagName));
 
 	const defaults = [
-		'--frontend=react',
+		// A caller that names the frontend decides the sign-in; otherwise React with API tokens.
+		...(explicitFlags.has('--frontend') ? [] : ['--frontend=react', '--api-tokens']),
 		`--tenancy=${tenancy}`,
-		'--api-tokens',
 		'--registration',
-		'--metrics',
 		'--yes',
 	];
 
 	const flags = [...defaults.filter((arg) => !explicitFlags.has(flagName(arg))), ...extraFlags];
 
-	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags) : flags;
-
-	const layers = fixtureLayers(parseFixtureArgs(['security-acceptance', ...candidateFlags]));
-
-	if (!['none', 'rls'].includes(layers.tenancy)) {
-		throw new Error('Invalid generated fixture tenancy override.');
-	}
+	const selected = parseFlags(['security-acceptance', ...flags]);
 
 	const databaseName = `generated_security_test_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -125,11 +117,7 @@ export async function createGeneratedSecurityApp(
 		owner.postgres = control;
 
 		if (installedGenerator) {
-			await owner.runChild(
-				['bun', installedGenerator, 'app', ...publishedStarterArgs(flags)],
-				root,
-				60000,
-			);
+			await owner.runChild(['bun', installedGenerator, 'app', ...flags], root, 60000);
 		}
 
 		owner.admit();
@@ -138,7 +126,7 @@ export async function createGeneratedSecurityApp(
 			const generation = {
 				projectName: 'security-acceptance',
 				targetDir: app,
-				layers,
+				flags: selected,
 				templateRoot: resolveTemplateRoot(),
 			};
 
@@ -198,7 +186,7 @@ export async function createGeneratedSecurityApp(
 			const target = new SQL({ ...postgresUrlOptions(admin.href), max: 1 });
 
 			try {
-				const rls = layers.tenancy === 'rls';
+				const rls = selected.tenancy === 'rls';
 
 				await grantPostgresAppRolePrivileges(target, {
 					database: databaseName,
@@ -214,7 +202,7 @@ export async function createGeneratedSecurityApp(
 		}
 
 		const operationsUrl =
-			layers.tenancy === 'rls'
+			selected.tenancy === 'rls'
 				? await owner.provisionOperationsRole(admin.href, runtime.href)
 				: undefined;
 

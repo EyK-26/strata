@@ -22,11 +22,7 @@ test.each(['none', 'rls'])(
 	'a %s app serves the step consumers',
 	async (tenancy) => {
 		const paths = Object.keys(
-			await generatedRouteInventory([
-				'--frontend=react',
-				'--auth=cookie-token',
-				`--tenancy=${tenancy}`,
-			]),
+			await generatedRouteInventory(['--frontend=react', '--api-tokens', `--tenancy=${tenancy}`]),
 		);
 
 		for (const route of ['/api/v1/auth/mfa POST', '/login/mfa POST']) {

@@ -3,9 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { resolveTemplateRoot } from '../../../packages/create-strata/src/generate.ts';
-import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import { publicAuthFlags } from '../../helpers/starterFixture.ts';
 import {
 	generateWorkTrackerProject,
 	WORK_TRACKER_ARTIFACTS,
@@ -30,7 +30,7 @@ test('reference requirements fail before output is acquired', () => {
 		generateWorkTrackerProject({
 			projectName: 'app',
 			targetDir,
-			layers: defaultLayers(),
+			flags: {},
 			templateRoot: resolveTemplateRoot(),
 		}),
 	).toThrow('Work tracker requires user authentication and tenant isolation');
@@ -46,24 +46,19 @@ for (const [frontend, auth] of [
 		owned.push(root);
 		const targetDir = join(root, 'app');
 
-		const layers = fixtureLayers(
-			parseFixtureArgs([
-				'app',
-				'--yes',
-				`--frontend=${frontend}`,
-				`--auth=${auth}`,
-				'--tenancy=rls',
-			]),
-		);
+		const flags = parseFlags(['app', '--yes', ...publicAuthFlags(auth), '--tenancy=rls']);
 
-		const plan = generateWorkTrackerProject({
+		generateWorkTrackerProject({
 			projectName: 'app',
 			targetDir,
-			layers,
+			flags,
 			templateRoot: resolveTemplateRoot(),
 		});
 
-		const artifacts = [...plan.artifacts, ...WORK_TRACKER_ARTIFACTS];
+		const artifacts = [
+			...new Bun.Glob('{src,resources}/**/*.{ts,tsx}').scanSync({ cwd: targetDir }),
+			...WORK_TRACKER_ARTIFACTS,
+		];
 
 		for (const artifact of artifacts) {
 			expect(existsSync(join(targetDir, artifact))).toBe(true);
@@ -82,7 +77,7 @@ for (const [frontend, auth] of [
 		expect(read('src/listeners/workTracker.ts')).toContain('workTrackerListener as default');
 		expect(read('src/routes/api.ts')).toContain('[WorkTrackerController, "store"]');
 
-		if (plan.decisions.serverViews) {
+		if (frontend === 'react') {
 			expect(read('src/routes/web.ts')).toContain('[WorkTrackerController, "storeFromPage"]');
 		}
 
@@ -113,9 +108,9 @@ for (const [frontend, auth] of [
 }
 
 test('the RLS work tracker checks tenant ownership without a session bypass', () => {
-	const layers = fixtureLayers(parseFixtureArgs(['--yes', '--auth=token', '--tenancy=rls']));
+	const flags = parseFlags(['--yes', '--frontend=api', '--tenancy=rls']);
 
-	const sql = renderWorkTrackerMigration(workTrackerPlan({ layers }));
+	const sql = renderWorkTrackerMigration(workTrackerPlan({ flags }));
 
 	expect(sql).toContain(
 		'CREATE POLICY work_tenant_scope ON work_tasks USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id())',

@@ -1,19 +1,21 @@
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import type { Decisions } from './decisions.ts';
 
 /** The application's account capabilities: routes, services and models follow from them. */
-function renderAuthConfig(plan: StarterFeaturePlan): string {
-	const d = plan.decisions;
+function renderAuthConfig(decisions: Decisions): string {
+	const { extras } = decisions;
+
+	const guards = [...(decisions.token ? ['api'] : []), ...(decisions.cookie ? ['session'] : [])];
 
 	const settings = [
 		'model: User,',
-		`guards: ${JSON.stringify(d.authMechanisms)},`,
-		`registration: ${plan.layers.registration === true},`,
+		`guards: ${JSON.stringify(guards)},`,
+		`registration: ${extras.registration},`,
 		// Each flag is written out: `strata install` switches it on.
-		`passkeys: ${plan.layers.passkeys === true},`,
-		`github: ${d.github},`,
-		`oidc: ${d.oidc},`,
-		`saml: ${d.saml},`,
-		`scim: ${d.scim},`,
+		`passkeys: ${extras.passkeys},`,
+		`github: ${extras.github},`,
+		`oidc: ${extras.oidc},`,
+		`saml: ${extras.saml},`,
+		`scim: ${extras.scim},`,
 		// Stored in code, so every environment reads and writes addresses the same way.
 		'encryptEmail: false,',
 	];

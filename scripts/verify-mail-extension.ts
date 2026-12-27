@@ -6,7 +6,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const fixture = await createGeneratedSecurityApp(
 	'none',
-	['--auth=cookie', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=log', '--no-docker'],
+	['--frontend=react', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=log'],
 	{ sources: true },
 );
 

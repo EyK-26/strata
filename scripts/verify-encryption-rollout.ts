@@ -29,17 +29,7 @@ for (const raw of [
 
 const fixture = await createGeneratedSecurityApp(
 	'rls',
-	[
-		'--frontend=api',
-		'--auth=cookie',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-docker',
-		'--no-scim',
-		'--no-saml',
-		'--no-metrics',
-	],
+	['--frontend=react', '--cache=array', '--queue=sync', '--mail=log'],
 	{ runtimeRole: 'dedicated' },
 );
 

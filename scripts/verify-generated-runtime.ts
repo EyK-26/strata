@@ -46,10 +46,14 @@ const productionRls = args.includes('--production-rls');
 
 const credentialAttemptLimit = 9;
 
-const fixture = await createGeneratedSecurityApp('rls', ['--frontend=react', '--scim', '--saml'], {
-	sources: true,
-	runtimeRole: productionRls ? 'dedicated' : undefined,
-});
+const fixture = await createGeneratedSecurityApp(
+	'rls',
+	['--frontend=react', '--api-tokens', '--scim', '--saml', '--metrics'],
+	{
+		sources: true,
+		runtimeRole: productionRls ? 'dedicated' : undefined,
+	},
+);
 
 const runtimeRole = decodeURIComponent(new URL(fixture.runtimeUrl).username);
 

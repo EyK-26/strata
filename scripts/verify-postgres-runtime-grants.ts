@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
@@ -14,17 +14,7 @@ import { applicationSpecifier } from './generated-app.ts';
 
 const fixture = await createGeneratedSecurityApp(
 	'rls',
-	[
-		'--frontend=react',
-		'--auth=cookie',
-		'--tenancy=rls',
-		'--cache=array',
-		'--queue=redis',
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--docker-services=postgres',
-	],
+	['--frontend=react', '--tenancy=rls', '--cache=array', '--queue=redis', '--mail=log'],
 	{ sources: true },
 );
 
@@ -285,44 +275,6 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	);
 	await run([cli, 'migrate']); // No new migration: the supported re-provisioning path must repair ACLs.
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
-	const emitted = await readFile(join(fixture.app, 'db/ensure-postgres-app-role.sql'), 'utf8');
-
-	// Compose mounts this same file as its init script; there is no second copy to drift.
-	assert.match(
-		await readFile(join(fixture.app, 'docker-compose.yml'), 'utf8'),
-		/\.\/db\/ensure-postgres-app-role\.sql:\/docker-entrypoint-initdb\.d\/01-strata-app-role\.sql:ro/,
-	);
-	const originalName = emitted.match(
-		/GRANT CONNECT ON DATABASE "([A-Za-z_][A-Za-z0-9_]*)" TO "strata_app";/,
-	)?.[1];
-
-	assert.ok(originalName);
-	const actualName = new URL(fixture.migrationUrl).pathname.slice(1);
-
-	assert.match(actualName, /^[A-Za-z_][A-Za-z0-9_]*$/);
-	assert.ok(fixture.operationsUrl);
-	const operations = new URL(fixture.operationsUrl);
-
-	assert.match(operations.username, /^qops_[a-f0-9]+$/);
-	assert.match(operations.password, /^[a-f0-9]+$/);
-	// Use the fixture's database and owned logins for every emitted
-	// role/privilege statement unchanged, without installed-package patches or altered ACLs.
-	assert.equal(emitted.split("PASSWORD 'dev-strata-app-change-me'").length - 1, 1);
-	const configured = emitted
-		.replaceAll(`strata_${originalName}_operations`, operations.username)
-		.replaceAll(`ON DATABASE "${originalName}"`, `ON DATABASE "${actualName}"`)
-		.replaceAll('dev-strata-operations-change-me', operations.password)
-		.replaceAll("PASSWORD 'dev-strata-app-change-me'", `PASSWORD '${ownedPassword}'`);
-
-	await admin.unsafe(overBroadGrants);
-	try {
-		await admin.unsafe(configured);
-	} catch (error) {
-		// The generated file owns BEGIN. Leave the session usable for credential restoration.
-		await admin.unsafe('ROLLBACK');
-		throw error;
-	}
-	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
 	await run(['run', 'check']);
 	supervisor.check();
 } catch (error) {
@@ -387,7 +339,6 @@ console.log(
 		installedPostgresRuntimeGrants: true,
 		fresh: true,
 		repairedByCli: true,
-		emittedInitAndRepeatableSql: true,
 		noRuntimeAdminCredentials: true,
 	}),
 );

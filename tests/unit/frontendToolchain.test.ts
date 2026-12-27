@@ -3,8 +3,9 @@ import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { authLabel, decide } from '../../packages/create-strata/src/decisions.ts';
+import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
-import { layersFromFlags, parseCreateStrataArgs } from '../../packages/create-strata/src/parseArgs';
 
 describe('frontend toolchain', () => {
 	for (const mode of ['react', 'api'] as const) {
@@ -13,21 +14,20 @@ describe('frontend toolchain', () => {
 
 			const directory = join(root, 'app');
 
-			const args = ['frontend-contract', '--yes', '--no-docker'];
+			const args = ['frontend-contract', '--yes'];
 
 			if (mode === 'api') {
 				args.push('--frontend', 'api');
 			}
 
-			const layers = layersFromFlags(parseCreateStrataArgs(args));
+			const flags = parseFlags(args);
 
-			expect(layers.frontend).toBe(mode);
-			expect(layers.auth).toBe(mode === 'api' ? 'token' : 'cookie');
+			expect(authLabel(decide(flags))).toBe(mode === 'api' ? 'token' : 'cookie');
 			try {
 				generateProject({
 					projectName: 'frontend-contract',
 					targetDir: directory,
-					layers,
+					flags,
 					templateRoot: resolveTemplateRoot(),
 				});
 				const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));

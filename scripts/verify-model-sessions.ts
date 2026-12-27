@@ -32,14 +32,13 @@ const fixture = await createGeneratedSecurityApp(
 	auditExportContracts ? 'rls' : 'none',
 	[
 		// These installed route consumers exercise session-backed CSRF admission.
-		nativeRouteContracts || routeCollisionContracts ? '--frontend=react' : '--frontend=api',
+		...(nativeRouteContracts || routeCollisionContracts
+			? ['--frontend=react', '--api-tokens']
+			: ['--frontend=api']),
 		auditExportContracts ? '--tenancy=rls' : '--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
 		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
 	],
 	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );

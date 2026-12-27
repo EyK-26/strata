@@ -34,6 +34,7 @@ import { defineRoutes, del, get, type ModuleServices, post } from '../../src/boo
 import { useApplication } from '../../src/bootstrap/testing';
 import { prepareTestDatabase } from '../../src/bootstrap/testing/database';
 import { errorLine, startTestApplication } from '../../src/bootstrap/testing/harness';
+import { createInProcessHandler } from '../../src/bootstrap/web/server';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { observed, Plan, Project } from '../helpers/harnessProject';
@@ -1369,6 +1370,80 @@ describe('an application without tenancy', () => {
 
 	test('an account without a membership needs workspaces', async () => {
 		await expect(app.user({ role: null })).rejects.toThrow('its accounts have no membership');
+	});
+
+	test('a session cookie and an API token each pass only their own guard', async () => {
+		const user = await app.user();
+
+		const handle = createInProcessHandler({
+			routes: app.app.routes,
+			environment: app.environment,
+		});
+
+		const origin = new URL(app.environment.APP_URL ?? 'http://test.local').origin;
+
+		const send = (path: string, headers: Record<string, string>, body?: object) =>
+			handle(
+				new Request(`${origin}${path}`, {
+					method: body ? 'POST' : 'GET',
+					headers: {
+						host: new URL(origin).host,
+						accept: 'application/json',
+						...(body ? { 'content-type': 'application/json' } : {}),
+						...headers,
+					},
+					...(body ? { body: JSON.stringify(body) } : {}),
+				}),
+			);
+
+		const pairs = (response: Response) =>
+			response.headers.getSetCookie().map((value) => value.split(';')[0] ?? '');
+
+		const csrfOf = (jar: readonly string[]) =>
+			decodeURIComponent(/csrf=([^;]+)/.exec(jar.join('; '))?.[1] ?? '');
+
+		const first = pairs(await send('/api/v1/auth/csrf', {}));
+
+		const browser = { origin, cookie: first.join('; '), 'x-csrf-token': csrfOf(first) };
+
+		const credentials = { email: user.email, password: user.password };
+
+		const signedIn = await send('/api/v1/auth/login', browser, credentials);
+
+		const issued = await send('/api/v1/auth/tokens', browser, { ...credentials, name: 'guards' });
+
+		expect([signedIn.status, issued.status]).toEqual([200, 200]);
+
+		const jar = pairs(signedIn);
+
+		const session = jar.find((pair) => !pair.includes('csrf=')) ?? '';
+
+		const [sessionName = '', sessionValue = ''] = session.split('=');
+
+		const { token } = (await issued.json()) as { token: string };
+
+		expect([sessionValue.length > 0, token.length > 0]).toEqual([true, true]);
+
+		const read = async (headers: Record<string, string>) =>
+			(await send('/api/v1/auth/me', headers)).status;
+
+		expect(await read({ cookie: jar.join('; ') })).toBe(200);
+		expect(await read({ authorization: `Bearer ${token}` })).toBe(200);
+		expect(await read({ authorization: `Bearer ${sessionValue}` })).toBe(401);
+		expect(await read({ authorization: `Bearer ${decodeURIComponent(sessionValue)}` })).toBe(401);
+		expect(await read({ cookie: `${sessionName}=${token}` })).toBe(401);
+
+		const write = async (headers: Record<string, string>) =>
+			(await send('/api/v1/auth/logout', headers, {})).status;
+
+		const cookie = jar.join('; ');
+
+		// A request that a cookie signs in is checked for CSRF; one that a token signs in is not.
+		expect(await write({ origin, cookie })).toBe(403);
+		// A header that is no token does not let the cookie in unchecked.
+		expect([401, 403]).toContain(await write({ origin, cookie, authorization: 'Bearer nonsense' }));
+		expect(await write({ authorization: `Bearer ${token}` })).toBe(200);
+		expect(await write({ origin, cookie, 'x-csrf-token': csrfOf(jar) })).toBe(200);
 	});
 
 	test('an administrator is the administrator of the application', async () => {

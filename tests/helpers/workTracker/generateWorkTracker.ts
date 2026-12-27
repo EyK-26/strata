@@ -7,13 +7,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
-import type { StarterFeaturePlan } from '../../../packages/create-strata/src/featurePlan.ts';
-import { generateProject } from '../../../packages/create-strata/src/generate.ts';
+import { decide, type Decisions } from '../../../packages/create-strata/src/decisions.ts';
 import {
 	type GenerateOptions,
-	usesTenantTable,
-} from '../../../packages/create-strata/src/types.ts';
+	generateProject,
+} from '../../../packages/create-strata/src/generate.ts';
 
 import {
 	renderWorkTrackerDomain,
@@ -61,17 +59,19 @@ function patch(
 	);
 }
 
-/** Compile the starter plan, refusing layers the reference cannot run on. */
-function workTrackerPlan(options: Pick<GenerateOptions, 'layers'>): StarterFeaturePlan {
-	if (!usesTenantTable(options.layers.tenancy)) {
+/** Decide from the flags, refusing those the reference cannot run on. */
+function workTrackerPlan(options: Pick<GenerateOptions, 'flags'>): Decisions {
+	const plan = decide(options.flags);
+
+	if (!plan.rls) {
 		throw new Error('Work tracker requires user authentication and tenant isolation.');
 	}
 
-	return compileStarterFeatures(options.layers);
+	return plan;
 }
 
 /** Wire the reference into an application `generateProject` rendered from `plan`. */
-function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): void {
+function addWorkTrackerReference(targetDir: string, plan: Decisions): void {
 	const src = join(targetDir, 'src');
 
 	const http = renderWorkTrackerHttp();
@@ -136,7 +136,7 @@ Open \`/work\` after signing in to the server app. See [the reference workflow](
 }
 
 /** Generate a starter application with the work-tracker reference domain. */
-function generateWorkTrackerProject(options: GenerateOptions): StarterFeaturePlan {
+function generateWorkTrackerProject(options: GenerateOptions): Decisions {
 	// Refuse before generation acquires the output directory.
 	const plan = workTrackerPlan(options);
 

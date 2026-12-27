@@ -374,7 +374,6 @@ describe('postgresAppRole', () => {
 		const sql = postgresAppRoleSql({ database: 'strata_db' });
 
 		expect(sql).toContain('NOBYPASSRLS');
-		expect(sql).toContain('already-existing volume');
 		expect(sql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
 		expect(sql).toMatch(/ALTER ROLE "strata_app" WITH LOGIN\s+NOSUPERUSER/);
 		expect(postgresAppRoleCreateSql()).toContain('CREATE ROLE "strata_app" LOGIN');
