@@ -1,6 +1,6 @@
 # Commands
 
-`strata` is installed in your application. Run `bun strata <command>` from its folder.
+Run `bun strata <command>` in your application's folder.
 
 ```sh
 bun strata list
@@ -14,7 +14,7 @@ failed command.
 
 Files are never overwritten, and migrations are never applied for you.
 
-If `src/models/Product.ts` exists, `make:resource Product --crud` reads it and leaves it as it is,
+If `src/models/Product.ts` exists, `make:resource Product --crud` takes the fields from it, leaves it unchanged,
 and writes no model and no migration. Its table must be migrated, and `--fields` is refused. The
 response shows every column except those in `$hidden` (or those outside `$visible`): hide a column
 first, or review the presenter.
@@ -45,7 +45,7 @@ own records; needs `user:belongsTo:User` in `--fields`).
 ## Declare the fields
 
 `--fields` on `make:model`, `make:resource --crud` and `make:migration` writes the
-columns, the validation and the output in one go:
+columns, validation and output:
 
 ```sh
 bun strata make:model Product -a --fields="name:string,price:decimal,active:boolean,sku:string:unique"
@@ -79,7 +79,7 @@ column, and `model:check` reports differences; see [models](models.md).
 `bun strata install` lists the capabilities and which are on. `bun strata install passkeys` (or
 `github`, `oidc`, `saml`, `scim`, `api-tokens`, `billing`, `webhooks`) adds the package, settings,
 flag and migration, and prints what is left. `metrics` can only be chosen with
-`create-strata --metrics`: `strata install` cannot add it.
+`create-strata --metrics`.
 
 ## Run code
 
@@ -159,9 +159,7 @@ Pass `csrf: true` instead of `token` in a browser with cookies.
 
 ## When something fails
 
-| Message                                   | What to do                                                     |
-| ----------------------------------------- | -------------------------------------------------------------- |
-| Unknown command                           | `bun strata list`. Your own command must be in `src/commands`. |
-| A generator refuses because a file exists | Delete it or use another name.                                 |
-| `list` prints a discovery error           | Fix the file it names.                                         |
-| `relation ... does not exist`             | Run `bun run db:migrate`.                                      |
+| Message                       | What to do                                                     |
+| ----------------------------- | -------------------------------------------------------------- |
+| Unknown command               | `bun strata list`. Your own command must be in `src/commands`. |
+| `relation ... does not exist` | Run `bun run db:migrate`.                                      |

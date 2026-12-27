@@ -8,7 +8,7 @@ bun strata install billing
 bun strata migrate
 ```
 
-This adds `billing: true` and a migration. A new app takes `--billing`.
+This adds `billing: true` and a migration.
 
 The example is for a token API (`bunx create-strata shop --frontend api --billing`). Set
 `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and name the plan of each price:
@@ -52,7 +52,7 @@ export async function createStripeCustomer(): Promise<string> {
 }
 ```
 
-Link the customer, then read the plan where a feature needs it:
+Then link it and read the plan:
 
 ```ts
 // src/routes/api.ts
@@ -108,8 +108,7 @@ workspaces, a signed-in account that is no member is refused with `403`.
 
 Outside a request, name the owner: without workspaces, pass the user id
 (`linkCustomer('cus_...', userId)`, `subscription(userId)`); with workspaces, use a workspace job or
-`withWorkspace(id, ...)`, without a user id. The same holds for a webhook of your own: link in a
-workspace job.
+`withWorkspace(id, ...)`, without a user id. With workspaces, a webhook of your own must also call `linkCustomer` in a workspace job.
 
 `linkCustomer` never moves a link. Move one in the database: update `user_id` in `stripe_customer`,
 or with workspaces `tenant_id`, as the [operations login](database-roles.md). The subscriptions
@@ -125,8 +124,7 @@ The plan is the price's while the `status` is `active`, `trialing` or `past_due`
 retrying a payment), and `free` otherwise, or with no subscription (`none`). To cut access at the
 first failed payment, check `status` too. `periodEnd` is informational.
 
-A price that `plans` does not name gives plan `free` and logs a warning. The price ids are stored,
-so a change to `plans` applies at once.
+A price that `plans` does not name gives plan `free` and logs a warning. A change to `plans` applies at once.
 
 ## Your own work
 

@@ -2,8 +2,6 @@
 
 ## Send webhooks
 
-Customers register a URL; your app delivers events to it.
-
 ```sh
 bun strata install webhooks
 bun strata migrate
@@ -41,7 +39,7 @@ export function publishOrder({ outbox }: ModuleServices, id: number) {
 Run `bun run outbox:work` (and `bun strata queue:work` with Redis). Delivery is at least once, with
 the same delivery id on every attempt. Failed ones show in `bun strata queue:failed` and retry with
 `queue:retry`. Send only data the receiver may see. Delivery refuses private addresses and follows
-no redirects; production needs HTTPS. Locally, set `WEBHOOK_ALLOW_PRIVATE=true`.
+no redirects; production needs HTTPS. Outside production, `WEBHOOK_ALLOW_PRIVATE=true` allows private addresses, such as `localhost`, and HTTP.
 
 ## Receive webhooks
 
@@ -83,10 +81,9 @@ export default defineRoutes({
 The header looks like `t=<unix seconds>,id=<delivery id>,v1=<hex HMAC-SHA256 of "t.id.body">`.
 Deliveries from a Strata app use `x-<APP_KEY_PREFIX>-signature` (`WEBHOOK_SIGNATURE_HEADER`).
 Store the id and skip repeats. A retried delivery can arrive after a later
-event, so senders put a version or `updated_at` in `data`.
+event, so senders put a version or `updated_at` in `data`. If a signature never verifies, check that you verify the raw text, and check the server clock.
 
-A test signs a delivery the same way. `webhookSignatureHeaderValue` gives the whole header, and
-`signWebhookPayload` its `v1` part for a provider with a header of its own:
+In a test, `webhookSignatureHeaderValue` gives the whole header, and `signWebhookPayload` its `v1` part for a provider with a header of its own:
 
 ```ts
 // tests/feature/OrderHook.test.ts
@@ -133,12 +130,3 @@ Use `safeFetch` for any address a user supplied. It refuses private, loopback an
 non-public addresses, pins the address it checked, follows no redirects unless
 `maxRedirects` is set, and allows HTTPS only in production. `httpClient` keeps your credentials on
 its own origin and retries only `GET`. Read or cancel every response body.
-
-## When something fails
-
-| Symptom                         | What to do                                        |
-| ------------------------------- | ------------------------------------------------- |
-| Deliveries stay pending         | Run `bun run outbox:work`.                        |
-| Delivery to `localhost` refused | `WEBHOOK_ALLOW_PRIVATE=true`, outside production. |
-| A signature never verifies      | Verify the raw text, and check the server clock.  |
-| `403` on your webhook route     | Add `csrf: 'exempt'`.                             |

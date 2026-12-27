@@ -8,8 +8,8 @@ bun strata install oidc     # or github, saml
 ```
 
 It sets the flag in `src/config/auth.ts` and appends the settings to `.env`. A button appears on
-`/login`. Set `registration: true` to create accounts on first sign-in; otherwise only linked
-accounts get in, and with workspaces [invited addresses](workspace-members.md#invite-members). Where
+`/login`. Set `registration: true` to create accounts on first sign-in. Otherwise only linked
+accounts get in, and [invited addresses](workspace-members.md#invite-members) with workspaces. Where
 single sign-on is required, an operator [links](#accounts-and-linking) an invited person who already
 has an account.
 
@@ -22,7 +22,7 @@ has an account.
 | SAML     | `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_IDP_ISSUER`, `SAML_SP_ENTITY_ID`, `SAML_ACS_URL` | ACS `/auth/saml/acs`, metadata `/auth/saml/metadata` |
 
 Set `OAUTH_STATE_SECRET` in production. Start URLs are `/auth/github`, `/auth/oidc` and
-`/auth/saml`. Link a provider's dashboard tile to them: a sign-in that starts at the provider is
+`/auth/saml`. Point a provider's dashboard tile at one: sign-in that starts at the provider is
 refused.
 
 A missing setting stops the server and names it. SAML also needs `@node-saml/node-saml`
@@ -50,13 +50,13 @@ Use the tenant-specific issuer for Entra. Production requires HTTPS and a public
 | `SAML_EMAIL_ATTRIBUTE`                                    | The attribute with the email address.                 |
 | `SAML_SP_PRIVATE_KEY`, `SAML_SP_CERT`                     | When the provider requires signed requests.           |
 
-The subject must be stable. An email-format or transient NameID needs
+An email-format or transient NameID needs
 `SAML_SUBJECT_ATTRIBUTE`. For Entra, use
 `http://schemas.microsoft.com/identity/claims/objectidentifier`.
 
 ## Accounts and linking
 
-A provider signs a user in by their stable identifier, not by their email. GitHub uses the
+A provider signs users in by a stable identifier, not email. GitHub uses the
 verified primary address. When it claims an existing unverified local account, that account loses
 its password, sessions, tokens, passkeys and MFA. Enrolled users still enter an MFA code. An
 account made by single sign-on has no password; a password reset sets one.
@@ -101,8 +101,8 @@ ALTER TABLE auth_external_identities FORCE ROW LEVEL SECURITY;
 COMMIT;
 ```
 
-Without workspaces, run only the `DELETE`. It removes every link of the account. Sessions already
-signed in stay until you raise `sessionRevision` (below).
+Without workspaces, run only the `DELETE`. It removes all the account's links. Open sessions stay
+until you raise `sessionRevision` (below).
 
 ## Per workspace
 

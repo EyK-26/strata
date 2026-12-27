@@ -8,7 +8,7 @@ In production the application connects as a login that cannot change the schema.
 | Runtime    | `DATABASE_URL`            | Reads and writes rows. `NOSUPERUSER NOBYPASSRLS`.                                 |
 | Operations | `OPERATIONS_DATABASE_URL` | [Workspaces](workspaces.md) only. A second login with `BYPASSRLS`, same database. |
 
-Never give the server or workers the owner URL. Outside `APP_ENV=production`, `migrate` creates the logins itself.
+Never give the server or workers the owner URL.
 
 ## Create the logins
 
@@ -29,7 +29,7 @@ Then migrate with both URLs set:
 APP_ENV=production MIGRATION_DATABASE_URL=postgres://shop_owner:..@db/shop DATABASE_URL=postgres://shop_runtime:..@db/shop bun strata migrate
 ```
 
-`migrate` grants the runtime login its rights, every time it runs. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates a missing role, with the password in its URL, which needs one. It never changes the password of an existing role. If your database needs an extension, install it as an administrator first.
+`migrate` grants the runtime login its rights, every time it runs. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates a missing role, with the password in its URL, which needs one. If your database needs an extension, install it as an administrator first.
 
 ## Grant the operations login
 
@@ -62,7 +62,7 @@ Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every t
 
 With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant` and `failed_job`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
 
-The runtime login may also run `strata_create_workspace`, because it cannot write `tenant` while an application creates workspaces for its users. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
+The runtime login may also run `strata_create_workspace`, as it cannot write `tenant`. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
 
 It may also run `strata_workspace_members`, which returns the name, address, role and status of the current workspace's members, wherever they registered.
 

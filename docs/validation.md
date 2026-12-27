@@ -50,13 +50,11 @@ A message names its field. To give it a label, write the field as `{ label, rule
 due_on: { label: 'Delivery day', rules: [rule.required(), rule.date()] },
 ```
 
-`FormRequest` reads JSON. `WebFormRequest` reads HTML forms and JSON with the same rules. In a
-[page](pages.md#forms), the form shows the errors again.
+`FormRequest` reads JSON. `WebFormRequest` reads HTML forms and JSON with the same rules.
 
 Without a route, call it yourself: `await new SaveProductRequest().validate(request)`.
 
-The `details` of a `ValidationError` are messages by field, in the visitor's language; no other
-error's are translated. Put a value a program reads in `code`.
+Only a `ValidationError` has translated `details`: messages by field. Put a value a program reads in `code`.
 
 ## Rules
 
@@ -138,19 +136,9 @@ In a workspace application, `activeWorkspaceMember()` from
 
 A blank field counts as not filled in, except for a plain `string()`, which keeps `""`. An
 unchecked checkbox of a `boolean()` field is `false`. An `array()` field receives all values of
-`tags` or `tags[]`. Name a field that must not be sent back after an error in `static sensitive`:
+`tags` or `tags[]`.
 
-```ts
-import { rule, WebFormRequest } from '@getstrata/framework/validation';
-
-export class OpenAccount extends WebFormRequest.rules({
-	iban: [rule.required(), rule.string()],
-}) {
-	static sensitive = ['iban'];
-}
-```
-
-Passwords, tokens, keys and card numbers are never sent back.
+Passwords, tokens, keys and card numbers are never sent back after an error. For any other such field, add `static sensitive = ['iban'];` to the class.
 
 ## Query strings
 
@@ -189,9 +177,7 @@ export default defineRoutes({
 
 ## When something fails
 
-| Symptom                           | What to do                                                      |
-| --------------------------------- | --------------------------------------------------------------- |
-| A field is missing in the handler | Add it to the rules. Unknown fields are dropped.                |
-| `415` on a JSON request           | Send `Content-Type: application/json`, or use `WebFormRequest`. |
-| A type error on `context.input`   | Put `input: MyRequest` on the route.                            |
-| `rule.required()` refuses `[]`    | Use `rule.present()`.                                           |
+| Symptom                         | What to do                                                      |
+| ------------------------------- | --------------------------------------------------------------- |
+| `415` on a JSON request         | Send `Content-Type: application/json`, or use `WebFormRequest`. |
+| A type error on `context.input` | Put `input: MyRequest` on the route.                            |

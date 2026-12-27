@@ -6,7 +6,7 @@ A workspace is one customer's data. PostgreSQL row-level security keeps workspac
 bunx create-strata shop --tenancy rls
 ```
 
-That writes `tenancy: "rls"` into `defineApplication`. It needs accounts and two database logins, see [database roles](database-roles.md).
+Workspaces need accounts and two database logins, see [database roles](database-roles.md).
 
 ## Add a workspace table
 
@@ -37,7 +37,7 @@ export default defineMigration({
 });
 ```
 
-`createTenantTable` adds `tenant_id`, which defaults to the current workspace, a unique key on `tenant_id` and the primary key, and forced row-level security. A table without a policy gets no access for the application. What is yours to do:
+`createTenantTable` adds `tenant_id`, which defaults to the current workspace, and forced row-level security. A table without a policy gets no access for the application. What is yours to do:
 
 - `constrainedToTenant` puts `tenant_id` into a foreign key between workspace tables. PostgreSQL checks foreign keys without row-level security, so a plain key lets one workspace point at another's rows.
 - A key to `users` is a plain `constrained('users')`: accounts belong to no workspace. Where a column names a member, validate it with [`activeWorkspaceMember()`](validation.md).
@@ -69,21 +69,11 @@ The workspace with the slug `acme` is then `acme.` in front of the `APP_URL` hos
 
 For hosts of your customers' own, give `tenants.publicHost` a function that looks the workspace up:
 
-```ts
-// src/app.ts
-import { defineApplication } from '@getstrata/framework/application';
-
-import auth from './config/auth.ts';
-
-export default defineApplication({
-	name: 'shop',
-	tenancy: 'rls',
-	auth,
-	tenants: {
-		subdomains: true,
-		publicHost: async (host) => (host === 'orders.acme.com' ? 2 : null),
-	},
-});
+```ts fragment
+tenants: {
+	subdomains: true,
+	publicHost: async (host) => (host === 'orders.acme.com' ? 2 : null),
+},
 ```
 
 The function returns the workspace id or `null`. The host is lower-cased and has no port. With `subdomains`, `null` falls through to the subdomain; without it, `null` answers 403, and the function answers for the `APP_URL` host too.
@@ -116,7 +106,6 @@ The cache and rate limits are separate per workspace, and file paths are stored 
 
 ## What row-level security does not cover
 
-- Foreign keys: use `constrainedToTenant`.
 - Views: create them `WITH (security_invoker = true)`, or they show every workspace.
 - `SECURITY DEFINER` functions run as their owner. Revoke `EXECUTE` from `PUBLIC`.
 - Large objects are not separated between workspaces. Revoke `EXECUTE` on the `lo_*` functions from `PUBLIC`.
@@ -141,7 +130,7 @@ export const runtimeGrants: PostgresRuntimeGrants = {
 
 | Message                                                                                                               | Fix                                                                                                                                                                             |
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new row violates row-level security policy`                                                                          | You wrote another workspace's id. Leave `tenant_id` to its default. The transaction is rolled back.                                                                             |
+| `new row violates row-level security policy`                                                                          | You wrote another workspace's id. Leave `tenant_id` to its default.                                                                                                             |
 | `Tenant host not found.` (403)                                                                                        | Check the slug or what `publicHost` returns, or create workspace 1 with `workspace:create`.                                                                                     |
 | `Active workspace role required.`, or `Your role in this workspace has the ability workspace:manage, which needs ...` | The user needs that role, a verified email and MFA.                                                                                                                             |
 | `migrate` rejects a table or view                                                                                     | The application could read it without a policy. Create it with `createTenantTable`, or declare it `shared`. A foreign key between workspace tables needs `constrainedToTenant`. |

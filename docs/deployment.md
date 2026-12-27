@@ -9,7 +9,7 @@ docker run --rm --env-file .env.migrate shop bun strata migrate
 docker run -p 3000:3000 --stop-timeout 35 --env-file .env.production shop
 ```
 
-Run `migrate` once per release, before you start the new version. `strata start` does not migrate in production. `migrate` needs `MIGRATION_DATABASE_URL`: `.env.migrate` is `.env.production` plus that line. Keep it out of the running containers' environment. In a `--env-file` file, write values without quotes, `KMS_ENCRYPTION_KEYRING` too. Without Docker, install with the lockfile and run `bun strata build`, then `bun strata start`. Note that `strata start` reads a `.env` file in the app directory, so keep your development file off the server.
+Run `migrate` once per release, before you start the new version. `strata start` does not migrate in production. `migrate` needs `MIGRATION_DATABASE_URL`: `.env.migrate` is `.env.production` plus that line. Keep it out of the running containers' environment. In a `--env-file` file, write values without quotes, `KMS_ENCRYPTION_KEYRING` too. Without Docker, install with the lockfile and run `bun strata build`, then `bun strata start`. `strata start` reads a `.env` file in the app directory, so keep your development file off the server.
 
 ## Environment
 
@@ -34,7 +34,7 @@ KMS_ENCRYPTION_KEYRING=...
 METRICS_TOKEN=...
 ```
 
-Secrets are private random values of at least 32 characters; `openssl rand -hex 32` makes one. Never copy development values. [Workspaces](workspaces.md) also need `OPERATIONS_DATABASE_URL`, see [database roles](database-roles.md). The keyring is described in [encryption](encryption.md).
+Secrets are private random values of at least 32 characters; `openssl rand -hex 32` makes one. `KMS_ENCRYPTION_KEYRING` is JSON, see [encryption](encryption.md#keys). Never copy development values. [Workspaces](workspaces.md) also need `OPERATIONS_DATABASE_URL`, see [database roles](database-roles.md).
 
 | Setting                                                         | When                                                                                                               |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -48,7 +48,7 @@ Secrets are private random values of at least 32 characters; `openssl rand -hex 
 
 Flags are `true` or `false`. Numbers are whole. A blank value counts as unset.
 
-Production rules apply to `APP_ENV=production` and also to staging, any unknown `APP_ENV`, and `NODE_ENV=production`. Startup refuses placeholder values with `change-me`, short keys, `AUTH_DEV_HEADERS=true`, `TENANT_DEV_HEADERS=true`, a missing setting from the list, and `MAIL_DRIVER=log` (allowed only with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`, for apps that send no mail). `secrets:check` runs the same checks without starting anything. To check secrets of your own, declare them in `environmentSchema` of `defineApplication`: `{ PAYMENTS_KEY: { required: true, secret: true } }`.
+Production rules also apply to staging, any unknown `APP_ENV`, and `NODE_ENV=production`. Startup refuses placeholder values with `change-me`, short keys, `AUTH_DEV_HEADERS=true`, `TENANT_DEV_HEADERS=true`, a missing setting from the list, and `MAIL_DRIVER=log` (allowed only with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`, for apps that send no mail). `secrets:check` runs the same checks without starting anything. To check secrets of your own, declare them in `environmentSchema` of `defineApplication`: `{ PAYMENTS_KEY: { required: true, secret: true } }`.
 
 ## Behind a proxy
 
@@ -64,7 +64,7 @@ Serve HTTPS. Set `APP_URL` to the public origin: form posts from it are accepted
 
 ## Processes
 
-Run the server, and only the workers you use: `queue:work` for [jobs](jobs.md) on Redis, `outbox:work` for [durable events](events.md), and `schedule:run` each minute for the [schedule](schedule.md). Give them the same database, Redis and `APP_KEY_PREFIX`.
+Run the server, and only the workers you use: `queue:work` for [jobs](jobs.md) on Redis, `outbox:work` for [durable events](events.md), and `schedule:run` each minute for the [schedule](schedule.md). Give them the same database and Redis.
 
 On `SIGTERM` each stops taking work and finishes what it has, within `SHUTDOWN_TIMEOUT_MS` (30000). What is still running then is cut off: jobs and events are delivered again, a scheduled task runs again only with `catchUpMinutes`, and a request is not repeated. Give your platform a few seconds more. A second signal more than a second later stops it at once.
 
@@ -97,10 +97,7 @@ Back up the database, uploaded files, the keyring and your settings, and test a 
 
 ## What goes wrong
 
-| Message                                    | Fix                                                                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `Production startup blocked by N problems` | It lists every one. Fix them all.                                                                             |
-| `set APP_URL to the public origin`         | Set it. localhost and IP loopback addresses are refused; `http://app.localhost:PORT` works for a trial run.   |
-| `Tenant host not found.`                   | The request's host is not the `APP_URL` host, or workspace 1 does not exist, see [workspaces](workspaces.md). |
-| `Set KMS_ENCRYPTION_KEYRING when ...`      | Set it, see [encryption](encryption.md).                                                                      |
-| `permission denied` for a table            | A role lacks a grant, see [database roles](database-roles.md).                                                |
+| Message                            | Fix                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `set APP_URL to the public origin` | Set it. localhost and IP loopback addresses are refused; `http://app.localhost:PORT` works for a trial run.   |
+| `Tenant host not found.`           | The request's host is not the `APP_URL` host, or workspace 1 does not exist, see [workspaces](workspaces.md). |

@@ -1,6 +1,6 @@
 # Mail
 
-Send mail with `services.mail`. Account mail (verification, password reset) uses the same sender.
+Send mail with `services.mail`. Account mail (verification, password reset, invitation) uses the same sender.
 
 ```ts
 // src/mail/ReceiptMail.ts
@@ -16,24 +16,8 @@ export function ReceiptMail(to: string, appName: string) {
 }
 ```
 
-```ts
-// src/http/controllers/ReceiptMailController.ts
-import type { ModuleServices } from '@getstrata/framework/application';
-
-import { ReceiptMail } from '../../mail/ReceiptMail.ts';
-
-export class ReceiptMailController {
-	private readonly mail;
-
-	constructor(services: ModuleServices) {
-		this.mail = services.mail;
-	}
-
-	async send() {
-		await this.mail.send(ReceiptMail('ada@example.com', 'Shop'));
-		return { sent: true };
-	}
-}
+```ts fragment
+await services.mail.send(ReceiptMail('ada@example.com', 'Shop'));
 ```
 
 HTML written in `markdown` is shown as text. Write links as `[text](https://...)`; web and mail
@@ -49,7 +33,7 @@ to `ACCOUNT_MAIL_MAX_PENDING` (256) waiting or being sent and drops more, with a
 
 ## Drivers
 
-`MAIL_DRIVER` is `log` (default) or `smtp`. The log driver prints the message with links redacted. With `APP_ENV=local` or `development`, account mail (verification, password reset, invitation) is printed in full, so you can follow its link.
+`MAIL_DRIVER` is `log` (default) or `smtp`. The log driver prints the message with links redacted. With `APP_ENV=local` or `development`, account mail is printed in full, so you can follow its link.
 
 | Setting                          | Meaning                                                              |
 | -------------------------------- | -------------------------------------------------------------------- |
@@ -60,8 +44,7 @@ to `ACCOUNT_MAIL_MAX_PENDING` (256) waiting or being sent and drops more, with a
 | `MAIL_TIMEOUT_MS`                | Whole-send deadline, 10000.                                          |
 | `MAIL_ALLOW_INSECURE_LOCAL`      | Plain SMTP to `localhost`, no password; refused in production.       |
 
-TLS certificates are always checked; there is no unencrypted fallback. A boot with `smtp` and a
-missing host or sender fails.
+TLS certificates are always checked; there is no unencrypted fallback.
 
 ## Local mail
 
@@ -80,7 +63,7 @@ MAIL_ALLOW_INSECURE_LOCAL=true
 
 ## Another provider
 
-Pass your own driver to `defineApplication`. It has one method, `send(message)`:
+Pass your own driver to `defineApplication`:
 
 ```ts
 // src/mail/HttpMailDriver.ts
@@ -128,9 +111,9 @@ message bodies or keys.
 
 ## When something fails
 
-| Message                                                   | What to do                                                                   |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `MAIL_DRIVER="smtp" requires MAIL_HOST to be set.`        | Set `MAIL_HOST` (and `MAIL_FROM`).                                           |
-| STARTTLS or TLS errors                                    | Match the port to `MAIL_SECURE`.                                             |
-| `MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.` | Remove it and configure TLS.                                                 |
-| No mail arrives locally                                   | With `log`, read the log. Only account mail shows its links, in development. |
+| Message                                                   | What to do                                         |
+| --------------------------------------------------------- | -------------------------------------------------- |
+| `MAIL_DRIVER="smtp" requires MAIL_HOST to be set.`        | Set `MAIL_HOST` (and `MAIL_FROM`).                 |
+| STARTTLS or TLS errors                                    | Match the port to `MAIL_SECURE`.                   |
+| `MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.` | Remove it and configure TLS.                       |
+| No mail arrives locally                                   | With `log`, read the log, see [drivers](#drivers). |

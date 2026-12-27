@@ -42,10 +42,7 @@ export default defineRoutes({
 });
 ```
 
-The default body limit is 1 MiB, so set `maxBodyBytes` above the file limit. A server needs about
-three times `maxBodyBytes` of memory for each upload it receives at the same time: 20 uploads of
-5 MB take 300 MB. JSON and forms arrive before the handler takes a database connection; a handler
-that streams another content type on such a route holds its connection until the body has arrived.
+The default body limit is 1 MiB, so set `maxBodyBytes` above the file limit. Each upload in progress needs about three times `maxBodyBytes` of memory: 20 uploads of 5 MB take 300 MB. JSON and forms arrive before the handler takes a database connection. A handler that streams another content type on such a route holds its connection until the body has arrived.
 
 Choose the storage key yourself; never use the client's file name as a path. Keep the key and type
 in your own table, and check the user's rights before you serve the file.
@@ -60,7 +57,7 @@ export class UpdateCover extends WebFormRequest.rules({
 }) {}
 ```
 
-The handler receives a `File`. `fileReader` and `imageReader` also work outside forms.
+The handler receives a `File`. These helpers read one from a request, as above, or take the `File`:
 
 | Helper                                           | Result                                              |
 | ------------------------------------------------ | --------------------------------------------------- |
@@ -120,7 +117,6 @@ export async function download(
 	document: { key: string; ownerId: number },
 	userId: number,
 ) {
-	// Check access to the record before you read the file.
 	if (document.ownerId !== userId) throw new NotFoundError();
 	const stream = await requireStreamingStorage(storage).readStream(document.key);
 	if (!stream) throw new NotFoundError();
@@ -135,9 +131,9 @@ export async function download(
 }
 ```
 
-With S3, `temporaryUrlStorage(storage)?.temporaryUrl(key, { expiresIn: 300 })` gives a link instead (1 second to 7 days, 900 by default). Check access first. S3 sends the file with its own headers. Only S3 signs links.
+With S3, `temporaryUrlStorage(storage)?.temporaryUrl(key, { expiresIn: 300 })` gives a link instead (1 second to 7 days, 900 by default). Check access first. S3 sends the file with its own headers.
 
-A failed write to local storage can leave a partial file. `writeStream` takes a stream or a `Blob`.
+A failed write to local storage can leave a partial file.
 
 ## When something fails
 
@@ -146,4 +142,3 @@ A failed write to local storage can leave a partial file. `writeStream` takes a 
 | `413`                                | Raise the reader's `maxBytes` and the route's `maxBodyBytes`. |
 | `This file type is not accepted.`    | Add the type, or send the right content.                      |
 | `Image dimensions exceed the limit.` | Raise `maxWidth` and `maxHeight` (4096 at most).              |
-| S3 requests are refused              | Check the keys, region and endpoint.                          |

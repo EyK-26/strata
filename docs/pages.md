@@ -68,13 +68,11 @@ export default defineRoutes({
 });
 ```
 
-A route's name is its key, after the keys of its groups: `contact.send`. `src/app.ts` lists your route files, which is how `useForm` checks
-the name.
+A route's name is its key, after the keys of its groups: `contact.send`.
 
 ## Views
 
-`view(Page, data, options)` renders the page. The page receives exactly `data`, and TypeScript
-checks it against the component's props. Options: `layout: { title }` (or `false`), `status` and
+`view(Page, data, options)` renders the page. TypeScript checks `data` against the page's props. Options: `layout: { title }` (or `false`), `status` and
 `headers`.
 
 `bun strata make:view orders/index` writes a page.
@@ -97,7 +95,7 @@ token and sends `PUT`, `PATCH` and `DELETE` routes as `?_method=`.
 | Member                    | Use                                                  |
 | ------------------------- | ---------------------------------------------------- |
 | `field(name, option)`     | Props of an input; `option` for a checkbox or radio. |
-| `errors`, `errorId(name)` | First message per field; `errors.form` for the form. |
+| `errors`, `errorId(name)` | First message per field.                             |
 | `values`, `set`, `reset`  | Read and change the values.                          |
 | `processing`, `progress`  | While a hydrated page sends the form.                |
 
@@ -124,7 +122,6 @@ const items = (saved: string | undefined): string[] => (saved ? saved.split(',')
 export default defineRoutes({
 	cart: get('/cart', ({ cookies }) => new Response(items(cookies.get('cart')).join(', '))),
 	add: post('/cart/:product', ({ cookies, params }: Context) => {
-		// Product ids only, the last twenty: the cookie stays well under its limit.
 		const cart = [...items(cookies.get('cart')), String(Number(params.product))].slice(-20);
 
 		cookies.set('cart', cart.join(','), { maxAge: WEEK });
@@ -134,14 +131,11 @@ export default defineRoutes({
 });
 ```
 
-`set(name, value, options)`, `get(name)` and `delete(name)` work on whatever the handler returns:
-data, a page, a redirect or a stream. A cookie is signed, `HttpOnly`, `SameSite=Lax` and, in
+`set(name, value, options)`, `get(name)` and `delete(name)` work with any response. A cookie is signed, `HttpOnly`, `SameSite=Lax` and, in
 production, `Secure`. One that was changed, has expired or comes from another application or
-workspace reads as `undefined`. The browser knows it as `strata_c_cart` (your `APP_KEY_PREFIX`),
-so it never meets a framework cookie.
+workspace reads as `undefined`. The browser knows it as `strata_c_cart` (your `APP_KEY_PREFIX`).
 
-The value is signed, not secret: the visitor can read it. Keep ids, a bounded number of them, and
-store the rest; a cookie holds 4 KB. Options: `maxAge` in seconds (without it the cookie ends with the browser), `sameSite`,
+The value is signed, not secret: the visitor can read it. A cookie holds 4 KB: keep only ids in it, a limited number, and the data in your database. Options: `maxAge` in seconds (without it the cookie ends with the browser), `sameSite`,
 `httpOnly`, and `signed: false` for a value your scripts write, read with
 `get(name, { signed: false })`. A response that sets or reads one is sent `private, no-store`
 unless it is already private. A handler that throws sends none of the cookies it set. A cached
@@ -186,16 +180,12 @@ files, and a `<script nonce={cspNonce}>` or `<style nonce={cspNonce}>` in the la
 ## Error pages
 
 `resources/js/pages/errors/error.tsx` shows every error. Add `errors/not-found.tsx` or
-`errors/forbidden.tsx` for 404 and 403. They receive `status`, `title`, `message` and `errors`. A browser gets this page for every refusal, those made before the handler
-included (admin, policy, CSRF, rate limit, body size, maintenance); `/api` paths and requests
+`errors/forbidden.tsx` for 404 and 403. They receive `status`, `title`, `message` and `errors`. A browser gets this page for every refusal, including those before the handler (admin, policy, CSRF, rate limit, body size, maintenance); `/api` paths and requests
 that ask for JSON get JSON.
 
 ## When something fails
 
 | Symptom                                   | What to do                                                              |
 | ----------------------------------------- | ----------------------------------------------------------------------- |
-| A button does nothing                     | Add `export const hydrate = true` to the page.                          |
 | Type error on the route name in `useForm` | Register the routes in `src/app.ts`, see [application](application.md). |
-| `strata build` is required in production  | Run `bun strata build` in the image build.                              |
 | A form answers 403                        | Keep `<Form>`, or send `_token` yourself.                               |
-| A style is ignored                        | Move it from `style={}` into a stylesheet.                              |

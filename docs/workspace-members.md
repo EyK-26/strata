@@ -12,49 +12,27 @@ The route's `auth` decides who gets in on a workspace's host:
 | `'account'`                  | 401        | As a member | Served, with no role    |
 | `'required'` or `'verified'` | 401        | As a member | 403                     |
 
-A page asks a signed-out visitor to sign in instead. Suspended and removed members count as non-members.
+Pages ask signed-out visitors to sign in instead. Suspended and removed members are non-members.
 
 - Without `auth`, `visitor` is `null` for a non-member and reading `user` answers 403. Do not send a `null` `visitor` to `/login`, as they may be signed in: declare `auth` instead.
-- An account is one person across all workspaces, so `'account'` admits anyone registered anywhere. To accept only members of this one in an input, use [`activeWorkspaceMember()`](validation.md).
-- On `'account'`, a non-member has no `role` or abilities. Use it for what any reader may do, such as commenting, and show its link to everyone. Their email may be unverified: a [policy](authorization.md) can check `user.emailVerifiedAt`.
+- An account is one person across all workspaces, so `'account'` admits anyone registered anywhere. To accept only members of the current workspace in an input, use [`activeWorkspaceMember()`](validation.md).
+- On `'account'`, a non-member has no `role` or abilities. Use it for what any reader may do, such as commenting. Their email may be unverified: a [policy](authorization.md) can check `user.emailVerifiedAt`.
 - Every member's `user.role` is `'member'`, owners included: ask `isWorkspaceAdmin(user)` for more.
-- An `ability` comes from a role, so it needs `'required'`. An API token with abilities works only in its own workspace, except on the account routes under `/api/v1/auth`.
+- An `ability` comes from a role, so it needs `'required'`. A token with abilities works only in its own workspace, except on `/api/v1/auth` account routes.
 
 ## List the members
 
-`services.workspaces.members()` returns the members of the current workspace, ordered by name:
+`services.workspaces.members()` returns the current workspace's members, ordered by name:
 `{ id, name, email, role, status, active }`. `status` is `invited`, `active` or `suspended`;
-`active` is false for a disabled account. It runs one query, in a request, job, listener,
-schedule or command of a workspace, and throws outside one. It does not check who asks, so
-protect the route.
+`active` is false for a disabled account. It works in a request, job, listener,
+schedule or command of a workspace, and throws outside one. It checks no permissions, so protect the route.
 
-A query on `users` shows only accounts that registered on this host. For lists of people, use
-`members()`. Store a name with a row only where history should keep it, such as the author of a
-comment.
+For lists of people, use `members()`: a query on `users` shows only accounts that registered on
+this host. Store a name with a row only to keep history, such as a comment's author.
 
-To mail a member from a job, keep the id and look up the address. A job needs
-`tenantScope: "database"`:
-
-```ts
-// src/jobs/RemindMemberJob.ts
-import { defineJob } from '@getstrata/framework/queue';
-
-export default defineJob({
-	name: 'members.remind',
-	tenantScope: 'database',
-	async handle(payload: { userId: number }, _context, { mail, workspaces }) {
-		const member = (await workspaces.members()).find(({ id }) => id === payload.userId);
-		if (!member?.active || member.status !== 'active' || !member.email) return;
-		await mail.send({ to: member.email, subject: 'Reminder', body: `Hello ${member.name}.` });
-	},
-});
-```
-
-## Members page
-
-A React app serves `/members` (`resources/js/pages/auth/members.tsx`) to owners and
-administrators: the members and open invitations, and the changes of the table below. The layout
-links to it.
+To mail a member from a [job](jobs.md#jobs-in-a-workspace), keep the id, not the address. The job
+needs `tenantScope: "database"`. In `handle`, find the id in `services.workspaces.members()`, and mail only if `active` is true,
+`status` is `active` and `email` is not null.
 
 ## Create workspaces and members
 
@@ -62,9 +40,9 @@ links to it.
 bun strata workspace:create acme --owner you@acme.test
 ```
 
-The owner is an existing account; for the very first, see [deployment](deployment.md#first-administrator).
+The owner must be an existing account ([the first one](deployment.md#first-administrator)).
 
-Members are `member`, `admin` or `owner`. Owners and administrators need a verified email and MFA to use their rights; until then those answer 403 `ability_withheld`, naming what is missing.
+Members are `member`, `admin` or `owner`. Owners and administrators need a verified email and MFA. Until then their rights answer 403 `ability_withheld`, naming what is missing.
 
 ### Create your own workspace
 
@@ -119,9 +97,12 @@ export default defineRoutes({
 
 The owner signs in again on the new host. Keep `Response.redirect` and `hydrate`: `redirect()` takes only paths, and a plain form cannot go to another host.
 
-Where the app verifies emails, owners need a verified one (403 `email_unverified`): where `user.emailVerifiedAt` is empty, link to `/email/verify` instead of showing the form. One account owns at most 10 workspaces (403 `workspace_limit`). A taken or reserved address, such as `www` or `admin`, is refused at `slug` with 422.
+Where the app verifies emails, owners need a verified one (403 `email_unverified`): if `user.emailVerifiedAt` is empty, show a link to `/email/verify`, not the form. One account owns at most 10 workspaces (403 `workspace_limit`). A taken or reserved address, such as `www` or `admin`, is refused at `slug` with 422.
 
 ### Invite members
+
+In a React app, owners and administrators see the members and open invitations, and make the changes
+below, on `/members` (`resources/js/pages/auth/members.tsx`).
 
 | Request (signed in)                                                                     | Effect                                             |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -132,13 +113,11 @@ Where the app verifies emails, owners need a verified one (403 `email_unverified
 | `{"action":"suspend" \| "resume" \| "remove","userId":5}`                               | Manages a member.                                  |
 | `{"action":"role","userId":5,"role":"admin"}`                                           | Changes a role.                                    |
 
-The mailed link to `/invitation` is signed and proves the address: a newcomer creates a verified member account from it, even with `registration: false`, and joining through it verifies an existing one. Without it, only verified accounts join. API-only apps add its query to `/api/v1/auth/register` or `/api/v1/auth/workspace-invitation`. With [single sign-on](single-sign-on.md) required, sign-in creates the account.
+The mailed `/invitation` link is signed and proves the address. A newcomer creates a verified member account with it, even with `registration: false`. An existing account is verified when it joins through it. Without it, only verified accounts join. API-only apps add its query to `/api/v1/auth/register` or `/api/v1/auth/workspace-invitation`. With [single sign-on](single-sign-on.md) required, sign-in creates the account.
 
-An address is mailed at most once an hour. Inviting it again within the hour sends nothing new; the
-link already mailed then works for the new invitation. An invitation that is over is deleted by the
-next invitation or listing in its workspace, once an hour has passed since its mail.
+An address is mailed at most once an hour. Inviting it again within the hour sends nothing; the earlier link then works.
 
-Owners and admins manage members; only owners manage admins. Nobody changes themselves or an owner. Limits per hour: 50 invitations per workspace, one per address. Answers never reveal whether an address has an account.
+Owners and admins manage members; only owners manage admins. Nobody changes themselves or an owner. The limit is 50 invitations per workspace per hour. Answers never reveal whether an address has an account.
 
 ## Authorize
 

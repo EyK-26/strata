@@ -21,20 +21,10 @@ export default defineJob({
 
 Dispatch it from anything that has `services`:
 
-```ts
-// src/commands/WelcomeSend.ts
-import type { NamedCommand } from '@getstrata/framework/application';
-
+```ts fragment
 import SendWelcomeJob from '../jobs/SendWelcomeJob.ts';
 
-export default {
-	name: 'welcome:send',
-	description: 'Queue a welcome mail',
-	arguments: [{ name: 'email', description: 'Recipient' }],
-	async run({ args, services }) {
-		await services.queue.dispatch(new SendWelcomeJob(), { email: args.email ?? '' });
-	},
-} satisfies NamedCommand;
+await services.queue.dispatch(new SendWelcomeJob(), { email: 'ada@example.com' });
 ```
 
 With `QUEUE_DRIVER=sync`, the default, the job runs inline. With `QUEUE_DRIVER=redis` and `REDIS_URL`, run a worker:
@@ -45,7 +35,7 @@ bun strata queue:work
 
 ## Dispatch
 
-- The payload is plain JSON: strings, numbers, booleans, `null`, objects and arrays. Turn dates into ISO strings.
+- The payload is plain JSON. Turn dates into ISO strings.
 - Inside a transaction, the job is published after the commit and dropped on rollback. `{ immediate: true }` publishes at once.
 - A process that dies between the commit and the publish loses the job. For work that must not be lost, use a [durable event](events.md#durable-events).
 - A job can run more than once. Make its effects safe to repeat, for example with a unique key of your own.
@@ -77,8 +67,7 @@ export default defineJob({
 		withoutOverlapping(() => 'rates', 30_000),
 		rateLimited({ key: 'rates', maxAttempts: 20, decaySeconds: 60 }),
 	],
-	async handle(_payload: Record<string, never>, { signal }, { logger }) {
-		signal.throwIfAborted();
+	async handle(_payload: Record<string, never>, _context, { logger }) {
 		logger.info('syncing');
 	},
 });
@@ -133,7 +122,7 @@ The logs show job name, id, attempt, error class and the `failed_job` row's id, 
 | `QUEUE_COMMAND_TIMEOUT_MS`                 | Limit of one Redis call, 5000. A worker without a reply connects again.     |
 | `QUEUE_METRICS_PORT`, `QUEUE_METRICS_HOST` | Serve [metrics](observability.md).                                          |
 
-Use a Redis without key eviction and monitor failures. On `SIGTERM` the worker finishes the running job, see [deployment](deployment.md).
+Use a Redis without key eviction and monitor failures. For shutdown, see [deployment](deployment.md#processes).
 
 ## What goes wrong
 
