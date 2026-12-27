@@ -1,9 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
+import { RedisClient } from 'bun';
+
 import type { QueueCommandApplication } from '#cli/queueFailed';
 import { resolveQueueMetricsListener, runQueueWorkerCommand } from '#cli/queueWorker';
 import { JobRegistry } from '#core/queue/jobRegistry';
+import { streamQueueKey } from '#core/queue/redisQueue';
 import { createApplication } from '#core/runtime/application';
 
 import { redisTest } from '../../helpers/infrastructure';
@@ -24,6 +27,7 @@ async function withWorker(
 	environment: Record<string, string>,
 	connectionMetrics: () => { outages: number; unavailable: boolean } | undefined,
 	run: (metrics: URL) => Promise<void>,
+	appKeyPrefix?: string,
 ) {
 	const application = createApplication({ providers: [] });
 
@@ -42,6 +46,7 @@ async function withWorker(
 			boot: () =>
 				({
 					application,
+					config: appKeyPrefix ? { appKeyPrefix } : undefined,
 					registry: new JobRegistry(),
 					queueCapabilities: { failedJobs: undefined },
 					worker: {
@@ -128,6 +133,58 @@ describe('queue:work metrics listener', () => {
 				expect(await scraped.text()).not.toContain('strata_queue_worker');
 			},
 		);
+	});
+
+	test('answers a liveness probe without the token', async () => {
+		await withWorker(
+			{ APP_ENV: 'production', METRICS_TOKEN: token, QUEUE_METRICS_PORT: '0' },
+			() => undefined,
+			async (metrics) => {
+				const live = new URL('/live', metrics);
+
+				const answered = await fetch(live);
+
+				expect([answered.status, await answered.text()]).toEqual([200, 'ok']);
+				expect(answered.headers.get('cache-control')).toBe('no-store');
+				const head = await fetch(live, { method: 'HEAD' });
+
+				expect([head.status, await head.text()]).toEqual([200, '']);
+				expect((await fetch(live, { method: 'POST' })).status).toBe(404);
+			},
+		);
+	});
+
+	redisTest('reports the queue of the application, whose key prefix it uses', async () => {
+		const redisUrl = process.env.REDIS_URL ?? '';
+
+		const prefix = `queue-metrics-${crypto.randomUUID()}`;
+
+		const waiting = streamQueueKey(`${prefix}:queue:default`);
+
+		const redis = new RedisClient(redisUrl);
+
+		try {
+			await redis.send('XADD', [waiting, '*', 'job', 'probe']);
+			await withWorker(
+				{
+					APP_ENV: 'local',
+					APP_KEY_PREFIX: `${prefix}-ambient`,
+					QUEUE_METRICS_PORT: '0',
+					REDIS_URL: redisUrl,
+				},
+				() => undefined,
+				async (metrics) => {
+					const text = await (await fetch(metrics)).text();
+
+					expect(text).toContain('strata_queue_unfinished_jobs{priority="default"} 1\n');
+					expect(text).toContain('strata_queue_unfinished_jobs{priority="high"} 0\n');
+				},
+				prefix,
+			);
+		} finally {
+			await redis.del(waiting);
+			redis.close();
+		}
 	});
 
 	test('is disabled by default', async () => {

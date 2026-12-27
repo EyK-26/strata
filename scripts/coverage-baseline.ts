@@ -15,14 +15,11 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 		'packages/strata-framework/cli/cli.ts': null,
 		'packages/strata-framework/cli/applicationCommands.ts': { funcs: 70.97, lines: 98.72 },
 		'packages/strata-framework/cli/bunChildResource.ts': { funcs: 96.97, lines: 100 },
-		'packages/strata-framework/cli/outboxWorker.ts': { funcs: 100, lines: 96.63 },
-		'packages/strata-framework/cli/queueWorker.ts': { funcs: 100, lines: 93.15 },
 		// Runs only as the server process of `start` and `dev`.
 		'packages/strata-framework/cli/serveEntry.ts': null,
 		'packages/strata-framework/cli/scaffold/scaffoldFile.ts': { funcs: 100, lines: 89.7 },
 		// The entrypoint block runs only in the subprocess that guards the compiler.
 		'packages/strata-framework/cli/typecheckGuard.ts': { funcs: 83.33, lines: 94.59 },
-		'packages/strata-framework/cli/schedule.ts': { funcs: 100, lines: 97.32 },
 	},
 	starter: {
 		'packages/create-strata/cli.ts': null,

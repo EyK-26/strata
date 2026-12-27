@@ -32,10 +32,6 @@ function createScheduleRunCommand(
 	const run = async (stopping: AbortSignal): Promise<void> => {
 		const schedule = await loadSchedule();
 
-		if (!schedule || typeof schedule.dueTasks !== 'function') {
-			throw new TypeError('Schedule boot must return its application-owned Schedule.');
-		}
-
 		if (stopping.aborted) {
 			return;
 		}

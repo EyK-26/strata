@@ -174,6 +174,32 @@ describe('the dev forwarder', () => {
 		return client;
 	}
 
+	test('a request whose head arrives in pieces reaches the server whole', async () => {
+		const heads: string[] = [];
+
+		const client = await raw((socket) => {
+			let head = '';
+
+			socket.on('data', (data) => {
+				head += String(data);
+
+				if (head.includes('\r\n\r\n')) {
+					heads.push(head);
+					socket.end('answered');
+				}
+			});
+		});
+
+		const answered = new Promise((resolve) => client.once('data', resolve));
+
+		client.write('GET /pieces HTTP/1.1\r\n');
+		await Bun.sleep(20);
+		client.write('host: here\r\n\r\n');
+		expect(String(await answered)).toBe('answered');
+		expect(heads).toHaveLength(1);
+		expect(heads[0]).toBe('GET /pieces HTTP/1.1\r\nconnection: close\r\nhost: here\r\n\r\n');
+	});
+
 	test('a client that ends its side still gets the answer', async () => {
 		const client = await raw((socket) => {
 			socket.resume();
