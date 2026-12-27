@@ -8,7 +8,6 @@ import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { RedisStreamsWorker } from '#core/queue/redisQueue';
 
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
-import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -103,7 +102,7 @@ test('the starter schema indexes failed jobs by failure time', async () => {
 	}, 'queue_storage_migration');
 });
 
-test('the fixture migration requires a job id, one row per delivery key and keeps a large handoff', async () => {
+test('the starter schema requires a job id, one row per delivery key and keeps a large handoff', async () => {
 	await withIsolatedPostgres(async ({ url }) => {
 		const sql = new SQL(url);
 
@@ -113,15 +112,12 @@ test('the fixture migration requires a job id, one row per delivery key and keep
 			);
 
 		try {
-			await createFailedJobs.up(sql);
+			await createFrameworkSchemaMigration('0001_framework').up(sql);
 			await expect(anonymous()).rejects.toThrow('job_id');
-			expect(
-				await sql.unsafe("SELECT to_regclass('idx_failed_job_failed_at')::text AS storage_index"),
-			).toEqual([{ storage_index: 'idx_failed_job_failed_at' }]);
 
 			const handoff = createQueueHandoff({
 				key: new Uint8Array(32).fill(37),
-				audience: 'fixture-storage',
+				audience: 'starter-storage',
 			});
 
 			const payload = { nested: { value: 7 } };

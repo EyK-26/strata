@@ -224,11 +224,14 @@ describe('authentication boundary regressions', () => {
 			'rotate SCIM_BEARER_TOKEN away from published test defaults.',
 		);
 		expect(() =>
-			assertProductionSecrets({
-				...env,
-				SCIM_TENANT_TOKENS:
-					'7:private-tenant-token-for-directory-sync,8:another-private-tenant-token-for-sync',
-			}),
+			assertProductionSecrets(
+				{
+					...env,
+					SCIM_TENANT_TOKENS:
+						'7:private-tenant-token-for-directory-sync,8:another-private-tenant-token-for-sync',
+				},
+				{ accounts: { scim: true } },
+			),
 		).not.toThrow();
 	});
 });

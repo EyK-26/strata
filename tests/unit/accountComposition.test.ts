@@ -67,6 +67,25 @@ const config = {
 	guards: ['api'],
 } as const;
 
+test('an application whose accounts have MFA is refused without a keyring, also outside production', () => {
+	const compose = (mfa: boolean) => {
+		const accounts = defineAccountDirectory({
+			model: class User {} as never,
+			tokenModel: class ApiToken {} as never,
+			oneTimeTokenModel: class AuthOneTimeToken {} as never,
+			rls: false,
+			emailLookup: false,
+			encryptEmail: false,
+			mfa,
+		});
+
+		return () => createAccountServices(options, config, accounts);
+	};
+
+	expect(compose(true)).toThrow('MFA secrets require KMS_ENCRYPTION_KEYRING.');
+	expect(compose(false)).not.toThrow();
+});
+
 test('a stateless account service refuses browser CSRF rotation', () => {
 	const { accounts } = fixture(false);
 

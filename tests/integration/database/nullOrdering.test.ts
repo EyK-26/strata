@@ -118,10 +118,10 @@ test('PostgreSQL executes nullable table ordering with stable ties and limits', 
 		},
 	));
 test('Postgres executes nullable ordering on a transaction-owned connection', async () => {
-	const url = process.env.DATABASE_URL;
+	const url = process.env.MIGRATION_DATABASE_URL;
 
 	if (!url) {
-		throw Error('DATABASE_URL is required for the host integration fixture.');
+		throw Error('MIGRATION_DATABASE_URL is required for the host integration fixture.');
 	}
 
 	await withBoundDatabase(

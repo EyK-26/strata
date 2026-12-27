@@ -158,7 +158,6 @@ async function sourceInventory() {
 	for (const [prefix, root] of [
 		['src/core', join(repoRoot, 'src/core')],
 		['src/bootstrap', join(repoRoot, 'src/bootstrap')],
-		['src/cli', join(repoRoot, 'src/cli')],
 		['generated.rls/src', join(generated.rls, 'src')],
 		['generated.team/src', join(generated.team, 'src')],
 		['generated.integrations/src', join(integrations, 'src')],

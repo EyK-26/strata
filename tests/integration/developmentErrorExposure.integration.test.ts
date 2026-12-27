@@ -46,7 +46,7 @@ async function deployableUrl(url: string): Promise<string> {
 
 	await owner.unsafe(`CREATE ROLE ${role} LOGIN PASSWORD '${password}' IN ROLE CURRENT_USER`);
 	await owner.close();
-	roles.push({ role, url: process.env.DATABASE_URL ?? '' });
+	roles.push({ role, url: process.env.MIGRATION_DATABASE_URL ?? '' });
 	const connection = new URL(url);
 
 	connection.username = role;

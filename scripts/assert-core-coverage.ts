@@ -1,7 +1,5 @@
 #!/usr/bin/env bun
 
-import { resetFixtureDatabase } from '../tests/helpers/resetFixtureDatabase';
-
 import {
 	bunTestsFailed,
 	collectSpawnOutput,
@@ -36,11 +34,6 @@ if (args.length && !report) {
 	throw new Error('Usage: bun scripts/assert-core-coverage.ts [--report-baselines]');
 }
 
-const env = { ...process.env };
-
-// The workers share one fixture database: it is prepared here, once, and no preload resets it.
-await resetFixtureDatabase(undefined, env);
-
 const proc = Bun.spawn(
 	[
 		'bun',
@@ -56,8 +49,7 @@ const proc = Bun.spawn(
 	{
 		cwd: process.cwd(),
 		env: {
-			...env,
-			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
+			...process.env,
 			CACHE_DRIVER: process.env.CACHE_DRIVER ?? 'array',
 			QUEUE_DRIVER: process.env.QUEUE_DRIVER ?? 'sync',
 			APP_KEY_PREFIX: 'strata',

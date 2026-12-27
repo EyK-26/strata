@@ -4,7 +4,7 @@ import { completePasswordLogin, persistAcceptedTotpStep } from '#core/auth/passw
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { generateTotp } from '#core/security/totp';
 
-import migration from '../../src/db/migrations/0040_add_user_mfa_totp_step';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -18,17 +18,11 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 
 		try {
 			await owner.run(async (database) => {
-				await database.execute({
-					text: 'CREATE TABLE users(id INTEGER PRIMARY KEY,mfa_secret TEXT,mfa_enabled BOOLEAN)',
-					params: [],
-				});
-				const migrationDatabase = {
-					async unsafe<T>(text: string, params: readonly unknown[] = []): Promise<T[]> {
-						return [...(await database.execute<T>({ text, params }))];
+				await createAccountSchemaMigration('0001_account_schema').up({
+					async unsafe<T>(text: string): Promise<T[]> {
+						return [...(await database.execute<T>({ text, params: [] }))];
 					},
-				};
-
-				await migration.up(migrationDatabase);
+				});
 				const secrets = createMfaSecretCodec({
 					KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32)),
 				});
@@ -42,7 +36,9 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 				const record = { is_active: true, auth_version: 0, mfa_enabled: true, mfa_secret: stored };
 
 				await database.execute({
-					text: 'INSERT INTO users(id,mfa_secret,mfa_enabled) VALUES(1,$1,TRUE),(2,$1,TRUE)',
+					text: `INSERT INTO users(id,name,email,email_lookup,password,mfa_secret,mfa_enabled)
+						VALUES(1,'one','one@example.com','one@example.com','hash',$1,TRUE),
+							(2,'two','two@example.com','two@example.com','hash',$1,TRUE)`,
 					params: [stored],
 				});
 				const proof = completePasswordLogin(
@@ -108,13 +104,6 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 						status: 422,
 					},
 				);
-				await migration.down(migrationDatabase);
-				expect(
-					await database.execute({
-						text: "SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='mfa_last_totp_step'",
-						params: [],
-					}),
-				).toEqual([]);
 			});
 		} finally {
 			await owner.close();

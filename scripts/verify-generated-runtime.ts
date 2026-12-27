@@ -119,8 +119,6 @@ try {
 		HOST: '127.0.0.1',
 	};
 
-	delete env.STRATA_SCHEMA;
-
 	if (productionRls) {
 		// The production runtime sees only its own restricted URL; migrations get theirs below.
 		for (const name of [
@@ -128,8 +126,6 @@ try {
 			'RLS_TEST_DATABASE_URL',
 			'POSTGRES_PASSWORD',
 			'STRATA_APP_PASSWORD',
-			'ADMIN_API_TOKEN',
-			'MEMBER_API_TOKEN',
 		]) {
 			delete env[name];
 		}

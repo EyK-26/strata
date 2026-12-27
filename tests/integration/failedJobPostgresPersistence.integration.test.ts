@@ -10,8 +10,7 @@ import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('native PostgreSQL retains JSONB object storage, and restricted-role replay', async () => {
-	const restrictedUrl =
-		process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
+	const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 	if (!process.env.MIGRATION_DATABASE_URL || !restrictedUrl) {
 		throw new Error('Owned migration and runtime PostgreSQL URLs are required.');

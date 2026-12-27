@@ -170,21 +170,18 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		KMS_ENCRYPTION_KEYRING: JSON.stringify(configuration()),
 	};
 
-	expect(() => assertProductionSecrets(env)).not.toThrow();
+	expect(() => assertProductionSecrets(env, { accounts: {} })).not.toThrow();
 	expect(() =>
-		assertProductionSecrets({ ...env, KMS_ENCRYPTION_KEYRING: 'private-invalid' }),
-	).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
-	expect(() =>
-		assertProductionSecrets({ APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: 'broken' }),
+		assertProductionSecrets(
+			{ ...env, KMS_ENCRYPTION_KEYRING: 'private-invalid' },
+			{ accounts: {} },
+		),
 	).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
 });
 
-test('feature requirements align in local boots without making unrelated apps configure encryption', () => {
-	expect(() =>
-		assertProductionSecrets({ APP_ENV: 'local' }, { accounts: { encryptEmail: true } }),
-	).toThrow('Set KMS_ENCRYPTION_KEYRING');
-	expect(() => assertProductionSecrets({ APP_ENV: 'local' }, { accounts: { mfa: true } })).toThrow(
-		'Set KMS_ENCRYPTION_KEYRING',
+test('the MFA codec needs a keyring unless MFA is off', () => {
+	expect(() => createMfaSecretCodec({ APP_ENV: 'local' })).toThrow(
+		'MFA secrets require KMS_ENCRYPTION_KEYRING.',
 	);
-	expect(() => assertProductionSecrets({ APP_ENV: 'local' })).not.toThrow();
+	expect(() => createMfaSecretCodec({ APP_ENV: 'local' }, { required: false })).not.toThrow();
 });

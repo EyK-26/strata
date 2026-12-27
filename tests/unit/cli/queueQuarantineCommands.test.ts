@@ -4,9 +4,6 @@ import type { QueueCommandApplication, QueueFailedBoot } from '#cli/queueFailed'
 import { createQueueQuarantineCommands, openEnvironmentQuarantine } from '#cli/queueQuarantine';
 import type { QuarantinedQueueMessage, QueueQuarantine } from '#core/queue/queueQuarantine';
 
-import * as repositoryCommands from '../../../src/cli/commands/queueQuarantine';
-import { commands } from '../../../src/cli/register';
-
 import { captureConsole } from './helpers';
 
 function fakeQuarantine(messages: QuarantinedQueueMessage[] = [], boot?: QueueFailedBoot) {
@@ -232,21 +229,6 @@ describe('environment quarantine', () => {
 		});
 
 		quarantine.close();
-	});
-
-	test('the repository CLI registers the commands from one module', async () => {
-		expect(await commands['queue:quarantined']?.()).toBe(
-			repositoryCommands.queueQuarantinedCommand,
-		);
-		expect(await commands['queue:forget-quarantined']?.()).toBe(
-			repositoryCommands.queueForgetQuarantinedCommand,
-		);
-		expect(await commands['queue:flush-quarantined']?.()).toBe(
-			repositoryCommands.queueFlushQuarantinedCommand,
-		);
-		expect(await commands['queue:recover-quarantined']?.()).toBe(
-			repositoryCommands.queueRecoverQuarantinedCommand,
-		);
 	});
 });
 

@@ -19,8 +19,7 @@ let activeScopes = 0;
 
 let backendPid = 0;
 
-const databaseUrl =
-	process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
+const databaseUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 async function createPendingAudit(
 	action: string,

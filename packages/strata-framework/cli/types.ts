@@ -54,18 +54,6 @@ type CommandContract = {
 
 type CommandContracts = Readonly<Record<string, CommandContract>>;
 
-type RunCliOptions = {
-	argv?: string[];
-	cwd?: string;
-	commands?: StrataCommandMap;
-	/** Definitions of the programmatic handlers; each needs one unless it replaces a built-in. */
-	contracts?: CommandContracts;
-	/** Explicit override for a programmatic CLI embedding. Application registries reserve built-ins. */
-	allowBuiltinOverrides?: boolean;
-	skipBoot?: boolean;
-	exitProcess?: boolean;
-};
-
 export type {
 	ApplicationCommand,
 	ApplicationCommandMap,
@@ -74,7 +62,6 @@ export type {
 	CommandContracts,
 	CommandOption,
 	NamedCommand,
-	RunCliOptions,
 	StrataAppConfig,
 	StrataCommand,
 	StrataCommandLoader,

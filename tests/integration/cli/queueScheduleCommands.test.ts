@@ -1,29 +1,18 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
 import { runCli } from '#cli/runCli';
 
-import {
-	queueFailedCommand,
-	queueFlushFailedCommand,
-	queueRetryCommand,
-} from '../../../src/cli/commands/queueFailed';
-import { queueWorkCommand } from '../../../src/cli/commands/queueWork';
-import { commands, contracts } from '../../../src/cli/register';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { ensurePostgresAppRole } from '../../helpers/postgresAppRole';
+import { createQueueApplicationRoot } from '../../helpers/queueApplication';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { captureConsole } from '../../unit/cli/helpers';
 
 const originalFetch = globalThis.fetch;
-
-const originalCwd = process.cwd();
 
 const restores: Array<() => Promise<void> | void> = [];
 
@@ -34,13 +23,13 @@ afterEach(async () => {
 	}
 });
 
-/** A real PostgreSQL application database selected the same way the monorepo CLI selects it. */
+/** The queue application on its own PostgreSQL database, selected through the environment. */
 async function postgresWorkspace(overrides: Record<string, string | undefined> = {}) {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-monorepo-queue-cli-'));
+	const app = await createQueueApplicationRoot(
+		overrides.TENANCY_DRIVER === 'rls' ? 'rls' : undefined,
+	);
 
-	const database = await createIsolatedPostgres('b5_monorepo_cli');
-
-	await mkdir(join(directory, 'src/jobs'), { recursive: true });
+	const database = await createIsolatedPostgres('queue_commands');
 
 	const role =
 		overrides.TENANCY_DRIVER === 'rls'
@@ -67,12 +56,12 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		OPERATIONS_DATABASE_URL: undefined,
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
-		APP_KEY_PREFIX: `monorepo-cli-${crypto.randomUUID()}`,
+		APP_KEY_PREFIX: `queue-cli-${crypto.randomUUID()}`,
 		OTEL_SDK_DISABLED: 'true',
 		FEATURE_SIEM_EXPORT: 'false',
 		SIEM_EXPORT_URL: undefined,
 		SCHEDULER_COORDINATION: 'single-runner',
-		SESSION_SECRET: 'monorepo-queue-cli-fixture-secret-32-chars',
+		SESSION_SECRET: 'queue-commands-session-secret-32-characters',
 		...overrides,
 	};
 
@@ -82,14 +71,12 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		restoreEnvVar(key, value);
 	}
 
-	process.chdir(directory);
 	restores.push(async () => {
-		process.chdir(originalCwd);
 		for (const [key, value] of Object.entries(previous)) {
 			restoreEnvVar(key, value);
 		}
 
-		await rm(directory, { recursive: true, force: true });
+		await app.remove();
 	});
 
 	const native = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
@@ -133,6 +120,18 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 	}
 
 	return {
+		/** Runs `bun strata <argv>` in the application. */
+		async strata(...argv: string[]) {
+			const output = captureConsole();
+
+			try {
+				const code = await runCli(argv, { cwd: app.root });
+
+				return { code, logs: output.logs, errors: output.errors.join('\n') };
+			} finally {
+				output.restore();
+			}
+		},
 		operationsRole: operations?.role,
 		runtimeAll(sql: string) {
 			return runtime.unsafe(sql);
@@ -146,45 +145,32 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 	};
 }
 
-async function captured(run: () => void | Promise<void>) {
-	const output = captureConsole();
+const FAILED_JOB =
+	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
 
-	try {
-		await run();
-	} finally {
-		output.restore();
-	}
-
-	return output;
-}
-
-describe('monorepo queue:failed commands', () => {
-	test('list, flush and retry boot the selected PostgreSQL application and stop it', async () => {
+describe('queue:failed commands', () => {
+	test('list, retry and flush boot the application on its PostgreSQL database', async () => {
 		const db = await postgresWorkspace();
 
-		await db.exec(
-			'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
-		);
-
-		expect((await captured(() => queueFailedCommand())).logs).toEqual(['No failed jobs.']);
+		await db.exec(FAILED_JOB);
+		expect((await db.strata('queue:failed')).logs).toEqual(['No failed jobs.']);
 
 		await db.exec(
 			"INSERT INTO failed_job(job_name,job_id,payload,exception,failed_at) VALUES ('missing.job','missing-1','{}','boom','2026-01-02T03:04:05.000Z')",
 		);
 
-		const listed = await captured(() => queueFailedCommand());
+		const listed = await db.strata('queue:failed');
 
 		expect(listed.logs).toHaveLength(1);
 		expect(listed.logs[0]).toMatch(/^#1 missing\.job failed at /);
 
-		await expect(queueRetryCommand('1')).rejects.toThrow('Unknown job "missing.job".');
-		await expect(queueRetryCommand('0')).rejects.toThrow(
-			'queue:retry requires a positive integer failed job id.',
-		);
+		const retried = await db.strata('queue:retry', '1');
 
-		await expect(queueFlushFailedCommand()).rejects.toThrow('--force');
+		expect(retried.code).toBe(1);
+		expect(retried.errors).toContain('Unknown job "missing.job".');
+		expect((await db.strata('queue:flush-failed')).errors).toContain('--force');
 		expect(await db.all('SELECT id::int AS id FROM failed_job')).toEqual([{ id: 1 }]);
-		expect((await captured(() => queueFlushFailedCommand('--force'))).logs).toEqual([
+		expect((await db.strata('queue:flush-failed', '--force')).logs).toEqual([
 			'Removed 1 failed job(s).',
 		]);
 		expect(await db.all('SELECT id::int AS id FROM failed_job')).toEqual([]);
@@ -193,34 +179,23 @@ describe('monorepo queue:failed commands', () => {
 	test('shows the bounded reason for a selected BIGINT row with an explicit local option', async () => {
 		const db = await postgresWorkspace();
 
-		await db.exec(`CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+		await db.exec(`${FAILED_JOB};
 			INSERT INTO failed_job(id,job_name,job_id,payload,exception,failed_at) VALUES
 			(9223372036854775807,'orders.confirm','confirm-id','{"value":"private-payload"}',
 			 'Job handler failed' || chr(10) || 'Error: Local failure' || chr(27) || chr(8238) || repeat('x', 500) || chr(10) || 'private stack',
 			 '2026-01-02T03:04:05.000Z');`);
 
-		const listed = await captured(() => queueFailedCommand());
-
 		const status =
 			'#9223372036854775807 orders.confirm failed at 2026-01-02T03:04:05.000Z [confirm-id] Job handler failed';
 
-		expect(listed.logs).toEqual([status]);
-		const detail = await captured(async () => {
-			expect(
-				await runCli({
-					commands,
-					contracts,
-					allowBuiltinOverrides: true,
-					exitProcess: false,
-					argv: ['queue:failed', '9223372036854775807', '--show-reason'],
-				}),
-			).toBe(0);
-		});
+		expect((await db.strata('queue:failed')).logs).toEqual([status]);
+		const detail = await db.strata('queue:failed', '9223372036854775807', '--show-reason');
 
 		const prefix = 'Error: Local failure  ';
 
+		expect(detail.code).toBe(0);
 		expect(detail.logs).toEqual([status, `${prefix}${'x'.repeat(240 - prefix.length)}…`]);
-		await expect(queueFailedCommand('42', '--show-reason')).rejects.toThrow(
+		expect((await db.strata('queue:failed', '42', '--show-reason')).errors).toContain(
 			'Failed job 42 not found.',
 		);
 		expect(await db.all('SELECT id::text AS id FROM failed_job')).toEqual([
@@ -229,15 +204,18 @@ describe('monorepo queue:failed commands', () => {
 	});
 });
 
-describe('monorepo queue:work command', () => {
-	test('fails closed without REDIS_URL before booting a worker', async () => {
-		await postgresWorkspace({ REDIS_URL: undefined });
+describe('queue:work command', () => {
+	test('fails without REDIS_URL before booting a worker', async () => {
+		const db = await postgresWorkspace({ QUEUE_DRIVER: 'redis', REDIS_URL: undefined });
 
-		await expect(queueWorkCommand()).rejects.toThrow('queue:work requires REDIS_URL.');
+		const result = await db.strata('queue:work');
+
+		expect(result.code).toBe(1);
+		expect(result.errors).toContain('requires REDIS_URL');
 	});
 });
 
-describe('monorepo schedule:run command', () => {
+describe('schedule commands', () => {
 	async function auditWorkspace(tenancy: 'none' | 'rls') {
 		const db = await postgresWorkspace({
 			TENANCY_DRIVER: tenancy,
@@ -280,23 +258,17 @@ describe('monorepo schedule:run command', () => {
 		return { db, delivered };
 	}
 
-	test('the registered list command reports the audit export schedule without exporting', async () => {
+	test('schedule:list reports each schedule without running any', async () => {
 		const { db, delivered } = await auditWorkspace('none');
 
-		const output = await captured(async () => {
-			expect(
-				await runCli({
-					argv: ['schedule:list'],
-					commands,
-					contracts,
-					allowBuiltinOverrides: true,
-					exitProcess: false,
-				}),
-			).toBe(0);
-		});
+		const output = await db.strata('schedule:list');
 
-		expect(output.logs).toEqual([expect.stringMatching(/^audit-export .* next \d{4}-/)]);
-		expect(output.errors).toEqual([]);
+		expect(output.code).toBe(0);
+		expect(output.logs).toEqual([
+			expect.stringMatching(/^audit-export .* next \d{4}-/),
+			expect.stringMatching(/^record-run .* next \d{4}-/),
+		]);
+		expect(output.errors).toBe('');
 		expect(delivered).not.toHaveBeenCalled();
 		expect(await db.all('SELECT id::int AS id FROM audit_log WHERE exported_at IS NULL')).toEqual([
 			{ id: 1 },
@@ -304,24 +276,14 @@ describe('monorepo schedule:run command', () => {
 	});
 
 	for (const tenancy of ['none', 'rls'] as const) {
-		test(`runs due tasks inside the booted application and exports pending audit logs under ${tenancy} tenancy`, async () => {
+		test(`schedule:run runs the due tasks and exports pending audit logs under ${tenancy} tenancy`, async () => {
 			const { db, delivered } = await auditWorkspace(tenancy);
 
-			const output = await captured(async () => {
-				const loadSchedule = commands['schedule:run'];
+			const output = await db.strata('schedule:run');
 
-				if (!loadSchedule) {
-					throw new Error('The monorepo CLI must register schedule:run.');
-				}
-
-				const run = await loadSchedule();
-
-				await run();
-			});
-
-			expect(output.logs).not.toContain('Running scheduled task: heartbeat');
+			expect(output.errors).toBe('');
 			expect(output.logs).toContain('Running scheduled task: audit-export');
-			expect(output.errors).toEqual([]);
+			expect(output.logs).toContain('record-run ran');
 			expect(delivered).toHaveBeenCalledTimes(1);
 			expect(await db.all('SELECT id::int AS id FROM audit_log WHERE exported_at IS NULL')).toEqual(
 				[],

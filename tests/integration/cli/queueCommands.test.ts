@@ -86,27 +86,6 @@ async function record(
 }
 
 describe('queueWorkCommand', () => {
-	test('monorepo queue:work delegates explicit application setup, including secrets and discovery', async () => {
-		const source = await Bun.file(
-			join(import.meta.dir, '../../../src/cli/commands/queueWork.ts'),
-		).text();
-
-		const assembly = await Bun.file(
-			join(import.meta.dir, '../../../src/cli/commands/queueApplication.ts'),
-		).text();
-
-		expect(source).toContain('runQueueWorkerCommand');
-		expect(source).toContain('bootQueueApplication(true, { environment })');
-		expect(assembly).toContain('assertProductionSecrets');
-		// The reference CLI boots through the same composition as a generated application.
-		expect(assembly).toContain('defineApp');
-		const services = await Bun.file(
-			join(import.meta.dir, '../../../src/bootstrap/application/services.ts'),
-		).text();
-
-		expect(services).toContain('registerDefaultJobs');
-		expect(services).toContain('registerJobs');
-	});
 	test('published queue worker helper delegates boot and never asserts production secrets', async () => {
 		const source = await Bun.file(
 			join(import.meta.dir, '../../../packages/strata-framework/cli/queueWorker.ts'),
@@ -232,6 +211,54 @@ describe('queueWorkCommand', () => {
 			expect(trace.at(-1)).toBe('close');
 		} finally {
 			gate.resolve();
+			output.restore();
+			await application.stop();
+		}
+	});
+
+	test('a worker whose stop rejects still ends its application', async () => {
+		const application = createApplication({ providers: [] });
+
+		await application.start();
+		const lifecycle = new LifecycleCoordinator();
+
+		const running = Promise.withResolvers<void>();
+
+		const started = Promise.withResolvers<void>();
+
+		const output = captureConsole();
+
+		try {
+			const pending = runQueueWorkerCommand({
+				lifecycle,
+				boot: () => ({
+					application,
+					registry: jobRegistry,
+					invoke: async () => {
+						throw Error('unused');
+					},
+					queueServices: {} as never,
+					queueCapabilities: { failedJobs: undefined },
+					worker: {
+						start: () => {
+							started.resolve();
+
+							return running.promise;
+						},
+						stop: async () => {
+							running.resolve();
+							throw Error('stop failed');
+						},
+					},
+				}),
+			});
+
+			await started.promise;
+			expect((await lifecycle.shutdown('SIGTERM')).successful).toBe(true);
+			await pending;
+			expect(application.state.phase).toBe('stopped');
+		} finally {
+			running.resolve();
 			output.restore();
 			await application.stop();
 		}

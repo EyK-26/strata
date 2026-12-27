@@ -8,7 +8,7 @@ import { runCli } from '#cli/runCli';
 import type { StrataAppConfig } from '#cli/types';
 
 import { writeFakeApplication } from './fakeApplication';
-import { captureConsole, repoRoot } from './helpers';
+import { captureConsole, replaceHandlers, repoRoot } from './helpers';
 
 const RECORD = 'node_modules/.cache/strata/test-report.xml';
 
@@ -194,21 +194,16 @@ describe('strata test', () => {
 
 			const output = captureConsole();
 
+			const replaced = replaceHandlers({
+				test:
+					async () =>
+					(...args: string[]) => {
+						calls.push(args);
+					},
+			});
+
 			try {
-				const run = (...argv: string[]) =>
-					runCli({
-						cwd: app.root,
-						argv,
-						exitProcess: false,
-						allowBuiltinOverrides: true,
-						commands: {
-							test:
-								async () =>
-								(...args: string[]) => {
-									calls.push(args);
-								},
-						},
-					});
+				const run = (...argv: string[]) => runCli(argv, { cwd: app.root });
 
 				expect(await run('test', 'a', 'b', '-t', '-x', '--', '--help', '--verbose')).toBe(0);
 				expect(await run('test', '--timeout=1', '--bail=2', '-u')).toBe(0);
@@ -217,6 +212,7 @@ describe('strata test', () => {
 					'Unknown option for test: --bial. Did you mean --bail?',
 				);
 			} finally {
+				replaced.mockRestore();
 				output.restore();
 			}
 

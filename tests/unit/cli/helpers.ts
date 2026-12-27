@@ -1,6 +1,9 @@
-import { test } from 'bun:test';
+import { spyOn, test } from 'bun:test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+
+import * as commandDefinitions from '#cli/commandDefinitions';
+import type { StrataCommandMap } from '#cli/types';
 
 import { candidatePackage, useStrataPackage } from '../../../scripts/candidate-packages';
 
@@ -36,83 +39,15 @@ function captureConsole(): {
 	};
 }
 
-function mockProcessExit(): {
-	getCode: () => number | null;
-	restore: () => void;
-} {
-	let code: number | null = null;
+/** Puts `handlers` in place of the named commands' own, so that nothing boots or generates. */
+function replaceHandlers(handlers: StrataCommandMap) {
+	const { scaffoldHandlers } = commandDefinitions;
 
-	const originalExit = process.exit;
-
-	process.exit = ((exitCode?: number) => {
-		code = exitCode ?? 0;
-		throw new Error('process.exit');
-	}) as typeof process.exit;
-
-	return {
-		getCode: () => code,
-		restore: () => {
-			process.exit = originalExit;
-		},
-	};
-}
-
-function cliTestEnv(overrides: Record<string, string | undefined> = {}): Record<string, string> {
-	const env: Record<string, string> = {};
-
-	for (const [key, value] of Object.entries(process.env)) {
-		if (typeof value !== 'string') {
-			continue;
-		}
-
-		if (key.startsWith('BUN_TEST') || key === 'NODE_V8_COVERAGE') {
-			continue;
-		}
-
-		env[key] = value;
-	}
-
-	env.MAIL_DRIVER = 'log';
-	env.CACHE_DRIVER ??= 'array';
-	env.QUEUE_DRIVER ??= 'sync';
-
-	for (const [key, value] of Object.entries(overrides)) {
-		if (value === undefined) {
-			delete env[key];
-		} else {
-			env[key] = value;
-		}
-	}
-
-	return env;
-}
-
-function formatCliResult(result: { stdout: string; stderr: string; exitCode: number }): string {
-	return `exit=${result.exitCode}\n--- stdout ---\n${result.stdout}\n--- stderr ---\n${result.stderr}`;
-}
-
-async function runCli(
-	args: string[],
-	envOverrides?: Record<string, string | undefined>,
-): Promise<{
-	stdout: string;
-	stderr: string;
-	exitCode: number;
-}> {
-	const proc = Bun.spawn(['bun', join(repoRoot, 'src/cli/index.ts'), ...args], {
-		cwd: repoRoot,
-		env: cliTestEnv(envOverrides),
-		stdout: 'pipe',
-		stderr: 'pipe',
-	});
-
-	const [stdout, stderr, exitCode] = await Promise.all([
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
-		proc.exited,
-	]);
-
-	return { stdout, stderr, exitCode };
+	// The last handlers the command line collects, so these names win over every other.
+	return spyOn(commandDefinitions, 'scaffoldHandlers').mockImplementation((...args) => ({
+		...scaffoldHandlers(...args),
+		...handlers,
+	}));
 }
 
 // These integration tests install generated apps before booting their runtime.
@@ -151,11 +86,8 @@ async function useRepositoryPackages(
 export {
 	appTest,
 	captureConsole,
-	cliTestEnv,
-	formatCliResult,
 	installGeneratedAppDependencies,
-	mockProcessExit,
+	replaceHandlers,
 	repoRoot,
-	runCli,
 	useRepositoryPackages,
 };

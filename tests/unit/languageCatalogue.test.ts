@@ -23,7 +23,6 @@ const DEVELOPER_SOURCES = [
 	'src/bootstrap/application/',
 	'src/bootstrap/testing/',
 	'src/bootstrap/react/build.ts',
-	'src/cli/',
 	'src/core/cache/',
 	'src/core/database/',
 	'src/core/events/',

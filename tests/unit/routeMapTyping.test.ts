@@ -39,9 +39,9 @@ const INVALID_VALUES: readonly (readonly [unknown, string])[] = [
 
 describe('kernel.routes', () => {
 	test('wraps executable entries and keeps native values and disabled routes', async () => {
-		const { default: bundle } = await import('../../index.html');
+		const { default: bundle } = await import('../fixtures/native/index.html');
 
-		const file = Bun.file(new URL('../../index.html', import.meta.url));
+		const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
 
 		const directory = { dir: '.', statCache: false };
 
@@ -203,7 +203,7 @@ describe('routeHandler', () => {
 	});
 
 	test('refuses absent paths, native values, disabled routes and handlers without a response', async () => {
-		const file = Bun.file(new URL('../../index.html', import.meta.url));
+		const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
 
 		const routes = compileRouteMap({
 			'/file': file,

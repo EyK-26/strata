@@ -9,7 +9,6 @@ import { runCli } from '#cli/runCli';
 import { closest } from '#cli/suggest';
 import type { CommandContracts } from '#cli/types';
 
-import { commands, contracts } from '../../../src/cli/register';
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 import { writeFakeApplication } from './fakeApplication';
@@ -43,7 +42,7 @@ async function withApp(
 			await writeFile(join(root, path), content);
 		}
 
-		await check((...argv) => runCli({ cwd: root, argv, exitProcess: false }), output, root);
+		await check((...argv) => runCli(argv, { cwd: root }), output, root);
 	} finally {
 		output.restore();
 		await rm(root, { force: true, recursive: true });
@@ -197,53 +196,6 @@ describe('list', () => {
 
 		expect(renderList(definitions, { application: 'acme', width: 40 })).toContain('...');
 	});
-
-	test('lists the repository commands beside the published ones', async () => {
-		const root = await mkdtemp(join(tmpdir(), 'strata-repository-help-'));
-
-		const output = captureConsole();
-
-		try {
-			expect(
-				await runCli({
-					cwd: root,
-					commands,
-					allowBuiltinOverrides: true,
-					contracts,
-					argv: ['list'],
-					exitProcess: false,
-				}),
-			).toBe(0);
-		} finally {
-			output.restore();
-			await rm(root, { force: true, recursive: true });
-		}
-
-		expect(listedNames(output.logs[0] ?? '')).toEqual(
-			expect.arrayContaining(['dev', 'rollback', 'seed', ...Object.keys(scaffoldCommands)]),
-		);
-	});
-
-	test('a programmatic command without a definition is refused by name', async () => {
-		const root = await mkdtemp(join(tmpdir(), 'strata-undescribed-'));
-
-		const output = captureConsole();
-
-		try {
-			expect(
-				await runCli({
-					cwd: root,
-					commands: { 'custom:command': async () => () => {} },
-					argv: ['list'],
-					exitProcess: false,
-				}),
-			).toBe(1);
-			expect(output.errors.at(-1)).toContain('Command "custom:command" has no description.');
-		} finally {
-			output.restore();
-			await rm(root, { force: true, recursive: true });
-		}
-	});
 });
 
 describe('help', () => {
@@ -362,7 +314,7 @@ test('a command the directory cannot run says so, and is still described', async
 
 	const output = captureConsole();
 
-	const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
+	const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
 	try {
 		for (const argv of [

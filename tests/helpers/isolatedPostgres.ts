@@ -2,8 +2,8 @@
  * A throwaway PostgreSQL database per test, so that tests share no rows and no schema, however
  * many workers run them.
  *
- * Each database is created from `template0` on the server that `MIGRATION_DATABASE_URL` (or
- * `DATABASE_URL`) names, and its name ends in `_test`. Call `drop()`, use
+ * Each database is created from `template0` on the server that `MIGRATION_DATABASE_URL` names,
+ * and its name ends in `_test`. Call `drop()`, use
  * `withIsolatedPostgres`, or tie it to an application with `isolatedPostgresProvider`. A
  * database whose creating process died (a killed child) is dropped by the next process that
  * creates one.
@@ -59,11 +59,11 @@ function sweepAbandoned(sql: SQL): Promise<void> {
 }
 
 function administratorUrl(): URL {
-	const raw = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
+	const raw = process.env.MIGRATION_DATABASE_URL;
 
 	if (!raw) {
 		throw new Error(
-			'Isolated PostgreSQL tests need MIGRATION_DATABASE_URL or DATABASE_URL (see README, "Contributing").',
+			'Isolated PostgreSQL tests need MIGRATION_DATABASE_URL (see README, "Contributing").',
 		);
 	}
 

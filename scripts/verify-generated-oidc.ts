@@ -292,7 +292,7 @@ try {
 		OIDC_CLIENT_ID: 'q01-client',
 		OIDC_CLIENT_SECRET: 'q01-fixture-secret',
 	});
-	environment({ OIDC_ALLOW_PRIVATE: undefined, STRATA_SCHEMA: undefined });
+	environment({ OIDC_ALLOW_PRIVATE: undefined });
 	process.chdir(fixture.app);
 	const migration = Bun.spawn(
 		[process.execPath, join(fixture.app, 'node_modules/.bin/strata'), 'migrate', '--seed'],

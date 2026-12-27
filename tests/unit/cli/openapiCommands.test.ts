@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { applicationCommands } from '#cli/applicationCommands';
 import { createOpenApiCheckCommand, registerAppOpenApiRoutes } from '#cli/openapi';
+import { runCli } from '#cli/runCli';
 import {
 	generateOpenApiSpec,
 	renderOpenApiDocument,
@@ -14,7 +15,7 @@ import {
 import { compileRoutePlan } from '../../../src/bootstrap/routeCompiler';
 
 import { writeFakeApplication } from './fakeApplication';
-import { captureConsole, mockProcessExit, repoRoot } from './helpers';
+import { captureConsole, repoRoot } from './helpers';
 
 const tempDirectories: string[] = [];
 
@@ -37,6 +38,19 @@ const close = () => {
 const registerOpenApiRoutes = () => registerAppOpenApiRoutes(bootstrap);
 
 const openapiCheckCommand = createOpenApiCheckCommand(bootstrap, close);
+
+/** The exit code a command handler leaves for the command line to return. */
+async function exitCodeOf(run: () => void | Promise<void>): Promise<typeof process.exitCode> {
+	process.exitCode = 0;
+
+	try {
+		await run();
+
+		return process.exitCode;
+	} finally {
+		process.exitCode = 0;
+	}
+}
 
 afterEach(async () => {
 	cleanupRuns = 0;
@@ -70,8 +84,6 @@ async function withOpenApiWorkspace(
 
 test('application commands select SDK generation and check drift only with --sdk', async () => {
 	const output = captureConsole();
-
-	const exit = mockProcessExit();
 
 	try {
 		await withOpenApiWorkspace('', async () => {
@@ -112,10 +124,12 @@ export async function inspectRoutes(environment) {
 			await check('--sdk');
 			await Bun.write(sdk, 'outdated');
 			await check();
-			await expect(check('--sdk')).rejects.toThrow('process.exit');
+			expect(await exitCodeOf(() => check('--sdk'))).toBe(1);
+			// The command line returns that code to its caller and goes on.
+			expect(await runCli(['openapi:check', '--sdk'], { cwd: root })).toBe(1);
+			process.exitCode = 0;
 		});
 	} finally {
-		exit.restore();
 		output.restore();
 	}
 
@@ -130,31 +144,27 @@ describe('openapiCheckCommand', () => {
 
 		const output = captureConsole();
 
-		const exit = mockProcessExit();
-
 		const checkSdk = createOpenApiCheckCommand(bootstrap, close, undefined, true);
 
 		try {
 			await withOpenApiWorkspace(renderOpenApiDocument(spec), async () => {
 				await openapiCheckCommand();
-				await expect(checkSdk()).rejects.toThrow('process.exit');
+				expect(await exitCodeOf(checkSdk)).toBe(1);
 				await Bun.write('sdk/typescript/client.ts', renderTypeScriptSdk(spec));
 				await checkSdk();
 				await Bun.write('sdk/typescript/client.ts', 'stale SDK');
-				await expect(checkSdk()).rejects.toThrow('process.exit');
+				expect(await exitCodeOf(checkSdk)).toBe(1);
 				await rm('sdk/typescript/client.ts');
 				await mkdir('sdk/typescript/client.ts');
 				await expect(checkSdk()).rejects.toMatchObject({ code: 'EISDIR' });
 			});
 		} finally {
 			output.restore();
-			exit.restore();
 		}
 
 		expect(output.errors).toContain(
 			'sdk/typescript/client.ts is missing or differs from the generated SDK.',
 		);
-		expect(exit.getCode()).toBe(1);
 	});
 
 	test('passes when the committed contract matches with different JSON formatting', async () => {
@@ -185,16 +195,12 @@ describe('openapiCheckCommand', () => {
 		process.chdir(directory);
 		const output = captureConsole();
 
-		const exit = mockProcessExit();
-
 		try {
-			await expect(openapiCheckCommand()).rejects.toThrow('process.exit');
+			expect(await exitCodeOf(openapiCheckCommand)).toBe(1);
 		} finally {
 			output.restore();
-			exit.restore();
 		}
 
-		expect(exit.getCode()).toBe(1);
 		expect(output.errors).toEqual([
 			'docs/openapi.json is missing.',
 			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
@@ -204,19 +210,15 @@ describe('openapiCheckCommand', () => {
 	test('reports malformed JSON and releases the application before failing', async () => {
 		const output = captureConsole();
 
-		const exit = mockProcessExit();
-
 		try {
 			await withOpenApiWorkspace('{"openapi":', async () => {
-				await expect(openapiCheckCommand()).rejects.toThrow('process.exit');
+				expect(await exitCodeOf(openapiCheckCommand)).toBe(1);
 			});
 		} finally {
 			output.restore();
-			exit.restore();
 		}
 
 		expect(cleanupRuns).toBe(1);
-		expect(exit.getCode()).toBe(1);
 		expect(output.errors).toEqual([
 			'docs/openapi.json is not valid JSON.',
 			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
@@ -244,19 +246,15 @@ describe('openapiCheckCommand', () => {
 	test('fails when committed OpenAPI file drifts from generated spec', async () => {
 		const output = captureConsole();
 
-		const exit = mockProcessExit();
-
 		try {
 			await withOpenApiWorkspace('{"openapi":"3.1.0"}', async () => {
-				await expect(openapiCheckCommand()).rejects.toThrow('process.exit');
+				expect(await exitCodeOf(openapiCheckCommand)).toBe(1);
 			});
 		} finally {
 			output.restore();
-			exit.restore();
 		}
 
 		expect(cleanupRuns).toBe(1);
-		expect(exit.getCode()).toBe(1);
 		expect(output.errors.some((line) => line.includes('OpenAPI spec drift detected.'))).toBe(true);
 		expect(output.errors).toContain(
 			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
@@ -288,19 +286,15 @@ describe('openapi CLI validation failures', () => {
 
 		const output = captureConsole();
 
-		const exit = mockProcessExit();
-
 		try {
 			await withOpenApiWorkspace(generated, async () => {
-				await expect(invalidOpenapiCheckCommand()).rejects.toThrow('process.exit');
+				expect(await exitCodeOf(invalidOpenapiCheckCommand)).toBe(1);
 			});
 		} finally {
 			output.restore();
-			exit.restore();
 		}
 
 		expect(cleanupRuns).toBe(1);
-		expect(exit.getCode()).toBe(1);
 		expect(output.errors.some((line) => line.includes('OpenAPI validation failed:'))).toBe(true);
 		expect(output.errors.some((line) => line.includes('Missing bearerAuth security scheme.'))).toBe(
 			true,

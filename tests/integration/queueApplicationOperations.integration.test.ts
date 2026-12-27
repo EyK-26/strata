@@ -7,18 +7,36 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { CACHE_TOKEN } from '#bootstrap/config';
+import { createScheduleRunOptions } from '#bootstrap/schedule';
+import { createScheduleRunCommand } from '#cli/schedule';
 import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { currentTenant } from '#core/tenant/tenantContext';
 
+import { composeDefinition } from '../../src/bootstrap/application/compose';
+import { NO_AUTH } from '../../src/bootstrap/application/noAuth';
 import {
 	createApplicationQueueServices,
 	workspaceQueueIdentity,
 } from '../../src/bootstrap/application/services';
-import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
-import { scheduleRunCommand } from '../../src/cli/commands/scheduleRun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+/** A command boot of an application with row-level security and no accounts. */
+function bootCommands(root: string, environment: Environment) {
+	return composeDefinition({
+		root,
+		tenancy: environment.TENANCY_DRIVER === 'rls' ? 'rls' : 'none',
+		frontend: 'api',
+		auth: NO_AUTH,
+		signIn: false,
+		database: (env) => ({ url: env.DATABASE_URL ?? '' }),
+		migrate: async () => {},
+		register: { modules: [], models: [], policies: [], listeners: [], providers: [] },
+	}).boot({ environment, migrate: false, mode: 'command' });
+}
 
 test('the queue application and scheduler keep operations and tenant job authority', () =>
 	withIsolatedPostgres(async (database) => {
@@ -34,9 +52,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 
 		const root = await mkdtemp(join(tmpdir(), 'strata-queue-operations-'));
 
-		const previousCwd = process.cwd();
-
-		let app: Awaited<ReturnType<typeof bootQueueApplication>> | undefined;
+		let app: Awaited<ReturnType<typeof bootCommands>> | undefined;
 
 		try {
 			const urls = new Map<string, string>();
@@ -86,7 +102,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 				GRANT SELECT ON audit_log,audit_rows TO ${operationsRole};
 				GRANT INSERT ON audit_reads TO ${operationsRole};`);
 			await mkdir(join(root, 'src/jobs'), { recursive: true });
-			process.chdir(root);
 			const environment = {
 				APP_ENV: 'test',
 				TOKEN_HASH_PEPPER: 'fixture-queue-handoff-application-secret',
@@ -106,7 +121,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 				SCHEDULER_COORDINATION: 'single-runner',
 			};
 
-			app = await bootQueueApplication(false, { environment });
+			app = await bootCommands(root, environment);
 			ok(app.operations);
 			const operations = app.operations;
 
@@ -141,7 +156,12 @@ test('the queue application and scheduler keep operations and tenant job authori
 			await app.queueServices.delete(failure.id);
 			expect(await app.queueServices.listRecent()).toEqual([]);
 			await app.queue.dispatch(new ExportAuditLogsJob(), {});
-			await scheduleRunCommand(environment);
+			const booted = app;
+
+			await createScheduleRunCommand(() => booted.schedule(), undefined, {
+				scheduler: createScheduleRunOptions(environment),
+				ownerTimeoutMs: () => undefined,
+			})();
 			const reads = await admin<
 				{ role: string; bypass: string | null }[]
 			>`SELECT role,bypass FROM audit_reads`;
@@ -245,7 +265,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 			);
 		} finally {
 			await app?.application.stop();
-			process.chdir(previousCwd);
 			try {
 				if (roles.length) {
 					await admin.unsafe(`DROP OWNED BY ${roles.join(',')}`);
@@ -266,12 +285,14 @@ test('queue application operations configuration fails before constructing an ap
 		TENANCY_DRIVER: 'rls',
 	};
 
-	await expect(bootQueueApplication(false, { environment })).rejects.toThrow(
+	await expect(bootCommands(tmpdir(), environment)).rejects.toThrow(
 		'RLS applications require an explicit OPERATIONS_DATABASE_URL.',
 	);
 	await expect(
-		bootQueueApplication(false, {
-			environment: { ...environment, TENANCY_DRIVER: 'none', OPERATIONS_DATABASE_URL: 'unused' },
+		bootCommands(tmpdir(), {
+			...environment,
+			TENANCY_DRIVER: 'none',
+			OPERATIONS_DATABASE_URL: 'unused',
 		}),
 	).rejects.toThrow('OPERATIONS_DATABASE_URL is only supported by RLS applications.');
 });

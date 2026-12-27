@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -49,16 +49,6 @@ async function createTempApp(): Promise<string> {
 }
 
 describe('published strata CLI', () => {
-	test('does not import a product-app src/cli', async () => {
-		const source = await readFile(
-			join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
-			'utf8',
-		);
-
-		expect(source).not.toContain('src/cli/index');
-		expect(source).not.toContain('../../src/cli');
-	});
-
 	test('resolveApp finds the application at or above the working directory', async () => {
 		const workspace = await createTempApp();
 
@@ -84,12 +74,7 @@ describe('published strata CLI', () => {
 		};
 
 		try {
-			const code = await runCli({
-				cwd: workspace,
-				argv: ['help'],
-				skipBoot: true,
-				exitProcess: false,
-			});
+			const code = await runCli(['help'], { cwd: workspace });
 
 			expect(code).toBe(0);
 		} finally {
@@ -114,12 +99,7 @@ describe('published strata CLI', () => {
 		};
 
 		try {
-			const code = await runCli({
-				cwd: workspace,
-				argv: ['migrate'],
-				skipBoot: true,
-				exitProcess: false,
-			});
+			const code = await runCli(['migrate'], { cwd: workspace });
 
 			expect(code).toBe(0);
 		} finally {
@@ -146,12 +126,7 @@ describe('published strata CLI', () => {
 		console.log = () => {};
 
 		try {
-			const code = await runCli({
-				cwd: workspace,
-				argv: ['not-a-real-command'],
-				skipBoot: true,
-				exitProcess: false,
-			});
+			const code = await runCli(['not-a-real-command'], { cwd: workspace });
 
 			expect(code).toBe(1);
 		} finally {
@@ -321,12 +296,7 @@ describe('published strata CLI', () => {
 		};
 
 		try {
-			const code = await runCli({
-				cwd: workspace,
-				argv: [flag],
-				skipBoot: true,
-				exitProcess: false,
-			});
+			const code = await runCli([flag], { cwd: workspace });
 
 			expect(code).toBe(0);
 		} finally {

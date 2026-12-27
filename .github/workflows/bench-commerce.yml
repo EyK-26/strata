@@ -34,7 +34,6 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
-      SKIP_FIXTURE_TEST_BOOTSTRAP: '1'
       COMPOSE_FILE: docker-compose.yml:scripts/bench-commerce.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +54,6 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
-      SKIP_FIXTURE_TEST_BOOTSTRAP: '1'
       COMMERCE_BASE: ${{ inputs.base || 'origin/main' }}
       COMPOSE_FILE: docker-compose.yml:scripts/bench-commerce.yml
     steps:

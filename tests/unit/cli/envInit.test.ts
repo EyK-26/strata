@@ -125,13 +125,13 @@ test('strata env:init is a registered command that needs .env.example and takes 
 	const output = captureConsole();
 
 	try {
-		expect(await runCli({ cwd: empty, exitProcess: false, argv: ['env:init'] })).toBe(1);
+		expect(await runCli(['env:init'], { cwd: empty })).toBe(1);
 		expect(output.errors.join('\n')).toContain('No .env.example');
-		expect(await runCli({ cwd: root, exitProcess: false, argv: ['env:init', 'x'] })).toBe(1);
-		expect(await runCli({ cwd: root, exitProcess: false, argv: ['env:init'] })).toBe(0);
-		expect(await runCli({ cwd: root, exitProcess: false, argv: ['env:init'] })).toBe(0);
+		expect(await runCli(['env:init', 'x'], { cwd: root })).toBe(1);
+		expect(await runCli(['env:init'], { cwd: root })).toBe(0);
+		expect(await runCli(['env:init'], { cwd: root })).toBe(0);
 		await writeFile(join(root, '.env.example'), `${EXAMPLE}NEW_SETTING=1\n`);
-		expect(await runCli({ cwd: root, exitProcess: false, argv: ['env:init'] })).toBe(0);
+		expect(await runCli(['env:init'], { cwd: root })).toBe(0);
 	} finally {
 		output.restore();
 	}

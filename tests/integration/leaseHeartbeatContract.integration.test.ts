@@ -325,9 +325,7 @@ function defined<T>(value: T | undefined): T {
 
 const outbox: HeartbeatUser = {
 	name: 'SQL outbox delivery',
-	...(process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL
-		? {}
-		: { skip: 'needs PostgreSQL' }),
+	...(process.env.MIGRATION_DATABASE_URL ? {} : { skip: 'needs PostgreSQL' }),
 	async run(plan) {
 		// In the controlled case only local time expires. PostgreSQL must accept the renewal.
 		const leaseMs = typeof plan === 'object' ? 60_000 : 90;

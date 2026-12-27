@@ -95,7 +95,7 @@ export default registerPruneCarts;
 		).boot({
 			environment: {
 				APP_ENV: 'local',
-				APP_DATABASE_URL: process.env.DATABASE_URL,
+				APP_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
 				SESSION_SECRET: 's'.repeat(48),
 				TOKEN_HASH_PEPPER: 'p'.repeat(48),
 				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),

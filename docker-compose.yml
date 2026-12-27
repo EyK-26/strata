@@ -14,7 +14,7 @@ services:
       - -c
       - full_page_writes=off
     environment:
-      POSTGRES_DB: strata_fixture_test
+      POSTGRES_DB: strata_test
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: dev-postgres-change-me
     ports:
@@ -23,7 +23,7 @@ services:
       - ./scripts/postgres-init:/docker-entrypoint-initdb.d:ro
     # Over TCP: while the init scripts run, the server listens only on its socket.
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d strata_fixture_test']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d strata_test']
       interval: 2s
       timeout: 5s
       retries: 20

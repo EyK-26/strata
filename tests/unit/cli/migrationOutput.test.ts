@@ -14,7 +14,7 @@ import { runCli } from '#cli/runCli';
 
 /** An application module whose migrations come from `body`, an object literal's members. */
 import { writeFakeApplication } from './fakeApplication';
-import { captureConsole } from './helpers';
+import { captureConsole, replaceHandlers } from './helpers';
 
 async function writeApplication(root: string, body: string): Promise<string> {
 	const path = join(root, 'commands.ts');
@@ -150,8 +150,7 @@ test('migrate:rollback and migrate:status hand their validated environment to th
 };`,
 		);
 
-		const run = (...argv: string[]) =>
-			runCli({ cwd: root, exitProcess: false, commands: {}, argv });
+		const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
 		process.env.APP_ENV = 'production';
 		expect(await run('migrate:rollback')).toBe(1);
@@ -197,39 +196,34 @@ test('a failing command points at --verbose when its error has a cause', async (
 
 	const output = captureConsole();
 
+	const cause = new Error('PostgresError: private server detail');
+
+	const replaced = replaceHandlers({
+		tinker: async () => async () => {
+			throw new Error('Migration 0001_x failed during up.', { cause });
+		},
+		migrate: async () => async () => {
+			throw new Error('Plain failure.');
+		},
+	});
+
 	try {
-		const cause = new Error('PostgresError: private server detail');
+		const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
-		const run = (...argv: string[]) =>
-			runCli({
-				cwd: root,
-				exitProcess: false,
-				argv,
-				allowBuiltinOverrides: true,
-				contracts: { caused: { description: 'Fail' }, plain: { description: 'Fail' } },
-				commands: {
-					caused: async () => async () => {
-						throw new Error('Migration 0001_x failed during up.', { cause });
-					},
-					plain: async () => async () => {
-						throw new Error('Plain failure.');
-					},
-				},
-			});
-
-		expect(await run('caused')).toBe(1);
+		expect(await run('tinker')).toBe(1);
 		expect(output.errors.at(-1)).toBe(
 			'Migration 0001_x failed during up.\nRun the command again with --verbose to print the underlying error.',
 		);
-		expect(await run('plain')).toBe(1);
+		expect(await run('migrate')).toBe(1);
 		expect(output.errors.at(-1)).toBe('Plain failure.');
-		expect(await run('caused', '--verbose')).toBe(1);
+		expect(await run('tinker', '--verbose')).toBe(1);
 		expect(output.errors.at(-1)).not.toContain('Run the command again');
 		expect(await run('help')).toBe(0);
 		expect(output.logs.at(-1)).toContain('Add --verbose to any command');
-		expect(await run('caused', '--help')).toBe(0);
+		expect(await run('tinker', '--help')).toBe(0);
 		expect(output.logs.at(-1)).toContain('Add --verbose to any command');
 	} finally {
+		replaced.mockRestore();
 		output.restore();
 		await rm(root, { force: true, recursive: true });
 	}
@@ -440,7 +434,7 @@ export const migrations = {
 	},
 };`,
 		);
-		const run = (...argv: string[]) => runCli({ cwd: root, exitProcess: false, argv });
+		const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
 		process.env.APP_ENV = 'production';
 		expect(await run('migrate:fresh')).toBe(1);
@@ -589,9 +583,7 @@ test('--test does not get a destructive command past the environment or database
 			await withProcessEnvironment({ ...testTargets, APP_ENV: 'development' }, async () => {
 				await migrateStatusCommand(app, ['--test']);
 				await writeFakeApplication(root, 'commands.ts');
-				expect(
-					await runCli({ cwd: root, exitProcess: false, argv: ['migrate:rollback', '--test'] }),
-				).toBe(0);
+				expect(await runCli(['migrate:rollback', '--test'], { cwd: root })).toBe(0);
 			});
 		} finally {
 			output.restore();

@@ -43,7 +43,7 @@ export const accountCommands = {
 			const output = captureConsole();
 
 			try {
-				const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
+				const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
 				expect(await run('workspace:create')).toBe(1);
 				expect(output.errors.at(-1)).toStartWith(
@@ -86,7 +86,7 @@ test('unavailable account operations refuse explicitly', () =>
 		const output = captureConsole();
 
 		try {
-			const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
+			const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
 			expect(await run('workspace:create', 'north-shop')).toBe(1);
 			expect(output.errors.at(-1)).toBe('This application does not configure workspace accounts.');

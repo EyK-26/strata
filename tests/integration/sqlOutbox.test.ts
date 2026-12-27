@@ -94,7 +94,7 @@ async function refusedSqlError(): Promise<unknown> {
 /** The outbox worker's own pause timers (not leases or transport timers), by their delay. */
 /** The server's reply to a wrong password (SQLSTATE 28P01), from the fixture's own server. */
 async function rejectedLoginError(): Promise<unknown> {
-	const url = new URL(process.env.DATABASE_URL ?? '');
+	const url = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
 
 	url.password = 'synthetic-db-password';
 	const sql = new SQL({ url: url.toString(), connectionTimeout: 2 });

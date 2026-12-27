@@ -634,6 +634,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'Uses this environment with the application’s defaults and does not boot the application.',
 		guide: 'deployment.md',
 		mode: 'cli',
+		entry: 'application',
 		handler: (app) => async () => async () => {
 			await secretsCheckCommand(Object.freeze({ ...process.env }), app);
 		},

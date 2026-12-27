@@ -1,10 +1,5 @@
 [test]
-preload = [
-	"./tests/preloadEnv.ts",
-	"./tests/preloadExitCodeGuard.ts",
-	"./tests/preloadTimeout.ts",
-	"./tests/globalSetup.ts",
-]
+preload = ["./tests/preloadEnv.ts", "./tests/preloadExitCodeGuard.ts", "./tests/preloadTimeout.ts"]
 coveragePath = ["src", "packages/strata-framework/cli", "packages/create-strata"]
 
 # Keep coverage thresholds in scripts/assert-core-coverage.ts. It checks src/ at

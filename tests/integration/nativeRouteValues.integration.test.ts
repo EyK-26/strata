@@ -42,7 +42,7 @@ describe('native route values at the framework server boundary', () => {
 	test('module builders preserve BunFile identity and snapshot validated directory declarations', () => {
 		const dependencies = createMockDependencies(new ServiceContainer());
 
-		const file = Bun.file(new URL('../../index.html', import.meta.url));
+		const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
 
 		const directory = { dir: './public' };
 

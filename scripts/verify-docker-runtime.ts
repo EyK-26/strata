@@ -121,14 +121,9 @@ try {
 		TRUSTED_PROXIES: '172.16.0.0/12',
 	};
 
-	for (const overlay of [false, true]) {
-		const postgresUser = overlay ? 'postgres' : '';
-
-		const files = [
-			'-f',
-			'docker-compose.prod.yml',
-			...(overlay ? ['-f', 'docker-compose.staging.yml'] : []),
-		];
+	// The defaults, then the settings an operator overrides.
+	for (const overridden of [false, true]) {
+		const postgresUser = overridden ? 'postgres' : '';
 
 		const config = JSON.parse(
 			await run(
@@ -137,7 +132,8 @@ try {
 					'compose',
 					'--env-file',
 					'/dev/null',
-					...files,
+					'-f',
+					'docker-compose.prod.yml',
 					'--profile',
 					'administration',
 					'config',
@@ -149,17 +145,17 @@ try {
 				{
 					...configEnv,
 					POSTGRES_USER: postgresUser,
-					SHUTDOWN_TIMEOUT_MS: overlay ? '42000' : '',
-					STOP_GRACE_PERIOD: overlay ? '47s' : '',
+					SHUTDOWN_TIMEOUT_MS: overridden ? '42000' : '',
+					STOP_GRACE_PERIOD: overridden ? '47s' : '',
 				},
 			),
 		);
 
 		for (const service of ['app', 'worker']) {
-			assert.equal(config.services[service].stop_grace_period, overlay ? '47s' : '35s');
+			assert.equal(config.services[service].stop_grace_period, overridden ? '47s' : '35s');
 			assert.equal(
 				config.services[service].environment.SHUTDOWN_TIMEOUT_MS,
-				overlay ? '42000' : '30000',
+				overridden ? '42000' : '30000',
 			);
 			assert.equal(config.services[service].environment.MIGRATION_DATABASE_URL, undefined);
 			assert.equal(

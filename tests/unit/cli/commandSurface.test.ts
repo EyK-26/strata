@@ -1,8 +1,8 @@
 /**
  * Pins what each CLI command shows and accepts: the command list per application file,
  * every command's --help, and which arguments reach the handler or are refused with which message.
- * It runs the published CLI and the repository's reference CLI through runCli with recording
- * handlers, so nothing boots. Regenerate the fixture with UPDATE_CLI_SURFACE=1 and review the diff.
+ * It runs the command line with recording handlers in place of the commands' own, so nothing
+ * boots. Regenerate the fixture with UPDATE_CLI_SURFACE=1 and review the diff.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -10,12 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { runCli } from '#cli/runCli';
-import type { CommandContracts, StrataCommandMap } from '#cli/types';
 
-import { commands as repositoryCommands, contracts } from '../../../src/cli/register';
-import { scaffoldCommands } from '../../helpers/scaffoldCommands';
-
-import { captureConsole } from './helpers';
+import { captureConsole, replaceHandlers } from './helpers';
 
 const fixturePath = join(import.meta.dir, '../../fixtures/cli-command-surface.json');
 
@@ -84,8 +80,6 @@ interface Outcome {
 async function invoke(
 	cwd: string,
 	argv: readonly string[],
-	commands: StrataCommandMap | undefined,
-	commandContracts?: CommandContracts,
 	calls: string[][] = [],
 ): Promise<Outcome> {
 	const captured = captureConsole();
@@ -93,15 +87,7 @@ async function invoke(
 	const before = calls.length;
 
 	try {
-		const status = await runCli({
-			cwd,
-			argv: [...argv],
-			commands,
-			allowBuiltinOverrides: commands !== undefined,
-			contracts: commandContracts,
-			skipBoot: true,
-			exitProcess: false,
-		});
+		const status = await runCli(argv, { cwd });
 
 		return { status, logs: captured.logs, errors: captured.errors, calls: calls.slice(before) };
 	} finally {
@@ -124,32 +110,21 @@ async function surface() {
 		const listings: Record<string, string[]> = {};
 
 		for (const [label, cwd] of Object.entries(roots)) {
-			listings[label] = (await invoke(cwd, ['help'], {})).logs;
+			listings[label] = (await invoke(cwd, ['help'])).logs;
 		}
 
-		const published = names(listings['every entry']?.join('\n') ?? '');
-
-		const registries = {
-			// Generated applications register these two; the published CLI documents them.
-			published: {
-				names: [...new Set([...published, 'auth:provision-admin', 'custom:command'])],
-				contracts: { 'custom:command': { description: 'A programmatic command' } },
-			},
-			// runCli always registers help and the published generators next to these.
-			reference: {
-				names: ['help', ...Object.keys(scaffoldCommands), ...Object.keys(repositoryCommands)],
-				contracts,
-			},
-		};
+		const commandNames = names(listings['every entry']?.join('\n') ?? '').sort();
 
 		const commandsSurface: Record<string, Record<string, unknown>> = {};
 
-		for (const [registry, { names: commandNames, contracts: commandContracts }] of Object.entries(
-			registries,
-		)) {
-			const calls: string[][] = [];
+		const calls: string[][] = [];
 
-			const recorders = Object.fromEntries(
+		const general = await invoke(root, ['list'], calls);
+
+		commandsSurface['(no arguments)'] = { help: general.logs };
+
+		const replaced = replaceHandlers(
+			Object.fromEntries(
 				commandNames.map((name) => [
 					name,
 					async () =>
@@ -157,14 +132,12 @@ async function surface() {
 							calls.push(args);
 						},
 				]),
-			);
+			),
+		);
 
-			const general = await invoke(root, ['list'], {}, undefined, calls);
-
-			commandsSurface[`${registry} (no arguments)`] = { help: general.logs };
-
-			for (const name of [...new Set(commandNames)].sort()) {
-				const help = await invoke(root, [name, '--help'], recorders, commandContracts, calls);
+		try {
+			for (const name of commandNames) {
+				const help = await invoke(root, [name, '--help'], calls);
 
 				const outcomes: string[] = [];
 
@@ -172,7 +145,7 @@ async function surface() {
 					name === 'make:resource' ? [...ARGUMENTS, ['Shop/Product', '--crud']] : ARGUMENTS;
 
 				for (const args of cases) {
-					const outcome = await invoke(root, [name, ...args], recorders, commandContracts, calls);
+					const outcome = await invoke(root, [name, ...args], calls);
 
 					outcomes.push(
 						`${JSON.stringify(args)} → ${outcome.status} ${
@@ -184,15 +157,17 @@ async function surface() {
 				}
 
 				process.env.APP_ENV = 'production';
-				const production = await invoke(root, [name], recorders, commandContracts, calls);
+				const production = await invoke(root, [name], calls);
 
 				process.env.APP_ENV = 'local';
-				commandsSurface[`${registry} ${name}`] = {
+				commandsSurface[name] = {
 					help: help.status === 0 ? help.logs : help.errors,
 					arguments: outcomes,
 					production: `${production.status} ${production.errors.join('\n')}`,
 				};
 			}
+		} finally {
+			replaced.mockRestore();
 		}
 
 		const toplevel: Record<string, Outcome> = {};
@@ -204,7 +179,7 @@ async function surface() {
 			['--verbose', 'unknown:command'],
 			['unknown:command'],
 		]) {
-			toplevel[argv.join(' ')] = await invoke(root, argv, {});
+			toplevel[argv.join(' ')] = await invoke(root, argv);
 		}
 
 		return { listings, commands: commandsSurface, toplevel };

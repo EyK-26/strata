@@ -19,13 +19,13 @@ rule() {
 }
 
 rule 'Default published test credential literals outside approved paths' \
-  'strata-(admin|member|scim)-test-token' \
-  . ':!.env*' ':!scripts/security-scan.sh' ':!tests/' ':!src/domain/' \
-  ':!src/bootstrap/secretsGuard.ts' ':!src/db/seeders/' ':!docs/'
+  'strata-scim-test-token' \
+  . ':!scripts/security-scan.sh' ':!scripts/with-host-env.sh' ':!tests/' \
+  ':!src/bootstrap/secretsGuard.ts' ':!docs/'
 
 rule 'Hard-coded bearer tokens outside test fixtures' \
   'Bearer strata-[a-z-]+' \
-  '*.ts' '*.tsx' ':!tests/' ':!src/domain/'
+  '*.ts' '*.tsx' ':!tests/'
 
 rule 'Generated SCIM user queries without a tenant scope' \
   'SELECT id, name, email FROM users(?! WHERE)' \

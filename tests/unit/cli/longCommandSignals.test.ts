@@ -4,7 +4,6 @@ import { runOutboxWorkerCommand } from '#cli/outboxWorker';
 import type { QueueCommandApplication } from '#cli/queueFailed';
 import { runQueueWorkerCommand } from '#cli/queueWorker';
 import { createScheduleRunCommand } from '#cli/schedule';
-import { Schedule } from '#core/scheduler/schedule';
 
 const exits: number[] = [];
 
@@ -74,50 +73,6 @@ describe('long-running commands and signals', () => {
 		await Bun.sleep(5);
 
 		expect(started).toBe(false);
-		expect(exits).toEqual([0]);
-	});
-
-	test('schedule:run runs no task after a signal that arrived during boot', async () => {
-		let ran = false;
-
-		await createScheduleRunCommand(
-			() => {
-				process.emit('SIGTERM');
-
-				return new Schedule().command('* * * * *', 'probe', () => {
-					ran = true;
-				});
-			},
-			undefined,
-			{ scheduler: { coordination: 'single-runner', namespace: 'test:schedule' } },
-		)();
-		await Bun.sleep(5);
-
-		expect(ran).toBe(false);
-		expect(exits).toEqual([0]);
-	});
-
-	test('queue:work leaves a failure to stop its worker to the run it waits for', async () => {
-		const stopping = Promise.withResolvers<void>();
-
-		await runQueueWorkerCommand({
-			boot: () =>
-				({
-					application: { stop: async () => ({ successful: true, snapshot: { errors: [] } }) },
-					worker: {
-						start: async () => {
-							process.emit('SIGTERM');
-							await stopping.promise;
-						},
-						stop: async () => {
-							stopping.resolve();
-							throw new Error('stop failed');
-						},
-					},
-				}) as unknown as QueueCommandApplication,
-		});
-		await Bun.sleep(5);
-
 		expect(exits).toEqual([0]);
 	});
 

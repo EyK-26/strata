@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { createScheduleRunCommand } from '#cli/schedule';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { RedisSchedulerLeaseStore, Schedule, SchedulerRunError } from '#core/scheduler/schedule';
 
 import { captureConsole } from './helpers';
@@ -8,6 +9,38 @@ import { captureConsole } from './helpers';
 const local = { scheduler: { coordination: 'single-runner', namespace: 'test:schedule' } } as const;
 
 describe('scheduleRunCommand', () => {
+	test('a stop that arrives while the schedule loads starts no task', async () => {
+		let ran = false;
+
+		const schedule = new Schedule().command('* * * * *', 'heartbeat', () => {
+			ran = true;
+		});
+
+		const lifecycle = new LifecycleCoordinator();
+
+		const output = captureConsole();
+
+		let stopped: Promise<unknown> | undefined;
+
+		try {
+			await createScheduleRunCommand(
+				() => {
+					stopped = lifecycle.shutdown('SIGTERM');
+
+					return schedule;
+				},
+				undefined,
+				{ ...local, lifecycle },
+			)();
+			await stopped;
+		} finally {
+			output.restore();
+		}
+
+		expect(ran).toBe(false);
+		expect(output.logs.filter((line) => line.startsWith('Running'))).toEqual([]);
+	});
+
 	test('prints a message when no tasks are due', async () => {
 		const schedule = new Schedule();
 

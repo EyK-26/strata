@@ -86,15 +86,18 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	const { assertProductionSecrets } = await import('#bootstrap/secretsGuard');
 
 	expect(() =>
-		assertProductionSecrets({
-			APP_ENV: 'production',
-			FRONTEND_MODE: 'api',
-			APP_URL: 'https://owner.test',
-			AUTH_DEV_HEADERS: 'false',
-			MAIL_DRIVER: 'smtp',
-			TOKEN_HASH_PEPPER: 'cors-fixture-token-pepper-of-sufficient-length',
-			CORS_ALLOWED_ORIGINS: '*',
-		}),
+		assertProductionSecrets(
+			{
+				APP_ENV: 'production',
+				FRONTEND_MODE: 'api',
+				APP_URL: 'https://owner.test',
+				AUTH_DEV_HEADERS: 'false',
+				MAIL_DRIVER: 'smtp',
+				TOKEN_HASH_PEPPER: 'cors-fixture-token-pepper-of-sufficient-length',
+				CORS_ALLOWED_ORIGINS: '*',
+			},
+			{ accounts: {} },
+		),
 	).toThrow(/CORS_ALLOWED_ORIGINS/);
 	expect(env.split('\n').some((line) => line.startsWith('CORS_ADDITIONAL_ALLOWED_HEADERS='))).toBe(
 		false,

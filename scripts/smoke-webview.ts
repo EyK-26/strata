@@ -1,8 +1,16 @@
-import { fetchPageText } from '../src/testing/webViewSmoke.ts';
-
 const BASE_URL = (process.env.BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 
-const text = await fetchPageText({ url: `${BASE_URL}/health` });
+await using view = new Bun.WebView({
+	width: 800,
+	height: 600,
+	backend: process.platform === 'darwin' ? 'webkit' : 'chrome',
+});
+
+await view.navigate(`${BASE_URL}/health`);
+
+const text = String(
+	await view.evaluate('document.body?.innerText ?? document.documentElement?.innerText ?? ""'),
+);
 
 if (!text.toLowerCase().includes('ok')) {
 	throw new Error(
@@ -11,3 +19,5 @@ if (!text.toLowerCase().includes('ok')) {
 }
 
 console.log(`WebView smoke passed against ${BASE_URL}/health`);
+
+export {};

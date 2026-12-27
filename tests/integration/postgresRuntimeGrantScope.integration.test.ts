@@ -1,12 +1,8 @@
 import { expect } from 'bun:test';
-import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
-import {
-	loadMigrationsFromDirectory,
-	migrateDatabase,
-} from '../../src/core/database/migrations/runner';
+import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
 import {
 	grantPostgresAppRolePrivileges,
@@ -321,15 +317,15 @@ postgresAdminTest(
 );
 
 postgresAdminTest(
-	'every table of a generated none app and of the repository fixture has a known grant owner',
+	'every table of a generated none app has a known grant owner',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
 
-			const [none, fixture] = f.databases.map((database) => f.connection(administrator, database));
+			const [none] = f.databases.map((database) => f.connection(administrator, database));
 
-			if (!none || !fixture) {
-				throw new Error('Two fixture databases are required.');
+			if (!none) {
+				throw new Error('A fixture database is required.');
 			}
 
 			const declared = await withGeneratedStarterMigrations('rls', (_migrations, app) =>
@@ -343,21 +339,6 @@ postgresAdminTest(
 				'auth_passkey_challenges',
 				'auth_passkeys',
 				'users',
-			]);
-
-			await migrate(
-				fixture,
-				await loadMigrationsFromDirectory(join(import.meta.dir, '../../src/db/migrations')),
-			);
-			// The repository fixture's own (non-framework) tables without forced RLS.
-			expect(unmanaged(await publicTables(fixture))).toEqual([
-				'api_token',
-				'oauth_identity',
-				'organization_invitation',
-				'organization_member',
-				'password_reset_token',
-				'stripe_webhook_event',
-				'webhook_delivery',
 			]);
 		});
 	},

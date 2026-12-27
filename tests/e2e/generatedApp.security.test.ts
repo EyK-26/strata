@@ -1480,8 +1480,6 @@ describe('Generated application security', () => {
 					APP_URL: 'https://security.example.test',
 					METRICS_TOKEN: undefined,
 					API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
-					ADMIN_API_TOKEN: undefined,
-					MEMBER_API_TOKEN: undefined,
 					STRIPE_WEBHOOK_SECRET: undefined,
 					SESSION_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451a',
 					TOKEN_HASH_PEPPER: 'security-owned-pepper-7a29c-0f3e5d9b14c2',

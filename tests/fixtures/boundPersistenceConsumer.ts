@@ -63,7 +63,7 @@ const notes = defineTable<Row, 'id'>({
 // Each application owns one database: the same table names exist once per application. The
 // consumer creates the databases, roles and tables itself because it is copied out of the
 // repository; each application boots through bootApplication with row-level security.
-const adminUrl = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
+const adminUrl = process.env.MIGRATION_DATABASE_URL;
 assert.ok(adminUrl, 'The installed fixture requires a PostgreSQL administrator URL.');
 const redisUrl = process.env.REDIS_URL;
 assert.ok(redisUrl, 'Packed queue proof requires the configured local Redis fixture');

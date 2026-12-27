@@ -41,7 +41,7 @@ export default defineApplication({ name: 'leaking' });
 				env: {
 					PATH: process.env.PATH,
 					APP_ENV: 'local',
-					APP_DATABASE_URL: process.env.DATABASE_URL,
+					APP_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
 					TOKEN_HASH_PEPPER: PEPPER,
 					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 				},

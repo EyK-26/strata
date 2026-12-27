@@ -123,12 +123,7 @@ test('commerce summaries propagate validator failures through tee', async () => 
 
 describe('ci.yml quality gate', () => {
 	test('the host wrapper, which CI uses too, defaults to the SCIM fixture', async () => {
-		const example = await readFile(join(import.meta.dir, '../../.env.example'), 'utf8');
-
-		const token = /^SCIM_BEARER_TOKEN=(.+)$/m.exec(example)?.[1] ?? '';
-
-		expect(token).toBeTruthy();
-		expect(hostScimEnvironment({})).toEqual([token]);
+		expect(hostScimEnvironment({})).toEqual(['strata-scim-test-token']);
 	});
 
 	test('the host wrapper preserves explicit and tenant-only SCIM settings', () => {
@@ -161,14 +156,14 @@ describe('ci.yml quality gate', () => {
 				join(import.meta.dir, '../../scripts/with-host-env.sh'),
 				'sh',
 				'-c',
-				'printf "%s\\n%s" "$APP_DATABASE_URL" "$DATABASE_URL"',
+				'printf "%s\\n%s" "$APP_DATABASE_URL" "$MIGRATION_DATABASE_URL"',
 			],
 			{ env: { PATH: process.env.PATH }, stdout: 'pipe' },
 		);
 
 		expect(wrapper.stdout.toString().split('\n')).toEqual([
 			'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
-			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test',
+			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
 		]);
 	});
 

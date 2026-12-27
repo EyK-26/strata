@@ -155,12 +155,7 @@ describe('the commands of a generated app', () => {
 			const output = captureConsole();
 
 			try {
-				const code = await runCli({
-					cwd: app,
-					argv: ['help'],
-					skipBoot: true,
-					exitProcess: false,
-				});
+				const code = await runCli(['help'], { cwd: app });
 
 				expect(code).toBe(0);
 			} finally {

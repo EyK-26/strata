@@ -162,7 +162,7 @@ describe('starter tenancy and private environment contract', () => {
 				MAIL_DRIVER: 'smtp',
 			};
 
-			expect(() => assertProductionSecrets(production, { csrf: false })).toThrow(
+			expect(() => assertProductionSecrets(production, { csrf: false, accounts: {} })).toThrow(
 				'OPERATIONS_DATABASE_URL',
 			);
 			expect(() =>
@@ -171,7 +171,7 @@ describe('starter tenancy and private environment contract', () => {
 						...production,
 						OPERATIONS_DATABASE_URL: 'postgres://operations:dedicated@localhost/app',
 					},
-					{ csrf: false },
+					{ csrf: false, accounts: {} },
 				),
 			).not.toThrow();
 		} finally {

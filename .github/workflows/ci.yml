@@ -15,9 +15,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Service-backed steps take their settings from scripts/with-host-env.sh, as local runs do.
-env:
-  SKIP_FIXTURE_TEST_BOOTSTRAP: 1
-
 jobs:
   # Documentation-only pull requests run the static job only. Main pushes always run
   # the service-backed jobs. See scripts/ci-change-scope.ts.
@@ -141,9 +138,6 @@ jobs:
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 
-      - name: Prepare fixture database
-        run: scripts/with-host-env.sh bun run fixture:fresh
-
       - name: Unit and integration coverage
         run: scripts/with-host-env.sh bun run test:coverage
 
@@ -173,9 +167,6 @@ jobs:
 
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
-
-      - name: Prepare fixture database
-        run: scripts/with-host-env.sh bun run fixture:fresh
 
       - name: E2E phase
         env:

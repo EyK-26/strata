@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { EnvValidationError } from '#core/config/envSchema';
-
-import { FRONTEND_MODES, isViewsMode, parseFrontendMode } from '../../src/config/frontend';
+import { FRONTEND_MODES, isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
 
 describe('frontend mode', () => {
 	test('parseFrontendMode applies the framework schema rule, exact and without echoing a URL', () => {

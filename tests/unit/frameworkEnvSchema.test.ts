@@ -1,6 +1,4 @@
 import { expect, test } from 'bun:test';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import { EnvValidationError, validateEnv } from '#core/config/envSchema';
 
@@ -49,18 +47,8 @@ test('the framework schema holds only closed shapes, so reported values never ca
 	}
 });
 
-test('an empty environment and the repository example both pass', async () => {
+test('an empty environment passes', () => {
 	expect(() => validateEnv(frameworkEnvSchema, {})).not.toThrow();
-
-	const example = await readFile(join(import.meta.dir, '../../.env.example'), 'utf8');
-
-	const assignments = Object.fromEntries(
-		[...example.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map(([, name, value]) => [name, value]),
-	);
-
-	expect(Object.keys(assignments).length).toBeGreaterThan(10);
-	expect(() => validateEnv(frameworkEnvSchema, assignments)).not.toThrow();
-	// API routes and SDK operation names assume the default prefix.
 });
 
 test('the sampler ratio takes decimal forms from 0 to 1, without exponents', () => {

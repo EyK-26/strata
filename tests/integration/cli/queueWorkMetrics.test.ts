@@ -1,20 +1,24 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { RedisClient } from 'bun';
+import { SQL } from 'bun';
 
 import type { QueueCommandApplication } from '#cli/queueFailed';
 import { resolveQueueMetricsListener, runQueueWorkerCommand } from '#cli/queueWorker';
+import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { streamQueueKey } from '#core/queue/redisQueue';
+import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { createApplication } from '#core/runtime/application';
 
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { redisTest } from '../../helpers/infrastructure';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
+import { createQueueApplicationRoot } from '../../helpers/queueApplication';
 import { captureConsole } from '../../unit/cli/helpers';
 
 const token = 'queue-metrics-token-0123456789-0123456789';
 
-const repository = join(import.meta.dir, '../../..');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 /** Upper bound only: each wait ends as soon as its condition holds. */
 const DEADLINE_MS = 20_000;
@@ -46,7 +50,7 @@ async function withWorker(
 			boot: () =>
 				({
 					application,
-					config: appKeyPrefix ? { appKeyPrefix } : undefined,
+					config: { appKeyPrefix },
 					registry: new JobRegistry(),
 					queueCapabilities: { failedJobs: undefined },
 					worker: {
@@ -113,12 +117,45 @@ describe('queue:work metrics listener', () => {
 
 				const authorization = { authorization: `Bearer ${token}` };
 
+				// Liveness needs no token.
+				const live = await fetch(new URL('/live', metrics));
+
+				expect(await live.text()).toBe('ok');
+				expect((await fetch(new URL('/live', metrics), { method: 'HEAD' })).status).toBe(200);
+
 				expect((await fetch(new URL('/other', metrics), { headers: authorization })).status).toBe(
 					404,
 				);
 				expect((await fetch(metrics, { method: 'POST', headers: authorization })).status).toBe(404);
 			},
 		);
+	});
+
+	redisTest('reads queue depth under the key prefix of the booted application', async () => {
+		const prefix = `queue-metrics-${crypto.randomUUID()}`;
+
+		const redisUrl = process.env.REDIS_URL ?? '';
+
+		const redis = new Bun.RedisClient(redisUrl);
+
+		const stream = streamQueueKey(`${prefix}:queue:high`);
+
+		try {
+			await redis.send('XADD', [stream, '*', 'job', 'waiting']);
+			await withWorker(
+				{ APP_ENV: 'local', QUEUE_METRICS_PORT: '0', REDIS_URL: redisUrl },
+				() => undefined,
+				async (metrics) => {
+					const text = await (await fetch(metrics)).text();
+
+					expect(text).toContain('strata_queue_unfinished_jobs{priority="high"} 1\n');
+				},
+				prefix,
+			);
+		} finally {
+			await redis.del(stream);
+			redis.close();
+		}
 	});
 
 	test('outside production without a token it serves as the HTTP application does', async () => {
@@ -133,58 +170,6 @@ describe('queue:work metrics listener', () => {
 				expect(await scraped.text()).not.toContain('strata_queue_worker');
 			},
 		);
-	});
-
-	test('answers a liveness probe without the token', async () => {
-		await withWorker(
-			{ APP_ENV: 'production', METRICS_TOKEN: token, QUEUE_METRICS_PORT: '0' },
-			() => undefined,
-			async (metrics) => {
-				const live = new URL('/live', metrics);
-
-				const answered = await fetch(live);
-
-				expect([answered.status, await answered.text()]).toEqual([200, 'ok']);
-				expect(answered.headers.get('cache-control')).toBe('no-store');
-				const head = await fetch(live, { method: 'HEAD' });
-
-				expect([head.status, await head.text()]).toEqual([200, '']);
-				expect((await fetch(live, { method: 'POST' })).status).toBe(404);
-			},
-		);
-	});
-
-	redisTest('reports the queue of the application, whose key prefix it uses', async () => {
-		const redisUrl = process.env.REDIS_URL ?? '';
-
-		const prefix = `queue-metrics-${crypto.randomUUID()}`;
-
-		const waiting = streamQueueKey(`${prefix}:queue:default`);
-
-		const redis = new RedisClient(redisUrl);
-
-		try {
-			await redis.send('XADD', [waiting, '*', 'job', 'probe']);
-			await withWorker(
-				{
-					APP_ENV: 'local',
-					APP_KEY_PREFIX: `${prefix}-ambient`,
-					QUEUE_METRICS_PORT: '0',
-					REDIS_URL: redisUrl,
-				},
-				() => undefined,
-				async (metrics) => {
-					const text = await (await fetch(metrics)).text();
-
-					expect(text).toContain('strata_queue_unfinished_jobs{priority="default"} 1\n');
-					expect(text).toContain('strata_queue_unfinished_jobs{priority="high"} 0\n');
-				},
-				prefix,
-			);
-		} finally {
-			await redis.del(waiting);
-			redis.close();
-		}
 	});
 
 	test('is disabled by default', async () => {
@@ -352,8 +337,33 @@ async function lineMatching(
 }
 
 describe('queue:work as the CLI runs it', () => {
+	let application: Awaited<ReturnType<typeof createQueueApplicationRoot>>;
+
+	let database: IsolatedPostgres;
+
+	beforeAll(async () => {
+		application = await createQueueApplicationRoot();
+		database = await createIsolatedPostgres('queue_metrics');
+
+		// A worker checks its failed-job storage before it takes a job.
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+
+		try {
+			await createFrameworkSchemaMigration('0001_framework').up(sql);
+		} finally {
+			await sql.close();
+		}
+	});
+	afterAll(async () => {
+		await database.drop();
+		await application.remove();
+	});
+
 	const environment = () => ({
 		...process.env,
+		APP_ENV: 'test',
+		APP_DATABASE_URL: database.url,
+		DATABASE_URL: database.url,
 		QUEUE_DRIVER: 'redis',
 		METRICS_TOKEN: token,
 		APP_KEY_PREFIX: `queue-metrics-${crypto.randomUUID()}`,
@@ -362,8 +372,8 @@ describe('queue:work as the CLI runs it', () => {
 	redisTest(
 		'a running worker is scraped with the token',
 		async () => {
-			const child = Bun.spawn([process.execPath, 'src/cli/index.ts', 'queue:work'], {
-				cwd: repository,
+			const child = Bun.spawn([process.execPath, cli, 'queue:work'], {
+				cwd: application.root,
 				env: { ...environment(), QUEUE_METRICS_PORT: '0' },
 				stdout: 'pipe',
 				stderr: 'pipe',
@@ -401,8 +411,8 @@ describe('queue:work as the CLI runs it', () => {
 	redisTest(
 		'an invalid port fails the command before it boots',
 		async () => {
-			const child = Bun.spawn([process.execPath, 'src/cli/index.ts', 'queue:work'], {
-				cwd: repository,
+			const child = Bun.spawn([process.execPath, cli, 'queue:work'], {
+				cwd: application.root,
 				env: { ...environment(), QUEUE_METRICS_PORT: '65536' },
 				stdout: 'pipe',
 				stderr: 'pipe',

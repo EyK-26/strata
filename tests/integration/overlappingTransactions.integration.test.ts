@@ -30,7 +30,7 @@ function gate() {
 	return { promise, resolve };
 }
 
-const url = process.env.DATABASE_URL;
+const url = process.env.MIGRATION_DATABASE_URL;
 
 test.skipIf(!url)(
 	'PostgreSQL overlapping roots have distinct sessions and hide uncommitted writes',

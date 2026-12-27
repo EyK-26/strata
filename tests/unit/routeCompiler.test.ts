@@ -293,7 +293,7 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 			name: 'bare',
 			routes: {
 				'/items': handler,
-				'/download': Bun.file(new URL('../../index.html', import.meta.url)),
+				'/download': Bun.file(new URL('../fixtures/native/index.html', import.meta.url)),
 			},
 			metadata: {
 				'/items': { GET: { operationId: 'readItems', summary: 'Read items' } },
@@ -543,9 +543,9 @@ const NATIVE_REQUESTS = [
 ] as const;
 
 async function nativeRoutePlan() {
-	const { default: index } = await import('../../index.html');
+	const { default: index } = await import('../fixtures/native/index.html');
 
-	const file = Bun.file(new URL('../../index.html', import.meta.url));
+	const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
 
 	const dir = new URL('../../docs', import.meta.url).pathname;
 

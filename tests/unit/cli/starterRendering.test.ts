@@ -92,7 +92,6 @@ for (const baseline of baselines) {
 			expect(agents).toContain('DB.transaction(() => Product.create(values))');
 			expect(agents).not.toContain('validate:host');
 			expect(agents).not.toContain('src/core/');
-			expect(agents).not.toContain('STRATA_SCHEMA');
 			for (const [, command] of agents.matchAll(/`bun run ([\w:]+)`/g)) {
 				expect(manifest.scripts[command as string]).toBeString();
 			}

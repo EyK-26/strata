@@ -185,7 +185,7 @@ export function names(url: UrlFor) {
 				],
 				{
 					...(await settings()),
-					DATABASE_URL: process.env.DATABASE_URL ?? '',
+					DATABASE_URL: process.env.MIGRATION_DATABASE_URL ?? '',
 					REDIS_URL: process.env.REDIS_URL ?? '',
 					STRIPE_WEBHOOK_SECRET: 'whsec_install_test',
 					// What single sign-on needs to serve; nothing here calls a provider.

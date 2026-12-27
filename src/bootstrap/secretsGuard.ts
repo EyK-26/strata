@@ -15,11 +15,7 @@ import type { AccountCapabilityFlags } from './auth/accounts';
 import { createEnterpriseConfig } from './auth/enterpriseConfig';
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 
-/** Published test-token strings that must never ship in production. */
-const PUBLISHED_TEST_ADMIN_API_TOKEN = 'strata-admin-test-token';
-
-const PUBLISHED_TEST_MEMBER_API_TOKEN = 'strata-member-test-token';
-
+/** The published SCIM test token, which must never ship in production. */
 const PUBLISHED_TEST_SCIM_BEARER_TOKEN = 'strata-scim-test-token';
 
 /** Minimum length of every HMAC key: shorter keys can be cracked offline from one signed value. */
@@ -48,13 +44,6 @@ function isPublishedEncryptionKey(raw: string): boolean {
 
 	return PUBLISHED_ENCRYPTION_KEYS.has(bytes.toString('hex'));
 }
-
-const PUBLISHED_TEST_TOKENS = new Set([
-	PUBLISHED_TEST_ADMIN_API_TOKEN,
-	PUBLISHED_TEST_MEMBER_API_TOKEN,
-]);
-
-const PUBLISHED_TEST_SCIM_TOKENS = new Set([PUBLISHED_TEST_SCIM_BEARER_TOKEN]);
 
 /** PostgreSQL roles that skip FORCE RLS. */
 const RLS_BYPASS_DATABASE_USERS = new Set(['postgres', 'root']);
@@ -95,18 +84,6 @@ function assertRedisUrl(env: Readonly<Record<string, string | undefined>>): void
 	}
 
 	throw new TypeError('REDIS_URL must be a complete redis:// or rediss:// URL.');
-}
-
-function isTokenAuthEnabled(env: Record<string, string | undefined>): boolean {
-	return Boolean(env.ADMIN_API_TOKEN?.trim()) || Boolean(env.MEMBER_API_TOKEN?.trim());
-}
-
-function isOAuthEnabled(env: Record<string, string | undefined>): boolean {
-	return (
-		Boolean(env.GITHUB_CLIENT_ID?.trim()) ||
-		Boolean(env.OIDC_ISSUER?.trim()) ||
-		Boolean(env.SAML_IDP_SSO_URL?.trim())
-	);
 }
 
 function isCorsConfigured(env: Record<string, string | undefined>): boolean {
@@ -237,118 +214,75 @@ function warnSingleProcessDrivers(env: Record<string, string | undefined>): void
 	}
 }
 
-function assertPublishedTestTokensRotated(env: Record<string, string | undefined>): void {
-	const adminToken = env.ADMIN_API_TOKEN ?? '';
-
-	const memberToken = env.MEMBER_API_TOKEN ?? '';
-
-	const scimToken = env.SCIM_BEARER_TOKEN ?? '';
-
-	if (PUBLISHED_TEST_TOKENS.has(adminToken) || PUBLISHED_TEST_TOKENS.has(memberToken)) {
-		throw new Error(
-			'Production startup blocked: rotate ADMIN_API_TOKEN and MEMBER_API_TOKEN away from published test defaults.',
-		);
-	}
-
-	if (scimToken && PUBLISHED_TEST_SCIM_TOKENS.has(scimToken)) {
-		throw new Error(
-			'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
-		);
-	}
-}
-
 function assertTokenAuthProductionSecrets(env: Record<string, string | undefined>): void {
-	assertPublishedTestTokensRotated(env);
-
 	// Required so that rotating tokens is a decision.
 	if (!env.API_TOKEN_DEFAULT_EXPIRY_DAYS?.trim()) {
 		throw missingSettings('API_TOKEN_DEFAULT_EXPIRY_DAYS');
 	}
 }
 
-/** Selected by the application, or, when its flags are unknown, configured in the environment. */
-function checked(
-	env: Record<string, string | undefined>,
-	enabled: boolean | undefined,
-	settings: readonly string[],
-): boolean {
-	return enabled ?? settings.some((name) => Boolean(env[name]?.trim()));
-}
-
 function assertScimProductionSecrets(
 	env: Record<string, string | undefined>,
-	enabled: boolean | undefined,
 	required: boolean,
 ): void {
-	if (checked(env, enabled, ['SCIM_BEARER_TOKEN', 'SCIM_TENANT_TOKENS'])) {
-		const scimToken = env.SCIM_BEARER_TOKEN?.trim();
+	const scimToken = env.SCIM_BEARER_TOKEN?.trim();
 
-		const tokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
+	const tokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
 
-		// Refuses a workspace given two tokens.
-		createScimTokenResolver(env);
+	// Refuses a workspace given two tokens.
+	createScimTokenResolver(env);
 
-		if (!scimToken && tokens.size === 0) {
-			if (required) {
-				throw new Error(
-					'Production startup blocked: set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on.',
-				);
-			}
-
-			return;
-		}
-
-		if (
-			(scimToken && PUBLISHED_TEST_SCIM_TOKENS.has(scimToken)) ||
-			[...tokens.values()].some((value) => PUBLISHED_TEST_SCIM_TOKENS.has(value))
-		) {
+	if (!scimToken && tokens.size === 0) {
+		if (required) {
 			throw new Error(
-				'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
+				'Production startup blocked: set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on.',
 			);
 		}
 
-		if (scimToken && scimToken.length < MIN_SECRET_LENGTH) {
-			throw new Error(
-				`Production startup blocked: SCIM_BEARER_TOKEN must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
-			);
-		}
+		return;
+	}
 
-		// Each mapped token authenticates a tenant's provisioning on its own: same minimum.
-		for (const [tenantId, token] of tokens) {
-			if (token.length < MIN_SECRET_LENGTH) {
-				throw new Error(
-					`Production startup blocked: the SCIM_TENANT_TOKENS token for tenant ${tenantId} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
-				);
-			}
+	if (
+		scimToken === PUBLISHED_TEST_SCIM_BEARER_TOKEN ||
+		[...tokens.values()].includes(PUBLISHED_TEST_SCIM_BEARER_TOKEN)
+	) {
+		throw new Error(
+			'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
+		);
+	}
+
+	if (scimToken && scimToken.length < MIN_SECRET_LENGTH) {
+		throw new Error(
+			`Production startup blocked: SCIM_BEARER_TOKEN must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
+		);
+	}
+
+	// Each mapped token authenticates a tenant's provisioning on its own: same minimum.
+	for (const [tenantId, token] of tokens) {
+		if (token.length < MIN_SECRET_LENGTH) {
+			throw new Error(
+				`Production startup blocked: the SCIM_TENANT_TOKENS token for tenant ${tenantId} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
+			);
 		}
 	}
 }
 
 function assertSamlProductionSecrets(
 	env: Record<string, string | undefined>,
-	enabled: boolean | undefined,
 	required: boolean,
 ): void {
-	if (checked(env, enabled, SAML_CONNECTION)) {
-		// Beside a workspace map, the flat connection to workspace 1 is optional.
-		assertSamlConnectionSecrets(env, required && !env.ENTERPRISE_SSO_WORKSPACES?.trim());
-	}
+	// Beside a workspace map, the flat connection to workspace 1 is optional.
+	assertSamlConnectionSecrets(env, required && !env.ENTERPRISE_SSO_WORKSPACES?.trim());
 }
 
 function assertMappedEnterpriseSecrets(
 	env: Record<string, string | undefined>,
-	accounts: PreflightChecks['accounts'],
+	accounts: AccountCapabilityFlags,
 ): void {
-	const mapped = env.ENTERPRISE_SSO_WORKSPACES?.trim();
-
-	if (mapped) {
+	if (env.ENTERPRISE_SSO_WORKSPACES?.trim()) {
 		createEnterpriseConfig(
 			env,
-			{
-				// Unknown flags: a connection a workspace carries is checked as one.
-				oidc: accounts ? accounts.oidc === true : /"oidc"\s*:/.test(mapped),
-				saml: accounts ? accounts.saml === true : /"saml"\s*:/.test(mapped),
-			},
+			{ oidc: accounts.oidc === true, saml: accounts.saml === true },
 			'',
 			{ secret: '', production: true },
 			true,
@@ -388,11 +322,11 @@ type Check = (env: Record<string, string | undefined>) => void;
 
 function assertOAuthStateSecret(
 	env: Record<string, string | undefined>,
-	accounts: PreflightChecks['accounts'],
+	accounts: AccountCapabilityFlags,
 ): void {
-	const selected = accounts?.github || accounts?.oidc || accounts?.saml;
+	const selected = accounts.github || accounts.oidc || accounts.saml;
 
-	if ((selected || isOAuthEnabled(env)) && !env.OAUTH_STATE_SECRET?.trim()) {
+	if (selected && !env.OAUTH_STATE_SECRET?.trim()) {
 		throw new Error(
 			'Production startup blocked: set OAUTH_STATE_SECRET for OAuth CSRF protection.',
 		);
@@ -446,8 +380,7 @@ type LivePostgresRoleInspector = () => Promise<LivePostgresRole | null>;
 
 /**
  * Generated request traffic uses APP_DATABASE_URL when set, otherwise DATABASE_URL.
- * Fixture DATABASE_URL may stay a superuser for migrate:fresh DROP. That URL is
- * not the rls runtime pool. MIGRATION_DATABASE_URL may stay a superuser.
+ * MIGRATION_DATABASE_URL may stay a superuser.
  */
 function rlsRuntimeDatabaseUrl(
 	env: Record<string, string | undefined>,
@@ -686,8 +619,8 @@ type PreflightChecks = Readonly<{
 	/** `false` for an application without accounts, which hashes no token. */
 	auth?: boolean;
 	requireOperations?: boolean;
-	/** What the auth configuration turns on; without it only the environment is checked. */
-	accounts?: AccountCapabilityFlags;
+	/** What the auth configuration turns on; empty for an application without accounts. */
+	accounts: AccountCapabilityFlags;
 	/** The integrations `defineApplication` switches on. */
 	billing?: boolean;
 	webhooks?: boolean;
@@ -736,17 +669,19 @@ function assertSelectedSettings(
 	}
 }
 
+/** Refuses to start a production environment over its settings; other environments pass. */
 function assertProductionSecrets(
-	env: Record<string, string | undefined> = process.env,
-	controls: PreflightChecks = {},
+	env: Record<string, string | undefined>,
+	controls: PreflightChecks,
 ): void {
-	const production = isProductionEnv(env);
+	if (!isProductionEnv(env)) {
+		return;
+	}
 
 	const providersRequired = controls.providerSettings !== 'deferred';
 
 	let encryption: ReturnType<typeof resolveFieldEncryptionKeyring> | undefined;
 
-	// Explicit keyring configuration is validated at boot, also in development.
 	const keyringInvalid = collectFailures(env, [
 		(checked) => {
 			encryption = resolveFieldEncryptionKeyring(checked);
@@ -759,7 +694,7 @@ function assertProductionSecrets(
 			: [
 					() => {
 						if (
-							(controls.accounts?.encryptEmail || controls.webhooks || controls.accounts?.mfa) &&
+							(controls.accounts.encryptEmail || controls.webhooks || controls.accounts.mfa) &&
 							!encryption
 						) {
 							throw new Error(
@@ -767,67 +702,70 @@ function assertProductionSecrets(
 							);
 						}
 					},
-					...(production ? [assertEncryptionKeys] : []),
+					assertEncryptionKeys,
 				];
 
 	const failures = [
 		...keyringInvalid,
 		...collectFailures(env, [
 			...keyringChecks,
-			...(production
-				? [
-						assertDatabaseUrl,
-						(checked: Record<string, string | undefined>) =>
-							assertSelectedSettings(checked, controls),
-						(checked: Record<string, string | undefined>) =>
-							assertNoPlaceholderSecrets(checked, controls.declaredSecrets),
-						assertRedisUrl,
-						assertSecretLengths,
-						...(controls.auth === false ? [] : [assertTokenPepper]),
-						...(controls.csrf === false ? [] : [assertCsrfKey]),
-						(checked: Record<string, string | undefined>) => {
-							const drivers = [
-								'QUEUE_DRIVER',
-								'CACHE_DRIVER',
-								// A factory in the definition replaces the driver.
-								...(controls.customMail ? [] : ['MAIL_DRIVER']),
-								...(controls.customStorage ? [] : ['STORAGE_DRIVER']),
-							].filter((name) => !checked[name]?.trim());
+			assertDatabaseUrl,
+			(checked: Record<string, string | undefined>) => assertSelectedSettings(checked, controls),
+			(checked: Record<string, string | undefined>) =>
+				assertNoPlaceholderSecrets(checked, controls.declaredSecrets),
+			assertRedisUrl,
+			assertSecretLengths,
+			...(controls.auth === false ? [] : [assertTokenPepper]),
+			...(controls.csrf === false ? [] : [assertCsrfKey]),
+			(checked: Record<string, string | undefined>) => {
+				const drivers = [
+					'QUEUE_DRIVER',
+					'CACHE_DRIVER',
+					// A factory in the definition replaces the driver.
+					...(controls.customMail ? [] : ['MAIL_DRIVER']),
+					...(controls.customStorage ? [] : ['STORAGE_DRIVER']),
+				].filter((name) => !checked[name]?.trim());
 
-							if (drivers.length > 0) {
-								throw missingSettings(...drivers);
-							}
-						},
-						...(controls.customMail ? [] : [assertMailDelivers]),
-						assertAuthDevHeadersDisabled,
-						assertPublicAppUrl,
-						(checked: Record<string, string | undefined>) => {
-							if (controls.accounts?.token || isTokenAuthEnabled(checked)) {
-								assertTokenAuthProductionSecrets(checked);
-							}
-						},
+				if (drivers.length > 0) {
+					throw missingSettings(...drivers);
+				}
+			},
+			...(controls.customMail ? [] : [assertMailDelivers]),
+			assertAuthDevHeadersDisabled,
+			assertPublicAppUrl,
+			(checked: Record<string, string | undefined>) => {
+				if (controls.accounts.token) {
+					assertTokenAuthProductionSecrets(checked);
+				}
+			},
+			...(controls.accounts.scim
+				? [
 						(checked: Record<string, string | undefined>) =>
-							assertScimProductionSecrets(checked, controls.accounts?.scim, providersRequired),
-						(checked: Record<string, string | undefined>) =>
-							assertSamlProductionSecrets(checked, controls.accounts?.saml, providersRequired),
-						...(providersRequired
-							? [
-									(checked: Record<string, string | undefined>) =>
-										assertOAuthStateSecret(checked, controls.accounts),
-								]
-							: []),
-						(checked: Record<string, string | undefined>) =>
-							assertMappedEnterpriseSecrets(checked, controls.accounts),
-						...(controls.billing && providersRequired ? [assertStripeWebhookSecret] : []),
-						...FEATURE_CHECKS,
-						(checked: Record<string, string | undefined>) => {
-							if (isViewsMode(parseFrontendMode(checked.FRONTEND_MODE))) {
-								assertSessionSecret(checked);
-							}
-						},
-						assertRlsUsesAppDatabaseRole,
+							assertScimProductionSecrets(checked, providersRequired),
 					]
 				: []),
+			...(controls.accounts.saml
+				? [
+						(checked: Record<string, string | undefined>) =>
+							assertSamlProductionSecrets(checked, providersRequired),
+					]
+				: []),
+			...(providersRequired
+				? [
+						(checked: Record<string, string | undefined>) =>
+							assertOAuthStateSecret(checked, controls.accounts),
+					]
+				: []),
+			(checked: Record<string, string | undefined>) =>
+				assertMappedEnterpriseSecrets(checked, controls.accounts),
+			...(controls.billing && providersRequired ? [assertStripeWebhookSecret] : []),
+			...FEATURE_CHECKS,
+			(checked: Record<string, string | undefined>) => {
+				if (isViewsMode(parseFrontendMode(checked.FRONTEND_MODE))) {
+					assertSessionSecret(checked);
+				}
+			},
+			assertRlsUsesAppDatabaseRole,
 		]),
 	];
 
@@ -835,10 +773,8 @@ function assertProductionSecrets(
 		throw startupBlocked(failures);
 	}
 
-	if (production) {
-		warnSiemExport(env);
-		warnSingleProcessDrivers(env);
-	}
+	warnSiemExport(env);
+	warnSingleProcessDrivers(env);
 }
 
 export { assertProductionSecrets, assertResolvedDatabaseSecrets, assertRlsLiveDatabaseRole };

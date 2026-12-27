@@ -73,8 +73,6 @@ async function run(args: string[], runtimeOnly = false) {
 			'MIGRATION_DATABASE_URL',
 			'RLS_TEST_DATABASE_URL',
 			'POSTGRES_PASSWORD',
-			'ADMIN_API_TOKEN',
-			'MEMBER_API_TOKEN',
 			'SCIM_BEARER_TOKEN',
 			'METRICS_TOKEN',
 			'TOKEN_HASH_PEPPER',

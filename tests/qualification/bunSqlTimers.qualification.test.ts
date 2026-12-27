@@ -23,10 +23,12 @@ for (const factory of factories) {
 	describe(`${factory.name}: active connection timer ownership`, () => {
 		for (const timer of ['idle', 'lifetime'] as const) {
 			const options = () => {
-				const url = process.env.DATABASE_URL;
+				const url = process.env.MIGRATION_DATABASE_URL;
 
 				if (!url) {
-					throw new Error('Postgres DATABASE_URL is required for SQL timer qualification.');
+					throw new Error(
+						'Postgres MIGRATION_DATABASE_URL is required for SQL timer qualification.',
+					);
 				}
 
 				return {
@@ -132,10 +134,10 @@ for (const factory of factories) {
 }
 
 test('public pool defaults preserve a transaction beyond the actual 30-second idle deadline', async () => {
-	const url = process.env.DATABASE_URL;
+	const url = process.env.MIGRATION_DATABASE_URL;
 
 	if (!url) {
-		throw new Error('Postgres DATABASE_URL is required for SQL timer qualification.');
+		throw new Error('Postgres MIGRATION_DATABASE_URL is required for SQL timer qualification.');
 	}
 
 	const pool = createBunSqlPool({ url, max: 1 });

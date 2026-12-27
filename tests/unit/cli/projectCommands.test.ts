@@ -25,7 +25,7 @@ async function withinApp(run: (root: string) => Promise<void>): Promise<void> {
 }
 
 function invoke(root: string, ...argv: string[]): Promise<number> {
-	return runCli({ cwd: root, argv, exitProcess: false });
+	return runCli(argv, { cwd: root });
 }
 
 test('discovered commands show usage, parse arguments and run with one owned command boot', () =>

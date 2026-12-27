@@ -1902,12 +1902,8 @@ async function startPublicTenantServer(
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
-		// An application with account services of its own has its SCIM token checked when one is set.
-		SCIM_BEARER_TOKEN: '',
 	});
 	process.env.OPERATIONS_DATABASE_URL = defined(operationsUrl);
-	delete process.env.ADMIN_API_TOKEN;
-	delete process.env.MEMBER_API_TOKEN;
 	delete process.env.CSRF_TARGET_ORIGIN;
 
 	const app = composeDefinition({
@@ -2422,8 +2418,6 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		CSRF_TARGET_ORIGIN: 'https://app.example.test',
 	});
 	for (const key of [
-		'ADMIN_API_TOKEN',
-		'MEMBER_API_TOKEN',
 		'SCIM_BEARER_TOKEN',
 		'OAUTH_STATE_SECRET',
 		'KMS_ENCRYPTION_KEYRING',

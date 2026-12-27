@@ -319,13 +319,23 @@ describe('migration runner', () => {
 		});
 	});
 
-	test('loadMigrationsFromDirectory imports migration modules', async () => {
-		const loaded = await loadMigrationsFromDirectory(
-			join(import.meta.dir, '../../src/db/migrations'),
-		);
+	test('loadMigrationsFromDirectory imports migration modules in name order', async () => {
+		const directory = await mkdtemp(join(tmpdir(), 'strata-migrations-'));
 
-		expect(loaded.length).toBeGreaterThan(20);
-		expect(loaded[0]?.name).toMatch(/^0001_/);
+		try {
+			for (const name of ['0002_second', '0001_first']) {
+				await Bun.write(
+					join(directory, `${name}.ts`),
+					`export default { name: '${name}', async up() {}, async down() {} };\n`,
+				);
+			}
+
+			const loaded = await loadMigrationsFromDirectory(directory);
+
+			expect(loaded.map((migration) => migration.name)).toEqual(['0001_first', '0002_second']);
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
 	});
 
 	test('records migrations with PostgreSQL placeholders', async () => {

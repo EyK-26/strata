@@ -300,12 +300,15 @@ describe('Mailer', () => {
 		).toThrow('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production');
 
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				TOKEN_HASH_PEPPER: `production-pepper-${'x'.repeat(40)}`,
-				MAIL_DRIVER: 'smtp',
-				MAIL_ALLOW_INSECURE_LOCAL: 'true',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					TOKEN_HASH_PEPPER: `production-pepper-${'x'.repeat(40)}`,
+					MAIL_DRIVER: 'smtp',
+					MAIL_ALLOW_INSECURE_LOCAL: 'true',
+				},
+				{ accounts: {} },
+			),
 		).toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
 	});
 

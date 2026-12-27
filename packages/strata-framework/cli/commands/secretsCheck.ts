@@ -5,32 +5,16 @@ import { loadApplication } from '../loadApplication.ts';
 import type { StrataAppConfig } from '../types.ts';
 
 /**
- * Apply the boot's settings and secrets rules to the caller's environment without
- * booting the application. With src/app.ts, its own settings apply exactly as at boot. Values
- * are never printed.
+ * Apply the application's settings and secrets rules to the caller's environment, as its boot
+ * does, without booting it. Values are never printed.
  */
-async function secretsCheckCommand(environment: EnvRecord, app?: StrataAppConfig): Promise<void> {
-	if (app?.application) {
-		const application = await loadApplication(app);
+async function secretsCheckCommand(environment: EnvRecord, app: StrataAppConfig): Promise<void> {
+	const application = await loadApplication(app);
 
-		const snapshot = Object.freeze({ ...environment });
+	const snapshot = Object.freeze({ ...environment });
 
-		application.checkEnvironment(snapshot);
-		await application.checkModelKeys(snapshot);
-	} else {
-		const [{ frameworkEnvSchema }, { validateEnv }, { assertProductionSecrets }] =
-			await Promise.all([
-				import('#bootstrap/env'),
-				import('#core/config/envSchema'),
-				import('#bootstrap/secretsGuard'),
-			]);
-
-		console.warn(
-			'No src/app.ts here, so only the environment is checked, without application defaults.',
-		);
-		validateEnv(frameworkEnvSchema, environment);
-		assertProductionSecrets({ ...environment });
-	}
+	application.checkEnvironment(snapshot);
+	await application.checkModelKeys(snapshot);
 
 	console.log(
 		isProductionEnv(environment)

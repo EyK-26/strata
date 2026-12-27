@@ -26,7 +26,6 @@ import { createStorageDriver, StorageManager } from '#core/storage/storage';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import type { ServiceContainer } from '../../src/core/contracts/container';
-import type { DatabaseConnection } from '../../src/db/connection/createConnection';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const defaultTestTenant = {
@@ -35,23 +34,6 @@ const defaultTestTenant = {
 	plan: 'free' as const,
 	region: 'eu' as const,
 };
-
-type MockQuery = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
-
-function createMockDatabaseConnection(
-	query: MockQuery,
-	overrides: Partial<DatabaseConnection> = {},
-): DatabaseConnection {
-	const connection = Object.assign(query, {
-		unsafe: async () => [] as unknown[],
-		close: async () => undefined,
-		begin: async <T>(callback: (transaction: DatabaseConnection) => Promise<T>) =>
-			callback(connection),
-		...overrides,
-	}) as DatabaseConnection;
-
-	return connection;
-}
 
 function createMockCache(overrides: Partial<CacheLike> = {}): CacheLike {
 	return {
@@ -231,10 +213,4 @@ function mockFetch(implementation: (...args: never[]) => unknown): typeof fetch 
 	return implementation as unknown as typeof fetch;
 }
 
-export {
-	createMockCache,
-	createMockDatabaseConnection,
-	createMockDependencies,
-	defaultTestTenant,
-	mockFetch,
-};
+export { createMockCache, createMockDependencies, defaultTestTenant, mockFetch };

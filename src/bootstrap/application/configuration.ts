@@ -153,23 +153,21 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	// Validate the full typed environment before interpreting its production settings.
 	const validated = validateEnv(schema, env);
 
-	if (production) {
-		assertProductionSecrets(env, {
-			declaredSecrets: Object.fromEntries(
-				Object.entries(validated).filter(([name]) => schema[name]?.secret),
-			),
-			csrf: definition.auth.session !== false || env.FRONTEND_MODE === 'react',
-			signedUrls: definition.auth.signedUrls,
-			accounts: selectedCapabilities(env, definition.auth.capabilities),
-			providerSettings: servesHttp ? 'required' : 'deferred',
-			billing: Boolean(definition.billing),
-			webhooks: definition.webhooks === true,
-			customMail: definition.mail !== undefined,
-			customStorage: definition.storage !== undefined,
-			auth: definition.signIn !== false,
-			requireOperations: true,
-		});
-	}
+	assertProductionSecrets(env, {
+		declaredSecrets: Object.fromEntries(
+			Object.entries(validated).filter(([name]) => schema[name]?.secret),
+		),
+		csrf: definition.auth.session !== false || env.FRONTEND_MODE === 'react',
+		signedUrls: definition.auth.signedUrls,
+		accounts: selectedCapabilities(env, definition.auth.capabilities) ?? {},
+		providerSettings: servesHttp ? 'required' : 'deferred',
+		billing: Boolean(definition.billing),
+		webhooks: definition.webhooks === true,
+		customMail: definition.mail !== undefined,
+		customStorage: definition.storage !== undefined,
+		auth: definition.signIn !== false,
+		requireOperations: true,
+	});
 
 	const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
 

@@ -190,31 +190,10 @@ test('package registry runs scaffold commands without generated registration', a
 	await setup();
 	const { runCli } = await import('#cli/runCli');
 
-	expect(
-		await runCli({
-			cwd: workspace,
-			argv: ['make:job', '--help'],
-			skipBoot: true,
-			exitProcess: false,
-		}),
-	).toBe(0);
+	expect(await runCli(['make:job', '--help'], { cwd: workspace })).toBe(0);
 	expect(await readdir(workspace)).toEqual([]);
-	expect(
-		await runCli({
-			cwd: workspace,
-			argv: ['make:model', 'Product'],
-			skipBoot: true,
-			exitProcess: false,
-		}),
-	).toBe(0);
-	expect(
-		await runCli({
-			cwd: workspace,
-			argv: ['make:factory', 'Product'],
-			skipBoot: true,
-			exitProcess: false,
-		}),
-	).toBe(0);
+	expect(await runCli(['make:model', 'Product'], { cwd: workspace })).toBe(0);
+	expect(await runCli(['make:factory', 'Product'], { cwd: workspace })).toBe(0);
 	expect(await Bun.file(join(workspace, 'src/db/factories/ProductFactory.ts')).text()).toContain(
 		'from "../../models/Product.ts"',
 	);

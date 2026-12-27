@@ -3,8 +3,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { resetFixtureDatabase } from '../tests/helpers/resetFixtureDatabase';
-
 import { bunTestsFailed, collectSpawnOutput } from './bun-test-output';
 import { prepareCandidatePackages } from './candidate-packages';
 import {
@@ -122,14 +120,7 @@ try {
 
 	if (plan.parallel.length) {
 		try {
-			// The workers share one fixture database: no preload may reset it under another file.
-			await resetFixtureDatabase();
-			await run(
-				'parallel',
-				plan.parallel,
-				{ ...process.env, SKIP_FIXTURE_TEST_BOOTSTRAP: '1' },
-				true,
-			);
+			await run('parallel', plan.parallel, process.env, true);
 		} catch (error) {
 			errors.push(error);
 		}

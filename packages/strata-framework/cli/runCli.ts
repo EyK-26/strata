@@ -23,7 +23,6 @@ import { closest } from './suggest.ts';
 import type {
 	ApplicationCommandMap,
 	CommandContract,
-	RunCliOptions,
 	StrataAppConfig,
 	StrataCommandMap,
 } from './types.ts';
@@ -126,11 +125,7 @@ async function commandEnvironment(command: string, argv: readonly string[]) {
 	return testDatabaseEnvironment({ ...process.env }).catch(() => process.env);
 }
 
-async function executeCli(options: RunCliOptions = {}): Promise<number> {
-	const exitProcess = options.exitProcess ?? true;
-
-	const argv = options.argv ?? process.argv.slice(2);
-
+async function executeCli(argv: readonly string[], cwd: string): Promise<number> {
 	if (argv.length === 1 && argv[0] === '--version') {
 		console.log(`${packageJson.name} ${packageJson.version}`);
 
@@ -147,55 +142,31 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const helpTarget = command === 'help' ? rest.find((arg) => !arg.startsWith('-')) : undefined;
 
-	const app = await resolveApp(options.cwd ?? process.cwd());
+	const app = await resolveApp(cwd);
 
-	const appCommands = options.commands ? {} : await commandsFor(app, command, helpTarget, argv);
-
-	if (!options.allowBuiltinOverrides) {
-		const conflict = [
-			...Object.keys(options.commands ?? {}),
-			...Object.keys(options.contracts ?? {}),
-		]
-			.sort()
-			.find(commandDefinition);
-
-		if (conflict) {
-			throw new Error(`Command "${conflict}" is reserved by Strata. Choose a different name.`);
-		}
-	}
+	const appCommands = await commandsFor(app, command, helpTarget, argv);
 
 	const registry: StrataCommandMap = {
 		...cliCommands(app),
 		...(app.application ? (await import('./applicationCommands')).applicationCommands(app) : {}),
 		...scaffoldHandlers(app, appCommands),
-		...options.commands,
-	};
-
-	const contractOf = (name: string): CommandContract => {
-		const declared =
-			options.contracts && Object.hasOwn(options.contracts, name)
-				? options.contracts[name]
-				: undefined;
-
-		const application = Object.hasOwn(appCommands, name) ? appCommands[name] : undefined;
-
-		const contract =
-			declared ?? (application ? applicationCommandContract(application) : commandDefinition(name));
-
-		if (!contract?.description?.trim()) {
-			throw new Error(
-				`Command ${JSON.stringify(name)} has no description. Pass its definition in contracts.`,
-			);
-		}
-
-		return contract;
 	};
 
 	const commandNames = [
 		...new Set(['list', 'help', ...Object.keys(registry), ...Object.keys(appCommands)]),
 	];
 
-	const contracts = Object.fromEntries(commandNames.map((name) => [name, contractOf(name)]));
+	const contracts: Record<string, CommandContract> = Object.fromEntries(
+		commandNames.flatMap((name): [string, CommandContract][] => {
+			const application = Object.hasOwn(appCommands, name) ? appCommands[name] : undefined;
+
+			const contract = application
+				? applicationCommandContract(application)
+				: commandDefinition(name);
+
+			return contract ? [[name, contract]] : [];
+		}),
+	);
 
 	const list = async (namespace?: string, json = false) => {
 		const listing = { application: await applicationName(app.root), namespace };
@@ -216,19 +187,16 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 		);
 	};
 
-	const fail = (code: number): number => {
-		if (exitProcess) {
-			process.exit(code);
-		}
+	const contractFor = (name: string) =>
+		Object.hasOwn(contracts, name) ? contracts[name] : undefined;
 
-		return code;
-	};
+	const contract = contractFor(command);
 
-	const known = (name: string) => Object.hasOwn(contracts, name);
+	const helped = helpTarget === undefined ? undefined : contractFor(helpTarget);
 
-	const missing = !known(command) ? command : helpTarget && !known(helpTarget) ? helpTarget : '';
+	if (!contract || (helpTarget && !helped)) {
+		const missing = contract && helpTarget ? helpTarget : command;
 
-	if (missing) {
 		const definition = commandDefinition(missing);
 
 		// The CLI's own commands are described anywhere, also where they cannot run.
@@ -242,14 +210,12 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 			definition ? unavailable(definition, app) : unknownCommand(missing, commandNames),
 		);
 
-		return fail(1);
+		return 1;
 	}
 
 	let verbose = argv[0] === '--verbose';
 
 	try {
-		const contract = contracts[command] ?? contractOf(command);
-
 		const parsed = parseCommandArguments(rest, contract);
 
 		const { args, literalArgs, scriptArgs, help } = parsed;
@@ -264,8 +230,8 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 		validateCommandArguments(command, contract, args, literalArgs.length, process.env);
 
-		if (command === 'help' && helpTarget !== undefined) {
-			console.log(renderHelp(helpTarget, contracts[helpTarget] ?? contractOf(helpTarget)));
+		if (command === 'help' && helpTarget !== undefined && helped) {
+			console.log(renderHelp(helpTarget, helped));
 
 			return 0;
 		}
@@ -310,16 +276,21 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 					: presentError(error, { command, env: await commandEnvironment(command, argv) }),
 		);
 
-		return fail(1);
+		return 1;
 	}
 }
 
-async function runCli(options: RunCliOptions = {}): Promise<number> {
+/**
+ * Runs one command line in `cwd` and returns its exit code. Only a tinker session whose statement
+ * was interrupted, or a second stop signal, ends the process itself.
+ */
+async function runCli(
+	argv: readonly string[],
+	{ cwd = process.cwd() }: { readonly cwd?: string } = {},
+): Promise<number> {
 	try {
-		return await executeCli(options);
+		return await executeCli(argv, cwd);
 	} catch (error) {
-		const argv = options.argv ?? process.argv.slice(2);
-
 		const command = argv.find((arg) => !arg.startsWith('-')) ?? 'help';
 
 		console.error(
@@ -327,10 +298,6 @@ async function runCli(options: RunCliOptions = {}): Promise<number> {
 				? presentVerbose(error, process.env)
 				: presentError(error, { command, env: process.env }),
 		);
-
-		if (options.exitProcess ?? true) {
-			process.exit(1);
-		}
 
 		return 1;
 	}

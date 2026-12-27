@@ -78,7 +78,6 @@ try {
 		SAML_WANT_RESPONSE_SIGNED: 'true',
 		ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: '900',
 	});
-	delete process.env.STRATA_SCHEMA;
 	process.chdir(fixture.app);
 	const migration = Bun.spawn(
 		[process.execPath, join(fixture.app, 'node_modules/.bin/strata'), 'migrate', '--seed'],

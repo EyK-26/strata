@@ -15,8 +15,8 @@
  *
  * Run: bun scripts/verify-generated-app.ts
  *
- * The packed model probe needs a PostgreSQL server: set MIGRATION_DATABASE_URL (or
- * DATABASE_URL) to an administrator URL; each case gets its own throwaway database.
+ * The packed model probe needs a PostgreSQL server: set MIGRATION_DATABASE_URL to an
+ * administrator URL; each case gets its own throwaway database.
  */
 
 import { createHash } from 'node:crypto';

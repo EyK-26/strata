@@ -7,7 +7,6 @@ import {
 	postgresUrlOptions,
 	resolveNativePostgresOptions,
 } from '../../src/core/database/postgresNative';
-import { createDatabaseConnection } from '../../src/db/connection/createConnection';
 
 const ambient = {
 	PGDATABASE: process.env.PGDATABASE,
@@ -64,49 +63,37 @@ describe('explicit Bun SQL pool constructor', () => {
 describe('pools connect to the database the URL names', () => {
 	const url = 'postgres://postgres:postgres@127.0.0.1:1/wanted_test';
 
-	const pools = {
-		createBunSqlPool: (target: string) => createBunSqlPool({ url: target, connectionTimeout: 1 }),
-		createDatabaseConnection: (target: string) =>
-			createDatabaseConnection({
-				url: target,
-				poolMax: 1,
-				idleTimeoutSeconds: 1,
-				maxLifetimeSeconds: 1,
-				connectionTimeoutSeconds: 1,
-			}),
-	};
+	const create = (target: string) => createBunSqlPool({ url: target, connectionTimeout: 1 });
 
-	for (const [name, create] of Object.entries(pools)) {
-		test(`${name} ignores ambient PGDATABASE and PG_DATABASE`, async () => {
-			process.env.PGDATABASE = 'ambient_pgdatabase';
-			process.env.PG_DATABASE = 'ambient_pg_database';
-			const sql = create(url);
+	test('createBunSqlPool ignores ambient PGDATABASE and PG_DATABASE', async () => {
+		process.env.PGDATABASE = 'ambient_pgdatabase';
+		process.env.PG_DATABASE = 'ambient_pg_database';
+		const sql = create(url);
 
-			expect(sql.options.database).toBe('wanted_test');
-			await sql.close();
-		});
+		expect(sql.options.database).toBe('wanted_test');
+		await sql.close();
+	});
 
-		test(`${name} refuses a URL of only whitespace`, () => {
-			expect(() => create(' \n')).toThrow('DATABASE_URL is not configured');
-		});
+	test('createBunSqlPool refuses a URL of only whitespace', () => {
+		expect(() => create(' \n')).toThrow('DATABASE_URL is not configured');
+	});
 
-		test(`${name} ignores whitespace around the URL, as Bun does`, async () => {
-			process.env.PGDATABASE = 'ambient_pgdatabase';
-			const sql = create(` \t${url}\n`);
+	test('createBunSqlPool ignores whitespace around the URL, as Bun does', async () => {
+		process.env.PGDATABASE = 'ambient_pgdatabase';
+		const sql = create(` \t${url}\n`);
 
-			expect(sql.options.hostname).toBe('127.0.0.1');
-			expect(sql.options.port).toBe(1);
-			expect(sql.options.database).toBe('wanted_test');
-			await sql.close();
-		});
+		expect(sql.options.hostname).toBe('127.0.0.1');
+		expect(sql.options.port).toBe(1);
+		expect(sql.options.database).toBe('wanted_test');
+		await sql.close();
+	});
 
-		test(`${name} ignores a dbname query parameter`, async () => {
-			const sql = create(`${url}?dbname=other_test`);
+	test('createBunSqlPool ignores a dbname query parameter', async () => {
+		const sql = create(`${url}?dbname=other_test`);
 
-			expect(sql.options.database).toBe('wanted_test');
-			await sql.close();
-		});
-	}
+		expect(sql.options.database).toBe('wanted_test');
+		await sql.close();
+	});
 
 	test('databaseNamedInUrl decodes the path of a postgres URL and names nothing otherwise', () => {
 		expect(databaseNamedInUrl('postgres://host/app%5Ftest')).toBe('app_test');
@@ -132,16 +119,14 @@ describe('pools connect to the database the URL names', () => {
 			expect(databaseNamedInUrl(`${host}:5432/app_test`)).toBeUndefined();
 		});
 
-		for (const [name, create] of Object.entries(pools)) {
-			test(`${name} keeps Bun's reading of ${host}:5432/app_test`, async () => {
-				const sql = create(`${host}:5432/app_test`);
+		test(`createBunSqlPool keeps Bun's reading of ${host}:5432/app_test`, async () => {
+			const sql = create(`${host}:5432/app_test`);
 
-				expect(sql.options.hostname).toBe(host);
-				expect(sql.options.port).toBe(5432);
-				expect(sql.options.database).toBe('app_test');
-				await sql.close();
-			});
-		}
+			expect(sql.options.hostname).toBe(host);
+			expect(sql.options.port).toBe(5432);
+			expect(sql.options.database).toBe('app_test');
+			await sql.close();
+		});
 	}
 
 	test('a path that is not valid percent-encoding is refused, not replaced from the environment', () => {
@@ -156,40 +141,21 @@ describe('pools connect to the database the URL names', () => {
 describe('shared native pool settings', () => {
 	const url = 'postgres://pool_user:pool_password@127.0.0.1:1/pool_test';
 
-	const createPrivate = (settings: {
-		max?: number;
-		idleTimeout?: number;
-		maxLifetime?: number;
-		connectionTimeout?: number;
-	}) =>
-		createDatabaseConnection({
-			url,
-			poolMax: settings.max ?? 10,
-			idleTimeoutSeconds: settings.idleTimeout ?? 30,
-			maxLifetimeSeconds: settings.maxLifetime ?? 3600,
-			connectionTimeoutSeconds: settings.connectionTimeout ?? 10,
-		});
-
 	test.each([
 		{ max: 10, idleTimeout: 30, maxLifetime: 3600, connectionTimeout: 10 },
 		{ max: 2, idleTimeout: 0, maxLifetime: 0, connectionTimeout: 0 },
 		{ max: 3, idleTimeout: 0.5, maxLifetime: 1.5, connectionTimeout: 2.5 },
-	])('both constructors preserve pool settings: %j', async (settings) => {
+	])('the pool preserves its settings: %j', async (settings) => {
 		const core = createBunSqlPool({ url, ...settings });
-
-		const privatePool = createPrivate(settings);
 
 		try {
 			for (const [name, expected] of Object.entries(settings)) {
 				expect(core.options[name as keyof typeof settings]).toBe(
 					name === 'max' ? expected : expected * 1000,
 				);
-				expect(privatePool.options[name as keyof typeof settings]).toBe(
-					name === 'max' ? expected : expected * 1000,
-				);
 			}
 		} finally {
-			await Promise.all([core.close(), privatePool.close()]);
+			await core.close();
 		}
 	});
 
@@ -202,22 +168,14 @@ describe('shared native pool settings', () => {
 		});
 	});
 
-	test.each([0, -1, 1.5, NaN, Infinity, 2_147_483_649])(
-		'rejects invalid max %s in both paths',
-		(max) => {
-			expect(() => createBunSqlPool({ url, max })).toThrow(RangeError);
-			expect(() => createPrivate({ max })).toThrow(RangeError);
-		},
-	);
+	test.each([0, -1, 1.5, NaN, Infinity, 2_147_483_649])('rejects invalid max %s', (max) => {
+		expect(() => createBunSqlPool({ url, max })).toThrow(RangeError);
+	});
 
 	for (const name of ['idleTimeout', 'maxLifetime', 'connectionTimeout'] as const) {
-		test.each([-1, NaN, Infinity, 2_147_483_649])(
-			`rejects invalid ${name} %s in both paths`,
-			(value) => {
-				expect(() => createBunSqlPool({ url, [name]: value })).toThrow(RangeError);
-				expect(() => createPrivate({ [name]: value })).toThrow(RangeError);
-			},
-		);
+		test.each([-1, NaN, Infinity, 2_147_483_649])(`rejects invalid ${name} %s`, (value) => {
+			expect(() => createBunSqlPool({ url, [name]: value })).toThrow(RangeError);
+		});
 	}
 });
 

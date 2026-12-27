@@ -101,7 +101,7 @@ void explicitCompilerTypes;
 
 // Two named pools need two isolated databases: each test table exists once per pool. The
 // consumer creates and drops them itself because it is copied out of the repository.
-const adminUrl = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
+const adminUrl = process.env.MIGRATION_DATABASE_URL;
 assert.ok(adminUrl, 'The installed fixture requires a PostgreSQL administrator URL.');
 const control = new SQL({ url: adminUrl, database: new URL(adminUrl).pathname.slice(1), max: 1 });
 const databases = ['primary', 'secondary'].map((label) => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { runCli } from '#cli/runCli';
 
-import { captureConsole } from './helpers';
+import { captureConsole, replaceHandlers } from './helpers';
 
 let root = '';
 
@@ -28,7 +28,7 @@ async function commandFile(source: string) {
 	await writeFile(join(root, 'src/commands/Mine.ts'), source);
 }
 
-const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
+const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
 test('a failure before the command runs is printed in full only with --verbose', async () => {
 	await commandFile(
@@ -44,20 +44,6 @@ test('a failure before the command runs is printed in full only with --verbose',
 	expect(output.errors.at(-1)).toContain('\n      at ');
 });
 
-test('a contract for a reserved command name is refused', async () => {
-	expect(
-		await runCli({
-			cwd: root,
-			argv: ['help'],
-			contracts: { migrate: { description: 'mine' } },
-			exitProcess: false,
-		}),
-	).toBe(1);
-	expect(output.errors.at(-1)).toBe(
-		'Command "migrate" is reserved by Strata. Choose a different name.',
-	);
-});
-
 test('a failing migrate --test is presented though the TEST_ databases are unset', async () => {
 	const settings = ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL'] as const;
 
@@ -67,22 +53,18 @@ test('a failing migrate --test is presented though the TEST_ databases are unset
 		delete process.env[name];
 	}
 
-	try {
-		const code = await runCli({
-			cwd: root,
-			argv: ['migrate', '--test'],
-			commands: {
-				migrate: async () => async () => {
-					throw new Error('the handler failed');
-				},
-			},
-			allowBuiltinOverrides: true,
-			exitProcess: false,
-		});
+	const replaced = replaceHandlers({
+		migrate: async () => async () => {
+			throw new Error('the handler failed');
+		},
+	});
 
-		expect(code).toBe(1);
+	try {
+		expect(await run('migrate', '--test')).toBe(1);
 		expect(output.errors.at(-1)).toBe('the handler failed');
 	} finally {
+		replaced.mockRestore();
+
 		for (const [index, name] of settings.entries()) {
 			if (previous[index] !== undefined) {
 				process.env[name] = previous[index];

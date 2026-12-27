@@ -141,12 +141,7 @@ try {
 		...env,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
-	for (const name of [
-		'MIGRATION_DATABASE_URL',
-		'POSTGRES_PASSWORD',
-		'STRATA_APP_PASSWORD',
-		'STRATA_SCHEMA',
-	]) {
+	for (const name of ['MIGRATION_DATABASE_URL', 'POSTGRES_PASSWORD', 'STRATA_APP_PASSWORD']) {
 		delete env[name];
 	}
 

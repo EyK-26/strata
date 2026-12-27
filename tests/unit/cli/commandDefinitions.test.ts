@@ -73,15 +73,7 @@ test('every command, argument and option is described, and every example is acce
 test('strata.config.ts entries register the commands that need them', () => {
 	const root = '/app';
 
-	const withoutApplication = [
-		'build',
-		'dev',
-		'env:init',
-		'install',
-		'run',
-		'secrets:check',
-		'start',
-	];
+	const withoutApplication = ['build', 'dev', 'env:init', 'install', 'run', 'start'];
 
 	expect(Object.keys(cliCommands({ root })).sort()).toEqual(withoutApplication);
 	expect(Object.keys(cliCommands({ root, application: '' })).sort()).toEqual(withoutApplication);

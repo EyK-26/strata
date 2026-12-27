@@ -19,6 +19,11 @@ if (root && (other || root !== process.cwd())) {
 
 const { runCli } = await import('./runCli.ts');
 
-await runCli();
+const code = await runCli(process.argv.slice(2));
+
+// A command that serves or works keeps the process alive after returning 0.
+if (code !== 0) {
+	process.exit(code);
+}
 
 export {};
