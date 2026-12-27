@@ -3,6 +3,7 @@ import { ValidationError } from '#core/errors/http';
 import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
+import { frameworkText } from '#core/language/language';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
@@ -67,7 +68,7 @@ export class AccountSettingsController extends AccountPageController<AccountSett
 		}
 
 		const page = await this.renderAccount(request, ports, {
-			errors: { form: 'Too many attempts. Try again shortly.' },
+			errors: { form: 'Too many attempts. Try again later.' },
 			status: 429,
 		});
 
@@ -154,8 +155,13 @@ export class AccountSettingsController extends AccountPageController<AccountSett
 			case 'pending':
 				return this.done(
 					!user.emailVerifiedAt && input.data.email.trim().toLowerCase() === user.email
-						? `We mailed the link to ${user.email} again. Open it to confirm the address.`
-						: `We mailed a link to ${input.data.email}. Open it to confirm the address; until then you keep the present one.`,
+						? frameworkText('We mailed the link to :email again. Open it to confirm the address.', {
+								email: user.email,
+							})
+						: frameworkText(
+								'We mailed a link to :email. Open it to confirm the address; until then you keep the present one.',
+								{ email: input.data.email },
+							),
 				);
 			case 'unchanged':
 				return this.done('That is your address already.');

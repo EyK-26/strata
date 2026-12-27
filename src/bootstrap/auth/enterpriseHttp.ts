@@ -2,6 +2,8 @@ import type { OidcProvider } from '#core/auth/oauth/oidcProvider';
 import { GitHubOAuthProvider } from '#core/auth/oauth/providers';
 import type { SamlServiceProvider } from '#core/auth/saml/samlServiceProvider';
 import { refusalResponse } from '#core/http/response';
+import { frameworkText } from '#core/language/language';
+import type { FrameworkText } from '#core/language/translate';
 import {
 	clearOAuthPkceCookie,
 	clearOidcPkceCookie,
@@ -23,15 +25,17 @@ import type { AccountFlows, AccountRequestPorts, SsoLoginOutcome } from './accou
 import type { AccountRuntime } from './accounts';
 import { enterpriseFailureResponse, recordEnterpriseFailure } from './enterpriseIdentity';
 
+const about = (text: FrameworkText, provider: string) => frameworkText(text, { provider });
+
 function ssoLoginResponse(outcome: SsoLoginOutcome, label: string, request?: Request): Response {
 	const failure = (status: number, error: string) =>
 		request ? enterpriseFailureResponse(request, status, error) : refusalResponse(status, error);
 
 	switch (outcome.status) {
 		case 'not-provisioned':
-			return failure(403, `${label} user is not provisioned.`);
+			return failure(403, about(':provider user is not provisioned.', label));
 		case 'unavailable':
-			return failure(500, `Could not complete ${label} login.`);
+			return failure(500, 'Sign-in did not complete. Try again or contact your administrator.');
 		case 'denied':
 			return failure(403, 'Account unavailable.');
 		default:
@@ -82,7 +86,7 @@ export class SingleSignOnController {
 		const connection = authServices.saml?.(request, ports);
 
 		if (!connection) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -99,7 +103,11 @@ export class SingleSignOnController {
 		} catch (error) {
 			recordEnterpriseFailure(authServices.events, 'saml', 'start', error);
 
-			return enterpriseFailureResponse(request, 503, 'SAML sign-in is unavailable.');
+			return enterpriseFailureResponse(
+				request,
+				503,
+				about(':provider sign-in is unavailable.', 'SAML'),
+			);
 		}
 	};
 
@@ -109,7 +117,7 @@ export class SingleSignOnController {
 		const connection = authServices.saml?.(request, ports);
 
 		if (!connection) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const { provider } = connection;
@@ -125,7 +133,7 @@ export class SingleSignOnController {
 		const connection = authServices.saml?.(request, ports);
 
 		if (!connection) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -139,7 +147,7 @@ export class SingleSignOnController {
 		if (typeof relayState !== 'string' || !verifySamlState(request, relayState, stateOptions)) {
 			recordEnterpriseFailure(authServices.events, 'saml', 'state');
 
-			return enterpriseFailureResponse(request, 403, 'Invalid SAML state.');
+			return enterpriseFailureResponse(request, 403, about('Invalid :provider state.', 'SAML'));
 		}
 
 		const withClearedState = (response: Response) => {
@@ -161,7 +169,9 @@ export class SingleSignOnController {
 			});
 
 		if (!profile) {
-			return withClearedState(enterpriseFailureResponse(request, 400, 'Invalid SAML response.'));
+			return withClearedState(
+				enterpriseFailureResponse(request, 400, about('Invalid :provider response.', 'SAML')),
+			);
 		}
 
 		const login = ssoLoginResponse(
@@ -177,7 +187,7 @@ export class SingleSignOnController {
 		const { authServices, github } = this;
 
 		if (!github || authServices.config.enterpriseSsoRequired(ports.established.tenant.id)) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const issued = createOAuthState(authServices.config.oauth);
@@ -200,7 +210,7 @@ export class SingleSignOnController {
 		const { authServices, github } = this;
 
 		if (!github || authServices.config.enterpriseSsoRequired(ports.established.tenant.id)) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const url = new URL(request.url);
@@ -212,7 +222,7 @@ export class SingleSignOnController {
 		const pkce = readOAuthPkceCookie(request, state, authServices.config.oauth);
 
 		if (!code || !verifySignedOAuthStateValue(state ?? '', authServices.config.oauth) || !pkce) {
-			const denied = refusalResponse(403, 'Invalid GitHub OAuth state.');
+			const denied = refusalResponse(403, about('Invalid :provider state.', 'GitHub'));
 
 			denied.headers.append('set-cookie', clearOAuthPkceCookie(authServices.config.oauth));
 
@@ -222,7 +232,7 @@ export class SingleSignOnController {
 		const profile = await github.exchangeCode(code, undefined, pkce).catch(() => null);
 
 		if (!profile) {
-			const failed = refusalResponse(400, 'Invalid GitHub OAuth response.');
+			const failed = refusalResponse(400, about('Invalid :provider response.', 'GitHub'));
 
 			failed.headers.append('set-cookie', clearOAuthPkceCookie(authServices.config.oauth));
 
@@ -245,7 +255,7 @@ export class SingleSignOnController {
 		const connection = authServices.oidc?.(request, ports.established.tenant.id);
 
 		if (!connection) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -261,7 +271,11 @@ export class SingleSignOnController {
 			});
 
 		if (!authorization) {
-			return enterpriseFailureResponse(request, 503, 'OIDC sign-in is unavailable.');
+			return enterpriseFailureResponse(
+				request,
+				503,
+				about(':provider sign-in is unavailable.', 'OIDC'),
+			);
 		}
 
 		const { url, handshake } = authorization;
@@ -285,7 +299,7 @@ export class SingleSignOnController {
 		const connection = authServices.oidc?.(request, ports.established.tenant.id);
 
 		if (!connection) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -300,7 +314,11 @@ export class SingleSignOnController {
 
 		if (!verifySignedOAuthStateValue(state ?? '', stateOptions) || !pkce) {
 			recordEnterpriseFailure(authServices.events, 'oidc', 'state');
-			const denied = enterpriseFailureResponse(request, 403, 'Invalid OIDC state.');
+			const denied = enterpriseFailureResponse(
+				request,
+				403,
+				about('Invalid :provider state.', 'OIDC'),
+			);
 
 			denied.headers.append('set-cookie', clearOidcPkceCookie(stateOptions));
 
@@ -313,7 +331,11 @@ export class SingleSignOnController {
 				'oidc',
 				url.searchParams.has('error') ? 'cancel' : 'response',
 			);
-			const refused = enterpriseFailureResponse(request, 400, 'OIDC sign-in did not complete.');
+			const refused = enterpriseFailureResponse(
+				request,
+				400,
+				'Sign-in did not complete. Try again or contact your administrator.',
+			);
 
 			refused.headers.append('set-cookie', clearOidcPkceCookie(stateOptions));
 
@@ -327,7 +349,11 @@ export class SingleSignOnController {
 		});
 
 		if (!profile) {
-			const failed = enterpriseFailureResponse(request, 400, 'Invalid OIDC response.');
+			const failed = enterpriseFailureResponse(
+				request,
+				400,
+				about('Invalid :provider response.', 'OIDC'),
+			);
 
 			failed.headers.append('set-cookie', clearOidcPkceCookie(stateOptions));
 

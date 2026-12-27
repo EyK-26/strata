@@ -529,7 +529,10 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 				throw (
 					input.errorFactory?.(input.id) ??
-					new RecordNotFoundError(`${facade.name} ${String(input.id)} not found.`)
+					new RecordNotFoundError({
+						model: facade.name,
+						id: String(input.id),
+					})
 				);
 			},
 			{ id, errorFactory },

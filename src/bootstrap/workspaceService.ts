@@ -2,6 +2,7 @@
 import { currentAuthUser } from '#core/auth/authContext';
 import { DB } from '#core/database/model';
 import { ForbiddenError, UnauthorizedError, ValidationError } from '#core/errors/http';
+import { frameworkText } from '#core/language/language';
 import { selectedModelSession } from '#core/runtime/modelScope';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { currentTenant } from '#core/tenant/tenantContext';
@@ -40,7 +41,7 @@ export interface WorkspaceService {
 }
 
 const addressTaken = () =>
-	new ValidationError('Validation failed', { slug: ['This address is taken.'] });
+	new ValidationError('The given data was invalid.', { slug: ['This address is taken.'] });
 
 /** Subdomain labels that would pass for the application's own hosts. */
 const RESERVED_LABELS: ReadonlySet<string> = new Set(['www', 'api', 'app', 'admin', 'mail']);
@@ -105,7 +106,7 @@ export function createWorkspaceService({
 			const subdomains = tenancy?.subdomains === true;
 
 			if (!isWorkspaceSlug(slug) || (subdomains && RESERVED_LABELS.has(slug))) {
-				throw new ValidationError('Validation failed', {
+				throw new ValidationError('The given data was invalid.', {
 					slug: [
 						'Use 1 to 63 lowercase letters, digits and inner hyphens, and not a reserved name.',
 					],
@@ -131,7 +132,9 @@ export function createWorkspaceService({
 
 			if (row?.id === 0) {
 				throw new ForbiddenError(
-					`An account can own ${WORKSPACES_PER_ACCOUNT} workspaces.`,
+					frameworkText('An account can own :count workspaces.', {
+						count: WORKSPACES_PER_ACCOUNT,
+					}),
 					undefined,
 					'workspace_limit',
 				);

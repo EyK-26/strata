@@ -4,6 +4,7 @@ import { type TemplateCommand, templateMaker } from './makeApplication.ts';
 import { makeControllerCommand } from './makeController.ts';
 import { makeFactoryCommand } from './makeFactory.ts';
 import { makeJobCommand } from './makeJob.ts';
+import { makeLanguageCommand } from './makeLanguage.ts';
 import { makeListenerCommand } from './makeListener.ts';
 import { makeMigrationCommand } from './makeMigration.ts';
 import { makeModelCommand } from './makeModel.ts';
@@ -177,6 +178,13 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 		arguments: [GROUPED],
 		examples: ['bun strata make:task PruneReports'],
 		handler: async () => makeTaskCommand,
+	}),
+	generator({
+		name: 'make:language',
+		description: 'Create a language file in src/lang',
+		arguments: [{ name: 'tag', description: 'Language tag, such as de or pt-BR' }],
+		examples: ['bun strata make:language de'],
+		handler: async () => makeLanguageCommand,
 	}),
 	generator({
 		name: 'make:view',

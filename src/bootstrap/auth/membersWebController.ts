@@ -3,6 +3,7 @@ import { HttpError, ValidationError } from '#core/errors/http';
 import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
+import type { FrameworkText } from '#core/language/translate';
 
 import { parseWorkspaceChange, type WorkspaceCommand } from '../membershipService';
 import type { BusinessRouteHandler } from '../persistenceContracts';
@@ -18,7 +19,7 @@ import type { AccountConfig, AccountServices } from './accounts';
 type MembersServices = Required<Pick<AccountServices<AccountConfig>, 'workflows' | 'flash'>>;
 
 /** What each change says once it is made. */
-const DONE: Readonly<Record<WorkspaceCommand['action'], string>> = {
+const DONE: Readonly<Record<WorkspaceCommand['action'], FrameworkText>> = {
 	invite: 'Invitation recorded. The address gets a mail, at most one an hour.',
 	revoke: 'Invitation withdrawn.',
 	role: 'Role changed.',

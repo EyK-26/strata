@@ -406,6 +406,7 @@ function scaffoldArguments(
 	const namesByCommand: Readonly<Record<string, string>> = {
 		'make:factory': 'model name',
 		'make:job': 'job name',
+		'make:language': 'language tag',
 		'make:listener': 'listener name',
 		'make:policy': 'policy name',
 		'make:request': 'request name',

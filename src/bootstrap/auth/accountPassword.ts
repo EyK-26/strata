@@ -1,4 +1,5 @@
 import { ValidationError } from '#core/errors/http';
+import { frameworkText, visitorText } from '#core/language/language';
 import type { ValidationRule } from '#core/validation/rules';
 
 export const MIN_NEW_PASSWORD_CODE_POINTS = 8;
@@ -14,23 +15,23 @@ function passwordRule(
 ) {
 	const rule: ValidationRule = (value, field) => {
 		if (value === undefined || value === null) {
-			return required ? `"${field}" is required.` : undefined;
+			return required ? frameworkText('":field" is required.', { field }) : undefined;
 		}
 
 		if (value === '') {
-			return `"${field}" is required.`;
+			return frameworkText('":field" is required.', { field });
 		}
 
 		if (typeof value !== 'string') {
-			return `"${field}" must be a string.`;
+			return frameworkText('":field" must be a string.', { field });
 		}
 
 		if (value.includes('\0')) {
-			return `"${field}" must not contain a NUL character.`;
+			return frameworkText('":field" must not contain a NUL character.', { field });
 		}
 
 		if (!value.isWellFormed()) {
-			return `"${field}" must be well-formed Unicode.`;
+			return frameworkText('":field" must be well-formed Unicode.', { field });
 		}
 
 		return check(value, field);
@@ -51,7 +52,10 @@ function checkProof(value: string, field: string): string | undefined {
 		(value.length > 2 * MAX_PASSWORD_PROOF_CODE_POINTS ||
 			[...value].length > MAX_PASSWORD_PROOF_CODE_POINTS)
 	) {
-		return `"${field}" must be at most ${MAX_PASSWORD_PROOF_CODE_POINTS} characters.`;
+		return frameworkText('":field" must be at most :max characters.', {
+			field,
+			max: MAX_PASSWORD_PROOF_CODE_POINTS,
+		});
 	}
 
 	return undefined;
@@ -78,7 +82,9 @@ export const newPasswordRule = Object.assign(
 			}
 
 			if (value.trim() === '' || [...value].length < MIN_NEW_PASSWORD_CODE_POINTS) {
-				return `Use at least ${MIN_NEW_PASSWORD_CODE_POINTS} characters.`;
+				return frameworkText('Use at least :min characters.', {
+					min: MIN_NEW_PASSWORD_CODE_POINTS,
+				});
 			}
 
 			return undefined;
@@ -92,7 +98,7 @@ export function isNewPassword(value: unknown): value is string {
 }
 
 export function assertNewPassword(value: string): void {
-	const error = newPasswordRule(value, 'password', {});
+	const error = newPasswordRule(value, visitorText('password'), {});
 
 	if (error !== undefined) {
 		throw new ValidationError('The given data was invalid.', { password: [error] });

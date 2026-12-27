@@ -191,6 +191,25 @@ describe('changed-field model writes', () => {
 			});
 		}, {});
 	});
+	test('a missing row is refused with the model and id it was asked for', async () => {
+		await withDirty(async ({ Item }) => {
+			const gone = (id: number) => ({
+				message: `Item ${id} not found.`,
+				record: { model: 'Item', id: String(id) },
+			});
+
+			await expect(Item.findOrFail(9999)).rejects.toMatchObject(gone(9999));
+			await expect(Item.query().findOrFail(9998)).rejects.toMatchObject(gone(9998));
+
+			await expect(Item.query().where({ id: 9997 }).sole()).rejects.toThrow('Record not found.');
+
+			const stale = await Item.findOrFail(1);
+
+			await (await Item.findOrFail(1)).delete();
+			await expect(stale.refresh()).rejects.toMatchObject(gone(1));
+			await expect(stale.increment('qty')).rejects.toMatchObject(gone(1));
+		}, {});
+	});
 	test('no-op saves run pre-write/saved hooks but issue no SQL or updated event', async () => {
 		const hooks: string[] = [];
 

@@ -7,6 +7,7 @@ import { NotFoundError } from '#core/errors/http';
 import { requestPrefersJson } from '#core/http/contentNegotiation';
 import type { FormState } from '#core/http/formState';
 import { errorResponse } from '#core/http/response';
+import { currentLanguage } from '#core/language/language';
 import { appLogger } from '#core/logging/logger';
 import type { PageReference } from '#core/view/index';
 
@@ -188,8 +189,11 @@ async function createPageRenderer(options: PageRendererOptions): Promise<PageRen
 			? (name: string) => ownRoute(name) ?? options.route(name)
 			: options.route;
 
+		const language = currentLanguage();
+
 		let state: PageState = {
 			csrfToken,
+			language,
 			route: resolve,
 			posted: form?.posted,
 			errors: form?.errors ?? {},
@@ -225,10 +229,9 @@ async function createPageRenderer(options: PageRendererOptions): Promise<PageRen
 
 			const json = scriptJson({ ...rest, props, routes } satisfies SerializedState);
 
-			// The server renders what the browser will read.
-			const sent: SerializedState = JSON.parse(json);
-
-			shown = sent.props;
+			// The server renders what the browser will read. The data is parsed on its own: the
+			// rest of the state holds the whole language file.
+			shown = JSON.parse(JSON.stringify(props));
 			state = {
 				...state,
 				route: (name) => (Object.hasOwn(routes, name) ? routes[name] : undefined),
@@ -268,7 +271,7 @@ async function createPageRenderer(options: PageRendererOptions): Promise<PageRen
 				? react.createElement(layout, { ...layoutData, ...layoutOptions }, body)
 				: react.createElement(
 						'html',
-						{ lang: 'en' },
+						{ lang: language.tag },
 						react.createElement(
 							'head',
 							null,

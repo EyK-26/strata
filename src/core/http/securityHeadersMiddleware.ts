@@ -1,3 +1,5 @@
+import { languageVary } from '../language/language';
+
 import type { ContentSecurityPolicyOptions } from './contentSecurityPolicy';
 import {
 	generateCspNonce,
@@ -12,6 +14,15 @@ import {
 	resolveRequestId,
 	runWithRequestMeta,
 } from './requestMetaContext';
+import { addVary } from './vary';
+
+/** Whether an answer of this content type may hold a text in the visitor's language. */
+function speaksToVisitor(contentType: string | null): boolean {
+	const type = contentType?.split(';', 1)[0]?.trim().toLowerCase();
+
+	// Any text a handler writes, feeds and CSV too; style sheets and scripts hold none.
+	return !type || /^text\/(?!css$|javascript$)|(json|xml)$/.test(type);
+}
 
 function applyBrowserCachePolicy(
 	headers: Headers,
@@ -29,18 +40,7 @@ function applyBrowserCachePolicy(
 	const html = headers.get('Content-Type')?.toLowerCase().startsWith('text/html');
 
 	if (html) {
-		const vary = (headers.get('Vary') ?? '')
-			.toLowerCase()
-			.split(',')
-			.map((field) => field.trim());
-
-		if (!vary.includes('*')) {
-			for (const field of ['Cookie', 'Authorization']) {
-				if (!vary.includes(field.toLowerCase())) {
-					headers.append('Vary', field);
-				}
-			}
-		}
+		addVary(headers, ['Cookie', 'Authorization']);
 	}
 
 	const unset = !headers.has('Cache-Control');
@@ -178,6 +178,18 @@ function createSecurityHeadersMiddleware(
 					if (options.production) {
 						headers.set('Strict-Transport-Security', hsts);
 					}
+				}
+
+				const languageHeaders = languageVary();
+
+				// A SCIM client is a program: its answers are always English.
+				if (
+					languageHeaders.length &&
+					!existing.scim &&
+					!existing.staticFile &&
+					speaksToVisitor(contentType)
+				) {
+					addVary(headers, languageHeaders);
 				}
 
 				applyResponseHeaders?.(request, headers);

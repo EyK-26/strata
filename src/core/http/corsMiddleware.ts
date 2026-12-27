@@ -1,4 +1,5 @@
 import type { Middleware } from './middleware';
+import { addVary } from './vary';
 
 interface CorsConfig {
 	allowedOrigins: string[];
@@ -128,24 +129,7 @@ function createCorsResponseHeaders(options: CorsOptions = {}) {
 	const maxAge = String(captured.maxAgeSeconds);
 
 	return (request: Request, headers: Headers) => {
-		const vary = headers.get('Vary');
-
-		if (!vary) {
-			headers.set('Vary', 'Origin');
-		} else {
-			const fields = vary
-				.split(',')
-				.map((field) => field.trim())
-				.filter(Boolean);
-
-			if (!fields.includes('*')) {
-				if (!fields.some((field) => field.toLowerCase() === 'origin')) {
-					fields.push('Origin');
-				}
-
-				headers.set('Vary', fields.join(', '));
-			}
-		}
+		addVary(headers, ['Origin']);
 
 		const origin = allowAll ? '*' : request.headers.get('origin');
 

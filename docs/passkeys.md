@@ -19,7 +19,8 @@ changing it makes existing passkeys useless.
 The generated login page holds `<div data-passkeys="login">` and the home page
 `<div data-passkeys="manage">`. The script `/_strata/passkeys.js` builds the forms in them. In an
 application without them, `install` prints the element to add to a signed-in page. Style them
-with your CSS. Change a text with a data attribute, such as `data-add="Add this device"`
+with your CSS. The panel speaks the visitor's [language](language.md). A data attribute, such as
+`data-add="Add this device"`, replaces a text in every language
 (`data-title`, `data-email`, `data-code`, `data-login`, `data-device`, `data-password`,
 `data-rename`, `data-remove`, `data-note`, `data-saved`, `data-empty`, `data-verify`,
 `data-waiting`, `data-failed`).

@@ -95,7 +95,7 @@ function createLoginAdmission(
 		if (decision === 'limited') {
 			return await tooManyRequestsResponse(
 				request,
-				'Too many login attempts. Try again later.',
+				'Too many attempts. Try again later.',
 				options.decaySeconds,
 			);
 		}

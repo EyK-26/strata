@@ -167,21 +167,25 @@ h2 { margin: 1.75rem 0 0.25rem; font-size: 1.2rem; }
 `;
 }
 
-const ERROR_PAGE = `interface Props {
+const ERROR_PAGE = `import { useLanguage } from "@getstrata/framework/react";
+
+interface Props {
   title: string;
   message: string;
   errors: Record<string, string[]>;
 }
 
 export default function ErrorPage({ title, message, errors }: Props) {
+  const { t } = useLanguage();
+
   return (
     <section className="page-header">
       <h1>{title}</h1>
-      <p>{message}</p>
+      {message !== title && <p>{message}</p>}
       {Object.entries(errors).map(([field, messages]) => (
-        <p key={field}>{field}: {messages.join(" ")}</p>
+        <p key={field}>{t(field)}: {messages.join(" ")}</p>
       ))}
-      <p><a href="/">Return home</a></p>
+      <p><a href="/">{t("Return home")}</a></p>
     </section>
   );
 }
@@ -189,7 +193,8 @@ export default function ErrorPage({ title, message, errors }: Props) {
 
 /** The layout alone is given what the request knows; no page is. */
 function renderLayout(project: string, auth: boolean): string {
-	return `import ${auth ? '{ Form, useForm } from "@getstrata/framework/react";\nimport ' : ''}type { ReactNode } from "react";
+	return `import { ${auth ? 'Form, useForm, ' : ''}useLanguage } from "@getstrata/framework/react";
+import type { ReactNode } from "react";
 
 interface LayoutProps {
   title?: string;
@@ -209,11 +214,13 @@ ${
 function Account({ currentUser, registrationEnabled }: LayoutProps) {
   const logout = useForm("auth.logout", {});
 
+  const { t } = useLanguage();
+
   if (!currentUser) {
     return (
       <>
-        <a href="/login">Sign in</a>
-        {registrationEnabled && <a href="/register">Create account</a>}
+        <a href="/login">{t("Sign in")}</a>
+        {registrationEnabled && <a href="/register">{t("Create account")}</a>}
       </>
     );
   }
@@ -221,10 +228,10 @@ function Account({ currentUser, registrationEnabled }: LayoutProps) {
   return (
     <>
       <span className="muted">{currentUser.email}</span>
-      <a href="/account">Account</a>
-      {currentUser.abilities.includes("workspace:manage") && <a href="/members">Members</a>}
+      <a href="/account">{t("Account")}</a>
+      {currentUser.abilities.includes("workspace:manage") && <a href="/members">{t("Members")}</a>}
       <Form form={logout}>
-        <button className="button-secondary" type="submit">Sign out</button>
+        <button className="button-secondary" type="submit">{t("Sign out")}</button>
       </Form>
     </>
   );
@@ -233,10 +240,12 @@ function Account({ currentUser, registrationEnabled }: LayoutProps) {
 		: ''
 }
 export default function Layout(props: LayoutProps) {
-  const { title = "Welcome", description, flash, children } = props;
+  const { language, t } = useLanguage();
+
+  const { title = t("Welcome"), description, flash, children } = props;
 
   return (
-    <html lang="en">
+    <html lang={language}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -247,7 +256,7 @@ export default function Layout(props: LayoutProps) {
       <body>
         <header className="site-header">
           <a className="brand" href="/">${project}</a>
-${auth ? '          <nav aria-label="Account">\n            <Account {...props} />\n          </nav>\n' : ''}        </header>
+${auth ? '          <nav aria-label={t("Account")}>\n            <Account {...props} />\n          </nav>\n' : ''}        </header>
         <main>
           {flash && (
             <p className={"flash flash-" + flash.level} role="status">
@@ -272,11 +281,11 @@ function renderHomePage(plan: StarterFeaturePlan, project: string): string {
 	// A signed-in account that is no member of the workspace sees this page too, and the header
 	// already offers to sign in.
 	const invitation = plan.decisions.rls
-		? `          <p className="lede">This workspace is for its members. ${restyle}</p>
-          <p><a href="/invitation">Have an invitation?</a></p>`
-		: `          <p className="lede">Sign in to continue. ${restyle}</p>
+		? `          <p className="lede">{t("This workspace is for its members.")} ${restyle}</p>
+          <p><a href="/invitation">{t("Have an invitation?")}</a></p>`
+		: `          <p className="lede">{t("Sign in to continue.")} ${restyle}</p>
           <div className="actions">
-            <a className="button button-secondary" href="/login">Sign in</a>
+            <a className="button button-secondary" href="/login">{t("Sign in")}</a>
           </div>`;
 
 	const signedOut = `      {!signedIn ? (
@@ -285,7 +294,7 @@ ${invitation}
         </>
       ) : (
         <>
-          <p className="lede">You are signed in.</p>
+          <p className="lede">{t("You are signed in.")}</p>
 ${
 	plan.layers.passkeys ? `          ${passkeyPanel(true)}\n` : ''
 }          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
@@ -301,11 +310,15 @@ ${
 		? 'export default function Home({ signedIn }: { signedIn: boolean }) {'
 		: 'export default function Home() {';
 
-	return `${props}
+	return `import { useLanguage } from "@getstrata/framework/react";
+
+${props}
+  const { t } = useLanguage();
+
   return (
     <section className="section hero">
-      <h1>Welcome to ${project}</h1>
-      <p><a href="/">Refresh this page</a></p>
+      <h1>{t("Welcome to :app", { app: "${project}" })}</h1>
+      <p><a href="/">{t("Refresh this page")}</a></p>
 ${auth ? signedOut : anonymous}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
 ${plan.decisions.token && !auth ? `      <p className="muted">API token: <code>POST ${plan.decisions.tokenLoginPath}</code> with email and password.</p>\n` : ''}    </section>
   );
@@ -337,7 +350,7 @@ const PROVIDER_LINKS = `{providers.map(({ label, href }) => <a key={href} href={
 
 const PROVIDER_PROP = `providers: readonly { label: string; href: string }[];`;
 
-const ACCOUNT_PAGE = `import { Form, useForm } from "@getstrata/framework/react";
+const ACCOUNT_PAGE = `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { Field } from "../../components/field";
 
 interface Props {
@@ -348,6 +361,8 @@ interface Props {
 }
 
 export default function Account({ name, email, hasPassword, mfa }: Props) {
+  const { t } = useLanguage();
+
   const profile = useForm("auth.changeName", { name });
 
   const address = useForm("auth.changeEmail", { email: "", current_password: "" });
@@ -356,38 +371,38 @@ export default function Account({ name, email, hasPassword, mfa }: Props) {
 
   return (
     <section className="auth-card">
-      <h1>Account</h1>
-      <h2>Name</h2>
+      <h1>{t("Account")}</h1>
+      <h2>{t("Name")}</h2>
       {profile.errors.form && <p className="error" role="alert">{profile.errors.form}</p>}
       <Form form={profile}>
-        <Field form={profile} name="name" label="Name" autoComplete="name" required />
-        <div className="actions"><button type="submit">Save name</button></div>
+        <Field form={profile} name="name" label={t("Name")} autoComplete="name" required />
+        <div className="actions"><button type="submit">{t("Save name")}</button></div>
       </Form>
-      <h2>Email</h2>
-      <p>Your address is {email}.</p>
+      <h2>{t("Email")}</h2>
+      <p>{t("Your address is :email.", { email })}</p>
       {hasPassword ? (
         <>
           {address.errors.form && <p className="error" role="alert">{address.errors.form}</p>}
           <Form form={address}>
-            <Field form={address} name="email" label="New email" type="email" autoComplete="email" required />
-            <Field form={address} name="current_password" label="Current password" type="password" autoComplete="current-password" required />
-            <div className="actions"><button type="submit">Change email</button></div>
+            <Field form={address} name="email" label={t("New email")} type="email" autoComplete="email" required />
+            <Field form={address} name="current_password" label={t("Current password")} type="password" autoComplete="current-password" required />
+            <div className="actions"><button type="submit">{t("Change email")}</button></div>
           </Form>
-          <h2>Password</h2>
+          <h2>{t("Password")}</h2>
           {secret.errors.form && <p className="error" role="alert">{secret.errors.form}</p>}
           <Form form={secret}>
-            <Field form={secret} name="current_password" label="Current password" type="password" autoComplete="current-password" required />
-            <Field form={secret} name="password" label="New password" type="password" hint="At least 8 characters" autoComplete="new-password" required />
-            <div className="actions"><button type="submit">Change password</button></div>
+            <Field form={secret} name="current_password" label={t("Current password")} type="password" autoComplete="current-password" required />
+            <Field form={secret} name="password" label={t("New password")} type="password" hint={t("At least 8 characters")} autoComplete="new-password" required />
+            <div className="actions"><button type="submit">{t("Change password")}</button></div>
           </Form>
         </>
       ) : (
-        <p>You sign in through a provider, so this account has no password. Its address cannot be changed here.</p>
+        <p>{t("You sign in through a provider, so this account has no password. Its address cannot be changed here.")}</p>
       )}
       {mfa && (
         <>
-          <h2>Two-factor authentication</h2>
-          <p><a href="/account/mfa">Manage your authenticator</a></p>
+          <h2>{t("Two-factor authentication")}</h2>
+          <p><a href="/account/mfa">{t("Manage your authenticator")}</a></p>
         </>
       )}
     </section>
@@ -395,7 +410,7 @@ export default function Account({ name, email, hasPassword, mfa }: Props) {
 }
 `;
 
-const MEMBERS_PAGE = `import { Form, useForm } from "@getstrata/framework/react";
+const MEMBERS_PAGE = `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { Field } from "../../components/field";
 
 type Role = "owner" | "admin" | "member";
@@ -415,31 +430,33 @@ interface Props {
 }
 
 export default function Members({ members, invitations, viewerId, owner }: Props) {
+  const { t } = useLanguage();
+
   // Every form of the page posts to the same route, told apart by its "action".
   const form = useForm("auth.members", { email: "", role: "member" });
 
   const manages = (role: Role) => role === "member" || (role === "admin" && owner);
 
-  const change = (action: string, label: string, subject: string, name: string, value: string | number) => (
+  const change = (action: string, label: string, description: string, name: string, value: string | number) => (
     <Form form={form}>
       <input type="hidden" name="action" value={action} />
       <input type="hidden" name={name} value={value} />
-      <button className="button-secondary" type="submit" aria-label={label + " " + subject}>{label}</button>
+      <button className="button-secondary" type="submit" aria-label={description}>{label}</button>
     </Form>
   );
 
   return (
     <section className="auth-card">
-      <h1>Members</h1>
+      <h1>{t("Members")}</h1>
       {form.errors.form && <p className="error" role="alert">{form.errors.form}</p>}
       <ul className="rows">
         {members.map((member) => (
           <li key={member.id}>
-            <p><strong>{member.name}</strong>{member.id === viewerId && " (you)"}</p>
+            <p><strong>{member.name}</strong>{member.id === viewerId && " " + t("(you)")}</p>
             <p className="muted">
-              {member.email ?? "Address unreadable"} · {member.role}
-              {member.status !== "active" && " · " + member.status}
-              {!member.active && " · deactivated"}
+              {member.email ?? t("Address unreadable")} · {t(member.role)}
+              {member.status !== "active" && " · " + t(member.status)}
+              {!member.active && " · " + t("deactivated")}
             </p>
             {member.id !== viewerId && manages(member.role) && (
               <div className="actions">
@@ -448,47 +465,47 @@ export default function Members({ members, invitations, viewerId, owner }: Props
                     <input type="hidden" name="action" value="role" />
                     <input type="hidden" name="userId" value={member.id} />
                     <label>
-                      Role
-                      <select name="role" defaultValue={member.role} aria-label={"Role of " + member.name}>
-                        <option value="member">member</option>
-                        <option value="admin">admin</option>
+                      {t("Role")}
+                      <select name="role" defaultValue={member.role} aria-label={t("Role of :name", { name: member.name })}>
+                        <option value="member">{t("member")}</option>
+                        <option value="admin">{t("admin")}</option>
                       </select>
                     </label>
-                    <button className="button-secondary" type="submit" aria-label={"Change role of " + member.name}>Change role</button>
+                    <button className="button-secondary" type="submit" aria-label={t("Change role of :name", { name: member.name })}>{t("Change role")}</button>
                   </Form>
                 )}
-                {member.status === "active" && change("suspend", "Suspend", member.name, "userId", member.id)}
-                {member.status === "suspended" && change("resume", "Resume", member.name, "userId", member.id)}
-                {change("remove", "Remove", member.name, "userId", member.id)}
+                {member.status === "active" && change("suspend", t("Suspend"), t("Suspend :name", { name: member.name }), "userId", member.id)}
+                {member.status === "suspended" && change("resume", t("Resume"), t("Resume :name", { name: member.name }), "userId", member.id)}
+                {change("remove", t("Remove"), t("Remove :name", { name: member.name }), "userId", member.id)}
               </div>
             )}
           </li>
         ))}
       </ul>
-      <h2>Invitations</h2>
+      <h2>{t("Invitations")}</h2>
       {invitations.length === 0 ? (
-        <p className="muted">No open invitations.</p>
+        <p className="muted">{t("No open invitations.")}</p>
       ) : (
         <ul className="rows">
           {invitations.map((invitation) => (
             <li key={invitation.id}>
-              <p>{invitation.email ?? "Address unreadable"}</p>
-              <p className="muted">{invitation.role} · expires {invitation.expiresAt.slice(0, 10)}</p>
+              <p>{invitation.email ?? t("Address unreadable")}</p>
+              <p className="muted">{t(invitation.role)} · {t("expires :date", { date: invitation.expiresAt.slice(0, 10) })}</p>
               {manages(invitation.role) && (
                 <div className="actions">
-                  {change("revoke", "Withdraw", invitation.email ?? "invitation", "invitationId", invitation.id)}
+                  {change("revoke", t("Withdraw"), t("Withdraw :name", { name: invitation.email ?? t("invitation") }), "invitationId", invitation.id)}
                 </div>
               )}
             </li>
           ))}
         </ul>
       )}
-      <h2>Invite someone</h2>
+      <h2>{t("Invite someone")}</h2>
       <Form form={form}>
         <input type="hidden" name="action" value="invite" />
-        <Field form={form} name="email" label="Email" type="email" autoComplete="off" required />
-        <Field form={form} name="role" label="Role" type="select" options={owner ? ["member", "admin"] : ["member"]} blank={false} required />
-        <div className="actions"><button type="submit">Send invitation</button></div>
+        <Field form={form} name="email" label={t("Email")} type="email" autoComplete="off" required />
+        <Field form={form} name="role" label={t("Role")} type="select" options={owner ? ["member", "admin"] : ["member"]} blank={false} required />
+        <div className="actions"><button type="submit">{t("Send invitation")}</button></div>
       </Form>
     </section>
   );
@@ -499,7 +516,7 @@ function renderAccountPages(plan: StarterFeaturePlan): Record<string, string> {
 	const files: Record<string, string> = {
 		'resources/js/components/auth-form.tsx': AUTH_FORM,
 		'resources/js/components/field.tsx': FIELD_COMPONENT,
-		'resources/js/pages/auth/login.tsx': `import { Form, useForm } from "@getstrata/framework/react";
+		'resources/js/pages/auth/login.tsx': `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -511,11 +528,13 @@ interface Props {
 }
 
 export default function Login({ enterpriseSsoRequired, registrationEnabled, passkeys, providers }: Props) {
+  const { t } = useLanguage();
+
   const form = useForm("auth.login", { email: "", password: "" });
 
   if (enterpriseSsoRequired) {
     return (
-      <AuthCard title="Sign in" error={form.errors.form}>
+      <AuthCard title={t("Sign in")} error={form.errors.form}>
         <div className="auth-links">${PROVIDER_LINKS}</div>
       </AuthCard>
     );
@@ -523,17 +542,17 @@ export default function Login({ enterpriseSsoRequired, registrationEnabled, pass
 
   return (
     <>
-      <AuthCard title="Sign in" error={form.errors.form} links={
+      <AuthCard title={t("Sign in")} error={form.errors.form} links={
         <>
-          {registrationEnabled && <a href="/register">Create account</a>}
-          <a href="/forgot-password">Forgot password</a>
+          {registrationEnabled && <a href="/register">{t("Create account")}</a>}
+          <a href="/forgot-password">{t("Forgot password")}</a>
           ${PROVIDER_LINKS}
         </>
       }>
         <Form form={form}>
-          <Field form={form} name="email" label="Email" type="email" autoComplete="username" required />
-          <Field form={form} name="password" label="Password" type="password" autoComplete="current-password" required />
-          <div className="actions"><button type="submit">Sign in</button></div>
+          <Field form={form} name="email" label={t("Email")} type="email" autoComplete="username" required />
+          <Field form={form} name="password" label={t("Password")} type="password" autoComplete="current-password" required />
+          <div className="actions"><button type="submit">{t("Sign in")}</button></div>
         </Form>
       </AuthCard>
       {passkeys && (
@@ -545,58 +564,64 @@ export default function Login({ enterpriseSsoRequired, registrationEnabled, pass
   );
 }
 `,
-		'resources/js/pages/auth/register.tsx': `import { Form, useForm } from "@getstrata/framework/react";
+		'resources/js/pages/auth/register.tsx': `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
 export default function Register({ email }: { email?: string }) {
+  const { t } = useLanguage();
+
   const form = useForm("auth.register", { name: "", email: email ?? "", password: "" });
 
   return (
-    <AuthCard title="Create account" error={form.errors.form} links={<a href="/login">Already have an account</a>}>
+    <AuthCard title={t("Create account")} error={form.errors.form} links={<a href="/login">{t("Already have an account")}</a>}>
       <Form form={form}>
-        <Field form={form} name="name" label="Name" autoComplete="name" required />
+        <Field form={form} name="name" label={t("Name")} autoComplete="name" required />
         {email === undefined ? (
-          <Field form={form} name="email" label="Email" type="email" autoComplete="email" required />
+          <Field form={form} name="email" label={t("Email")} type="email" autoComplete="email" required />
         ) : (
-          <p>Email: {email}</p>
+          <p>{t("Email: :email", { email })}</p>
         )}
-        <Field form={form} name="password" label="Password" type="password" hint="At least 8 characters" autoComplete="new-password" required />
-        <div className="actions"><button type="submit">Create account</button></div>
+        <Field form={form} name="password" label={t("Password")} type="password" hint={t("At least 8 characters")} autoComplete="new-password" required />
+        <div className="actions"><button type="submit">{t("Create account")}</button></div>
       </Form>
     </AuthCard>
   );
 }
 `,
-		'resources/js/pages/auth/forgot-password.tsx': `import { Form, useForm } from "@getstrata/framework/react";
+		'resources/js/pages/auth/forgot-password.tsx': `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
 export default function ForgotPassword() {
+  const { t } = useLanguage();
+
   const form = useForm("auth.forgotPassword", { email: "" });
 
   return (
-    <AuthCard title="Forgot password" error={form.errors.form} links={<a href="/login">Back to sign in</a>}>
+    <AuthCard title={t("Forgot password")} error={form.errors.form} links={<a href="/login">{t("Back to sign in")}</a>}>
       <Form form={form}>
-        <Field form={form} name="email" label="Email" type="email" autoComplete="email" required />
-        <div className="actions"><button type="submit">Send reset link</button></div>
+        <Field form={form} name="email" label={t("Email")} type="email" autoComplete="email" required />
+        <div className="actions"><button type="submit">{t("Send reset link")}</button></div>
       </Form>
     </AuthCard>
   );
 }
 `,
-		'resources/js/pages/auth/reset-password.tsx': `import { Form, useForm } from "@getstrata/framework/react";
+		'resources/js/pages/auth/reset-password.tsx': `import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
 export default function ResetPassword() {
+  const { t } = useLanguage();
+
   const form = useForm("auth.resetPassword", { password: "" });
 
   return (
-    <AuthCard title="Set a new password" error={form.errors.form} links={<a href="/login">Back to sign in</a>}>
+    <AuthCard title={t("Set a new password")} error={form.errors.form} links={<a href="/login">{t("Back to sign in")}</a>}>
       <Form form={form}>
-        <Field form={form} name="password" label="New password" type="password" hint="At least 8 characters" autoComplete="new-password" required />
-        <div className="actions"><button type="submit">Update password</button></div>
+        <Field form={form} name="password" label={t("New password")} type="password" hint={t("At least 8 characters")} autoComplete="new-password" required />
+        <div className="actions"><button type="submit">{t("Update password")}</button></div>
       </Form>
     </AuthCard>
   );
@@ -608,25 +633,27 @@ export default function ResetPassword() {
 
 	if (plan.decisions.cookie) {
 		files['resources/js/pages/auth/mfa-challenge.tsx'] =
-			`import { Form, useForm } from "@getstrata/framework/react";
+			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
 export default function MfaChallenge() {
+  const { t } = useLanguage();
+
   const form = useForm("auth.mfaChallenge", { code: "" });
 
   return (
-    <AuthCard title="Two-factor code" error={form.errors.form} links={<a href="/login">Cancel</a>}>
+    <AuthCard title={t("Two-factor code")} error={form.errors.form} links={<a href="/login">{t("Cancel")}</a>}>
       <Form form={form}>
-        <Field form={form} name="code" label="Authenticator or recovery code" autoComplete="one-time-code" required />
-        <div className="actions"><button type="submit">Continue</button></div>
+        <Field form={form} name="code" label={t("Authenticator or recovery code")} autoComplete="one-time-code" required />
+        <div className="actions"><button type="submit">{t("Continue")}</button></div>
       </Form>
     </AuthCard>
   );
 }
 `;
 		files['resources/js/pages/auth/confirm-password.tsx'] =
-			`import { Form, useForm } from "@getstrata/framework/react";
+			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -636,16 +663,18 @@ interface Props {
 }
 
 export default function ConfirmPassword({ passwordless, providers = [] }: Props) {
+  const { t } = useLanguage();
+
   const form = useForm("auth.confirmPassword", { password: "" });
 
   const logout = useForm("auth.logout", {});
 
   if (passwordless) {
     return (
-      <AuthCard title="Confirm it is you">
-        <p>This account has no password. Sign out, then sign in again with your identity provider.</p>
+      <AuthCard title={t("Confirm it is you")}>
+        <p>{t("This account has no password. Sign out, then sign in again with your identity provider.")}</p>
         <Form form={logout}>
-          <button type="submit">Sign out</button>
+          <button type="submit">{t("Sign out")}</button>
         </Form>
         ${PROVIDER_LINKS}
       </AuthCard>
@@ -653,17 +682,17 @@ export default function ConfirmPassword({ passwordless, providers = [] }: Props)
   }
 
   return (
-    <AuthCard title="Confirm your password" error={form.errors.form} links={<a href="/">Cancel</a>}>
+    <AuthCard title={t("Confirm your password")} error={form.errors.form} links={<a href="/">{t("Cancel")}</a>}>
       <Form form={form}>
-        <Field form={form} name="password" label="Current password" type="password" autoComplete="current-password" required />
-        <div className="actions"><button type="submit">Confirm</button></div>
+        <Field form={form} name="password" label={t("Current password")} type="password" autoComplete="current-password" required />
+        <div className="actions"><button type="submit">{t("Confirm")}</button></div>
       </Form>
     </AuthCard>
   );
 }
 `;
 		files['resources/js/pages/auth/mfa-setup.tsx'] =
-			`import { Form, useForm } from "@getstrata/framework/react";
+			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { QRCodeSVG } from "qrcode.react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
@@ -678,6 +707,8 @@ interface Props {
 }
 
 export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryCodes = [], secret, otpauth = "", setupToken = "" }: Props) {
+  const { t } = useLanguage();
+
   const form = useForm("auth.mfa", { setupToken, code: "", cancel: "" });
 
   // The setup URI is ASCII. Level L can encode up to 2,953 bytes.
@@ -687,34 +718,34 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
     <>
       {mfaEnabled ? (
         <section className="section">
-          <h2>Authenticator enabled</h2>
-          <p>Recovery codes remaining: {recoveryCodesRemaining}</p>
+          <h2>{t("Authenticator enabled")}</h2>
+          <p>{t("Recovery codes remaining: :count", { count: recoveryCodesRemaining ?? 0 })}</p>
         </section>
       ) : (
         <>
-          <AuthCard title="Authenticator app" error={form.errors.form}>
-            <p className="muted">{canScan ? "Scan this code with your authenticator app, open the setup link, or enter the setup key manually." : "Open the setup link in your authenticator or enter the setup key manually."}</p>
+          <AuthCard title={t("Authenticator app")} error={form.errors.form}>
+            <p className="muted">{canScan ? t("Scan this code with your authenticator app, open the setup link, or enter the setup key manually.") : t("Open the setup link in your authenticator or enter the setup key manually.")}</p>
             {canScan && (
-              <p><QRCodeSVG value={otpauth} title="Authenticator setup QR code" size={224} level="L" marginSize={4} /></p>
+              <p><QRCodeSVG value={otpauth} title={t("Authenticator setup QR code")} size={224} level="L" marginSize={4} /></p>
             )}
-            <p><a href={otpauth}>Open authenticator</a></p>
-            <p>Setup key: <code>{secret}</code></p>
+            <p><a href={otpauth}>{t("Open authenticator")}</a></p>
+            <p>{t("Setup key:")} <code>{secret}</code></p>
             <Form form={form}>
               <input type="hidden" name="setupToken" value={setupToken} />
-              <Field form={form} name="code" label="Confirmation code" autoComplete="one-time-code" required />
-              <div className="actions"><button type="submit">Enable MFA</button></div>
+              <Field form={form} name="code" label={t("Confirmation code")} autoComplete="one-time-code" required />
+              <div className="actions"><button type="submit">{t("Enable MFA")}</button></div>
             </Form>
           </AuthCard>
           <Form form={form} className="actions">
             <input type="hidden" name="cancel" value="1" />
-            <button className="button-secondary" type="submit">Cancel setup</button>
+            <button className="button-secondary" type="submit">{t("Cancel setup")}</button>
           </Form>
         </>
       )}
       {recoveryCodes.length > 0 && (
         <section className="section">
-          <h2>Recovery codes</h2>
-          <p>Store these once. They will not be shown again.</p>
+          <h2>{t("Recovery codes")}</h2>
+          <p>{t("Store these once. They will not be shown again.")}</p>
           <ul>{recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
         </section>
       )}
@@ -727,7 +758,7 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
 	if (plan.decisions.rls) {
 		files['resources/js/pages/auth/members.tsx'] = MEMBERS_PAGE;
 		files['resources/js/pages/auth/invitation.tsx'] =
-			`import { Form, useForm } from "@getstrata/framework/react";
+			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 
 interface Props {
@@ -740,27 +771,32 @@ interface Props {
 }
 
 export default function Invitation({ state, workspace, email, emailVerification, registered, create }: Props) {
+  const { t } = useLanguage();
+
   const accept = useForm("auth.acceptInvitation", {});
 
   const logout = useForm("auth.logout", {});
 
-  const title = "Invitation to " + workspace;
+  const title = t("Invitation to :workspace", { workspace });
 
   if (state === "signed-out") {
     return (
       <AuthCard title={title}>
         {registered ? (
-          <p>There is already an account for {email}. Sign in{create && <>, or <a href="/forgot-password">reset its password</a></>}.</p>
+          <p>
+            {t("There is already an account for :email. Sign in.", { email: email ?? "" })}
+            {create && <>{" "}<a href="/forgot-password">{t("You can also reset its password.")}</a></>}
+          </p>
         ) : create ? (
-          <p>Create an account for {email} to join {workspace}.</p>
+          <p>{t("Create an account for :email to join :workspace.", { email: email ?? "", workspace })}</p>
         ) : email ? (
-          <p>Sign in as {email} to join {workspace}.</p>
+          <p>{t("Sign in as :email to join :workspace.", { email, workspace })}</p>
         ) : (
-          <p>No open invitation was found. If you have an account, sign in; otherwise ask for a new invitation.</p>
+          <p>{t("No open invitation was found. If you have an account, sign in; otherwise ask for a new invitation.")}</p>
         )}
         <div className="actions">
-          {!registered && create && <a className="button" href={create}>Create account</a>}
-          <a className={!registered && create ? "button button-secondary" : "button"} href="/login">Sign in</a>
+          {!registered && create && <a className="button" href={create}>{t("Create account")}</a>}
+          <a className={!registered && create ? "button button-secondary" : "button"} href="/login">{t("Sign in")}</a>
         </div>
       </AuthCard>
     );
@@ -769,8 +805,8 @@ export default function Invitation({ state, workspace, email, emailVerification,
   if (state === "member") {
     return (
       <AuthCard title={title}>
-        <p>You are a member of this workspace.</p>
-        <div className="actions"><a className="button" href="/">Open the app</a></div>
+        <p>{t("You are a member of this workspace.")}</p>
+        <div className="actions"><a className="button" href="/">{t("Open the app")}</a></div>
       </AuthCard>
     );
   }
@@ -778,9 +814,9 @@ export default function Invitation({ state, workspace, email, emailVerification,
   if (state === "invited") {
     return (
       <AuthCard title={title} error={accept.errors.form}>
-        <p>You are signed in as {email}.</p>
+        <p>{t("You are signed in as :email.", { email: email ?? "" })}</p>
         <Form form={accept}>
-          <div className="actions"><button type="submit">Join {workspace}</button></div>
+          <div className="actions"><button type="submit">{t("Join :workspace", { workspace })}</button></div>
         </Form>
       </AuthCard>
     );
@@ -790,15 +826,15 @@ export default function Invitation({ state, workspace, email, emailVerification,
     <AuthCard title={title}>
       {state === "unverified" ? (
         <p>
-          {email} is not verified. To join, open the link in your invitation mail
-          {emailVerification ? <>, or <a href="/email/verify">verify the address</a></> : null}.
-          {" "}If you came from that link, it is over or was sent to another address: ask for a new invitation, or sign out and open it again.
+          {t(":email is not verified. To join, open the link in your invitation mail.", { email: email ?? "" })}
+          {emailVerification && <>{" "}<a href="/email/verify">{t("You can also verify the address.")}</a></>}
+          {" "}{t("If you came from that link, it is over or was sent to another address: ask for a new invitation, or sign out and open it again.")}
         </p>
       ) : (
-        <p>You are signed in as {email}. If the invitation mail went to another address, sign out and open its link again. An invitation may have expired or been withdrawn: ask for a new one.</p>
+        <p>{t("You are signed in as :email. If the invitation mail went to another address, sign out and open its link again. An invitation may have expired or been withdrawn: ask for a new one.", { email: email ?? "" })}</p>
       )}
       <Form form={logout}>
-        <button className="button-secondary" type="submit">Sign out</button>
+        <button className="button-secondary" type="submit">{t("Sign out")}</button>
       </Form>
     </AuthCard>
   );
@@ -807,30 +843,32 @@ export default function Invitation({ state, workspace, email, emailVerification,
 	}
 
 	files['resources/js/pages/auth/verify-email.tsx'] =
-		`import { Form, useForm } from "@getstrata/framework/react";
+		`import { Form, useForm, useLanguage } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 
 export default function VerifyEmail({ otherAccount }: { otherAccount?: boolean }) {
+  const { t } = useLanguage();
+
   const form = useForm("auth.verification", {});
 
   const logout = useForm("auth.logout", {});
 
   if (otherAccount) {
     return (
-      <AuthCard title="Verify your email">
-        <p>This verification link is for another account. Sign out, then sign in to that one.</p>
+      <AuthCard title={t("Verify your email")}>
+        <p>{t("This verification link is for another account. Sign out, then sign in to that one.")}</p>
         <Form form={logout}>
-          <button type="submit">Sign out</button>
+          <button type="submit">{t("Sign out")}</button>
         </Form>
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard title="Verify your email" error={form.errors.form}>
-      <p>Check your inbox for a verification link. If you need a new link, request one below.</p>
+    <AuthCard title={t("Verify your email")} error={form.errors.form}>
+      <p>{t("Check your inbox for a verification link. If you need a new link, request one below.")}</p>
       <Form form={form}>
-        <div className="actions"><button type="submit">Resend link</button></div>
+        <div className="actions"><button type="submit">{t("Resend link")}</button></div>
       </Form>
     </AuthCard>
   );

@@ -518,6 +518,10 @@ test('missing writes and lookups preserve their documented absence results', asy
 		await expect(
 			table.updateByIdOrThrow(404, { name: 'missing' }, () => new Error('custom update missing')),
 		).rejects.toThrow('custom update missing');
+		await expect(table.updateByIdOrThrow(404, { name: 'missing' })).rejects.toMatchObject({
+			message: 'crew_member 404 not found.',
+			record: { model: 'crew_member', id: '404' },
+		});
 		expect(await table.deleteById(404)).toBe(false);
 		expect(await table.updateById(404, { name: 'absent' })).toBeNull();
 	});

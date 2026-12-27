@@ -1,5 +1,5 @@
 /** `resources/js/components/field.tsx`: the one labelled control every generated form uses. */
-const FIELD_COMPONENT = `import type { FormHandle } from "@getstrata/framework/react";
+const FIELD_COMPONENT = `import { type FormHandle, useLanguage } from "@getstrata/framework/react";
 
 /** A labelled control of a form, with the message that refused it. */
 export function Field<Fields extends object>({
@@ -19,6 +19,8 @@ export function Field<Fields extends object>({
   autoComplete?: string;
   step?: string;
 }) {
+  const { t } = useLanguage();
+
   const field = form.field(name);
 
   const error = form.errors[name];
@@ -40,8 +42,8 @@ export function Field<Fields extends object>({
         <textarea {...control} />
       ) : type === "select" ? (
         <select {...control}>
-          {blank && <option value="">Choose</option>}
-          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+          {blank && <option value="">{t("Choose")}</option>}
+          {options.map((option) => <option key={option} value={option}>{t(option)}</option>)}
         </select>
       ) : (
         <input {...control} type={type} />

@@ -165,7 +165,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			expect(denied.status).toBe(429);
 			expect(denied.headers.get('retry-after')).toBe('43');
 			expect(await denied.json()).toEqual({
-				error: 'Too many credential attempts. Try again later.',
+				error: 'Too many attempts. Try again later.',
 				code: 'too_many_requests',
 			});
 			expect(findByEmail).toHaveBeenCalledTimes(5);

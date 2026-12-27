@@ -6,7 +6,7 @@ const ROOT = join(import.meta.dir, '../..');
 
 const PAGE_LIMIT = 1200;
 
-const TOTAL_LIMIT = 28_000;
+const TOTAL_LIMIT = 29_000;
 
 test('every guide fits on a page, and the set stays small', async () => {
 	const guides = [

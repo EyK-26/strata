@@ -3,6 +3,7 @@ import { hashPassword } from '#core/auth/password';
 import { isUniqueConstraintError } from '#core/database/errors';
 import { ConflictError, NotFoundError } from '#core/errors/http';
 import { absoluteTemporarySignedUrl, hasValidSignature } from '#core/http/signedUrl';
+import { frameworkText } from '#core/language/language';
 import { appLogger } from '#core/logging/logger';
 import { transportErrorCodes } from '#core/mail/mailer';
 
@@ -251,7 +252,7 @@ export function createAccountInvitations(
 					ports.established.workspaceHostname,
 				);
 
-				const subject = 'You have been invited to a workspace';
+				const subject = frameworkText('You have been invited to a workspace');
 
 				const tenantId = ports.established.tenant.id;
 
@@ -273,22 +274,27 @@ export function createAccountInvitations(
 
 				const register = route('/api/v1/auth/register');
 
-				const days = `${WORKSPACE_INVITATION_DAYS} days`;
+				const days = WORKSPACE_INVITATION_DAYS;
 
 				const how = options.linkToPage
-					? `Open this page within ${days} to accept the invitation.\n\n${link}`
+					? `${frameworkText('Open this page within :days days to accept the invitation.', { days })}\n\n${link}`
 					: config.enterpriseSsoRequired(tenantId)
-						? `Sign in and accept the invitation within ${days}: ${join}`
-						: `Within ${days}, create an account: ${register}\nWith an account, sign in and accept: ${join}`;
+						? frameworkText('Sign in and accept the invitation within :days days: :join', {
+								days,
+								join,
+							})
+						: `${frameworkText('Within :days days, create an account: :register', { days, register })}\n${frameworkText('With an account, sign in and accept: :join', { join })}`;
+
+				const workspace = frameworkText('You can join the workspace ":workspace".', {
+					workspace: ports.established.tenant.slug,
+				});
+
+				const body = `${subject}\n\n${workspace} ${how}\n`;
 
 				await deferAuthEffect(ports, async () => {
 					const delivered = await deliverAccountMail(
 						context.mail,
-						{
-							to: address,
-							subject,
-							body: `${subject}\n\nYou can join the workspace "${ports.established.tenant.slug}". ${how}\n`,
-						},
+						{ to: address, subject, body },
 						'Workspace invitation',
 					);
 

@@ -10,6 +10,7 @@ Start with [getting started](getting-started.md).
 - [Responses and middleware](responses.md): `output`, headers, cookies, middleware and signed links.
 - [Validation](validation.md): request classes, rules and forms.
 - [Pages](pages.md): React pages, layout, forms and flash messages.
+- [Languages](language.md): translations.
 - [Commands](commands.md): make, install, your own commands, tinker and scripts.
 - [Testing](testing.md): requests, users, assertions and fakes.
 

@@ -1,3 +1,5 @@
+import { language } from '../language/language.ts';
+
 import { sanitizeMailHtml } from './sanitizeMailHtml.ts';
 
 interface MarkdownMailLayoutOptions {
@@ -29,18 +31,18 @@ function markdownToHtml(markdown: string): string {
 }
 
 function wrapMarkdownMailLayout(bodyHtml: string, options: MarkdownMailLayoutOptions = {}): string {
-	const title = Bun.escapeHTML(options.title ?? 'GetStrata');
+	const title = Bun.escapeHTML(options.title ?? '');
 
 	const preview = Bun.escapeHTML(options.preview ?? '');
 
-	const footer = Bun.escapeHTML(options.footer ?? 'Sent by GetStrata');
+	const footer = Bun.escapeHTML(options.footer ?? '');
 
 	return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${language()}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title}</title>
+  ${title ? `<title>${title}</title>` : ''}
   <style>
     body { font-family: system-ui, sans-serif; line-height: 1.5; color: #111827; background: #f9fafb; margin: 0; padding: 24px; }
     .container { max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
@@ -55,9 +57,9 @@ function wrapMarkdownMailLayout(bodyHtml: string, options: MarkdownMailLayoutOpt
 <body>
   ${preview ? `<span style="display:none;max-height:0;overflow:hidden;">${preview}</span>` : ''}
   <div class="container">
-    <div class="header">${title}</div>
+    ${title ? `<div class="header">${title}</div>` : ''}
     <div class="content">${bodyHtml}</div>
-    <div class="footer">${footer}</div>
+    ${footer ? `<div class="footer">${footer}</div>` : ''}
   </div>
 </body>
 </html>`;

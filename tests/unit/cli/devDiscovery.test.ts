@@ -328,12 +328,16 @@ test('discovery polling ignores content edits and joins its timer on close', asy
 		expect(changes).toBe(0);
 		await rm(join(root, 'src/jobs/job.ts'));
 		await until(async () => changes === 1);
+		// A new language file restarts too: languages are read at start.
+		await mkdir(join(root, 'src/lang'), { recursive: true });
+		await writeFile(join(root, 'src/lang/de.ts'), 'export default {};');
+		await until(async () => changes === 2);
 		controller.abort();
 		await watcher.completion;
 		await watcher.close();
 		await writeFile(join(root, 'src/jobs/after.ts'), 'export const value=3;');
 		await Bun.sleep(200);
-		expect(changes).toBe(1);
+		expect(changes).toBe(2);
 	} finally {
 		await watcher.close();
 		await rm(root, { recursive: true, force: true });

@@ -20,6 +20,7 @@ import type { TestResponse } from '../../src/bootstrap/testing/response';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { userFields } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { expectMarked, markedLanguage } from '../helpers/markedLanguage';
 import { testDatabase } from '../helpers/testDatabase';
 
 let services: ModuleServices;
@@ -54,6 +55,8 @@ const application = defineApplication({
 		workspaceGrants: { owner: [], admin: [], member: [] },
 	}),
 	register: {
+		// Only a request that asks for German reads it.
+		languages: [markedLanguage],
 		modules: [
 			{
 				name: 'directory',
@@ -138,9 +141,9 @@ const PAGES: Readonly<Record<string, string>> = {
 };
 
 const LAYOUT = `import { createElement } from "react";
-export default function Layout({ children, currentUser, flash }) {
+export default function Layout({ children, currentUser, flash, title }) {
 	return createElement("html", null, createElement("body", null,
-		createElement("pre", { id: "layout" }, JSON.stringify({ currentUser, flash })), children));
+		createElement("pre", { id: "layout" }, JSON.stringify({ currentUser, flash, title })), children));
 }
 `;
 
@@ -280,6 +283,43 @@ describe('account and members pages', () => {
 
 		return { owner, member };
 	}
+
+	test('a German visitor reads the pages and the mails in German', async () => {
+		const { owner, member } = await workspace();
+
+		const german = { headers: { 'accept-language': 'de-AT' } };
+
+		const page = (await app.actingAs(owner).get('/members', german)).assertOk();
+
+		expectMarked((layout(page) as { title?: string }).title);
+
+		await app
+			.actingAs(owner)
+			.post(
+				'/members',
+				form({ action: 'invite', email: 'gast@example.test', role: 'member' }),
+				german,
+			);
+		app.mail.assertSent(
+			(mail) =>
+				mail.subject === '[[You have been invited to a workspace]]' &&
+				mail.body.includes('[[Open this page within 7 days to accept the invitation.]]'),
+		);
+
+		(await app.post('/forgot-password', form({ email: member.email }), german)).assertRedirect(
+			'/forgot-password',
+		);
+
+		// The mail leaves after the response; the test's timeout bounds the wait.
+		const reset = () => app.mail.sent().find((mail) => mail.to === member.email);
+
+		while (!reset()) {
+			await Bun.sleep(5);
+		}
+
+		expect(reset()?.subject).toBe('[[Reset your password]]');
+		expect(reset()?.body).toStartWith('[[Reset your password]]\n\n');
+	});
 
 	test('the account page shows the account and saves a name', async () => {
 		const { owner, member } = await workspace();
@@ -559,6 +599,9 @@ describe('account and members pages', () => {
 		expect(await state()).toMatchObject({ role: 'admin', status: 'active' });
 		(await post({ action: 'role', userId: member.id, role: 'member' })).assertRedirect('/members');
 		(await post({ action: 'suspend', userId: member.id })).assertRedirect('/members');
+		expect(layout((await client.get('/members')).assertOk()).flash?.message).toBe(
+			'Member suspended.',
+		);
 		expect(await state()).toMatchObject({ status: 'suspended' });
 		(await post({ action: 'resume', userId: member.id })).assertRedirect('/members');
 		expect(await state()).toMatchObject({ status: 'active' });
@@ -568,7 +611,9 @@ describe('account and members pages', () => {
 		const lastOwner = await post({ action: 'remove', userId: owner.id });
 
 		lastOwner.assertStatus(403);
-		expect(shown(lastOwner).forms['auth.members']?.errors.form).toBeDefined();
+		expect(shown(lastOwner).forms['auth.members']?.errors.form).toBe(
+			'Workspace change is not permitted.',
+		);
 	});
 
 	test('the members page is for owners and administrators, within their rights', async () => {

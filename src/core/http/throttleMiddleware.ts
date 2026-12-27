@@ -301,7 +301,7 @@ function createCredentialAdmission(
 			return decision === 'limited'
 				? await tooManyRequestsResponse(
 						request,
-						'Too many credential attempts. Try again later.',
+						'Too many attempts. Try again later.',
 						decaySeconds,
 					)
 				: throttleUnavailableResponse();

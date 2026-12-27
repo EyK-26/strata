@@ -20,6 +20,7 @@ import {
 	runWithRequestMeta,
 } from '#core/http/requestMetaContext';
 import { errorResponse } from '#core/http/response';
+import { requestLanguage } from '#core/language/language';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
@@ -207,7 +208,7 @@ async function missingRouteResponse(request: Request): Promise<Response> {
 		return errorResponse(new NotFoundError(), request);
 	}
 
-	return notFoundHtmlResponse();
+	return await notFoundHtmlResponse();
 }
 
 /**
@@ -264,6 +265,8 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			routeTemplate: path,
 			formMethod,
 			scim,
+			// Decided before anything can refuse the request.
+			language: requestLanguage(request, scim),
 			userAgent: request.headers.get('user-agent'),
 		},
 		async () => {
@@ -786,7 +789,9 @@ function openWebServer<T>(
 							: undefined;
 
 					if (file) {
-						return respond(request, () => staticFileResponse(request, file));
+						return runWithRequestMeta({ ...currentRequestMeta(), staticFile: true }, () =>
+							respond(request, () => staticFileResponse(request, file)),
+						);
 					}
 				}
 
@@ -1128,6 +1133,7 @@ export function createInProcessHandler(options: {
 				: await runWithRequestMeta(
 						{
 							...currentRequestMeta(),
+							language: requestLanguage(request),
 							viewsEnabled: policy.securityHeaders.frontendMode === 'react',
 							jsonErrorRenderer: options.renderJsonError,
 						},

@@ -26,6 +26,7 @@ import { declaredFields, recordFormFailure } from '#core/http/formState';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import type { RouteModelAuthorization } from '#core/http/securedRouteModelBinding';
 import { buildRequestCacheKey, parsePositiveIntParam } from '#core/http/validation';
+import { language } from '#core/language/language';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { bootRefusal } from '../bootRefusal';
@@ -127,7 +128,7 @@ function controllerAction(
 
 /**
  * Everything a stored response depends on besides the data: the URL, the visitor and what their
- * credential may do, the workspace, and the shape the data is sent in.
+ * credential may do, the workspace, the language, and the shape the data is sent in.
  */
 function cacheKey(
 	plan: ResponsePlan,
@@ -140,6 +141,7 @@ function cacheKey(
 	const identity = JSON.stringify([
 		buildRequestCacheKey('', request),
 		shape,
+		language(),
 		currentCredentialSource(),
 		user && [
 			user.role,

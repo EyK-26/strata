@@ -449,3 +449,11 @@ test('subdomains serve workspaces, so they need tenancy', () => {
 		'"tenants.subdomains" needs "tenancy: \'rls\'"',
 	);
 });
+
+test('the language of a definition is a tag or a function', () => {
+	expect(() => defineApplication({ name: 'shop', language: 'de' })).not.toThrow();
+	expect(() => defineApplication({ name: 'shop', language: () => undefined })).not.toThrow();
+	expect(() => defineApplication({ name: 'shop', language: ['de'] as never })).toThrow(
+		'"language" must be a language tag or a function.',
+	);
+});

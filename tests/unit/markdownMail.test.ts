@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { setLanguages, withLanguage } from '#core/language/language';
 import { Mailer } from '#core/mail/mailer';
 import {
 	markdownToHtml,
@@ -66,6 +67,32 @@ describe('markdown mail', () => {
 
 		expect(html).not.toContain('<script>');
 		expect(html).toContain('&lt;script&gt;');
+	});
+
+	test('a mail shows the title and footer it was given, and no others', () => {
+		const bare = wrapMarkdownMailLayout('<p>Body</p>');
+
+		expect(bare).not.toContain('<title>');
+		expect(bare).not.toContain('class="header"');
+		expect(bare).not.toContain('class="footer"');
+		expect(bare).not.toContain('GetStrata');
+
+		const subject = buildMarkdownMailMessage({ to: 'a@b.test', subject: 'Ping', markdown: 'x' });
+
+		expect(subject.html).toContain('<div class="header">Ping</div>');
+		expect(subject.html).not.toContain('class="footer"');
+	});
+
+	test('the mail is marked with the language it is written in', () => {
+		expect(wrapMarkdownMailLayout('')).toContain('<html lang="en">');
+
+		setLanguages({ files: [{ tag: 'de', messages: {} }], vary: [] });
+
+		try {
+			expect(withLanguage('de', () => wrapMarkdownMailLayout(''))).toContain('<html lang="de">');
+		} finally {
+			setLanguages();
+		}
 	});
 
 	test('buildMarkdownMailMessage includes html and text body', () => {

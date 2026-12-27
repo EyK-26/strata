@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import { visitorText } from '../language/language';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
@@ -105,7 +106,9 @@ function parseFlashCookie(cookieValue: string, options: FlashSessionOptions): Fl
 }
 
 function createFlashCookie(message: FlashMessage, options: FlashSessionOptions): string {
-	const payload = Buffer.from(JSON.stringify(message), 'utf8').toString('base64url');
+	const shown = { ...message, message: visitorText(message.message) };
+
+	const payload = Buffer.from(JSON.stringify(shown), 'utf8').toString('base64url');
 
 	const issuedAt = Date.now();
 

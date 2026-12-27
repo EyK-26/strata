@@ -66,7 +66,7 @@ let origin = '';
 /** A hidden input of a generated form, or the setup key shown for manual entry. */
 function formValue(html: string, field: '_token' | 'secret' | 'setupToken'): string {
 	const pattern =
-		field === 'secret' ? 'Setup key: <code>([^<]+)</code>' : `name="${field}" value="([^"]+)"`;
+		field === 'secret' ? 'Setup key:.*?<code>([^<]+)</code>' : `name="${field}" value="([^"]+)"`;
 
 	const value = new RegExp(pattern).exec(html)?.[1];
 

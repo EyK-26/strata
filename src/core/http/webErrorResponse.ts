@@ -42,6 +42,11 @@ function errorPageTitle(status: number, message: string): string {
 		return 'Forbidden';
 	}
 
+	// Maintenance and overload: nothing is broken.
+	if (status === 503) {
+		return 'Service Unavailable';
+	}
+
 	if (status >= 500) {
 		return 'Server Error';
 	}
@@ -51,7 +56,7 @@ function errorPageTitle(status: number, message: string): string {
 
 function publicErrorMessage(status: number, message: string, production: boolean): string {
 	if (status >= 500 && production) {
-		return 'Something went wrong.';
+		return status === 503 ? 'Service Unavailable' : 'Something went wrong.';
 	}
 
 	return message;

@@ -142,6 +142,7 @@ import { createHealthProbeBindings, HEALTH_PROBES_TOKEN, type HealthProbeRuntime
 import { throttleStoreFactory } from '../httpKernel';
 import type { IntegrationSelection } from '../integrations/compose';
 import { composeIntegrations } from '../integrations/compose';
+import { installLanguages, type LanguageSetting } from '../language';
 import type { ListenerDeclarations } from '../listeners';
 import { createModelCacheInvalidationEffects } from '../listeners/invalidateCacheOnModelWrite';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from '../membershipService';
@@ -479,6 +480,8 @@ export interface ApplicationSettings extends ApplicationDriverFactories, Integra
 	 * applications and tests. A listed kind is not discovered, even when the list is empty.
 	 */
 	readonly register?: RegisteredDeclarations;
+	/** The language of every request, or what chooses it; see the files of `src/lang`. */
+	readonly language?: LanguageSetting;
 }
 
 export interface AppDefinition<A extends ApplicationAuthServices> extends ApplicationSettings {
@@ -853,11 +856,13 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		const [schedule] = values(await discover('schedule', root, options));
 
+		const languages = values(await discover('languages', root, options));
+
 		for (const message of await misplacedDirectories(root)) {
 			warn(message);
 		}
 
-		return { models, policies, providers, modules, listeners, jobs, schedule };
+		return { models, policies, providers, modules, listeners, jobs, schedule, languages };
 	}
 
 	const {
@@ -1118,6 +1123,14 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			(message) => logger.warn(message),
 			integrations.jobs,
 		);
+
+		// Every mode: jobs, commands and mails speak the application's language too.
+		installLanguages({
+			files: declared.languages,
+			setting: definition.language,
+			cookies,
+			logger,
+		});
 
 		const { modules } = declared;
 

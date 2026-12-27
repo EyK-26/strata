@@ -139,9 +139,9 @@ A route takes these, and a `group` those that control access, besides `prefix`:
 | `throttle`, `request`     | See [limits](#limits).                                                                                                                                  |
 | `input`, `query`          | Validate the body or query before the handler.                                                                                                          |
 | `output`, `pagination`    | Shape the JSON; wrap a page as `{ data, meta }`.                                                                                                        |
-| `etag`, `requireIfMatch`  | Send the record's `ETag`, and fail a stale write with 412; require `If-Match`.                                                                          |
+| `etag`, `requireIfMatch`  | Send the record's `ETag`, and fail a stale write with 412; require `If-Match`. The answer must not use `t()`.                                           |
 | `cache: { tags }`         | Keep a `GET` answer per visitor until a tagged model changes. Declare `policy` too.                                                                     |
-| `status`, `middleware`    | The success status; your own `Middleware` functions.                                                                                                    |
+| `status`, `middleware`    | Success status; own `Middleware`.                                                                                                                       |
 | `summary`, `openApi`      | For `openapi:generate`.                                                                                                                                 |
 
 A route without `auth` is open. Routes that need sign-in answer `Cache-Control: private, no-store`
@@ -182,7 +182,7 @@ A request body is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES`). For an upload rou
 
 Throw an error from `@getstrata/framework/errors`, such as `NotFoundError` or
 `new ConflictError('Already archived.', undefined, 'already_archived')`. JSON errors look like
-`{ "error": "...", "code": "..." }`. Decide in a client by `code`: `unauthorized`,
+`{ "error": "...", "code": "..." }`. Clients decide by `code`: `unauthorized`,
 `forbidden`, `not_found`, `validation_failed` (with `details`), `conflict`,
 `precondition_failed`, `too_many_requests` or `internal_error`. Browsers get the pages in
 `resources/js/pages/errors/`.

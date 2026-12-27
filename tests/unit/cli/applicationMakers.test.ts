@@ -7,6 +7,7 @@ import { runApplicationCommand } from '#cli/projectCommands';
 import { resolveApp } from '#cli/resolveApp';
 import { isServiceDeclaration } from '#core/contracts/services';
 import { EventBus } from '#core/events/index';
+import { FRAMEWORK_TEXTS } from '#core/language/catalogue';
 
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
@@ -406,3 +407,42 @@ test('the CRUD generators refuse an application without accounts, naming defineA
 			);
 		}
 	}));
+
+test('a language file holds every framework text, ready to translate', async () => {
+	await inApp(async (root) => {
+		await make('language', 'pt-br');
+
+		const { default: messages } = await import(join(root, 'src/lang/pt-BR.ts'));
+
+		expect(Object.keys(messages)).toEqual([...FRAMEWORK_TEXTS]);
+		expect(Object.values(messages)).toEqual([...FRAMEWORK_TEXTS]);
+
+		const source = await readFile('src/lang/pt-BR.ts', 'utf8');
+
+		expect(source).toContain('import type { Messages } from');
+		expect(source).toEndWith('} satisfies Messages;\n');
+
+		await writeFile('src/lang/pt-BR.ts', '// translated\n');
+		await expect(make('language', 'pt-BR')).rejects.toThrow('overwrite refused');
+		expect(await readFile('src/lang/pt-BR.ts', 'utf8')).toBe('// translated\n');
+	});
+});
+
+test('the English file starts empty, and no file is made for what a start would refuse', async () => {
+	await inApp(async (root) => {
+		await make('language', 'EN');
+
+		const source = await readFile('src/lang/en.ts', 'utf8');
+
+		expect(source).toContain('satisfies Partial<Messages>;');
+		expect((await import(join(root, 'src/lang/en.ts'))).default).toEqual({});
+
+		for (const tag of ['cz', 'pt_BR', 'german']) {
+			await expect(make('language', tag)).rejects.toThrow('is no language tag');
+		}
+
+		await expect(make('language')).rejects.toThrow('requires a language tag');
+		await expect(make('language', '../de')).rejects.toThrow('valid relative name');
+		expect(await readdir('src/lang')).toEqual(['en.ts']);
+	});
+});

@@ -8,6 +8,7 @@ import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { sanitizeInternalPath } from '#core/http/safeInternalPath';
 import { assertValidSignature } from '#core/http/signedUrl';
+import { frameworkText } from '#core/language/language';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
@@ -71,7 +72,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 	private loginErrors(request: Request): Record<string, string> {
 		return (this.options.oidc || this.options.saml) &&
 			new URL(request.url).searchParams.get('sso_error') === '1'
-			? { form: 'Enterprise sign-in did not complete. Try again or contact your administrator.' }
+			? { form: 'Sign-in did not complete. Try again or contact your administrator.' }
 			: {};
 	}
 
@@ -82,6 +83,12 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 		const providers: { label: string; href: string }[] = [];
 
+		const offer = (provider: string, href: string) =>
+			providers.push({
+				label: frameworkText('Sign in with :provider', { provider }),
+				href,
+			});
+
 		if (
 			this.options.github &&
 			!enterpriseSsoRequired &&
@@ -89,15 +96,15 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			config.github.clientId &&
 			config.github.clientSecret
 		) {
-			providers.push({ label: 'Sign in with GitHub', href: '/auth/github' });
+			offer('GitHub', '/auth/github');
 		}
 
 		if (this.options.oidc && config.enterpriseLoginAllowed(request, tenantId, 'oidc')) {
-			providers.push({ label: 'Sign in with OIDC', href: '/auth/oidc' });
+			offer('OIDC', '/auth/oidc');
 		}
 
 		if (this.options.saml && config.enterpriseLoginAllowed(request, tenantId, 'saml')) {
-			providers.push({ label: 'Sign in with SAML', href: '/auth/saml' });
+			offer('SAML', '/auth/saml');
 		}
 
 		return { enterpriseSsoRequired, providers };
@@ -108,7 +115,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 		const url = new URL(request.url);
 
-		const page = { request, title: 'Verify email' };
+		const page: Shown = { request, title: 'Verify email' };
 
 		if (url.searchParams.get('signature')) {
 			assertValidSignature(request, authServices.config.signatureSecret, {
@@ -370,7 +377,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		this.signUp(request, ports, (invited) =>
 			this.renderRegistration(
 				request,
-				{ errors: { form: 'Too many registration attempts. Try again shortly.' }, status: 429 },
+				{ errors: { form: 'Too many attempts. Try again later.' }, status: 429 },
 				invited,
 			),
 		);
@@ -566,7 +573,12 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			return this.show(
 				'mfa-challenge',
 				{},
-				{ request, title: 'MFA', errors: { code: 'That code is not valid.' }, status: 422 },
+				{
+					request,
+					title: 'MFA',
+					errors: { code: 'That authentication code is not valid.' },
+					status: 422,
+				},
 			);
 		}
 

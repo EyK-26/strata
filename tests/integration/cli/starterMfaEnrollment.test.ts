@@ -296,7 +296,7 @@ async function client(
 		expect(page.status).toBe(200);
 		const html = await page.text();
 
-		const secret = html.match(/Setup key: <code>([^<]+)<\/code>/)?.[1];
+		const secret = html.match(/Setup key:.*?<code>([^<]+)<\/code>/)?.[1];
 
 		const setupToken = html.match(/name="setupToken" value="([^"]+)"/)?.[1];
 
@@ -1549,7 +1549,7 @@ for (const frontend of ['react', 'api'] as const) {
 
 							return {
 								html,
-								secret: html.match(/Setup key: <code>([^<]+)<\/code>/)?.[1] ?? '',
+								secret: html.match(/Setup key:.*?<code>([^<]+)<\/code>/)?.[1] ?? '',
 								setupToken: html.match(/name="setupToken" value="([^"]+)"/)?.[1] ?? '',
 							};
 						};

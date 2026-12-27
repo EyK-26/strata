@@ -1,5 +1,6 @@
 import { currentRequestMeta } from '../http/requestMetaContext';
 import { sanitizeInternalPath } from '../http/safeInternalPath';
+import { language, visitorText } from '../language/language';
 import { appLogger } from '../logging/logger';
 
 import { htmlResponse } from './htmlResponse';
@@ -84,7 +85,11 @@ function renderKernelErrorChrome(input: WebErrorViewInput): string {
 		: '';
 
 	const errorLines = Object.entries(input.errors ?? {})
-		.flatMap(([field, messages]) => messages.map((item) => `${field}: ${item}`))
+		.flatMap(([field, messages]) => {
+			const name = visitorText(field);
+
+			return messages.map((item) => `${name}: ${item}`);
+		})
 		.map((line) => `<li>${Bun.escapeHTML(line)}</li>`)
 		.join('');
 
@@ -92,11 +97,11 @@ function renderKernelErrorChrome(input: WebErrorViewInput): string {
 
 	const goBack =
 		input.status === 422
-			? `<p><a href="${Bun.escapeHTML(errorReturnPath(input.request ?? currentRequestMeta().request))}">Go back</a></p>`
+			? `<p><a href="${Bun.escapeHTML(errorReturnPath(input.request ?? currentRequestMeta().request))}">${Bun.escapeHTML(visitorText('Go back'))}</a></p>`
 			: '';
 
 	return `<!doctype html>
-<html lang="en">
+<html lang="${Bun.escapeHTML(language())}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -105,12 +110,12 @@ function renderKernelErrorChrome(input: WebErrorViewInput): string {
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href="/">Home</a>
+      <a class="brand" href="/">${Bun.escapeHTML(visitorText('Home'))}</a>
     </header>
     <main class="site-main">
       <section class="page-header">
         <h1>${title}</h1>
-        <p>${message}</p>
+        ${message === title ? '' : `<p>${message}</p>`}
         ${details}
         ${goBack}
       </section>
@@ -143,7 +148,13 @@ async function htmlErrorResponse(
 	input: WebErrorViewInput & { status: number },
 	render?: WebErrorView,
 ): Promise<Response> {
-	const response = htmlResponse(await renderWebErrorHtml(input, render), { status: input.status });
+	const shown = {
+		...input,
+		title: visitorText(input.title),
+		message: visitorText(input.message),
+	};
+
+	const response = htmlResponse(await renderWebErrorHtml(shown, render), { status: input.status });
 
 	response.headers.set('Cache-Control', 'no-store');
 

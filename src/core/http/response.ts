@@ -1,5 +1,6 @@
 import { jsonScimError } from '../auth/scimAuthMiddleware';
 import { HttpError } from '../errors/http';
+import { visitorText } from '../language/language';
 
 import { developmentErrorDebug } from './developmentError';
 import type { Middleware } from './middleware';
@@ -54,6 +55,8 @@ function errorResponse(
 		return jsonScimError(mappedError.message, mappedError.status, retryAfter);
 	}
 
+	const message = visitorText(mappedError.message);
+
 	const init = {
 		status: mappedError.status,
 		headers: { 'Cache-Control': 'no-store', ...retryAfter },
@@ -63,7 +66,7 @@ function errorResponse(
 
 	if (jsonErrorRenderer && request) {
 		try {
-			const { status, message, details, code } = mappedError;
+			const { status, details, code } = mappedError;
 
 			const body = jsonErrorRenderer(Object.freeze({ status, message, details, code }), request);
 
@@ -80,7 +83,12 @@ function errorResponse(
 		}
 	}
 
-	return Response.json({ ...errorBody(mappedError), ...(debug ? { debug } : {}) }, init);
+	const { code, details } = mappedError;
+
+	return Response.json(
+		{ ...errorBody({ message, code, details }), ...(debug ? { debug } : {}) },
+		init,
+	);
 }
 
 /**

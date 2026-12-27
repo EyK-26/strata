@@ -1,5 +1,6 @@
 import { ValidationError } from '../errors/http';
-import type { ValidationRule, ValidationSchema } from '../validation/rules';
+import { frameworkText } from '../language/language';
+import { fieldLabel, type ValidationRule, type ValidationSchema } from '../validation/rules';
 
 import type { PreservedFormValues } from './parseFormBody';
 
@@ -107,9 +108,12 @@ function shapeFormValues(
 		} else if (rules.some((rule) => hasKind(rule, 'boolean'))) {
 			payload.push([field, checkboxValue(entries.at(-1))]);
 		} else if (entries.length > 1) {
-			const label = 'rules' in definition ? definition.label : field;
+			const label = fieldLabel(field, definition);
 
-			errors.push([field, [`"${label}" must be submitted only once.`]]);
+			errors.push([
+				field,
+				[frameworkText('":field" must be submitted only once.', { field: label })],
+			]);
 		} else if (rules.some((rule) => 'json' in rule)) {
 			if (isBlank(entries[0])) {
 				payload.push(...withoutValue(field, rules));
@@ -117,9 +121,9 @@ function shapeFormValues(
 				try {
 					payload.push([field, JSON.parse(String(entries[0]))]);
 				} catch {
-					const label = 'rules' in definition ? definition.label : field;
+					const label = fieldLabel(field, definition);
 
-					errors.push([field, [`"${label}" must be valid JSON.`]]);
+					errors.push([field, [frameworkText('":field" must be valid JSON.', { field: label })]]);
 				}
 			}
 		} else if (!isBlank(entries[0])) {

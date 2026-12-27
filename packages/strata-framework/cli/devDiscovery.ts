@@ -115,6 +115,7 @@ async function watchDevDiscovery(
 		? [join(app.root, 'src'), join(app.root, 'resources')]
 		: [
 				join(app.root, 'src/jobs'),
+				join(app.root, 'src/lang'),
 				join(app.root, 'src/listeners'),
 				join(app.root, 'src/models'),
 				join(app.root, 'src/observers'),

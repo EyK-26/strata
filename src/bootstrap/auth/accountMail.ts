@@ -7,6 +7,8 @@ import {
 } from '#core/auth/oneTimeToken';
 import { hashPassword } from '#core/auth/password';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
+import { visitorText } from '#core/language/language';
+import type { FrameworkText } from '#core/language/translate';
 
 import {
 	authTimestamp,
@@ -64,7 +66,7 @@ export function createAccountMail(
 	async function prepareSignedAuthMail(
 		ports: AccountRequestPorts,
 		to: string,
-		subject: string,
+		subject: FrameworkText,
 		path: string,
 		purpose: string,
 		userId: number,
@@ -278,7 +280,7 @@ export function createAccountMail(
 				if (!isNewPassword(password)) {
 					events.record('password-reset', 'denied', 'signed-link');
 
-					const message = String(newPasswordRule(password, 'password', {}));
+					const message = String(newPasswordRule(password, visitorText('password'), {}));
 
 					return { status: 'invalid-password', message };
 				}

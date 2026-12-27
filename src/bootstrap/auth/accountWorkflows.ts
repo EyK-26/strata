@@ -11,6 +11,8 @@ import type { MfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { TransactionSession } from '#core/database/session';
 import { ConflictError, ValidationError } from '#core/errors/http';
 import { FormRequest, type FormRequestClass } from '#core/http/formRequest';
+import { frameworkText } from '#core/language/language';
+import type { FrameworkText } from '#core/language/translate';
 import type { Logger } from '#core/logging/logger';
 import { type MailMessage, type MailSender, transportErrorCodes } from '#core/mail/mailer';
 import { rule } from '#core/validation/rules';
@@ -398,13 +400,13 @@ export async function prepareAccountMail<Ports>(
 	ports: Ports,
 	message: {
 		to: string;
-		subject: string;
+		subject: FrameworkText;
 		path: string;
 		purpose: string;
 		userId: number;
 		extra?: Record<string, string>;
 		/** What to do with the link, when following it is not enough. */
-		note?: string;
+		note?: FrameworkText;
 	},
 	options: {
 		issue: () => { plain: string; hash: string };
@@ -425,13 +427,12 @@ export async function prepareAccountMail<Ports>(
 	});
 	const link = options.sign(message.path, 3600, { ...message.extra, token: issued.plain });
 
-	const note = message.note ? `${message.note}\n\n` : '';
+	// Made now, in the language of the request: delivery may come after it.
+	const subject = frameworkText(message.subject);
 
-	return {
-		to: message.to,
-		subject: message.subject,
-		body: `${message.subject}\n\n${note}${link}\n`,
-	};
+	const note = message.note ? `${frameworkText(message.note)}\n\n` : '';
+
+	return { to: message.to, subject, body: `${subject}\n\n${note}${link}\n` };
 }
 
 /** Delivery runs only after the prepared token commits. */

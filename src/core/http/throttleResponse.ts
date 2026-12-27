@@ -1,3 +1,4 @@
+import type { FrameworkText } from '../language/translate';
 import { htmlErrorResponse } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
@@ -6,7 +7,7 @@ import { refusalResponse } from './response';
 
 async function tooManyRequestsResponse(
 	request: Request,
-	message: string,
+	message: FrameworkText,
 	decaySeconds: number,
 ): Promise<Response> {
 	const retryAfter = { 'retry-after': String(decaySeconds) };

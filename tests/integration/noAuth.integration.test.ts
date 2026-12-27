@@ -48,6 +48,7 @@ test('an application without auth migrates and serves anonymous visitors', async
 			jobs: [],
 			modules: [],
 			commands: [],
+			languages: [],
 			// Awaited: a task added after a pause is scheduled like any other.
 			schedule: async (tasks) => {
 				await Bun.sleep(1);

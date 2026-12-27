@@ -80,7 +80,7 @@ test('custom error pages, chrome, and owner data remain isolated across interlea
 
 						return tooManyRequestsResponse(
 							new Request(`https://${name}.test/limit`, { headers: { accept: 'text/html' } }),
-							`message${i}`,
+							'Too many requests.',
 							17,
 						);
 					},
@@ -94,7 +94,7 @@ test('custom error pages, chrome, and owner data remain isolated across interlea
 				}
 
 				expect(await response.text()).toBe(
-					`<main>${name}:${name}:<h1>${name}:error:message${i}</h1></main>`,
+					`<main>${name}:${name}:<h1>${name}:error:${i < 6 ? `message${i}` : 'Too many requests.'}</h1></main>`,
 				);
 
 				return response;

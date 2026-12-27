@@ -191,12 +191,17 @@ test('API context keeps throttle errors JSON inside HTML owners on custom prefix
 		const request = new Request('https://app.test/service/limits', { headers });
 
 		const response = await createWebErrorMiddleware({ enabled: true })(request, () =>
-			createJsonErrorMiddleware()(request, () => tooManyRequestsResponse(request, 'limited', 23)),
+			createJsonErrorMiddleware()(request, () =>
+				tooManyRequestsResponse(request, 'Too many requests.', 23),
+			),
 		);
 
 		expect(response.status).toBe(429);
 		expect(response.headers.get('content-type')).toContain('application/json');
 		expect(response.headers.get('retry-after')).toBe('23');
-		expect(await response.json()).toEqual({ code: 'too_many_requests', error: 'limited' });
+		expect(await response.json()).toEqual({
+			code: 'too_many_requests',
+			error: 'Too many requests.',
+		});
 	}
 });

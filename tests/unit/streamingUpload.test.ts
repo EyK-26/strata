@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 
 import { parseMultipartUpload, validateUploadFile } from '../../src/core/http/parseMultipartUpload';
 import { parseMultipartUploadStream, UploadedFile } from '../../src/core/http/streamingUpload';
+import { useMarkedLanguage } from '../helpers/markedLanguage';
 
 const BOUNDARY = 'strata-upload-boundary';
 
@@ -385,11 +386,11 @@ describe('streaming multipart uploads', () => {
 		const exact = await upload(multipart([file('123456789012')]), { ...policy, maxBytes: 12 });
 
 		expect((await exact.bytes()).length).toBe(12);
-		await rejectBody(multipart([file('1234567890123')]), 'Upload exceeds', {
+		await rejectBody(multipart([file('1234567890123')]), 'The upload must not be larger than', {
 			...policy,
 			maxBytes: 12,
 		});
-		await rejectParse(Buffer.alloc(65_538), 'Multipart request exceeds', {
+		await rejectParse(Buffer.alloc(65_538), 'must not be larger than 1 B.', {
 			...policy,
 			maxBytes: 1,
 		});
@@ -399,11 +400,11 @@ describe('streaming multipart uploads', () => {
 		);
 		await rejectParse(
 			multipart([{ name: 'large', body: 'x'.repeat(65_537) }, file()]),
-			'fields exceed',
+			'text is too long',
 		);
 		await rejectBody(
 			multipart([file(), { name: 'large', body: 'x'.repeat(65_537) }]),
-			'fields exceed',
+			'text is too long',
 		);
 		const fields = Array.from({ length: 32 }, (_, index) => ({ name: `field${index}`, body: '' }));
 
@@ -708,7 +709,7 @@ describe('streaming multipart uploads', () => {
 		const tooLarge = await upload(multipart([file('1234567890123')]), strict);
 
 		strict.maxBytes = 1_000_000;
-		await expect(tooLarge.bytes()).rejects.toThrow('Upload exceeds');
+		await expect(tooLarge.bytes()).rejects.toThrow('The upload must not be larger than');
 	});
 
 	test('store cancels requests even when the failing driver retains a downstream reader', async () => {
@@ -839,19 +840,19 @@ describe('streaming multipart uploads', () => {
 			{
 				raw: multipart([file('1234567890123')]),
 				options: { ...policy, maxBytes: 12 },
-				message: 'Upload exceeds',
+				message: 'The upload must not be larger than',
 				status: 413,
 			},
 			{
 				raw: multipart([file(), { name: 'metadata', body: 'x'.repeat(65_537) }]),
 				options: policy,
-				message: 'fields exceed',
+				message: 'text is too long',
 				status: 413,
 			},
 			{
 				raw: Buffer.alloc(65_538),
 				options: { ...policy, maxBytes: 1 },
-				message: 'Multipart request exceeds',
+				message: 'must not be larger than 1 B.',
 				status: 413,
 			},
 		];
@@ -928,5 +929,23 @@ describe('streaming multipart uploads', () => {
 
 		await expect(selected.discard()).rejects.toBe(failure);
 		expect(input.stream.locked).toBe(false);
+	});
+});
+
+describe('a file that is too large', () => {
+	useMarkedLanguage();
+
+	// The first is refused as the file is read, the second as the request around it is.
+	test.each([1_500, 200_000])('is refused with one text at %i bytes', async (size) => {
+		const read = async () => {
+			const selected = await upload(multipart([file('a'.repeat(size))]), {
+				...policy,
+				maxBytes: 1_000,
+			});
+
+			await selected.bytes();
+		};
+
+		await expect(read()).rejects.toThrow('[[The upload must not be larger than 1000 B.]]');
 	});
 });

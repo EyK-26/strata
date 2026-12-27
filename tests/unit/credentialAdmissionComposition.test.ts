@@ -241,7 +241,7 @@ describe('Basic credential denial through composed API routes', () => {
 					code: decision === 'limited' ? 'too_many_requests' : 'service_unavailable',
 					error:
 						decision === 'limited'
-							? 'Too many credential attempts. Try again later.'
+							? 'Too many attempts. Try again later.'
 							: 'Rate limiting is temporarily unavailable.',
 				});
 				expect(phases).toEqual(['metadata']);

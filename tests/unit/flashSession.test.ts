@@ -9,6 +9,7 @@ import {
 	withFlashClear,
 } from '#core/http/flashSession';
 
+import { useMarkedLanguage } from '../helpers/markedLanguage';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('flashSession', () => {
@@ -89,4 +90,20 @@ test('a message whose cookie a browser would drop is refused', () => {
 
 	expect(Buffer.byteLength(cookie(name, message))).toBe(4096);
 	expect(() => cookie(`${name}f`, message)).toThrow('The flash message is too long for a cookie');
+});
+
+describe('a flash in another language', () => {
+	useMarkedLanguage();
+
+	test('is written translated', () => {
+		const options = flashSessionOptionsFromEnvironment(process.env);
+
+		const cookie = createFlashCookie({ level: 'success', message: 'Role changed.' }, options);
+
+		const request = new Request('http://example.test/', {
+			headers: { cookie: cookie.split(';')[0] ?? '' },
+		});
+
+		expect(pullFlash(request, options)?.message).toBe('[[Role changed.]]');
+	});
 });

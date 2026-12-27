@@ -1,8 +1,9 @@
 /** The server render and the browser build of the pages under `resources/js/pages`. */
-import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
+import { setLanguages, withLanguage } from '#core/language/language';
 import { appLogger } from '#core/logging/logger';
 
 import { buildPages, readPageBuild, writePageBuild } from '../../src/bootstrap/react/build';
@@ -68,6 +69,7 @@ describe('a rendered page', () => {
 		expect(html).not.toContain('</script><b>');
 		expect(stateOf(html)).toEqual({
 			csrfToken: 'csrf-1',
+			language: { tag: 'en', messages: {} },
 			errors: {},
 			old: {},
 			props: { project: { id: 7, name: '</script><b>' } },
@@ -434,6 +436,88 @@ export default function Boxes() {
 		await expect(renderer(root)).rejects.toThrow(
 			'resources/js/pages/empty.tsx has no default export: export its page.',
 		);
+	});
+});
+
+describe('the language of a page', () => {
+	const german = {
+		tag: 'de',
+		messages: { 'Hello, :name': 'Hallo, :name', Close: '</script><b>' },
+	};
+
+	const greeting = `import { useLanguage } from '@getstrata/framework/react';
+export const hydrate = true;
+export default function Greeting() {
+	const { language, t } = useLanguage();
+
+	return <p lang={language}>{t('Hello, :name', { name: 'Ada' })} {t('Close')} {t('Unknown')}</p>;
+}
+`;
+
+	const layout = `import { useLanguage } from '@getstrata/framework/react';
+export default function Layout({ children }: any) {
+	const { language, t } = useLanguage();
+
+	return <html lang={language}><body><h1>{t('Hello, :name', { name: 'layout' })}</h1>{children}</body></html>;
+}
+`;
+
+	afterEach(() => setLanguages());
+
+	test('is rendered into the page and the layout, and sent with a page that hydrates', async () => {
+		setLanguages({ files: [german], vary: [] });
+
+		const root = await application({ 'pages/greeting.tsx': greeting, 'layout.tsx': layout });
+
+		const pages = await renderer(root);
+
+		const html = await withLanguage('de', () => pages.render('greeting', {}, context));
+
+		expect(html).toContain('<html lang="de">');
+		expect(html).toContain('<h1>Hallo, layout</h1>');
+		expect(html).toContain('<p lang="de">Hallo, Ada');
+		expect(html).toContain('&lt;/script&gt;&lt;b&gt;');
+		// The messages reach the browser inside the state, which they cannot end.
+		expect(html).not.toContain('</script><b>');
+		expect(stateOf(html)).toMatchObject({ language: german });
+
+		const bare = await withLanguage('de', () =>
+			pages.render('greeting', {}, { ...context, layout: false }),
+		);
+
+		expect(bare).toStartWith('<!DOCTYPE html><html lang="de">');
+	});
+
+	test('sends an empty set of messages in plain English, and those of an en file', async () => {
+		setLanguages({ files: [german], vary: [] });
+
+		const pages = await renderer(await application({ 'pages/greeting.tsx': greeting }));
+
+		const english = stateOf(await pages.render('greeting', {}, context));
+
+		expect(english.language).toEqual({ tag: 'en', messages: {} });
+
+		const reworded = { tag: 'en', messages: { 'Hello, :name': 'Hi, :name' } };
+
+		setLanguages({ files: [reworded], vary: [] });
+
+		const html = await pages.render('greeting', {}, context);
+
+		expect(html).toContain('Hi, Ada');
+		expect(stateOf(html)).toMatchObject({ language: reworded });
+	});
+
+	test('sends nothing of it with a page that does not hydrate', async () => {
+		setLanguages({ files: [german], fixed: german, vary: [] });
+
+		const root = await application({
+			'pages/still.tsx': greeting.replace('export const hydrate = true;', ''),
+		});
+
+		const html = await (await renderer(root)).render('still', {}, context);
+
+		expect(html).toContain('<p lang="de">Hallo, Ada');
+		expect(html).not.toContain('<script');
 	});
 });
 

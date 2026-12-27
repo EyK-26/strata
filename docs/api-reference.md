@@ -11,6 +11,7 @@ The import paths of an application. Your editor shows every signature. See the
 - `@getstrata/framework/database`
 - `@getstrata/framework/errors`
 - `@getstrata/framework/http`
+- `@getstrata/framework/language`
 - `@getstrata/framework/listeners`
 - `@getstrata/framework/logging`
 - `@getstrata/framework/mail`

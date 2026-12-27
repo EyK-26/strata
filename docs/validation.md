@@ -44,10 +44,19 @@ Invalid input answers 422 and the handler does not run:
 
 Unknown fields are dropped. Nested errors use dots, such as `items.0.quantity`.
 
+A message names its field. To give it a label, write the field as `{ label, rules }`:
+
+```ts fragment
+due_on: { label: 'Delivery day', rules: [rule.required(), rule.date()] },
+```
+
 `FormRequest` reads JSON. `WebFormRequest` reads HTML forms and JSON with the same rules. In a
 [page](pages.md#forms), the form shows the errors again.
 
 Without a route, call it yourself: `await new SaveProductRequest().validate(request)`.
+
+The `details` of a `ValidationError` are messages by field, in the visitor's language; no other
+error's are translated. Put a value a program reads in `code`.
 
 ## Rules
 

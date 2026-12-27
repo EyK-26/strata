@@ -158,8 +158,15 @@ export function passkeyRoutes(
 			const { id, authVersion } = user;
 
 			return services.workflows.withAccount(ports, id, async (record, child) => {
-				const keys =
-					record && record.auth_version === authVersion && (await account(request, child, record));
+				if (!record || record.auth_version !== authVersion) {
+					return deny();
+				}
+
+				if (record.is_active && !record.email_verified_at) {
+					return refusalResponse(403, 'Your email address is not verified.', 'email_unverified');
+				}
+
+				const keys = await account(request, child, record);
 
 				if (!keys) {
 					return deny();
@@ -184,6 +191,7 @@ export function passkeyRoutes(
 							required: ['devices'],
 						}),
 					},
+					403: { description: 'The email address is not verified (`email_unverified`)' },
 					422: denied,
 				},
 			},
@@ -517,10 +525,11 @@ export function passkeyScriptRoutes(
 		[PASSKEY_SCRIPT_PATH]: kernel.document(
 			(request: Request) =>
 				// Empty where passkeys do not work, so the page's panel stays bare.
-				new Response(passkeyOrigin(appUrl, request, rls) ? passkeyBrowserScript : '', {
+				new Response(passkeyOrigin(appUrl, request, rls) ? passkeyBrowserScript() : '', {
 					headers: {
 						'content-type': 'text/javascript; charset=utf-8',
-						'cache-control': 'no-cache',
+						// Not even for the Back button: the words follow the visitor's language.
+						'cache-control': 'private, no-store',
 					},
 				}),
 		),

@@ -1,3 +1,5 @@
+import { frameworkText, visitorText } from '../language/language';
+
 import type { ValidationRule } from './rules';
 
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -25,7 +27,9 @@ function blank(value: unknown) {
 
 function conditional(condition: Condition): ValidationRule {
 	return (value, field, payload) =>
-		condition(payload) && blank(value) ? `"${field}" is required.` : undefined;
+		condition(payload) && blank(value)
+			? frameworkText('":field" is required.', { field })
+			: undefined;
 }
 
 export function requiredIf(other: string, expected: unknown) {
@@ -45,21 +49,21 @@ export function requiredWith(other: string, ...others: string[]) {
 export function prohibitedIf(other: string, expected: unknown): ValidationRule {
 	return (value, field, payload) =>
 		sibling(payload, other) === expected && value !== undefined
-			? `"${field}" is prohibited.`
+			? frameworkText('":field" is prohibited.', { field })
 			: undefined;
 }
 
 export function same(other: string): ValidationRule {
 	return (value, field, payload) =>
 		value !== undefined && value !== sibling(payload, other)
-			? `"${field}" must match "${other}".`
+			? frameworkText('":field" must match ":other".', { field, other: visitorText(other) })
 			: undefined;
 }
 
 export function different(other: string): ValidationRule {
 	return (value, field, payload) =>
 		value !== undefined && value === sibling(payload, other)
-			? `"${field}" must differ from "${other}".`
+			? frameworkText('":field" must differ from ":other".', { field, other: visitorText(other) })
 			: undefined;
 }
 
@@ -84,7 +88,7 @@ export function distinct(key?: string): ValidationRule {
 					(typeof part !== 'string' && typeof part !== 'number' && typeof part !== 'boolean') ||
 					seen.has(part)
 				) {
-					return `"${field}" must contain distinct values.`;
+					return frameworkText('":field" must contain distinct values.', { field });
 				}
 
 				seen.add(part);
@@ -93,7 +97,7 @@ export function distinct(key?: string): ValidationRule {
 			return;
 		}
 
-		return `"${field}" must be an array.`;
+		return frameworkText('":field" must be an array.', { field });
 	};
 }
 
@@ -119,7 +123,11 @@ function compareDate(direction: 'before' | 'after', other: string): ValidationRu
 			!isoDay(value) ||
 			!(direction === 'before' ? value < date : value > date)
 		) {
-			return `"${field}" must be ${direction} "${other}".`;
+			const values = { field, other: visitorText(other) };
+
+			return direction === 'before'
+				? frameworkText('":field" must be before ":other".', values)
+				: frameworkText('":field" must be after ":other".', values);
 		}
 	};
 }
@@ -170,7 +178,7 @@ export function multipleOf(step: number): ValidationRule {
 			}
 		}
 
-		return `"${field}" must be a multiple of ${step}.`;
+		return frameworkText('":field" must be a multiple of :step.', { field, step });
 	};
 
 	return Object.assign(rule, { schema: { multipleOf: step } });

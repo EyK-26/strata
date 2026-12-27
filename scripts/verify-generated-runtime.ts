@@ -365,7 +365,7 @@ const ability=createRequireAbilityMiddleware({tokenCan:()=>false,requireAbility(
   await denied(createRequireVerifiedMiddleware(auth,true,intended),member,403,'Your email address is not verified.',json(),'email_unverified');
   await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),null,401,'Authentication required.',json(),'unauthorized');
   await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),member,423,'Password confirmation required.',json(),'password_confirmation_required');
-  await denied(createBodySizeLimitMiddleware(1),null,413,'Request body exceeds the 1 byte limit.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'payload_too_large');
+  await denied(createBodySizeLimitMiddleware(1),null,413,'The request must not be larger than 1 B.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'payload_too_large');
   const success=await runWithAuthUser({id:4,role:'admin'},()=>createRequireGlobalAdminMiddleware()(json(),async()=>new Response('admitted')));
   assert.equal(success.status,200);
   assert.equal(await success.text(),'admitted');

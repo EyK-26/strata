@@ -619,7 +619,7 @@ test('signed account mail waits for scoped token persistence before signing its 
 		ports,
 		{
 			to: 'member@example.com',
-			subject: 'Verify',
+			subject: 'Verify your email',
 			path: '/verify',
 			purpose: 'verify',
 			userId: 4,
@@ -647,8 +647,8 @@ test('signed account mail waits for scoped token persistence before signing its 
 
 	expect(mail).toEqual({
 		to: 'member@example.com',
-		subject: 'Verify',
-		body: 'Verify\n\nhttps://app.test/signed\n',
+		subject: 'Verify your email',
+		body: 'Verify your email\n\nhttps://app.test/signed\n',
 	});
 	const failed = new Error('token write failed');
 
@@ -657,7 +657,7 @@ test('signed account mail waits for scoped token persistence before signing its 
 			ports,
 			{
 				to: 'member@example.com',
-				subject: 'Verify',
+				subject: 'Verify your email',
 				path: '/verify',
 				purpose: 'verify',
 				userId: 4,

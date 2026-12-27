@@ -166,9 +166,20 @@ describe('listing and managing devices', () => {
 		expect(await status(routes().manage(post({ action: 'options' }), ports))).toBe(422);
 	});
 
-	test('an unverified or inactive record holds no passkeys', async () => {
+	test('an inactive record holds no passkeys, verified or not', async () => {
 		world.record = { ...record, is_active: false };
 		expect(await status(routes().list(get(), ports))).toBe(422);
+		world.record = Object.assign({ ...record, is_active: false }, { email_verified_at: null });
+		expect(await status(routes().list(get(), ports))).toBe(422);
+	});
+
+	test('the list says so where the address is not verified', async () => {
+		world.record = Object.assign({ ...record }, { email_verified_at: null });
+
+		const response = await routes().list(get(), ports);
+
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({ code: 'email_unverified' });
 	});
 
 	test('the request must come from the application with a well formed JSON body', async () => {
@@ -306,7 +317,7 @@ test('under RLS passkeys are scoped to the established workspace', async () => {
 	}
 });
 
-test('the browser script is served as uncached JavaScript', () => {
+test('the browser script is JavaScript that no cache keeps, not even for the Back button', () => {
 	const script = passkeyScriptRoutes(kernel, ORIGIN, false) as never as Record<
 		string,
 		(request: Request) => Response
@@ -315,7 +326,7 @@ test('the browser script is served as uncached JavaScript', () => {
 	const response = script[PASSKEY_SCRIPT_PATH]?.(new Request(ORIGIN));
 
 	expect(response?.headers.get('content-type')).toContain('text/javascript');
-	expect(response?.headers.get('cache-control')).toBe('no-cache');
+	expect(response?.headers.get('cache-control')).toBe('private, no-store');
 });
 
 test('where hosts name workspaces, a ceremony runs on the origin of its own host', async () => {

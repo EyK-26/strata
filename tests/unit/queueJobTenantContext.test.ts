@@ -1,10 +1,12 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
 import type { ExecutionEnvelope } from '#core/contracts/application';
 import type { ScopedPolicy } from '#core/contracts/persistence';
 import type { TransactionSession } from '#core/database/session';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { language, setLanguages, t, withLanguage } from '#core/language/language';
 import type { JobContext } from '#core/queue/index';
 import {
 	createQueueServices,
@@ -209,4 +211,39 @@ describe('queue job tenant context', () => {
 			services({ id: 5 }, null).runAttempt(job, context, async () => {}),
 		).rejects.toThrow('Queue jobs with a tenant require a tenant resolver.');
 	});
+});
+
+describe('the language of a job', () => {
+	const german = { tag: 'de', messages: { Home: 'Start' } };
+
+	const czech = { tag: 'cs', messages: { Home: 'Domů' } };
+
+	afterEach(() => setLanguages());
+
+	/** What a job reads when it runs inside a German request, as the sync driver runs it. */
+	async function inGermanRequest(tenant: ExecutionEnvelope['tenant'], fixed?: typeof german) {
+		setLanguages({ files: [german, czech], fixed, vary: [] });
+		const read: string[] = [];
+
+		await runWithRequestMeta(
+			{ ipAddress: null, userAgent: null, language: fixed ? czech : german },
+			async () => {
+				await services(tenant).runAttempt(job, context, async () => {
+					read.push(t('Home'));
+					await withLanguage('de', async () => read.push(language()));
+				});
+				read.push(language());
+			},
+		);
+
+		return read;
+	}
+
+	test.each([[undefined], [{ id: 5 }]])(
+		"is not the request's, with the tenant %o",
+		async (tenant) => {
+			expect(await inGermanRequest(tenant)).toEqual(['Home', 'de', 'de']);
+			expect(await inGermanRequest(tenant, german)).toEqual(['Start', 'de', 'cs']);
+		},
+	);
 });

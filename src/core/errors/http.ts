@@ -1,6 +1,8 @@
 import { AuthenticationRequiredError } from '../auth/authOutcome';
 import { PolicyDeniedError } from '../auth/policy';
 import { RecordNotFoundError } from '../database/errors';
+import { fieldTexts, frameworkText, visitorText } from '../language/language';
+import type { FrameworkText } from '../language/translate';
 
 /** Client-safe default messages, shared by the framework error classes. */
 const DEFAULT_HTTP_MESSAGES: Readonly<Record<number, string>> = Object.freeze({
@@ -13,7 +15,7 @@ const DEFAULT_HTTP_MESSAGES: Readonly<Record<number, string>> = Object.freeze({
 	413: 'Payload Too Large',
 	422: 'Unprocessable Entity',
 	500: 'Internal server error.',
-});
+} satisfies Record<number, FrameworkText>);
 
 /** A message that reveals nothing beyond the status itself. */
 function defaultHttpMessage(status: number): string {
@@ -90,8 +92,9 @@ class UnprocessableEntityError extends HttpError {
 }
 
 class ValidationError extends HttpError {
-	constructor(message: string = 'Validation failed', details?: unknown, code?: string) {
-		super(422, message, details, code);
+	constructor(message: string = 'The given data was invalid.', details?: unknown, code?: string) {
+		// Every field error passes here, so an author's own is translated too.
+		super(422, message, fieldTexts(details), code);
 	}
 }
 
@@ -155,6 +158,16 @@ function isHttpErrorLike(error: unknown): error is HttpErrorLike {
 	);
 }
 
+/** The message of a missing record, naming it where the error does. */
+function notFoundMessage({ message, record }: RecordNotFoundError): string {
+	return record
+		? frameworkText(':model :id not found.', {
+				model: visitorText(record.model),
+				id: record.id,
+			})
+		: message;
+}
+
 /** The response to a refusal by a policy. */
 function policyRefusal(denial: PolicyDeniedError): ForbiddenError {
 	return denial.withheld
@@ -176,7 +189,7 @@ function toHttpError(error: unknown): HttpError | null {
 	}
 
 	if (error instanceof RecordNotFoundError) {
-		return new NotFoundError(error.message);
+		return new NotFoundError(notFoundMessage(error));
 	}
 
 	if (error instanceof PolicyDeniedError) {

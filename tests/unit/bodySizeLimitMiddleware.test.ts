@@ -349,7 +349,7 @@ describe('bodySizeLimitMiddleware', () => {
 			} else {
 				expect(cancellations).toBe(1);
 				expect(await response.json()).toEqual({
-					error: 'Request body exceeds the 4 byte limit.',
+					error: 'The request must not be larger than 4 B.',
 					code: 'payload_too_large',
 				});
 			}
@@ -658,7 +658,7 @@ test('direct and streamed reads agree on split Unicode, repeated consumption and
 				} else {
 					expect(response.status).toBe(413);
 					expect(await response.json()).toEqual({
-						error: `Request body exceeds the ${limit} byte limit.`,
+						error: `The request must not be larger than ${limit} B.`,
 						code: 'payload_too_large',
 					});
 				}

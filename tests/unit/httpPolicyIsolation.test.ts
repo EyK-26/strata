@@ -200,7 +200,7 @@ test('public upload and token expiry helpers consume explicit policy', async () 
 
 	await expect(
 		validateUploadFile(binary, 'file', { maxBytes: 4, allowUnknownMime: true }),
-	).rejects.toThrow('4 byte limit');
+	).rejects.toThrow('larger than 4 B');
 	await expect(
 		validateUploadFile(binary, 'file', { maxBytes: 8, allowUnknownMime: false }),
 	).rejects.toThrow('not allowed');

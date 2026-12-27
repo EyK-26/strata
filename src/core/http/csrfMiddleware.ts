@@ -149,6 +149,7 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 						ipAddress: null,
 						userAgent: request.headers.get('user-agent'),
 						errorFormat: meta.errorFormat,
+						language: meta.language,
 						webErrorView: meta.webErrorView,
 						viewsEnabled: meta.viewsEnabled,
 						webErrorsProduction: meta.webErrorsProduction,

@@ -378,17 +378,27 @@ test('--web writes the pages, a controller for them and the routes its forms nee
 		const index = await readFile('resources/js/pages/products/index.tsx', 'utf8');
 
 		expect(index).not.toContain('hydrate');
-		expect(index).toContain('{previous && <a href={previous}>Previous</a>}');
-		expect(index).toContain('{next && <a href={next}>Next</a>}');
+		expect(index).toContain('{previous && <a href={previous}>{t("Previous")}</a>}');
+		expect(index).toContain('{next && <a href={next}>{t("Next")}</a>}');
 		const controller = await readFile('src/http/controllers/ProductWebController.ts', 'utf8');
+
+		// An application in another language translates the pages by adding these to its file.
+		for (const page of ['index', 'create', 'edit']) {
+			const source = await readFile(`resources/js/pages/products/${page}.tsx`, 'utf8');
+
+			expect(source.match(/>[A-Z][^<>{}]*</g)).toBeNull();
+		}
+
+		expect(controller).toContain('{ layout: { title: t("Products") } }');
+		expect(controller).toContain('{ layout: { title: t("New product") } }');
 
 		expect(controller).toContain('const url = new URL(request.url);');
 		expect(controller).toContain('meta.page < meta.last_page ? link(meta.page + 1) : null');
 		// Past the end there is no previous page to send the visitor to, only the last one.
 		expect(controller).toContain('previous: meta.page > 1 && !beyond');
 		expect(controller).toContain('last: beyond ? link(meta.last_page) : null');
-		expect(index).toContain('{records.length === 0 && !last && <p>Nothing yet.</p>}');
-		expect(index).toContain('This page does not exist. <a href={last}>Go to the last page</a>');
+		expect(index).toContain('{records.length === 0 && !last && <p>{t("Nothing yet.")}</p>}');
+		expect(index).toContain('<a href={last}>{t("Go to the last page")}</a>');
 		expect(await readFile('src/routes/web.ts', 'utf8')).toContain(
 			'only: ["index", "create", "store", "edit", "update", "destroy"]',
 		);
@@ -426,17 +436,18 @@ test('--web writes a control for each kind of field, starting from its value', (
 		const fields = await readFile('resources/js/components/task-fields.tsx', 'utf8');
 
 		for (const control of [
-			'name="title" label="Title" required />',
-			'name="done" label="Done" type="checkbox" />',
-			'name="hours" label="Hours" type="number" />',
-			'name="cost" label="Cost" type="number" step="any" />',
-			'name="due_on" label="Due on" type="date" />',
-			'name="notes" label="Notes" type="textarea" required />',
+			'name="title" label={t("Title")} required />',
+			'name="done" label={t("Done")} type="checkbox" />',
+			'name="hours" label={t("Hours")} type="number" />',
+			'name="cost" label={t("Cost")} type="number" step="any" />',
+			'name="due_on" label={t("Due on")} type="date" />',
+			'name="notes" label={t("Notes")} type="textarea" required />',
 		]) {
-			expect(fields).toContain(`<Field form={form} ${control}`);
+			// A long element is wrapped over lines.
+			expect(fields.replace(/\s+/g, ' ')).toContain(`<Field form={form} ${control}`);
 		}
 
-		expect(fields).toContain('<Field form={form} name="meta" label="Meta" type="textarea" />');
+		expect(fields).toContain('<Field form={form} name="meta" label={t("Meta")} type="textarea" />');
 		// What no input holds is not posted, and every required field is named when it is missing.
 		const tested = await readFile('tests/feature/TaskResource.test.ts', 'utf8');
 
@@ -521,7 +532,7 @@ test('--web names the routes of a two-word resource as the routes file does', ()
 
 		const index = await readFile('resources/js/pages/req-jsons/index.tsx', 'utf8');
 
-		expect(index).toContain('<h1>Req jsons</h1>');
+		expect(index).toContain('<h1>{t("Req jsons")}</h1>');
 	}));
 
 test('the flags of --crud need it', () =>

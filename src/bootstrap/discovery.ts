@@ -4,7 +4,7 @@
  */
 import type { Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
-import { basename, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { Policy, type PolicyClass, policyResourceName } from '#core/auth/policy';
@@ -14,6 +14,8 @@ import { serviceTokenName } from '#core/contracts/token';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import { isModelClass } from '#core/database/model';
 import type { DurableListener } from '#core/events/outbox/index';
+import { canonicalLanguageTag } from '#core/language/language';
+import { type Language, PLACEHOLDER } from '#core/language/translate';
 import { Job, type JobFactory } from '#core/queue/index';
 
 import { bootRefusal, redacted } from './bootRefusal';
@@ -50,6 +52,7 @@ interface RegisteredDeclarations {
 	readonly modules?: readonly AppModule[];
 	readonly providers?: readonly ServiceDeclaration[];
 	readonly schedule?: ScheduleDefinition;
+	readonly languages?: readonly Language[];
 }
 
 /** A copy whose lists no later change to the definition can reach. */
@@ -74,6 +77,7 @@ interface Declared {
 	readonly modules: AppModule;
 	readonly providers: ServiceDeclaration;
 	readonly schedule: ScheduleDefinition;
+	readonly languages: Language;
 }
 
 type Kind = keyof Declared;
@@ -240,6 +244,55 @@ function moduleEntry(value: unknown): AppModule {
 	return module;
 }
 
+function placeholdersOf(text: string): ReadonlySet<string> {
+	return new Set(text.match(PLACEHOLDER));
+}
+
+/** A language with a frozen copy of its messages, each checked against its English key. */
+function languageEntry(value: unknown): Language {
+	const language = accepted<Language>(
+		value,
+		isObject,
+		'a language is { tag, messages }, as src/lang/<tag>.ts exports its messages.',
+	);
+
+	const tag: unknown = Reflect.get(language, 'tag');
+
+	if (typeof tag !== 'string' || canonicalLanguageTag(tag) !== tag) {
+		throw new TypeError('name the file by its language tag, such as de.ts or pt-BR.ts.');
+	}
+
+	const messages: unknown = Reflect.get(language, 'messages');
+
+	const prototype = isObject<object>(messages) ? Object.getPrototypeOf(messages) : undefined;
+
+	if (!isObject<object>(messages) || (prototype !== Object.prototype && prototype !== null)) {
+		throw new TypeError('the messages are an object of strings, keyed by the English text.');
+	}
+
+	const checked = Object.entries(messages).map(([english, message]) => {
+		if (typeof message !== 'string') {
+			throw new TypeError(`the message for ${JSON.stringify(english)} is not a string.`);
+		}
+
+		const known = placeholdersOf(english);
+
+		// A text without placeholders may hold any colon.
+		const unknown =
+			known.size > 0 ? [...placeholdersOf(message)].find((name) => !known.has(name)) : undefined;
+
+		if (unknown !== undefined) {
+			throw new TypeError(
+				`the message for ${JSON.stringify(english)} has "${unknown}", which the English text lacks.`,
+			);
+		}
+
+		return [english, message] as const;
+	});
+
+	return Object.freeze({ tag, messages: Object.freeze(Object.fromEntries(checked)) });
+}
+
 const KINDS: { readonly [K in Kind]: Source<Declared[K]> } = {
 	models: {
 		at: 'src/models',
@@ -359,6 +412,25 @@ const KINDS: { readonly [K in Kind]: Source<Declared[K]> } = {
 		entry: (value) =>
 			accepted<ScheduleDefinition>(value, isFunction, '"schedule" must be a function.'),
 	},
+	languages: {
+		at: 'src/lang',
+		read: (exports, path) => {
+			if (dirname(path) !== 'src/lang') {
+				throw new TypeError('is in a folder; the language files are those directly in src/lang.');
+			}
+
+			const [messages] = defaultExport(
+				exports,
+				isObject,
+				'export default { ... } satisfies Messages',
+				'src/lang',
+			);
+
+			return [{ tag: basename(path).replace(/\.[^.]+$/, ''), messages }];
+		},
+		entry: languageEntry,
+		name: (language) => language.tag,
+	},
 };
 
 /** The word a duplicate is reported with. */
@@ -367,6 +439,7 @@ const LABELS: Partial<Record<Kind, string>> = {
 	jobs: 'job',
 	listeners: 'durable listener',
 	modules: 'module',
+	languages: 'language',
 };
 
 const CODE = /\.(ts|tsx|js|jsx|mts|mjs)$/;

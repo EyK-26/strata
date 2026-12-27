@@ -107,7 +107,7 @@ const initial = {
 let form: FormHandle<typeof initial>;
 
 /** `before` edits the server's HTML, as a visitor does while the script is still loading. */
-async function mount(before?: () => void) {
+async function mount(before?: () => void, messages?: Record<string, string>) {
 	const { useForm, Form } = await import('../../src/bootstrap/react');
 
 	const { hydratePage } = await import('../../src/bootstrap/react/hydrate');
@@ -167,6 +167,7 @@ async function mount(before?: () => void) {
 
 	const state = {
 		csrfToken: 'token-1',
+		language: { tag: messages ? 'de' : 'en', messages: messages ?? {} },
 		errors: {},
 		old: {},
 		props: {},
@@ -218,12 +219,58 @@ async function submit() {
 
 describe('a form with JavaScript', () => {
 	test('refuses useForm and route outside a page, and a document without one', async () => {
-		const { route } = await import('../../src/bootstrap/react');
+		const { route, useLanguage } = await import('../../src/bootstrap/react');
 
 		const { hydratePage } = await import('../../src/bootstrap/react/hydrate');
 
 		expect(() => route('anything')).toThrow('inside a page or its layout');
+		expect(() => useLanguage()).toThrow('inside a page or its layout');
 		expect(() => hydratePage(() => null)).toThrow('holds no page to hydrate');
+	});
+
+	test('speaks the language the server rendered the page in', async () => {
+		const { useLanguage, setPageState } = await import('../../src/bootstrap/react');
+
+		const { hydratePage } = await import('../../src/bootstrap/react/hydrate');
+
+		const { renderToString } = await import('react-dom/server');
+
+		function Page() {
+			const { language, t } = useLanguage();
+
+			return h('p', null, `${language}: ${t('Hello, :name', { name: 'Ada' })}`);
+		}
+
+		const state = {
+			csrfToken: 'token-1',
+			language: { tag: 'de', messages: { 'Hello, :name': 'Hallo, :name' } },
+			errors: {},
+			old: {},
+			props: {},
+			routes: {},
+		};
+
+		setPageState({ ...state, route: () => undefined });
+		document.body.innerHTML = `<div id="strata-page">${renderToString(h(Page))}</div><script id="strata-state" type="application/json">${JSON.stringify(state)}</script>`;
+
+		const server = find('p');
+
+		// Only what the document carries is left to hydrate from.
+		setPageState({
+			csrfToken: '',
+			language: { tag: 'en', messages: {} },
+			errors: {},
+			old: {},
+			route: () => undefined,
+		});
+
+		const errors = spyOn(console, 'error');
+
+		await act(async () => hydratePage(Page));
+		expect(find('p')).toBe(server);
+		expect(server.textContent).toBe('de: Hallo, Ada');
+		expect(errors).not.toHaveBeenCalled();
+		errors.mockRestore();
 	});
 
 	test('keeps each kind of field and sends them', async () => {
@@ -470,6 +517,7 @@ describe('a form with JavaScript', () => {
 
 		setPageState({
 			csrfToken: 'token-1',
+			language: { tag: 'en', messages: {} },
 			errors: { email: ['Taken.'] },
 			old: { email: 'ada@example.com' },
 			posted: { verb: 'POST', action: '/register' },
@@ -518,7 +566,13 @@ describe('a form with JavaScript', () => {
 
 		const { createRoot } = await import('react-dom/client');
 
-		setPageState({ csrfToken: 'token-1', errors: {}, old: {}, route: () => ['POST', '/things'] });
+		setPageState({
+			csrfToken: 'token-1',
+			language: { tag: 'en', messages: {} },
+			errors: {},
+			old: {},
+			route: () => ['POST', '/things'],
+		});
 
 		let late: FormHandle<{ amount: number | '' }> | undefined;
 
@@ -557,6 +611,7 @@ describe('a form with JavaScript', () => {
 
 		setPageState({
 			csrfToken: 'token-1',
+			language: { tag: 'en', messages: {} },
 			errors: {},
 			old: {},
 			route: () => ['POST', '/things'],
@@ -598,6 +653,7 @@ describe('a form with JavaScript', () => {
 
 		setPageState({
 			csrfToken: 'token-1',
+			language: { tag: 'en', messages: {} },
 			errors: {},
 			old: {},
 			route: () => ['POST', '/things'],
@@ -655,6 +711,19 @@ describe('a form with JavaScript', () => {
 		[{ status: 500 }, 'The request failed. Try again.'],
 	])('shows %o on the form', async (response, message) => {
 		await mount();
+		answer = response;
+		await submit();
+		expect(form.errors).toEqual({ form: message });
+	});
+
+	test.each([
+		[{ status: 403, body: { code: 'csrf_token_mismatch' } }, 'Bitte neu laden.'],
+		[{ status: 500 }, 'Fehlgeschlagen.'],
+	])('words %o in the language of the page', async (response, message) => {
+		await mount(undefined, {
+			'This page has expired, reload it.': 'Bitte neu laden.',
+			'The request failed. Try again.': 'Fehlgeschlagen.',
+		});
 		answer = response;
 		await submit();
 		expect(form.errors).toEqual({ form: message });

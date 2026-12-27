@@ -146,6 +146,7 @@ try {
 				providers: [],
 				modules: [],
 				schedule: () => {},
+				languages: [],
 			},
 			auth: defineAuth({ model: User as never, guards: ['session', 'api'] }),
 			// Guests of each application run in its own workspace.

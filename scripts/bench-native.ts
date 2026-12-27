@@ -428,7 +428,7 @@ async function files() {
 	try {
 		const local = new LocalStorageDriver(root);
 
-		await assert.rejects(upload(local, mib + 1, mib), /exceeds its byte limit/);
+		await assert.rejects(upload(local, mib + 1, mib), /must not be larger than 1 MB/);
 		for (const size of [1, 32, 128]) {
 			await measure(`upload${size}`, async () => {
 				const key = await upload(local, size * mib);

@@ -99,7 +99,7 @@ test('a throttled proof shows on the page, and an unavailable throttle is answer
 		expect(limited.status).toBe(429);
 		expect(limited.headers.get('retry-after')).toBe('30');
 		expect(await limited.json()).toMatchObject({
-			errors: { form: ['Too many attempts. Try again shortly.'] },
+			errors: { form: ['Too many attempts. Try again later.'] },
 		});
 		expect((await refused(new Response(null, { status: 429 }))).headers.has('retry-after')).toBe(
 			false,

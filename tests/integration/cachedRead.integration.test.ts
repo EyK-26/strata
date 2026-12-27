@@ -8,6 +8,7 @@ import { defineRoutes, get } from '#bootstrap/routes';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { setLanguages, t } from '#core/language/language';
 import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -119,6 +120,35 @@ for (const tagged of [false, true]) {
 		});
 	});
 }
+
+test('a cached read does not answer another language', async () => {
+	const routes = defineRoutes({
+		greeting: get('/greeting', () => ({ text: t('Home') }), { cache: {} }),
+	});
+
+	const german = { tag: 'de', messages: { Home: 'Start' } };
+
+	const czech = { tag: 'cs', messages: { Home: 'Domů' } };
+
+	try {
+		await withModuleServer(routes, async (url) => {
+			// Each request is served in the fixed language of the moment.
+			for (const [language, text] of [
+				[german, 'Start'],
+				[czech, 'Domů'],
+				[german, 'Start'],
+			] as const) {
+				setLanguages({ files: [german, czech], fixed: language, vary: [] });
+
+				const response = await fetch(new URL('/api/greeting', url));
+
+				expect(await response.json()).toEqual({ text });
+			}
+		});
+	} finally {
+		setLanguages();
+	}
+});
 
 test('a cached read propagates a handler failure without storing it', async () => {
 	let loads = 0;

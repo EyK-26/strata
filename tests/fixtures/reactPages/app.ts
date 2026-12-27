@@ -193,6 +193,7 @@ async function startPagesApp(
 			listeners: [],
 			observers: [],
 			schedule() {},
+			languages: [],
 		},
 	});
 

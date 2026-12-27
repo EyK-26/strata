@@ -23,6 +23,8 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		['make:event', 'OrderPlaced'],
 		['make:notification', 'OrderShipped'],
 		['make:mail', 'Invoice'],
+		['make:language', 'de'],
+		['make:language', 'en'],
 		['make:seeder', 'Product'],
 		['make:provider', 'Catalog'],
 		['make:command', 'RefreshCatalog'],

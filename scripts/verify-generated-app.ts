@@ -293,6 +293,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		['make:provider', 'Catalog'],
 		['make:command', 'RefreshCatalog'],
 		['make:task', 'RefreshCatalog'],
+		['make:language', 'de'],
 		['make:resource', 'Order'],
 		['make:test', 'Orders'],
 		['make:test', 'Pricing', '--unit'],
@@ -661,7 +662,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const received = [];
       const listenerRoot = await (await import("node:fs/promises")).mkdtemp((await import("node:os")).tmpdir() + "/strata-probe-");
       const listenerApp = composition.defineApplication({ name: "probe", register: {
-        models: [], policies: [], jobs: [], observers: [], providers: [], modules: [], schedule: [],
+        models: [], policies: [], jobs: [], observers: [], providers: [], modules: [], schedule: [], languages: [],
         listeners: [defineEventListener("packed.probe", payload => received.push(payload))],
       } });
       const booted = await composition.bootApplication(listenerApp, { root: listenerRoot, environment: {

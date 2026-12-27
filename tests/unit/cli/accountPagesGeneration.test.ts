@@ -3,8 +3,11 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parseForESLint } from 'eslint-parser-oxc';
 import { createElement, Fragment, type FunctionComponent, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+
+import { translate, type Values } from '#core/language/translate';
 
 import {
 	generateProject,
@@ -74,10 +77,11 @@ function pageMarkup(source: string) {
 	const passThrough = ({ children }: { children?: ReactNode }) =>
 		createElement('div', {}, children);
 
-	const Page = new Function('React', 'Form', 'useForm', 'AuthCard', 'Field', body)(
+	const Page = new Function('React', 'Form', 'useForm', 'useLanguage', 'AuthCard', 'Field', body)(
 		{ createElement, Fragment },
 		passThrough,
 		() => ({ errors: {} }),
+		() => ({ t: (text: string, values?: Values) => translate({}, text, values) }),
 		passThrough,
 		({ hint }: { hint?: string }) => createElement('small', {}, hint),
 	) as FunctionComponent<Record<string, unknown>>;
@@ -169,6 +173,84 @@ test('a field puts its hint and its error on lines of their own', async () => {
 
 	expect(field).toContain('<div id={shown}');
 	expect(field).not.toContain('<span');
+});
+
+/** Words a page shows that no `t()` looks up: an application in another language keeps them. */
+function bareTexts(source: string): string[] {
+	const found: string[] = [];
+
+	const { ast } = parseForESLint(source, { filePath: 'page.tsx', range: true });
+
+	const visit = (node: unknown): void => {
+		if (Array.isArray(node)) {
+			node.forEach(visit);
+
+			return;
+		}
+
+		if (typeof node !== 'object' || node === null) {
+			return;
+		}
+
+		const { type, value, name, openingElement } = node as {
+			type?: string;
+			value?: unknown;
+			name?: unknown;
+			openingElement?: { name?: { name?: unknown } };
+		};
+
+		// What stands in `<code>` is a path or a value, in any language.
+		if (type === 'JSXElement' && openingElement?.name?.name === 'code') {
+			return;
+		}
+
+		if (type === 'JSXAttribute') {
+			const attribute = String((name as { name?: unknown }).name);
+
+			// The parser gives a quoted value as written; a `{...}` one is walked like any other.
+			const written = (value as { type?: string } | null)?.type;
+
+			if (written === 'JSXExpressionContainer') {
+				visit(value);
+			} else if (written && /^(title|label|hint|aria-label)$/.test(attribute)) {
+				found.push(source.slice(...(value as { range: [number, number] }).range));
+			}
+
+			return;
+		}
+
+		if (type === 'JSXText' && /[A-Za-z]/.test(String(value))) {
+			found.push(String(value).trim());
+		}
+
+		for (const [key, child] of Object.entries(node)) {
+			if (key !== 'parent' && key !== 'tokens') {
+				visit(child);
+			}
+		}
+	};
+
+	visit(ast);
+
+	return found;
+}
+
+test('every text a generated page shows a visitor goes through t()', async () => {
+	const files = await pages(EVERYTHING, 'full-app', ['pages/home.tsx', 'pages/errors/error.tsx']);
+
+	// The home page's notes to the developer are there to be replaced.
+	const notes =
+		/^(Edit|and|to restyle|Auth stack|Add routes|in|\.|Health check|API token|with email)/;
+
+	expect(
+		Object.entries(files).flatMap(([path, source]) =>
+			bareTexts(source)
+				.filter((text) => path !== 'pages/home.tsx' || !notes.test(text))
+				// The header shows the project's name.
+				.filter((text) => text !== 'app')
+				.map((text) => `${path}: ${text}`),
+		),
+	).toEqual([]);
 });
 
 test('every configuration gets the same account pages and layout', async () => {

@@ -37,6 +37,10 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 			'currentRequestMeta defineJsonResource httpClient jsonResponse privateJsonResponse safeFetch serializeDate verifyWebhookSignature',
 		types: 'Middleware',
 	},
+	language: {
+		values: 'language t withLanguage',
+		types: 'Messages',
+	},
 	listeners: {
 		values: 'defineDurableListener defineEventListener defineModelListener defineObserver',
 		types: '',
@@ -63,7 +67,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'JobMiddleware',
 	},
 	react: {
-		values: 'Form route useForm',
+		values: 'Form route useForm useLanguage',
 		types: 'FieldProps FormFields FormHandle',
 	},
 	routes: {

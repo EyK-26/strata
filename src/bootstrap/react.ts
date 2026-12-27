@@ -1,6 +1,7 @@
 /**
  * `useForm`, `Form` and `route` for React pages. The same code runs in the server render and in
- * the browser, so this module imports nothing but React and the pure path templates.
+ * the browser, so this module imports nothing but React, the pure path templates and the lookup of a
+ * text.
  */
 import {
 	type ChangeEvent,
@@ -13,6 +14,13 @@ import {
 	useRef,
 	useState,
 } from 'react';
+
+import {
+	type FrameworkText,
+	type Language,
+	translate,
+	type Values as TextValues,
+} from '#core/language/translate';
 
 import type { FormFields, FormName, FormOptions } from './router/formTypes';
 import type { RouteRegistry, UrlOf } from './router/types';
@@ -76,6 +84,7 @@ type PageRoute = readonly [method: string, path: string];
 /** What the server gives the page it renders, besides its own data. */
 interface PageState {
 	readonly csrfToken: string;
+	readonly language: Language;
 	route(name: string): PageRoute | undefined;
 	/** The form post this page is answering, and what it left behind. */
 	readonly posted?: { readonly verb: string; readonly action: string };
@@ -113,7 +122,7 @@ function withPageState<T>(state: PageState, render: () => T): T {
 
 function pageState(): PageState {
 	if (!current) {
-		throw new Error('useForm, Form and route work inside a page or its layout.');
+		throw new Error('useForm, Form, route and useLanguage work inside a page or its layout.');
 	}
 
 	return current;
@@ -142,6 +151,19 @@ function resolveRoute(page: PageState, name: string, params: Record<string, Rout
 /** The URL of a named route. */
 const route: UrlOf<RouteRegistry> = (name: string, params?: Record<string, RouteValue>) =>
 	resolveRoute(pageState(), name, params).path;
+
+/**
+ * The language of the page: its tag, and `t` for the texts it shows. It is the same in the server
+ * render and in the browser; changing it takes a page load.
+ */
+function useLanguage() {
+	const { tag, messages } = pageState().language;
+
+	return {
+		language: tag,
+		t: (text: string, values?: TextValues) => translate(messages, text, values),
+	};
+}
 
 type Values = Record<string, unknown>;
 
@@ -287,7 +309,9 @@ function firstMessages(errors: unknown): Record<string, string> {
 }
 
 /** What the page should show for an answer that does not leave it. */
-function refusals({ status, body }: Answer): Record<string, string> {
+function refusals({ status, body }: Answer, { messages }: Language): Record<string, string> {
+	const own = (text: FrameworkText) => translate(messages, text);
+
 	const details: unknown = Reflect.get(Object(body), 'details');
 
 	if (status === 422 && details && Object.keys(details).length > 0) {
@@ -295,13 +319,13 @@ function refusals({ status, body }: Answer): Record<string, string> {
 	}
 
 	if (Reflect.get(Object(body), 'code') === 'csrf_token_mismatch') {
-		return { form: 'This page has expired, reload it.' };
+		return { form: own('This page has expired, reload it.') };
 	}
 
 	const message: unknown = Reflect.get(Object(body), 'error');
 
 	return {
-		form: typeof message === 'string' ? message : 'The request failed. Try again.',
+		form: typeof message === 'string' ? message : own('The request failed. Try again.'),
 	};
 }
 
@@ -576,7 +600,7 @@ function useForm<Name extends FormName>(
 			return;
 		}
 
-		const refused = refusals(answer);
+		const refused = refusals(answer, page.language);
 
 		busy.current = false;
 		setProcessing(false);
@@ -706,4 +730,4 @@ function Form<Fields extends object>({ form, children, ...attributes }: FormProp
 }
 
 export type { FieldProps, FormFields, FormHandle, FormName, PageRoute, PageState };
-export { Form, keepTyped, route, setPageState, useForm, withPageState };
+export { Form, keepTyped, route, setPageState, useForm, useLanguage, withPageState };

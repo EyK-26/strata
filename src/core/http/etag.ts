@@ -2,6 +2,8 @@ import { Model } from '../database/model';
 import { inspectModelState } from '../database/modelAccess';
 import { PreconditionFailedError } from '../errors/http';
 
+import { addVary } from './vary';
+
 interface EtagVersioned {
 	id?: number | string;
 	updated_at?: Date | string | null;
@@ -159,26 +161,13 @@ function isHtmlResponse(headers: Headers): boolean {
 function applyEtagHeaders(headers: Headers, etag: string): Headers {
 	const next = new Headers(headers);
 
-	const vary = new Set(
-		next
-			.get('Vary')
-			?.split(',')
-			.map((field) => field.trim().toLowerCase()),
-	);
-
 	next.set('ETag', etag);
 
 	if (!next.has('Cache-Control') && !isHtmlResponse(next)) {
 		next.set('Cache-Control', 'private, must-revalidate');
 	}
 
-	if (!vary.has('*')) {
-		for (const field of ['Authorization', 'X-Tenant-Id']) {
-			if (!vary.has(field.toLowerCase())) {
-				next.append('Vary', field);
-			}
-		}
-	}
+	addVary(next, ['Authorization', 'X-Tenant-Id']);
 
 	return next;
 }

@@ -7,6 +7,7 @@ import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { errorResponse } from '#core/http/response';
 import { resolveMaxUploadBytes } from '#core/http/uploads';
 import { webErrorResponse } from '#core/http/webErrorResponse';
+import type { FrameworkText } from '#core/language/translate';
 import { renderKernelErrorChrome } from '#core/view/index';
 
 import { bindDeadline } from '../requestCancellation';
@@ -74,7 +75,7 @@ function resolveIdleTimeout(
 async function edgeErrorResponse(
 	request: Request,
 	status: number,
-	message: string,
+	message: FrameworkText,
 	headers?: ConstructorParameters<typeof Headers>[0],
 ): Promise<Response> {
 	if (currentRequestMeta().scim) {

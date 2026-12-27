@@ -46,6 +46,7 @@ boot refuses older servers.
   src/observers, src/commands and src/providers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 - src/db/seed.ts: development data; accounts.create adds an account once per email.
+- src/lang/: translations, one file per language (bun strata make:language de); the English text is the key, for t()${decisions.serverViews ? ' and, in pages, useLanguage()' : ''}.
 - src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.
 ${decisions.serverViews ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/framework/react.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains

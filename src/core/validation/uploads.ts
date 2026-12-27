@@ -2,6 +2,7 @@ import { HttpError, ValidationError } from '../errors/http';
 import { parseMultipartUpload, validateUploadFile } from '../http/parseMultipartUpload';
 import { assertUploadLimit } from '../http/uploadLimit';
 import { DEFAULT_MAX_UPLOAD_BYTES, isAllowedMimeType } from '../http/uploads';
+import { byteSize, frameworkText } from '../language/language';
 import { transformImageContents } from '../media/imageTransform';
 
 import type { ValidationRule, ValueValidationRule } from './rules';
@@ -65,16 +66,19 @@ export function fileRule(policy: FilePolicy): FileValidationRule {
 		}
 
 		if (!(value instanceof File) || value.size === 0) {
-			return `"${field}" must be a file that is not empty.`;
+			return frameworkText('":field" must be a file that is not empty.', { field });
 		}
 
 		if (value.size > maxBytes) {
-			return `"${field}" must be at most ${maxBytes} bytes.`;
+			return frameworkText('":field" must not be larger than :max.', {
+				field,
+				max: byteSize(maxBytes),
+			});
 		}
 
 		return types.includes(value.type.split(';', 1)[0] ?? '')
 			? undefined
-			: `"${field}" has a file type that is not accepted.`;
+			: frameworkText('":field" has a file type that is not accepted.', { field });
 	};
 
 	return Object.assign(rule, {
@@ -85,6 +89,11 @@ export function fileRule(policy: FilePolicy): FileValidationRule {
 			try {
 				await read(file, field);
 			} catch (error) {
+				// A refusal of the field already says why.
+				if (error instanceof ValidationError) {
+					throw error;
+				}
+
 				if (error instanceof HttpError && error.status < 500) {
 					throw invalid(field, error.message);
 				}
@@ -125,7 +134,7 @@ export function imageReader({
 		});
 
 		if (image.body.byteLength > maxBytes) {
-			throw invalid(field, 'Encoded image exceeds the byte limit.');
+			throw invalid(field, 'The image file is too large.');
 		}
 
 		return image;

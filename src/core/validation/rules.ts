@@ -1,4 +1,6 @@
 import { ValidationError } from '../errors/http';
+import { frameworkText, visitorText } from '../language/language';
+import type { FrameworkText, Values } from '../language/translate';
 import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
 import {
@@ -124,7 +126,9 @@ function nullable(): Nullable {
  */
 function present(): RequiredValidationRule {
 	const rule: ValidationRule = (value, field) =>
-		value === undefined || value === null ? `"${field}" is required.` : undefined;
+		value === undefined || value === null
+			? frameworkText('":field" is required.', { field })
+			: undefined;
 
 	return Object.assign(rule, { required: true as const });
 }
@@ -194,10 +198,12 @@ const ISO_DATE_TIME: DateForm = {
 };
 
 function dateTimeRule(): ValueValidationRule<string, 'string'> {
-	return parsedRule('string', ISO_DATE_TIME.description, ISO_DATE_TIME.parse, {
-		type: 'string',
-		format: 'date-time',
-	});
+	return parsedRule(
+		'string',
+		['":field" must be a date and time with a time zone, such as 2026-01-31T14:00:00Z.'],
+		ISO_DATE_TIME.parse,
+		{ type: 'string', format: 'date-time' },
+	);
 }
 
 function sometimes(): Sometimes {
@@ -222,9 +228,11 @@ function decimal(min: number, max = min): ValueValidationRule<string, 'string'> 
 
 	const expression = new RegExp(pattern);
 
+	const example = max === 0 ? '12' : `12.${'5'.padEnd(Math.max(min, 1), '0')}`;
+
 	return parsedRule(
 		'string',
-		'a decimal string',
+		['":field" must be a number such as :example.', { example }],
 		(value) => (typeof value === 'string' && expression.test(value) ? value : undefined),
 		{ type: 'string', pattern },
 	);
@@ -293,7 +301,7 @@ function required(): RequiredValidationRule {
 			(typeof value === 'string' && value.trim() === '') ||
 			(Array.isArray(value) && value.length === 0)
 		) {
-			return `"${field}" is required.`;
+			return frameworkText('":field" is required.', { field });
 		}
 
 		return undefined;
@@ -309,17 +317,19 @@ function stringRule(): ValueValidationRule<string, 'string'> {
 		}
 
 		if (typeof value !== 'string') {
-			return new RuleFailure(`"${field}" must be a string.`);
+			return new RuleFailure(frameworkText('":field" must be a string.', { field }));
 		}
 
 		// PostgreSQL text cannot store U+0000.
 		if (value.includes('\0')) {
-			return new RuleFailure(`"${field}" must not contain a NUL character.`);
+			return new RuleFailure(
+				frameworkText('":field" must not contain a NUL character.', { field }),
+			);
 		}
 
 		return value.isWellFormed()
 			? value.trim()
-			: new RuleFailure(`"${field}" must be well-formed Unicode.`);
+			: new RuleFailure(frameworkText('":field" must be well-formed Unicode.', { field }));
 	});
 }
 
@@ -352,7 +362,9 @@ function minLength(minimum: number): ValidationRule {
 		}
 
 		if (compareTrimmedLength(value, minimum) < 0) {
-			return `"${field}" must be at least ${minimum} character${minimum === 1 ? '' : 's'}.`;
+			return minimum === 1
+				? frameworkText('":field" must be at least 1 character.', { field })
+				: frameworkText('":field" must be at least :min characters.', { field, min: minimum });
 		}
 
 		return undefined;
@@ -368,7 +380,9 @@ function maxLength(maximum: number): ValidationRule {
 		}
 
 		if (compareTrimmedLength(value, maximum) > 0) {
-			return `"${field}" must be at most ${maximum} character${maximum === 1 ? '' : 's'}.`;
+			return maximum === 1
+				? frameworkText('":field" must be at most 1 character.', { field })
+				: frameworkText('":field" must be at most :max characters.', { field, max: maximum });
 		}
 
 		return undefined;
@@ -388,14 +402,16 @@ function pattern(expression: RegExp): ValidationRule {
 		matcher.lastIndex = 0;
 
 		if (!matcher.test(value.trim())) {
-			return `"${field}" has an invalid format.`;
+			return frameworkText('":field" has an invalid format.', { field });
 		}
 
 		return undefined;
 	};
 
 	// Text that may not be empty is not there when its input is left blank.
-	const refusesBlank = rule('', '', {}) !== undefined;
+	matcher.lastIndex = 0;
+
+	const refusesBlank = !matcher.test('');
 
 	return matcher.flags === '' || matcher.flags === 'u'
 		? Object.assign(rule, { refusesBlank, schema: { pattern: matcher.source } })
@@ -418,7 +434,12 @@ function enumRule<const TValue extends string>(
 
 			return (
 				allowedValues.find((allowed) => allowed === normalized) ??
-				new RuleFailure(`"${field}" must be one of: ${allowedValues.join(', ')}.`)
+				new RuleFailure(
+					frameworkText('":field" must be one of: :values.', {
+						field,
+						values: allowedValues.join(', '),
+					}),
+				)
 			);
 		},
 		{ type: 'string', enum: allowedValues },
@@ -461,9 +482,12 @@ function isMissing(value: unknown): boolean {
 	return value === undefined || value === null || value === '';
 }
 
+/** What a value of the wrong form is told: a text and, beside the field, what fills it. */
+type Refusal = readonly [text: FrameworkText, values?: Values];
+
 function parsedRule<T, K extends ValueKind>(
 	kind: K,
-	description: string,
+	[text, values]: Refusal,
 	parse: (value: unknown, field: string) => ValueResult<T>,
 	schema?: RuleSchema,
 ): ValueValidationRule<T, K> {
@@ -476,18 +500,21 @@ function parsedRule<T, K extends ValueKind>(
 
 			const result = parse(value, field);
 
-			if (result instanceof RuleFailure) {
-				return new RuleFailure(`"${field}" must be ${description}.`, result.details);
+			if (result !== undefined && !(result instanceof RuleFailure)) {
+				return result;
 			}
 
-			return result ?? new RuleFailure(`"${field}" must be ${description}.`);
+			return new RuleFailure(
+				frameworkText(text, { field, ...values }),
+				result instanceof RuleFailure ? result.details : undefined,
+			);
 		},
 		schema,
 	);
 }
 
 function booleanRule(): ValueValidationRule<boolean, 'boolean'> {
-	return parsedRule('boolean', 'a boolean', (value) => {
+	return parsedRule('boolean', ['":field" must be a boolean.'], (value) => {
 		if (value === true || value === 'true' || value === '1') {
 			return true;
 		}
@@ -501,7 +528,7 @@ function booleanRule(): ValueValidationRule<boolean, 'boolean'> {
 }
 
 function numberRule(options: NumberValidationOptions = {}): ValueValidationRule<number, 'number'> {
-	return parsedRule('number', 'a finite number', (value) => {
+	return parsedRule('number', ['":field" must be a finite number.'], (value) => {
 		const parsed =
 			typeof value === 'number'
 				? value
@@ -520,7 +547,7 @@ function numberRule(options: NumberValidationOptions = {}): ValueValidationRule<
 function urlRule(): ValueValidationRule<string, 'string'> {
 	return parsedRule(
 		'string',
-		'an absolute HTTP(S) URL',
+		['":field" must be an absolute HTTP(S) URL.'],
 		(value) => {
 			const text = normalizedString(value);
 
@@ -537,7 +564,7 @@ function urlRule(): ValueValidationRule<string, 'string'> {
 }
 
 function dateRule(): ValueValidationRule<string, 'string'> {
-	return parsedRule('string', ISO_DATE.description, ISO_DATE.parse, {
+	return parsedRule('string', ['":field" must be a date such as 2026-01-31.'], ISO_DATE.parse, {
 		type: 'string',
 		format: 'date',
 	});
@@ -550,7 +577,7 @@ function arrayRule(
 ): ValueValidationRule<unknown[], 'array'> {
 	return parsedRule(
 		'array',
-		item ? 'an array of valid values' : 'an array',
+		[item ? '":field" must be an array of valid values.' : '":field" must be an array.'],
 		(value, field) => {
 			if (!Array.isArray(value)) {
 				return undefined;
@@ -580,7 +607,9 @@ function arrayRule(
 				}
 
 				if (result instanceof RuleFailure || result === undefined) {
-					const failure = result ?? new RuleFailure(`"${label}" must be a valid value.`);
+					const failure =
+						result ??
+						new RuleFailure(frameworkText('":field" must have a valid value.', { field: label }));
 
 					const errors: Array<[string, string[]]> = [];
 
@@ -603,7 +632,7 @@ function objectRule<const TSchema extends ValidationSchema>(
 ): ValueValidationRule<ValidatedObject<TSchema>, 'object'> {
 	return parsedRule(
 		'object',
-		'an object with valid fields',
+		['":field" must be an object with valid fields.'],
 		(value) => evaluateObject(value, schema),
 		validationObjectSchema(schema),
 	);
@@ -638,18 +667,20 @@ function integerValue(value: unknown, options: NumberValidationOptions): number 
 }
 
 /** What the message says an integer must be, within the bounds that were asked for. */
-function integerDescription({ minimum, maximum }: IntegerValidationOptions): string {
-	if (maximum !== undefined) {
-		return minimum === undefined
-			? `an integer of at most ${maximum}`
-			: `an integer between ${minimum} and ${maximum}`;
+function integerRefusal({ minimum: min, maximum: max }: IntegerValidationOptions): Refusal {
+	if (max !== undefined) {
+		return min === undefined
+			? ['":field" must be an integer of at most :max.', { max }]
+			: ['":field" must be an integer between :min and :max.', { min, max }];
 	}
 
-	if (minimum === undefined) {
-		return 'an integer';
+	if (min === undefined) {
+		return ['":field" must be an integer.'];
 	}
 
-	return minimum === 1 ? 'a positive integer' : `an integer of at least ${minimum}`;
+	return min === 1
+		? ['":field" must be a positive integer.']
+		: ['":field" must be an integer of at least :min.', { min }];
 }
 
 function integerRule(
@@ -663,7 +694,7 @@ function integerRule(
 
 	return parsedRule(
 		'integer',
-		integerDescription(options),
+		integerRefusal(options),
 		(value) => {
 			const parsed = integerValue(value, options);
 
@@ -681,7 +712,7 @@ function bigintString(minimum = -(2n ** 63n)): ValueValidationRule<string, 'stri
 
 	return parsedRule(
 		'string',
-		'a 64-bit integer in a string',
+		['":field" must be a 64-bit integer in a string.'],
 		(value) => {
 			const text = typeof value === 'string' ? value.trim() : '';
 
@@ -705,7 +736,7 @@ function emailRule(): ValueValidationRule<string, 'string'> {
 
 			return normalized !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
 				? normalized
-				: new RuleFailure(`"${field}" must be a valid email address.`);
+				: new RuleFailure(frameworkText('":field" must be a valid email address.', { field }));
 		},
 		{ type: 'string', format: 'email' },
 	);
@@ -718,7 +749,7 @@ function confirmed(fieldName: string): ValidationRule {
 		const confirmation = payload[confirmationKey];
 
 		if (value !== confirmation) {
-			return `"${field}" confirmation does not match.`;
+			return frameworkText('":field" confirmation does not match.', { field });
 		}
 
 		return undefined;
@@ -775,6 +806,11 @@ function isValueRule(rule: ValidationRule): rule is ValueValidationRule<unknown,
 	return 'valueKind' in rule && 'normalize' in rule && typeof rule.normalize === 'function';
 }
 
+/** The name a message gives a field: its label, or the field's own name, looked up. */
+function fieldLabel(field: string, definition: ValidationSchema[string]): string {
+	return visitorText('rules' in definition ? definition.label : field);
+}
+
 function evaluateObject<const TSchema extends ValidationSchema>(
 	payload: unknown,
 	schema: TSchema,
@@ -790,7 +826,7 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 	for (const [field, definition] of Object.entries(schema)) {
 		const rules = 'rules' in definition ? definition.rules : definition;
 
-		const label = 'rules' in definition ? definition.label : field;
+		const label = fieldLabel(field, definition);
 
 		if (!Object.hasOwn(payload, field) && rules.some((rule) => 'sometimes' in rule)) {
 			continue;
@@ -867,9 +903,12 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 		if (value !== undefined) {
 			output.push([field, value]);
 		} else if (fallback) {
-			errors.push([field, [`"${label}" must have a valid default value.`]]);
+			errors.push([
+				field,
+				[frameworkText('":field" must have a valid default value.', { field: label })],
+			]);
 		} else if (rules.some((rule) => 'required' in rule || 'defaultValue' in rule)) {
-			errors.push([field, [`"${label}" must have a valid value.`]]);
+			errors.push([field, [frameworkText('":field" must have a valid value.', { field: label })]]);
 		}
 	}
 
@@ -1018,4 +1057,12 @@ export type {
 	ValueValidationRule,
 };
 export { ISO_DATE, ISO_DATE_TIME };
-export { exists, rule, unique, validateDatabaseRules, validateObject, validationObjectSchema };
+export {
+	exists,
+	fieldLabel,
+	rule,
+	unique,
+	validateDatabaseRules,
+	validateObject,
+	validationObjectSchema,
+};

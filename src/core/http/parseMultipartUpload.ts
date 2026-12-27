@@ -1,4 +1,5 @@
 import { BadRequestError, PayloadTooLargeError } from '../errors/http';
+import { byteSize, frameworkText, visitorText } from '../language/language';
 
 import { normalizeMimeType } from './mimeType';
 import { parseMultipartUploadStream } from './streamingUpload';
@@ -33,7 +34,9 @@ async function validateUploadFile(
 	}
 
 	if (!(file instanceof File)) {
-		throw new BadRequestError(`Missing upload field "${fieldName}".`);
+		throw new BadRequestError(
+			frameworkText('Missing upload field ":field".', { field: visitorText(fieldName) }),
+		);
 	}
 
 	if (file.size <= 0) {
@@ -43,13 +46,17 @@ async function validateUploadFile(
 	const maxBytes = policy.maxBytes;
 
 	if (file.size > maxBytes) {
-		throw new PayloadTooLargeError(`Upload exceeds the ${maxBytes} byte limit.`);
+		throw new PayloadTooLargeError(
+			frameworkText('The upload must not be larger than :max.', { max: byteSize(maxBytes) }),
+		);
 	}
 
 	const mimeType = normalizeMimeType(file.type) || 'application/octet-stream';
 
 	if (!isAllowedMimeType(mimeType, policy.allowUnknownMime)) {
-		throw new BadRequestError(`File type "${mimeType}" is not allowed.`);
+		throw new BadRequestError(
+			frameworkText('File type ":type" is not allowed.', { type: mimeType }),
+		);
 	}
 
 	const contents = new Uint8Array(await file.arrayBuffer());

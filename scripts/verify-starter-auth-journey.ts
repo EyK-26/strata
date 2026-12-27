@@ -1067,7 +1067,7 @@ try {
 		);
 		const setup = await status(await request('/account/mfa'), 200, 'MFA setup page');
 
-		const secret = setup.match(/Setup key: <code>([^<]+)<\/code>/)?.[1];
+		const secret = setup.match(/Setup key:.*?<code>([^<]+)<\/code>/)?.[1];
 
 		const setupToken = setup.match(/name="setupToken" value="([^"]+)"/)?.[1];
 
@@ -1079,7 +1079,7 @@ try {
 			'mistyped MFA code',
 		);
 
-		assert.equal(mistyped.match(/Setup key: <code>([^<]+)<\/code>/)?.[1], secret);
+		assert.equal(mistyped.match(/Setup key:.*?<code>([^<]+)<\/code>/)?.[1], secret);
 		assert.ok(
 			(await status(await request('/account/mfa'), 200, 'MFA setup reload')).includes(secret),
 		);

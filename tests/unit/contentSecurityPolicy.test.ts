@@ -1,11 +1,12 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
 	resolveHtmlContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '#core/http/contentSecurityPolicy';
-import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
+import { setLanguages } from '#core/language/language';
 
 describe('resolveHtmlContentSecurityPolicy', () => {
 	test('uses page CSP for React HTML', () => {
@@ -184,4 +185,68 @@ test('what sets a cookie or needs sign-in is private unless the response already
 	expect(await cacheControl({}, true)).toBe('private, no-store');
 	expect(await cacheControl({ 'cache-control': 'max-age=5' }, true)).toBe('max-age=5');
 	expect(await cacheControl({})).toBeNull();
+});
+
+describe('Vary where the request decides the language', () => {
+	const german = { tag: 'de', messages: {} };
+
+	afterEach(() => setLanguages());
+
+	const vary = async (response: Response, meta: { scim?: boolean } = {}) => {
+		const middleware = createSecurityHeadersMiddleware({ frontendMode: 'react' });
+
+		const request = new Request('http://example.test/');
+
+		const result = await runWithRequestMeta({ ipAddress: null, userAgent: null, ...meta }, () =>
+			middleware(request, async () => response),
+		);
+
+		return result.headers.get('vary') ?? '';
+	};
+
+	const answers = () => [
+		Response.json({ ok: true }),
+		Response.json({ ok: true }, { headers: { vary: 'Accept-Language' } }),
+		new Response('{}', { headers: { 'content-type': 'application/problem+json' } }),
+		new Response('<p></p>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+		...[
+			'text/plain; charset=utf-8',
+			'text/csv',
+			'text/calendar',
+			'text/event-stream',
+			'application/rss+xml',
+			'application/xml',
+			'application/xhtml+xml',
+			'application/x-ndjson',
+		].map((type) => new Response('a', { headers: { 'content-type': type } })),
+		new Response(null, { status: 303, headers: { location: '/' } }),
+		new Response(null, { status: 304 }),
+	];
+
+	test('names the headers on every text and body-less answer, once', async () => {
+		setLanguages({ files: [german], vary: ['Accept-Language', 'Cookie'] });
+
+		for (const response of answers()) {
+			const fields = (await vary(response)).split(', ').filter(Boolean);
+
+			expect(fields.filter((field) => field === 'Accept-Language')).toHaveLength(1);
+			expect(fields.filter((field) => field === 'Cookie')).toHaveLength(1);
+		}
+	});
+
+	test('leaves other content, SCIM and a fixed language alone', async () => {
+		setLanguages({ files: [german], vary: ['Accept-Language'] });
+
+		for (const type of ['image/png', 'text/css', 'text/javascript; charset=utf-8']) {
+			expect(await vary(new Response('a', { headers: { 'content-type': type } }))).toBe('');
+		}
+
+		expect(await vary(Response.json({}), { scim: true })).toBe('');
+
+		setLanguages({ files: [german], fixed: german, vary: [] });
+
+		expect(await vary(Response.json({}))).toBe('');
+		setLanguages();
+		expect(await vary(Response.json({}))).toBe('');
+	});
 });

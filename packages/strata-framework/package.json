@@ -55,6 +55,11 @@
 			"import": "./dist/src/http.js",
 			"default": "./dist/src/http.js"
 		},
+		"./language": {
+			"types": "./dist/types/packages/strata-framework/src/language.d.ts",
+			"import": "./dist/src/language.js",
+			"default": "./dist/src/language.js"
+		},
 		"./listeners": {
 			"types": "./dist/types/packages/strata-framework/src/listeners.d.ts",
 			"import": "./dist/src/listeners.js",

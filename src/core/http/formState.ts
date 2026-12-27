@@ -7,6 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 import { currentAuthUser } from '../auth/authContext';
 import { ValidationError } from '../errors/http';
+import { visitorText } from '../language/language';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { currentTenant } from '../tenant/tenantContext';
 
@@ -213,7 +214,7 @@ function recordFormFailure(error: unknown, request: Request, input?: FormInput):
 	receipt.refusedPost = {
 		error,
 		posted: { verb: requestMethod(request), action: new URL(request.url).pathname },
-		errors: Object.keys(errors).length ? errors : { form: [error.message] },
+		errors: Object.keys(errors).length ? errors : { form: [visitorText(error.message)] },
 		old: oldInput(request, input),
 		...visitor(),
 	};
@@ -310,7 +311,7 @@ function fittedCookie(sealed: Sealed, options: FlashSessionOptions): string | un
 
 	const drop = (name: string) => {
 		delete old[name];
-		errors[name] = [...(errors[name] ?? []), TOO_LONG];
+		errors[name] = [...(errors[name] ?? []), visitorText(TOO_LONG)];
 	};
 
 	Object.keys(old)

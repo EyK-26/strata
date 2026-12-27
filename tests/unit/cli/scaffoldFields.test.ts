@@ -1281,11 +1281,11 @@ describe('decimal, enum and bigint fields', () => {
 				'schema: { type: "string", enum: ["draft", "live"] }',
 			);
 			expect(await read('resources/js/components/offer-fields.tsx')).toMatch(
-				/name="state"\s+label="State"\s+type="select"\s+options=\{\["draft", "live"\]\}\s+required/,
+				/name="state"\s+label=\{t\("State"\)\}\s+type="select"\s+options=\{\["draft", "live"\]\}\s+required/,
 			);
 			expect(await read('resources/js/components/field.tsx')).toContain('<select {...control}>');
 			expect(await read('resources/js/components/field.tsx')).toContain(
-				'{blank && <option value="">Choose</option>}',
+				'{blank && <option value="">{t("Choose")}</option>}',
 			);
 			const feature = await read('tests/feature/OfferResource.test.ts');
 

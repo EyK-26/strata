@@ -40,6 +40,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { createClient } from '../../src/bootstrap/testing/client';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { useMarkedLanguage } from '../helpers/markedLanguage';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -249,6 +250,9 @@ const web = defineRoutes({
 	shown: post('/shown', () => view(ProfilePage, {})),
 	taken: post('/taken', () => {
 		throw new ValidationError('The name is taken.');
+	}),
+	invalid: post('/invalid', () => {
+		throw new ValidationError();
 	}),
 	shared: post(
 		'/shared',
@@ -837,5 +841,27 @@ describe('the form cookie', () => {
 		);
 
 		expect(inContext(1, 1, () => sealed(many))).toBeUndefined();
+	});
+});
+
+describe('a refused form post in another language', () => {
+	useMarkedLanguage();
+
+	test('brings translated errors back to the page, the form-wide one and a dropped value too', async () => {
+		const { submit, read } = application();
+
+		const shown = async (refused: Response) =>
+			(await parsed(await read('/profile', formCookieOf(refused) as string))).errors;
+
+		expect(await shown(await submit({ bio: 'x'.repeat(5000) }))).toEqual({
+			name: ['[["<<name>>" is required.]]'],
+			bio: [
+				'[["bio" must be at most 4500 characters.]]',
+				'[[This was too long to keep. Please enter it again.]]',
+			],
+		});
+		expect(await shown(await submit({}, {}, '/invalid'))).toEqual({
+			form: ['[[The given data was invalid.]]'],
+		});
 	});
 });

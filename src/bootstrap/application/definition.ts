@@ -123,6 +123,14 @@ function defineApplication<const A extends AuthDefinition | undefined = undefine
 		throw new TypeError('defineApplication: "tenancy" needs "auth".');
 	}
 
+	if (
+		input.language !== undefined &&
+		typeof input.language !== 'string' &&
+		typeof input.language !== 'function'
+	) {
+		throw new TypeError('defineApplication: "language" must be a language tag or a function.');
+	}
+
 	const web = input.routes?.web;
 
 	if (input.frontend !== 'react' && web && readDefinition(web).length > 0) {
@@ -217,6 +225,7 @@ function compose(app: ApplicationDefinition, root: string) {
 		throttles: app.throttles,
 		automaticModelCacheInvalidation: app.cache?.invalidateOnModelWrite,
 		register: app.register,
+		language: app.language,
 		resolveTenant,
 		tenantSubdomains: subdomains === true,
 		createPublicTenancy:
@@ -317,6 +326,7 @@ const DISCOVERED_AT_BOOT = [
 	'providers',
 	'modules',
 	'schedule',
+	'languages',
 ] as const satisfies readonly (keyof RegisteredDeclarations)[];
 
 /** A root without src/app.ts holds nothing to discover, which would otherwise pass unnoticed. */

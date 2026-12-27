@@ -7,17 +7,19 @@ export default defineRoutes({});
 `;
 
 function renderWebRoutes(auth: boolean): string {
-	return `import { defineRoutes, get, view } from "@getstrata/framework/routes";
+	return `import { t } from "@getstrata/framework/language";
+import { defineRoutes, get, view } from "@getstrata/framework/routes";
 import Home from "../../resources/js/pages/home.tsx";
 
-const layout = {
-  title: "Welcome",
-  description: "Welcome to your Strata app. Edit resources/js/pages/home.tsx to make it your own.",
-};
+// Made per request, in its language.
+const layout = () => ({
+  title: t("Welcome"),
+  description: t("Welcome to your Strata app. Edit resources/js/pages/home.tsx to make it your own."),
+});
 
 /** Your browser endpoints. Account routes come from config/auth.ts. */
 export default defineRoutes({
-  home: get("/", ${auth ? '({ visitor }) => view(Home, { signedIn: visitor !== null }, { layout })' : '() => view(Home, {}, { layout })'}),
+  home: get("/", ${auth ? '({ visitor }) => view(Home, { signedIn: visitor !== null }, { layout: layout() })' : '() => view(Home, {}, { layout: layout() })'}),
 });
 `;
 }

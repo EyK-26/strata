@@ -58,7 +58,7 @@ test('byte limits leave room for multipart framing and also bound normalized out
 
 	expect((await imageReader()(file)).body.byteLength).toBeGreaterThan(gif.length);
 	await expect(imageReader({ maxBytes: gif.length })(file)).rejects.toMatchObject({
-		details: { image: ['Encoded image exceeds the byte limit.'] },
+		details: { image: ['The image file is too large.'] },
 	});
 });
 
@@ -105,7 +105,10 @@ test('an input nothing was chosen for sends no file', async () => {
 });
 
 test.each([
-	[new File(['123456789'], 'a.txt', { type: 'text/plain' }), '"cover" must be at most 8 bytes.'],
+	[
+		new File(['123456789'], 'a.txt', { type: 'text/plain' }),
+		'"cover" must not be larger than 8 B.',
+	],
 	[
 		new File(['x'], 'a.html', { type: 'text/html' }),
 		'"cover" has a file type that is not accepted.',

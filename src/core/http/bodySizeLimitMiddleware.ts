@@ -1,5 +1,6 @@
 import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { PayloadTooLargeError } from '../errors/http';
+import { byteSize, frameworkText } from '../language/language';
 
 import { negotiatedErrorResponse } from './response';
 
@@ -79,7 +80,7 @@ function guardBody(request: Request, maxBytes: number, declared?: number): BodyG
 
 		if (state.consumed > state.maxBytes) {
 			state.exceeded = true;
-			throw new PayloadTooLargeError(`Request body exceeds the ${state.maxBytes} byte limit.`);
+			throw tooLargeError(state.maxBytes);
 		}
 
 		return bytes;
@@ -355,7 +356,9 @@ function resolveMaxBodyBytes(value?: string): number {
 }
 
 function tooLargeError(maxBytes: number): PayloadTooLargeError {
-	return new PayloadTooLargeError(`Request body exceeds the ${maxBytes} byte limit.`);
+	return new PayloadTooLargeError(
+		frameworkText('The request must not be larger than :max.', { max: byteSize(maxBytes) }),
+	);
 }
 
 /**

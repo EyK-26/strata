@@ -1078,7 +1078,7 @@ class ModelQuery<
 			const [model] = await plan.hydrateRows(rows);
 
 			if (!model) {
-				throw new RecordNotFoundError('Sole record not found.');
+				throw new RecordNotFoundError();
 			}
 
 			return model;
@@ -1172,9 +1172,10 @@ class ModelQuery<
 
 				throw (
 					captured.errorFactory?.(captured.id) ??
-					new RecordNotFoundError(
-						`${modelStatics(plan.modelClass).name} ${String(captured.id)} not found.`,
-					)
+					new RecordNotFoundError({
+						model: modelStatics(plan.modelClass).name,
+						id: String(captured.id),
+					})
 				);
 			},
 			{ id, errorFactory },

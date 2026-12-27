@@ -526,7 +526,10 @@ async function refreshModel<R extends object, K extends keyof R & string, Self e
 		.first();
 
 	if (!record) {
-		throw new RecordNotFoundError(`${facade.name} ${String(id)} not found.`);
+		throw new RecordNotFoundError({
+			model: facade.name,
+			id: String(id),
+		});
 	}
 
 	port.accept(record);
@@ -581,7 +584,10 @@ async function incrementModel<
 		const record = await incrementRowById(binding, id, column, amount, extras, scope);
 
 		if (!record) {
-			throw new RecordNotFoundError(`${facade.name} ${String(id)} not found.`);
+			throw new RecordNotFoundError({
+				model: facade.name,
+				id: String(id),
+			});
 		}
 
 		await getBindingPorts(binding).publish('updated', record);

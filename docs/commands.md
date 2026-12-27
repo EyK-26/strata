@@ -27,6 +27,7 @@ Files are never overwritten, and migrations are never applied for you.
 | `make:job`, `make:event`, `make:listener`, `make:task`                          | Background work.                                                                                   |
 | `make:mail`, `make:notification`                                                | Messages.                                                                                          |
 | `make:view orders/index`                                                        | A React page.                                                                                      |
+| `make:language de`                                                              | A [language](language.md) file.                                                                    |
 | `make:command`, `make:provider`                                                 | A command, a service.                                                                              |
 | `make:test ProductTest`                                                         | A feature test; `--unit` for `tests/unit`.                                                         |
 

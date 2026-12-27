@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 
 import { BadRequestError, PayloadTooLargeError } from '../errors/http';
+import { byteSize, frameworkText, visitorText } from '../language/language';
 import type { StreamingStorage } from '../storage/storage';
 
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
@@ -116,6 +117,13 @@ class UploadedFile {
 	}
 }
 
+/** One text, whether the request or the file in it is seen to be too large first. */
+function uploadTooLarge(maxBytes: number): PayloadTooLargeError {
+	return new PayloadTooLargeError(
+		frameworkText('The upload must not be larger than :max.', { max: byteSize(maxBytes) }),
+	);
+}
+
 /** Incremental single-file multipart framing; buffers only a chunk plus boundary/header lookahead. */
 class MultipartReader {
 	private buffer: Buffer = Buffer.alloc(0);
@@ -132,7 +140,7 @@ class MultipartReader {
 			'read' | 'cancel' | 'releaseLock'
 		>,
 		private readonly boundary: string,
-		private readonly maxBytes: number,
+		private readonly maxFileBytes: number,
 	) {
 		this.delimiter = Buffer.from(`\r\n--${boundary}`);
 	}
@@ -148,8 +156,8 @@ class MultipartReader {
 
 		this.total += next.value.byteLength;
 
-		if (this.total > this.maxBytes) {
-			throw new PayloadTooLargeError('Multipart request exceeds its byte limit.');
+		if (this.total > this.maxFileBytes + ENVELOPE_LIMIT) {
+			throw uploadTooLarge(this.maxFileBytes);
 		}
 
 		const chunk = Buffer.from(next.value.buffer, next.value.byteOffset, next.value.byteLength);
@@ -391,7 +399,7 @@ async function parseMultipartUploadStream(
 		throw new BadRequestError('Expected multipart form data with a valid boundary and body.');
 	}
 
-	const parser = new MultipartReader(request.body.getReader(), boundary, maxBytes + ENVELOPE_LIMIT);
+	const parser = new MultipartReader(request.body.getReader(), boundary, maxBytes);
 
 	let metadataBytes = 0;
 
@@ -400,7 +408,7 @@ async function parseMultipartUploadStream(
 			metadataBytes += chunk.byteLength;
 
 			if (metadataBytes > ENVELOPE_LIMIT) {
-				throw new PayloadTooLargeError('Multipart fields exceed their byte limit.');
+				throw new PayloadTooLargeError('The submitted text is too long.');
 			}
 		}
 	}
@@ -416,11 +424,15 @@ async function parseMultipartUploadStream(
 			}
 
 			if (header.name !== fieldName) {
-				throw new BadRequestError(`Unexpected upload field "${header.name}".`);
+				throw new BadRequestError(
+					frameworkText('Unexpected upload field ":field".', { field: header.name }),
+				);
 			}
 
 			if (!isAllowedMimeType(header.mimeType, allowUnknownMime)) {
-				throw new BadRequestError(`File type "${header.mimeType}" is not allowed.`);
+				throw new BadRequestError(
+					frameworkText('File type ":type" is not allowed.', { type: header.mimeType }),
+				);
 			}
 
 			const mimeType = header.mimeType;
@@ -439,7 +451,7 @@ async function parseMultipartUploadStream(
 						size += chunk.byteLength;
 
 						if (size > maxBytes) {
-							throw new PayloadTooLargeError('Upload exceeds its byte limit.');
+							throw uploadTooLarge(maxBytes);
 						}
 
 						validateUploadText(decoder, chunk);
@@ -524,7 +536,9 @@ async function parseMultipartUploadStream(
 			return new UploadedFile(safeName, mimeType, stream);
 		}
 
-		throw new BadRequestError(`Missing upload field "${fieldName}".`);
+		throw new BadRequestError(
+			frameworkText('Missing upload field ":field".', { field: visitorText(fieldName) }),
+		);
 	} catch (error) {
 		await parser.close(error);
 		throw error;

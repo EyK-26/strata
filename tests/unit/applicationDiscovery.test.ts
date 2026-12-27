@@ -10,6 +10,7 @@ import {
 	partitionListeners,
 	snapshotRegistered,
 } from '#bootstrap/discovery';
+import type { Language } from '#core/language/translate';
 import { withoutSecrets } from '#core/runtime/appEnv';
 
 const source = (path: string) => JSON.stringify(join(import.meta.dir, '../../src', path));
@@ -500,5 +501,106 @@ test.each(['@', ':', '/', '#', '%'])(
 test('a URL password with a raw "@" is cut whole although no setting holds it', () => {
 	expect(withoutSecrets('postgres://app:first@second@db/shop', {})).toBe(
 		'postgres://app:[redacted]@db/shop',
+	);
+});
+
+const LANGUAGE = `export default { Home: 'Start', 'Order :number': 'Bestellung :number' };`;
+
+test('a language is the default export of a file named by its tag', async () => {
+	const root = await application({
+		'src/lang/de.ts': LANGUAGE,
+		'src/lang/en.ts': "export default { Home: 'Start page' };",
+		'src/lang/pt-BR.ts': 'export default {};',
+		'src/lang/de.test.ts': 'throw new Error("a test is not discovered");',
+	});
+
+	const found = await values('languages', root);
+
+	expect(found).toEqual([
+		{ tag: 'de', messages: { Home: 'Start', 'Order :number': 'Bestellung :number' } },
+		{ tag: 'en', messages: { Home: 'Start page' } },
+		{ tag: 'pt-BR', messages: {} },
+	]);
+	expect(Object.isFrozen(found[0])).toBe(true);
+	expect(Object.isFrozen(found[0]?.messages)).toBe(true);
+	expect(await values('languages', await application({}))).toEqual([]);
+});
+
+test.each([
+	[
+		'src/lang/de.ts',
+		'export const de = {};',
+		'has no default export; write "export default { ... } satisfies Messages"',
+	],
+	['src/lang/de.ts', "export default 'Start';", 'exports the wrong thing by default'],
+	[
+		'src/lang/de.ts',
+		"export default new Map([['Home', 'Start']]);",
+		'the messages are an object of strings',
+	],
+	['src/lang/german/de.ts', LANGUAGE, 'src/lang/german/de.ts is in a folder'],
+	['src/lang/pt-br.ts', LANGUAGE, 'name the file by its language tag, such as de.ts or pt-BR.ts.'],
+	['src/lang/de_DE.ts', LANGUAGE, 'name the file by its language tag'],
+	['src/lang/cz.ts', LANGUAGE, 'name the file by its language tag'],
+	['src/lang/index.ts', LANGUAGE, 'name the file by its language tag'],
+	[
+		'src/lang/de.ts',
+		"export default { Home: 'Start', Back: 3 };",
+		'the message for "Back" is not a string.',
+	],
+	[
+		'src/lang/de.ts',
+		"export default { ':field is required.': ':feld fehlt.' };",
+		'the message for ":field is required." has ":feld", which the English text lacks.',
+	],
+	[
+		'src/lang/de.ts',
+		"export default { 'Within :days days': 'In :daysTagen' };",
+		'has ":daysTagen", which the English text lacks.',
+	],
+])('the language file %s with %j is refused', async (path, content, message) => {
+	const failure = await discover('languages', await application({ [path]: content })).catch(
+		(error: unknown) => error,
+	);
+
+	expect(failure).toMatchObject({ code: 'STRATA_BOOT_REFUSAL' });
+	expect((failure as Error).message).toContain(message);
+});
+
+test.each(['cs', 'en-GB', 'zh-Hant', 'sr-Latn-RS', 'es-419', 'fil', 'gsw'])(
+	'the language file %s.ts is accepted',
+	async (tag) => {
+		const root = await application({ [`src/lang/${tag}.ts`]: LANGUAGE });
+
+		expect(await values('languages', root)).toMatchObject([{ tag }]);
+	},
+);
+
+test('a translation may leave a placeholder out, and may add a colon where there is none', async () => {
+	const root = await application({
+		'src/lang/de.ts': "export default { ':field is required.': 'Fehlt.', Time: '10:am' };",
+	});
+
+	expect(await values('languages', root)).toHaveLength(1);
+});
+
+test('a registered language is checked the same, and no two share a tag', async () => {
+	const root = await application({});
+
+	const german = { tag: 'de', messages: {} };
+
+	const register = (languages: unknown[]) => ({
+		register: { languages: languages as Language[] },
+	});
+
+	expect(await values('languages', root, register([german]))).toEqual([german]);
+	await expect(discover('languages', root, register(['de']))).rejects.toThrow(
+		'register.languages[0]: a language is { tag, messages }',
+	);
+	await expect(discover('languages', root, register([{ messages: {} }]))).rejects.toThrow(
+		'name the file by its language tag',
+	);
+	await expect(discover('languages', root, register([german, { ...german }]))).rejects.toThrow(
+		'Duplicate language "de" in register.languages[0] and register.languages[1].',
 	);
 });

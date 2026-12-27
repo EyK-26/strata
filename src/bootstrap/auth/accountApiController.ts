@@ -6,6 +6,7 @@ import { FormRequest, type FormRequestClass } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
 import { privateJsonResponse, refusalResponse } from '#core/http/response';
 import { parseJsonBody } from '#core/http/validation';
+import type { FrameworkText } from '#core/language/translate';
 import { rule } from '#core/validation/rules';
 
 import { parseWorkspaceChange, workspaceChangeSchema } from '../membershipService';
@@ -107,11 +108,11 @@ export const issuedApiToken = defineJsonResource<{ token: string; expiresAt: Dat
 });
 
 const LOGIN_DENIALS = {
-	invalid_credentials: [422, 'Invalid credentials'],
+	invalid_credentials: [422, 'These credentials do not match our records.'],
 	account_inactive: [422, 'This account is not active.'],
 	mfa_required: [401, 'A code from your authenticator is required.'],
 	mfa_invalid: [422, 'That authentication code is not valid.'],
-} as const;
+} as const satisfies Record<PasswordLoginDenial['error'], readonly [number, FrameworkText]>;
 
 function loginDenied(error: PasswordLoginDenial['error']): Response {
 	const [status, message] = LOGIN_DENIALS[error];
@@ -212,7 +213,7 @@ export class AccountApiController {
 		const sign = await authServices.workflows.registration(ports, request);
 
 		if (!sign || sign === 'closed') {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		const { invitation } = sign;
@@ -328,7 +329,7 @@ export class AccountApiController {
 		const { authServices } = this;
 
 		if (!authServices.csrf) {
-			return refusalResponse(404, 'Not found');
+			return refusalResponse(404, 'Not Found');
 		}
 
 		return privateJsonResponse(
@@ -384,7 +385,11 @@ export class AccountApiController {
 		const outcome = await authServices.workflows.verifyEmail(ports, request);
 
 		if (outcome.status === 'invalid') {
-			return refusalResponse(403, 'Invalid or expired verification link.', 'invalid_link');
+			return refusalResponse(
+				403,
+				'Invalid or expired verification link. If it was for a new address, change the address again.',
+				'invalid_link',
+			);
 		}
 
 		if (outcome.status === 'other-account') {
@@ -436,7 +441,7 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'unconfirmed') {
-			return refusalResponse(403, 'Could not confirm your password.', 'invalid_credentials');
+			return refusalResponse(403, 'That password is not correct.', 'invalid_credentials');
 		}
 
 		if (outcome.status === 'duplicate') {
@@ -463,7 +468,7 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'unconfirmed') {
-			return refusalResponse(403, 'Could not confirm your password.', 'invalid_credentials');
+			return refusalResponse(403, 'That password is not correct.', 'invalid_credentials');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -616,9 +621,9 @@ export class AccountApiController {
 			case 'refused':
 				return result.response;
 			case 'unconfirmed':
-				return refusalResponse(423, 'Confirmation required.');
+				return refusalResponse(423, 'Password confirmation required.');
 			case 'invalid-code':
-				return refusalResponse(422, 'Could not confirm that code.', 'mfa_invalid');
+				return refusalResponse(422, 'That authentication code is not valid.', 'mfa_invalid');
 			case 'required':
 				return refusalResponse(403, 'Administrator MFA is required.', 'mfa_enrollment_required');
 			case 'changed':
@@ -645,7 +650,7 @@ export class AccountApiController {
 
 		return changed
 			? privateJsonResponse(accountOkResponse(true))
-			: refusalResponse(404, 'No applicable workspace membership change.');
+			: refusalResponse(404, 'No applicable membership change.');
 	};
 
 	readonly listWorkspaceInvitations: BusinessRouteHandler = async (request, ports) => {

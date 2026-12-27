@@ -1,4 +1,5 @@
 import { ForbiddenError } from '../errors/http';
+import { frameworkText } from '../language/language';
 
 import type { AbilityChecker } from './abilityChecker';
 import type { AuthUser } from './authContext';
@@ -29,7 +30,11 @@ function createTokenAbilityChecker(): AbilityChecker {
 					throw new ForbiddenError(withheld, undefined, 'ability_withheld');
 				}
 
-				throw new ForbiddenError(`Missing ability: ${ability}`, undefined, 'token_ability_missing');
+				throw new ForbiddenError(
+					frameworkText('Missing ability: :ability', { ability }),
+					undefined,
+					'token_ability_missing',
+				);
 			}
 		},
 	};

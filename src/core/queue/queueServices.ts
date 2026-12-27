@@ -4,6 +4,7 @@ import type {
 	ExecutionOptions,
 } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
+import { withoutRequestLanguage } from '../language/language';
 import { describeThrownValue } from '../logging/transportErrorCodes';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 import {
@@ -139,15 +140,18 @@ async function resolveJobTenant(
 
 /**
  * Jobs carrying a verified tenant run inside that tenant's context, as HTTP requests and
- * outbox listeners do, so tenant-aware services (cache partitions, throttles) see it.
+ * outbox listeners do, so tenant-aware services (cache partitions, throttles) see it. A job
+ * that runs inside a request does not speak the request's language.
  */
 function runInJobTenant<T>(
 	tenant: TenantContext | undefined,
 	work: (tenant: TenantContext | undefined) => Promise<T>,
 ): Promise<T> {
-	return tenant === undefined
-		? tenantContext.exit(() => work(undefined))
-		: Promise.resolve(runWithTenant(tenant, () => work(tenant)));
+	return withoutRequestLanguage(() =>
+		tenant === undefined
+			? tenantContext.exit(() => work(undefined))
+			: Promise.resolve(runWithTenant(tenant, () => work(tenant))),
+	);
 }
 
 function createFailedJobService(database: DatabaseSession): FailedJobService {

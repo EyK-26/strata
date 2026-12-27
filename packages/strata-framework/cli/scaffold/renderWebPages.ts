@@ -86,7 +86,7 @@ function fieldBlock(spec: FieldSpec): string {
 		type === 'checkbox' || spec.nullable || spec.default !== undefined ? '' : ' required',
 	].join('');
 
-	return `      <Field form={form} name="${name}" label="${label(name)}"${attributes} />`;
+	return `      <Field form={form} name="${name}" label={t("${label(name)}")}${attributes} />`;
 }
 
 /** What was refused without a field to show it by, such as a record others depend on. */
@@ -110,11 +110,13 @@ interface WebNames {
 }
 
 function renderFieldsComponent(names: WebNames, fields: readonly FieldSpec[]): string {
-	return `import type { FormFields, FormHandle } from "@getstrata/framework/react";
+	return `import { type FormFields, type FormHandle, useLanguage } from "@getstrata/framework/react";
 import { Field } from "./field";
 
 /** The inputs the create and edit pages of ${names.route} share. */
 export function ${names.leaf}Fields({ form }: { form: FormHandle<FormFields<"${names.route}.store">> }) {
+  const { t } = useLanguage();
+
   return (
     <>
 ${fields.map(fieldBlock).join('\n')}
@@ -127,26 +129,28 @@ ${fields.map(fieldBlock).join('\n')}
 function renderCreatePage(names: WebNames, fields: readonly FieldSpec[]): string {
 	const { leaf, route } = names;
 
-	return `import { Form, route, useForm } from "@getstrata/framework/react";
+	return `import { Form, route, useForm, useLanguage } from "@getstrata/framework/react";
 import { ${leaf}Fields } from "${names.componentFrom}";
 
 // Runs in the browser, so that nothing typed is lost when a post is refused.
 export const hydrate = true;
 
 export default function Create${leaf}() {
+  const { t } = useLanguage();
+
   const form = useForm("${route}.store", {
 ${fields.map((spec) => `    ${spec.name}: ${startValue(spec)},`).join('\n')}
   });
 
   return (
     <section className="section">
-      <h1>New ${label(leaf).toLowerCase()}</h1>
+      <h1>{t("New ${label(leaf).toLowerCase()}")}</h1>
       <Form form={form}>
         ${FORM_ERROR}
         <${leaf}Fields form={form} />
-        <button type="submit">Create</button>
+        <button type="submit">{t("Create")}</button>
       </Form>
-      <p><a href={route("${route}.index")}>Back</a></p>
+      <p><a href={route("${route}.index")}>{t("Back")}</a></p>
     </section>
   );
 }
@@ -156,7 +160,7 @@ ${fields.map((spec) => `    ${spec.name}: ${startValue(spec)},`).join('\n')}
 function renderEditPage(names: WebNames, fields: readonly FieldSpec[]): string {
 	const { leaf, route, record, presenter } = names;
 
-	return `import { Form, route, useForm } from "@getstrata/framework/react";
+	return `import { Form, route, useForm, useLanguage } from "@getstrata/framework/react";
 import type { ${presenter} } from "${names.presenterFrom.page}";
 import { ${leaf}Fields } from "${names.componentFrom}";
 
@@ -164,6 +168,8 @@ import { ${leaf}Fields } from "${names.componentFrom}";
 export const hydrate = true;
 
 export default function Edit${leaf}({ ${record} }: { ${record}: ReturnType<typeof ${presenter}> }) {
+  const { t } = useLanguage();
+
   const form = useForm(
     "${route}.update",
     {
@@ -174,13 +180,13 @@ ${fields.map((spec) => `      ${spec.name}: ${recordValue(record, spec)},`).join
 
   return (
     <section className="section">
-      <h1>Edit ${label(leaf).toLowerCase()}</h1>
+      <h1>{t("Edit ${label(leaf).toLowerCase()}")}</h1>
       <Form form={form}>
         ${FORM_ERROR}
         <${leaf}Fields form={form} />
-        <button type="submit">Save</button>
+        <button type="submit">{t("Save")}</button>
       </Form>
-      <p><a href={route("${route}.index")}>Back</a></p>
+      <p><a href={route("${route}.index")}>{t("Back")}</a></p>
     </section>
   );
 }
@@ -192,16 +198,18 @@ function renderIndexPage(names: WebNames, fields: readonly FieldSpec[]): string 
 
 	const shown = fields.find(({ type }) => type !== 'json')?.name ?? 'id';
 
-	return `import { Form, route, useForm } from "@getstrata/framework/react";
+	return `import { Form, route, useForm, useLanguage } from "@getstrata/framework/react";
 import type { ${presenter} } from "${names.presenterFrom.page}";
 
 function Delete({ id }: { id: number }) {
   const form = useForm("${route}.destroy", {}, { params: { id } });
 
+  const { t } = useLanguage();
+
   return (
     <Form form={form}>
       ${FORM_ERROR}
-      <button type="submit">Delete</button>
+      <button type="submit">{t("Delete")}</button>
     </Form>
   );
 }
@@ -212,10 +220,12 @@ export default function ${leaf}Index({ records, previous, next, last }: {
   next: string | null;
   last: string | null;
 }) {
+  const { t } = useLanguage();
+
   return (
     <section className="section">
-      <h1>${label(route)}</h1>
-      <p><a href={route("${route}.create")}>New ${label(leaf).toLowerCase()}</a></p>
+      <h1>{t("${label(route)}")}</h1>
+      <p><a href={route("${route}.create")}>{t("New ${label(leaf).toLowerCase()}")}</a></p>
       <ul>
         {records.map((${record}) => (
           <li key={${record}.id}>
@@ -224,10 +234,10 @@ export default function ${leaf}Index({ records, previous, next, last }: {
           </li>
         ))}
       </ul>
-      {records.length === 0 && !last && <p>Nothing yet.</p>}
-      {last && <p>This page does not exist. <a href={last}>Go to the last page</a></p>}
+      {records.length === 0 && !last && <p>{t("Nothing yet.")}</p>}
+      {last && <p>{t("This page does not exist.")} <a href={last}>{t("Go to the last page")}</a></p>}
       <p>
-        {previous && <a href={previous}>Previous</a>} {next && <a href={next}>Next</a>}
+        {previous && <a href={previous}>{t("Previous")}</a>} {next && <a href={next}>{t("Next")}</a>}
       </p>
     </section>
   );
@@ -250,7 +260,8 @@ function renderWebController(
 	{ leaf, path, route, record, presenter }: WebNames,
 	{ lines, controller, store, owner, ownerColumn }: ControllerImports,
 ): string {
-	return `import { type Context, redirect, view } from "@getstrata/framework/routes";
+	return `import { t } from "@getstrata/framework/language";
+import { type Context, redirect, view } from "@getstrata/framework/routes";
 ${lines.join('\n')}
 
 export class ${controller} {
@@ -277,12 +288,12 @@ export class ${controller} {
         next: meta.page < meta.last_page ? link(meta.page + 1) : null,
         last: beyond ? link(meta.last_page) : null,
       },
-      { layout: { title: "${label(route)}" } },
+      { layout: { title: t("${label(route)}") } },
     );
   }
 
   create() {
-    return view(Create, {}, { layout: { title: "New ${label(leaf).toLowerCase()}" } });
+    return view(Create, {}, { layout: { title: t("New ${label(leaf).toLowerCase()}") } });
   }
 
   async store({ input${owner ? ', user' : ''} }: Context<{ input: typeof ${store} }>) {
@@ -292,7 +303,7 @@ export class ${controller} {
   }
 
   edit({ record }: Context<{ record: ResourceModel }>) {
-    return view(Edit, { ${record}: ${presenter}(record) }, { layout: { title: "Edit ${label(leaf).toLowerCase()}" } });
+    return view(Edit, { ${record}: ${presenter}(record) }, { layout: { title: t("Edit ${label(leaf).toLowerCase()}") } });
   }
 
   async update({ record, input }: Context<{ record: ResourceModel; input: typeof ${store} }>) {

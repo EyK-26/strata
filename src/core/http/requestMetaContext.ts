@@ -1,6 +1,7 @@
 import type { AuthUser } from '../auth/authContext';
 import type { OrganizationMemberRole } from '../contracts/membership';
 import type { HttpError } from '../errors/http';
+import type { Language } from '../language/translate';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import type { WebErrorView } from '../view/webErrorView';
 
@@ -58,6 +59,10 @@ type RequestMeta = {
 	jsonErrorRenderer?: JsonErrorRenderer;
 	/** The route declares the SCIM protocol for its error envelope. */
 	scim?: boolean;
+	/** Set where the request decides the language, and by `withLanguage`. */
+	language?: Language;
+	/** The answer is a file of the public folder: it is the same in every language. */
+	staticFile?: boolean;
 	/** Captured owner policy; carried only within this request. */
 	webErrorView?: WebErrorView;
 	viewsEnabled?: boolean;

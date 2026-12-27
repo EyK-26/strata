@@ -1,4 +1,5 @@
 import { BadRequestError } from '../errors/http';
+import { frameworkText } from '../language/language';
 import { buildPaginationMeta, type PaginatedResult, type PaginationMeta } from '../pagination';
 
 import { getQueryParams } from './validation';
@@ -23,7 +24,9 @@ function positiveIntQueryParam(params: URLSearchParams, name: string, fallback: 
 	const parsed = /^\d+$/.test(value) ? Number(value) : Number.NaN;
 
 	if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-		throw new BadRequestError(`Invalid query parameter "${name}". Expected a positive integer.`);
+		throw new BadRequestError(
+			frameworkText('Invalid query parameter ":name". Expected a positive integer.', { name }),
+		);
 	}
 
 	return parsed;
@@ -38,7 +41,9 @@ function parsePaginationQuery(request?: Request): PaginationQuery {
 
 	if (perPage > MAX_PER_PAGE) {
 		throw new BadRequestError(
-			`Invalid query parameter "per_page". Maximum allowed value is ${MAX_PER_PAGE}.`,
+			frameworkText('Invalid query parameter "per_page". Maximum allowed value is :max.', {
+				max: MAX_PER_PAGE,
+			}),
 		);
 	}
 

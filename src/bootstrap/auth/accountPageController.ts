@@ -1,6 +1,8 @@
 /** What the controllers of the browser account pages share. */
 import { ValidationError } from '#core/errors/http';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
+import { visitorText } from '#core/language/language';
+import type { FrameworkText } from '#core/language/translate';
 import type { ViewRenderer } from '#core/view/index';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
@@ -38,7 +40,7 @@ export interface AccountViews {
 /** What a shown page says, besides its data. */
 export interface Shown {
 	readonly request: Request;
-	readonly title: string;
+	readonly title: FrameworkText;
 	readonly status?: number;
 	/** What `useForm` shows: the messages of each field, `form` for the form as a whole. */
 	readonly errors?: Readonly<Record<string, string | readonly string[]>>;
@@ -77,13 +79,16 @@ export class AccountPageController<Services> {
 		return this.views.render(name, data, {
 			request,
 			status,
-			layout: { title },
+			layout: { title: visitorText(title) },
 			form:
 				errors && Object.keys(errors).length
 					? {
 							posted: { verb: 'POST', action: `${url.pathname}${url.search}` },
 							errors: Object.fromEntries(
-								Object.entries(errors).map(([field, messages]) => [field, [messages].flat()]),
+								Object.entries(errors).map(([field, messages]) => [
+									field,
+									[messages].flat().map(visitorText),
+								]),
 							),
 							old: old ?? {},
 						}

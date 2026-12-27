@@ -2,14 +2,17 @@ import { expect, spyOn, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
+import { createInProcessHandler } from '#bootstrap/web/server';
 import { strictApiContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
 import {
 	currentRequestMeta,
 	type RequestMeta,
+	requestMetaContext,
 	runWithRequestMeta,
 } from '#core/http/requestMetaContext';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 import { redisThrottleKey } from '#core/http/throttleMiddleware';
+import { fieldTexts, setLanguages, t, visitorText, withLanguage } from '#core/language/language';
 import { appLogger, Logger } from '#core/logging/logger';
 import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
@@ -258,4 +261,48 @@ test('plain and custom JSON responses agree on status, policy headers and conten
 	expect(plain.status).toBe(201);
 	expect(custom.status).toBe(plain.status);
 	expect(await plain.text()).toEqual(await custom.text());
+});
+
+test('languages cost a request no context of its own, and nothing without files', async () => {
+	setLanguages();
+	const handle = createInProcessHandler({
+		routes: { '/home': { GET: () => new Response(visitorText(t('Home'))) } },
+		environment: { APP_ENV: 'test' },
+	});
+
+	const run = spyOn(requestMetaContext, 'run');
+
+	const read = spyOn(requestMetaContext, 'getStore');
+
+	const contexts = async () => {
+		run.mockClear();
+		await (await handle(new Request('http://test.local/home'))).text();
+
+		return run.mock.calls.length;
+	};
+
+	const logged = spyOn(appLogger, 'info').mockImplementation(() => {});
+
+	try {
+		const without = await contexts();
+
+		read.mockClear();
+		run.mockClear();
+		t('Home');
+		visitorText('Home');
+		fieldTexts({ name: ['Home'] });
+		withLanguage('de', () => {});
+		expect(read).not.toHaveBeenCalled();
+		expect(run).not.toHaveBeenCalled();
+
+		const german = { tag: 'de', messages: {} };
+
+		setLanguages({ files: [german], choose: () => german, vary: [] });
+		expect(await contexts()).toBe(without);
+	} finally {
+		setLanguages();
+		run.mockRestore();
+		read.mockRestore();
+		logged.mockRestore();
+	}
 });

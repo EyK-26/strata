@@ -1,5 +1,6 @@
 import { currentAuthUser } from '../auth/authContext';
 import { BadRequestError, HttpError, ValidationError } from '../errors/http';
+import { frameworkText } from '../language/language';
 import { currentTenant } from '../tenant/tenantContext';
 
 function buildRequestCacheKey(fallbackPath: string, request?: Request): string {
@@ -57,7 +58,9 @@ function parsePositiveIntParam(value: string, name: string = 'id'): number {
 	const parsed = Number(value);
 
 	if (!/^[0-9]+$/.test(value.trim()) || !Number.isSafeInteger(parsed) || parsed <= 0) {
-		throw new ValidationError(`Invalid ${name}. Expected a positive integer.`);
+		throw new ValidationError(
+			frameworkText('Invalid :name. Expected a positive integer.', { name }),
+		);
 	}
 
 	return parsed;

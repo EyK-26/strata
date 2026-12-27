@@ -346,7 +346,10 @@ export async function updateRowByIdOrThrow<
 
 	throw (
 		errorFactory?.(id) ??
-		new RecordNotFoundError(`${binding.table.name} ${String(id)} was not found.`)
+		new RecordNotFoundError({
+			model: binding.table.name,
+			id: String(id),
+		})
 	);
 }
 

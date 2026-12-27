@@ -83,7 +83,7 @@ checks it against the component's props. Options: `layout: { title }` (or `false
 
 `resources/js/layout.tsx` wraps every page. It receives `children`, the `layout` options, and
 `currentUser`, `flash`, `csrfToken`, `cspNonce` and `appName`. Pages receive none of these: pass
-a page what it shows.
+a page what it shows. `useLanguage()` gives the [language](language.md).
 
 ## Forms
 
@@ -107,10 +107,10 @@ it holds what belongs to no field, such as a conflict or an error for a name the
 
 ## Remember a guest
 
-`cookies` in a handler reads and writes your application's cookies. A guest's cart:
+`cookies` in a handler reads and writes your application's cookies. A guest's cart, two routes for
+`src/routes/web.ts`:
 
 ```ts
-// src/routes/cart.ts
 import { type Context, defineRoutes, get, post, redirect } from '@getstrata/framework/routes';
 
 const WEEK = 7 * 24 * 60 * 60;

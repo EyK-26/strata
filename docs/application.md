@@ -39,6 +39,7 @@ The `declare module` block lets `url()`, `route()` and `useForm` check route nam
 | `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                                                  |
 | `billing`           | Stripe subscriptions, see [billing](billing.md).                                                           |
 | `webhooks`          | `true` serves outgoing [webhooks](webhooks.md).                                                            |
+| `language`          | One [language](language.md), or a function that chooses it.                                                |
 | `health`            | A function that receives the database and returns `false` when not ready.                                  |
 | `http`              | `beforeAuthentication` and `renderError` hooks.                                                            |
 | `throttles`         | Your own rate limits, see [routing](routing.md#limits).                                                    |
@@ -59,6 +60,7 @@ The `declare module` block lets `url()`, `route()` and `useForm` check route nam
 | `src/listeners/`              | by default, a [listener](events.md)                    |
 | `src/commands/`               | by default, a [command](commands.md#your-own-commands) |
 | `src/providers/`              | by default, a service or an array of services          |
+| `src/lang/`                   | by default, [texts](language.md)                       |
 | `src/modules/<name>/index.ts` | by default, an `AppModule`                             |
 | `src/schedule.ts`             | by default, the [schedule](schedule.md)                |
 | `src/db/seed.ts`              | by default, the seed function                          |

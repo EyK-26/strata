@@ -1,8 +1,18 @@
+interface MissingRecord {
+	readonly model: string;
+	readonly id: string;
+}
+
 /** A requested record does not exist, independent of its transport. */
 class RecordNotFoundError extends Error {
-	constructor(message = 'Record not found.') {
-		super(message);
+	/** Which record, for an answer in the visitor's language. */
+	readonly record?: MissingRecord;
+
+	/** A message, or the record the message is to name. */
+	constructor(subject: string | MissingRecord = 'Record not found.') {
+		super(typeof subject === 'string' ? subject : `${subject.model} ${subject.id} not found.`);
 		this.name = new.target.name;
+		this.record = typeof subject === 'string' ? undefined : subject;
 	}
 }
 

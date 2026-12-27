@@ -390,7 +390,7 @@ test('validation infers and normalizes nested form values, defaults and labels',
 		expect(error).toHaveProperty('details', {
 			published: ['"Published" must be a boolean.'],
 			'content.url': ['"url" must be an absolute HTTP(S) URL.'],
-			'content.date': ['"date" must be a valid ISO date (YYYY-MM-DD).'],
+			'content.date': ['"date" must be a date such as 2026-01-31.'],
 			'prices.0': ['"prices.0" must be a finite number.'],
 		});
 	}
@@ -416,7 +416,7 @@ test('typed form inputs preserve normalization and reject malformed values', () 
 	expect(rule.pattern(/^post$/i)('POST', 'slug', {})).toBeUndefined();
 	expect(rule.pattern(/^post$/i)).not.toHaveProperty('schema');
 	expect(rule.url()('https://example.test/\0', 'address', {})).toContain('absolute HTTP(S) URL');
-	expect(rule.date()('2025-1-3', 'when', {})).toContain('valid ISO date');
+	expect(rule.date()('2025-1-3', 'when', {})).toContain('must be a date such as');
 	expect(rule.array()('one,two', 'items', {})).toContain('must be an array');
 	expect(rule.number({ allowNumericStrings: false })('2', 'amount', {})).toContain('finite number');
 });
@@ -466,7 +466,7 @@ test('custom normalized rules and explicit error overrides keep their contracts'
 		}),
 	);
 	expect(() => validateObject({ items: [null] }, { items: [rule.array(rule.integer())] })).toThrow(
-		expect.objectContaining({ details: { 'items.0': ['"items.0" must be a valid value.'] } }),
+		expect.objectContaining({ details: { 'items.0': ['"items.0" must have a valid value.'] } }),
 	);
 	expect(() =>
 		validateObject({}, { quantity: [rule.optional().default(''), rule.integer()] }),
