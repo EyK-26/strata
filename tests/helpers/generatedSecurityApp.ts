@@ -30,7 +30,7 @@ export async function createGeneratedSecurityApp(
 	tenancy: 'rls' | 'none' = 'rls',
 	extraFlags: readonly string[] = [],
 	options: {
-		/** An installed public CLI and the runtime archives to install, for comparisons. */
+		/** A public CLI and the runtime archives to install, for comparisons. */
 		installed?: { generator: string; archive: string };
 		/** For an application that reaches past the public API: the framework as its sources. */
 		sources?: boolean;

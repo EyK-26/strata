@@ -356,6 +356,12 @@ test('read-only observation validates public admission and expires its real isol
 				[{ value: 67 }],
 			);
 			assert.deepEqual(await readOnlyState(database), [{ state: 'on' }]);
+			const [limit] = await database.execute<{ milliseconds: number }>({
+				text: "SELECT setting::int AS milliseconds FROM pg_settings WHERE name = 'statement_timeout'",
+				params: [],
+			});
+
+			assert.ok(limit && limit.milliseconds > 0 && limit.milliseconds <= 1000);
 		});
 		assert.equal(callbacks, 1);
 		await assert.rejects(

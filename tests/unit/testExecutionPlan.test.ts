@@ -14,9 +14,9 @@ import {
 import { testWorkerCount } from '../../scripts/run-tests';
 
 describe('test execution harness contracts', () => {
-	test('partitions every file once and leaves new/unreviewed files serial', () => {
+	test('runs the files of the parallel directory side by side and every other file serially', () => {
 		const files = [
-			'tests/e2e/generatedRuntime.test.ts',
+			'tests/e2e/parallel/generatedRuntime.test.ts',
 			'tests/e2e/newContract.test.ts',
 			'tests/e2e/generatedDocker.test.ts',
 		] as const;
@@ -26,22 +26,6 @@ describe('test execution harness contracts', () => {
 		expect(plan.parallel).toEqual([files[0]]);
 		expect(plan.serial).toEqual(files.slice(1));
 		expect([...plan.serial, ...plan.parallel].sort()).toEqual([...files].sort());
-	});
-	test('implicit child environments and cluster-role rotation remain serial', () => {
-		const files = [
-			'formMultiplicity',
-			'generatedOutbox',
-			'generatedReactAuth',
-			'mailDriverExtension',
-			'modelGenerator',
-			'postgresRuntimeGrants',
-			'viewGenerator',
-		].map((name) => `tests/e2e/${name}.test.ts`);
-
-		const plan = e2eTestPlan(files);
-
-		expect(plan.serial).toEqual(files);
-		expect(plan.parallel).toEqual([]);
 	});
 	test('rejects duplicate and missing discovery rather than silently dropping files', () => {
 		expect(() => e2eTestPlan([])).toThrow();
@@ -286,7 +270,7 @@ describe('mandatory E2E CI phases', () => {
 	test('new serial files stay mandatory and the order does not depend on discovery', () => {
 		const serial = ['tests/e2e/z-new.test.ts', 'tests/e2e/a-new.test.ts'];
 
-		const parallel = ['tests/e2e/generatedRuntime.test.ts'];
+		const parallel = ['tests/e2e/parallel/generatedRuntime.test.ts'];
 
 		const expected = {
 			serial: ['tests/e2e/a-new.test.ts', 'tests/e2e/z-new.test.ts'],
@@ -310,7 +294,7 @@ describe('mandatory E2E CI phases', () => {
 			selectE2ePhase(
 				{
 					serial: ['tests/e2e/new.test.ts'],
-					parallel: ['tests/e2e/generatedRuntime.test.ts'],
+					parallel: ['tests/e2e/parallel/generatedRuntime.test.ts'],
 				},
 				flags.split(' '),
 			),

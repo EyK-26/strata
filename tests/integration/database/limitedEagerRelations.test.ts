@@ -756,3 +756,37 @@ for (const joinPivot of [false, true]) {
 		});
 	});
 }
+
+test('through and pivot loads read soft-deleted rows only when asked', async () => {
+	await fixture(async ({ children, eager }) => {
+		const through = {
+			type: 'hasManyThrough',
+			name: 'through',
+			localKey: 'id',
+			throughTable: 'limited_pivot',
+			firstKey: 'owner_id',
+			secondLocalKey: 'child_id',
+			secondKey: 'id',
+		} as const;
+
+		const pivot = {
+			type: 'belongsToMany',
+			name: 'pivot',
+			pivotTable: 'limited_pivot',
+			parentKey: 'id',
+			relatedKey: 'id',
+			foreignPivotKey: 'owner_id',
+			relatedPivotKey: 'child_id',
+		} as const;
+
+		const ids = (grouped: Map<unknown, readonly Child[]>) =>
+			grouped
+				.get(1)
+				?.map((row) => row.id)
+				.sort();
+
+		expect(ids(await eager.through(children.clone(), through))).toEqual([1, 2, 3]);
+		expect(ids(await eager.through(children.clone().onlyTrashed(), through))).toEqual([7]);
+		expect(ids(await eager.belongsToMany(children.clone(), pivot))).toEqual([1, 2, 3]);
+	});
+});

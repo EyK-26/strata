@@ -114,6 +114,7 @@ test.each([255, 256, 1_000, 4_000])(
 					['/items/featured', 'GET', 200, 'featured', {}],
 					['/items/featured', 'HEAD', 200, 'featured', {}],
 					['/items/a%2Fb%20c?debug=1', 'GET', 200, 'item', { id: 'a/b c' }],
+					['/items/%252F', 'GET', 200, 'item', { id: '%2F' }],
 					['/items/two', 'HEAD', 200, 'item head', { id: 'two' }],
 					['/items/two', 'POST', 405, null, null],
 					['/items/featured', 'PATCH', 405, null, null],

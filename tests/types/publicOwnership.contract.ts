@@ -1,4 +1,5 @@
 /** Copied into installed package checks; no top-level database or event work. */
+import type { EstablishedDatabasePolicy } from '#core/contracts/persistence';
 import type {
 	DatabaseSession,
 	TransactionOptions,
@@ -33,4 +34,11 @@ export async function explicitPublicOwnershipContract(
 	// @ts-expect-error The execution root cannot register transaction observers.
 	database.afterCommit(() => {});
 	void value;
+}
+
+export function establishedPolicyContract(): void {
+	// @ts-expect-error An established database policy names a tenant or an identifier.
+	const unbounded: EstablishedDatabasePolicy = { kind: 'bypass' };
+
+	void unbounded;
 }

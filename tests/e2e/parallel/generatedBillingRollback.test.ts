@@ -12,7 +12,7 @@ for (const tenancy of ['none', 'rls']) {
 					...(webhooks ? ['--webhooks'] : []),
 				],
 				{
-					cwd: join(import.meta.dir, '../..'),
+					cwd: join(import.meta.dir, '../../..'),
 					env: process.env,
 					stdout: 'inherit',
 					stderr: 'inherit',

@@ -6,7 +6,7 @@ for (const tenancy of ['none', 'rls']) {
 		const child = Bun.spawn(
 			[process.execPath, 'scripts/verify-starter-admin-reset.ts', `--tenancy=${tenancy}`],
 			{
-				cwd: join(import.meta.dir, '../..'),
+				cwd: join(import.meta.dir, '../../..'),
 				env: process.env,
 				stdout: 'inherit',
 				stderr: 'inherit',

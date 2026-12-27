@@ -107,7 +107,7 @@ async function fixture(
 
 describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 	test('transport captures its override and drains all slots', async () => {
-		await fixture(async ({ registry, persistence, add, keys }) => {
+		await fixture(async ({ registry, persistence, add, client, key, keys }) => {
 			const gate = latch();
 
 			let started = 0;
@@ -173,6 +173,11 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				await run;
 				expect((await stop).successful).toBe(true);
 				expect(finished).toBe(2);
+				// Nothing is left behind: both entries are acknowledged and deleted.
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+				expect(
+					Number((await client.send('XPENDING', [streamQueueKey(key), STREAM_GROUP]))[0]),
+				).toBe(0);
 			} finally {
 				gate.release();
 				expect((await application.stop()).successful).toBe(true);

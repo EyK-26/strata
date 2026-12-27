@@ -3,8 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
 import type { AppModule } from '#bootstrap/contracts';
+import { compileRoutePlan } from '#bootstrap/routeCompiler';
+import { publishRoutePlan } from '#bootstrap/routeMetadata';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { defineRoutes, get, post } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
 import { registerAppOpenApiRoutes } from '#cli/openapi';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { PolicyGate } from '#core/auth/policy';
@@ -234,6 +237,97 @@ describe('buildModuleRoutes', () => {
 			}),
 		).toThrow('Duplicate route');
 		expect(getRouteInventory(routes)).toEqual(before);
+	});
+
+	test('serves API and web module routes composed into one map, with their inventory', async () => {
+		const dependencies = createTestDependencies();
+
+		const shared = buildModuleRoutes(dependencies, {
+			modules: [
+				{
+					name: 'read',
+					routes: defineRoutes({
+						shared: get('/shared', () => new Response('read'), {
+							auth: 'guest',
+							summary: 'Read contract',
+						}),
+					}),
+				},
+				{
+					name: 'write',
+					routes: defineRoutes({
+						shared: post('/shared', () => new Response('write'), {
+							auth: 'guest',
+							summary: 'Write contract',
+						}),
+					}),
+				},
+			],
+		});
+
+		const pages = buildModuleRoutes(dependencies, {
+			surfaces: ['web'],
+			modules: [
+				{
+					name: 'pages',
+					webRoutes: defineRoutes({
+						page: get(
+							'/owned-page',
+							() =>
+								new Response('<!doctype html><p>Owned page</p>', {
+									headers: { 'content-type': 'text/html; charset=utf-8' },
+								}),
+							{ auth: 'guest' },
+						),
+					}),
+				},
+			],
+		});
+
+		const plan = compileRoutePlan([
+			{ name: 'web', routes: pages },
+			{ name: 'application', routes: shared },
+		]);
+
+		const routes = publishRoutePlan(plan, plan.routes);
+
+		const api = ['global', 'api', 'csrf', 'guest', 'throttle:api'];
+
+		expect(
+			getRouteInventory(routes)
+				.filter((route) => route.path === '/api/v1/shared')
+				.map(({ method, middleware, openApi }) => [method, middleware, openApi?.summary]),
+		).toEqual([
+			['GET', api, 'Read contract'],
+			['POST', api, 'Write contract'],
+			['HEAD', api, 'Read contract'],
+		]);
+		expect(
+			getRouteInventory(routes).find(
+				(route) => route.path === '/owned-page' && route.method === 'GET',
+			)?.middleware,
+		).toEqual(['global', 'web', 'csrf', 'guest']);
+
+		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+
+		try {
+			const url = new URL('/api/v1/shared', server.url);
+
+			const read = await fetch(url);
+
+			expect(await read.text()).toBe('read');
+			expect(read.headers.get('x-request-id')).toBeTruthy();
+			const head = await fetch(url, { method: 'HEAD' });
+
+			expect(head.status).toBe(200);
+			expect(await head.text()).toBe('');
+			const page = await fetch(new URL('/owned-page', server.url));
+
+			expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+			expect(await page.text()).toBe('<!doctype html><p>Owned page</p>');
+		} finally {
+			await server.stop(true);
+		}
 	});
 
 	test('mounts the web routes of the modules that declare them', () => {

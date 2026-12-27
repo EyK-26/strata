@@ -38,11 +38,11 @@ for (const profile of profiles) {
 		const child = Bun.spawn(
 			[
 				process.execPath,
-				join(import.meta.dir, '../../scripts/verify-starter-module.ts'),
+				join(import.meta.dir, '../../../scripts/verify-starter-module.ts'),
 				...profile.flags,
 			],
 			{
-				cwd: join(import.meta.dir, '../..'),
+				cwd: join(import.meta.dir, '../../..'),
 				env: process.env,
 				stdout: 'inherit',
 				stderr: 'inherit',

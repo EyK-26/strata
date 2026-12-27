@@ -33,9 +33,8 @@ let success = false;
 
 const summaries: ReturnType<typeof e2eTestSummary>[] = [];
 
-const recorded = JSON.parse(
-	await readFile(join(ROOT, 'tests/fixtures/e2e-timings.json'), 'utf8'),
-) as { files: Record<string, number> };
+// Bun records how long each file took here and starts the slow ones first next time.
+const timings = join(ROOT, 'node_modules/.cache/strata/e2e-timings.json');
 
 async function run(name: string, selected: string[], env: NodeJS.ProcessEnv, parallel = false) {
 	if (!selected.length) {
@@ -46,17 +45,6 @@ async function run(name: string, selected: string[], env: NodeJS.ProcessEnv, par
 
 	const reportFile = join(directory, `${name}.junit.xml`);
 
-	await writeFile(
-		join(directory, `${name}-timings.json`),
-		JSON.stringify({
-			version: 1,
-			files: Object.fromEntries(
-				selected
-					.filter((file) => recorded.files[file] !== undefined)
-					.map((file) => [file, recorded.files[file]]),
-			),
-		}),
-	);
 	const args = [
 		process.execPath,
 		'test',
@@ -64,7 +52,7 @@ async function run(name: string, selected: string[], env: NodeJS.ProcessEnv, par
 		'--reporter=junit',
 		`--reporter-outfile=${reportFile}`,
 		...(parallel ? [`--parallel=${workers}`] : []),
-		`--timings=${join(directory, `${name}-timings.json`)}`,
+		`--timings=${timings}`,
 		'--update-timings',
 		...selected.map((file) => `./${file}`),
 	];

@@ -14,11 +14,7 @@ import {
 
 test('fresh source public import and construction start no listener, worker, producer or signal owner', async () => {
 	const child = Bun.spawn(
-		[
-			process.execPath,
-			join(import.meta.dir, '../fixtures/applicationOwnershipConsumer.ts'),
-			'source-import',
-		],
+		[process.execPath, join(import.meta.dir, '../fixtures/applicationImportProbe.ts')],
 		{
 			cwd: join(import.meta.dir, '../..'),
 			env: process.env,
@@ -28,14 +24,9 @@ test('fresh source public import and construction start no listener, worker, pro
 		},
 	);
 
-	const [stdout, stderr, exit] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
+	const [stderr, exit] = await Promise.all([new Response(child.stderr).text(), child.exited]);
 
-	assert.equal(exit, 0, `Source import child failed: ${stdout}\n${stderr}`);
-	assert.equal(JSON.parse(stdout.trim()).importEffects, 0);
+	assert.equal(exit, 0, `Source import child failed: ${stderr}`);
 });
 
 test('construction validates declarations without invoking setup or opening resources', async () => {

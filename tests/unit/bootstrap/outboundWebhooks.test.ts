@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import type { SelectedSession } from '#core/contracts/persistence';
-import type { QueueDispatcher } from '#core/queue/index';
+import type { JobContext, QueueDispatcher } from '#core/queue/index';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
 import {
@@ -68,7 +67,7 @@ test('webhook dispatch requires tenant context and preserves a workspace-specifi
 
 			return [{ id: 1 }];
 		},
-	} as unknown as SelectedSession;
+	} as unknown as NonNullable<JobContext['database']>;
 
 	const messages: object[] = [];
 
@@ -112,14 +111,25 @@ test('tenant job refuses database work without verified tenancy', async () => {
 	services.set(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, true));
 	const job = new DispatchOutboundWebhookJob();
 
-	await expect(
-		job.handle(
-			{ webhookId: 1, event: 'order.created', body: '{}', deliveryId: 'a'.repeat(64) },
-			{
-				jobId: 'synthetic-job',
-				signal: new AbortController().signal,
-				services,
-			},
-		),
-	).rejects.toThrow('Webhook delivery requires its verified database scope.');
+	let queries = 0;
+
+	const database = {
+		execute: async () => {
+			queries++;
+
+			return [];
+		},
+	} as unknown as NonNullable<JobContext['database']>;
+
+	// Without a database, and with one but no tenant.
+	for (const scope of [{}, { database }]) {
+		await expect(
+			job.handle(
+				{ webhookId: 1, event: 'order.created', body: '{}', deliveryId: 'a'.repeat(64) },
+				{ jobId: 'synthetic-job', signal: new AbortController().signal, services, ...scope },
+			),
+		).rejects.toThrow('Webhook delivery requires its verified database scope.');
+	}
+
+	expect(queries).toBe(0);
 });

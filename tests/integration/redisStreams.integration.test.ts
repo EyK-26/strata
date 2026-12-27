@@ -1703,7 +1703,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			}
 		});
 	});
-	test('a job completed before its Redis deadline is acknowledged once', async () => {
+	test('a job completed before its Redis deadline is acknowledged once and cannot be cancelled', async () => {
 		await fixture(async (client, keys, failedJobs) => {
 			const handled: string[] = [];
 
@@ -1723,10 +1723,11 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const worker = createFixtureWorker(redisUrl, failedJobs, jobRegistry, 0, keys);
 
 			try {
-				const id = await queue.enqueue(job, {}, { timeoutMs: 60_000 });
+				const id = await queue.enqueue(job, {}, { cancellable: true, timeoutMs: 60_000 });
 
 				expect(await worker.processNext()).toBe(true);
 				expect(handled).toEqual([id]);
+				expect(await queue.cancel(id)).toBe(false);
 				expect(await entries(client, keys[1])).toEqual([]);
 				expect(await client.send('ZCARD', [streamRetryKey(keys[1])])).toBe(0);
 				expect(await failedJobs.listRecent(1)).toEqual([]);

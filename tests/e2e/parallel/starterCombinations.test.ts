@@ -15,13 +15,13 @@ for (const item of cases) {
 		const child = Bun.spawn(
 			[
 				process.execPath,
-				join(import.meta.dir, '../../scripts/verify-starter-combinations.ts'),
+				join(import.meta.dir, '../../../scripts/verify-starter-combinations.ts'),
 				mode,
 				frontend,
 				queue,
 			],
 			{
-				cwd: join(import.meta.dir, '../..'),
+				cwd: join(import.meta.dir, '../../..'),
 				env: process.env,
 				stdout: 'inherit',
 				stderr: 'inherit',

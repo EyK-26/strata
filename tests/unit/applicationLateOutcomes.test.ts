@@ -673,3 +673,86 @@ test('invalid resource declarations reject before acquisition effects', async ()
 
 	assert.equal(effects, 0);
 });
+
+test('late failures that nobody observes stay handled and are recorded', async () => {
+	const unhandled: unknown[] = [];
+
+	const listener = (error: unknown) => {
+		unhandled.push(error);
+	};
+
+	process.on('unhandledRejection', listener);
+	try {
+		const failedStart = createApplication({
+			providers: [
+				{
+					name: 'same',
+					setup() {
+						throw undefined;
+					},
+				},
+			],
+		});
+
+		void failedStart.start();
+		await bounded(failedStart.completion);
+
+		const open = deferred<never>();
+
+		const entered = deferred();
+
+		const lateOpen = createApplication({
+			shutdownTimeoutMs: 25,
+			providers: [
+				{
+					name: 'same',
+					async setup(scope) {
+						await scope.acquire({
+							name: 'same',
+							open() {
+								entered.resolve();
+
+								return open.promise;
+							},
+							close() {},
+						});
+					},
+				},
+			],
+		});
+
+		void lateOpen.start();
+		await bounded(entered.promise);
+		assert.equal((await bounded(lateOpen.stop())).timedOut, true);
+		open.reject(new Error('ignored late open'));
+		await bounded(lateOpen.completion);
+
+		const close = deferred();
+
+		const lateClose = createApplication({
+			shutdownTimeoutMs: 25,
+			providers: [
+				{
+					name: 'same',
+					async setup(scope) {
+						await scope.acquire({
+							name: 'same',
+							open: () => ({ ok: true, value: 1 }),
+							close: () => close.promise,
+						});
+					},
+				},
+			],
+		});
+
+		await lateClose.start();
+		assert.equal((await bounded(lateClose.stop())).timedOut, true);
+		// `completion` is never read: the application must handle the failure itself.
+		close.reject(new Error('ignored late close'));
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(lateClose.state.cleanup, 'failed');
+		assert.deepEqual(unhandled, []);
+	} finally {
+		process.off('unhandledRejection', listener);
+	}
+});

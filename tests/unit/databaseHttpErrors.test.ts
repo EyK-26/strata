@@ -526,3 +526,23 @@ describe('uniqueFieldError', () => {
 		expect(named(new Error('plain'))).toEqual([]);
 	});
 });
+
+test('a unique violation answers an uncached 409 that carries nothing from its cause', async () => {
+	const marker = 'opaque-persistence-payload';
+
+	const failure = new PersistenceError('DATABASE_UNIQUE_CONSTRAINT', {
+		cause: { marker },
+		data: 'rolled-back',
+		result: { ok: true, value: { marker } },
+	});
+
+	expect('status' in failure).toBe(false);
+	const response = errorResponse(failure);
+
+	expect(response.status).toBe(409);
+	expect(response.headers.get('cache-control')).toBe('no-store');
+	expect(await response.json()).toEqual({
+		error: 'A record with these values already exists.',
+		code: 'conflict',
+	});
+});

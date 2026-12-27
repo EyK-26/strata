@@ -1,15 +1,17 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed public Redis protocols preserve delivery, cache coordination and scheduler fencing', async () => {
+test('installed module cached reads: cache, ETag, invalidation and failure recovery', async () => {
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
-			'--redis-protocol-contracts',
+			join(import.meta.dir, '../../../scripts/verify-starter-module.ts'),
+			'--auth=cookie',
+			'--with-web',
+			'--cached-json',
 		],
 		{
-			cwd: join(import.meta.dir, '../..'),
+			cwd: join(import.meta.dir, '../../..'),
 			env: process.env,
 			stdout: 'inherit',
 			stderr: 'inherit',

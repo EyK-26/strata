@@ -380,6 +380,8 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 					await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
 						'outside business transactions',
 					);
+					await expect(outbox.listFailed()).rejects.toThrow('outside business transactions');
+					await expect(outbox.pruneCompleted()).rejects.toThrow('outside business transactions');
 				}),
 			);
 		}

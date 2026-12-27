@@ -333,6 +333,36 @@ describe('native route values at the framework server boundary', () => {
 		}
 	});
 
+	test('a route parameter is percent-decoded exactly once', async () => {
+		const server = createWebServer({
+			port: 0,
+			native: { hostname: '127.0.0.1' },
+			routes: {
+				'/encoded/:id': (request: BunRequest<'/encoded/:id'>) =>
+					Response.json({ ...request.params }),
+			},
+		});
+
+		try {
+			for (const [encoded, id] of [
+				['42', '42'],
+				['caf%C3%A9', 'café'],
+				['100%25', '100%'],
+				['%252F', '%2F'],
+				['a%2Fb', 'a/b'],
+				['%2525', '%25'],
+				['%25E0%25A4%25A', '%E0%A4%A'],
+			]) {
+				const response = await fetch(new URL(`/encoded/${encoded}`, server.url));
+
+				expect(response.status).toBe(200);
+				expect(await response.json()).toEqual({ id });
+			}
+		} finally {
+			await server.stop(true);
+		}
+	});
+
 	test('a static response admitted through an async request hook drains before infrastructure closes', async () => {
 		const lifecycle = new LifecycleCoordinator({ timeoutMs: 2000 });
 

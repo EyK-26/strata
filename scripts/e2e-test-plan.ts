@@ -23,32 +23,9 @@ const { DOMParser } = createRequire(import.meta.url)('@xmldom/xmldom') as {
 	};
 };
 
-// Files that may run beside each other against one PostgreSQL and one Redis: each owns the
-// databases, ports and keys it uses. New files stay serial until reviewed here.
-const PARALLEL_E2E_FILES = new Set(
-	[
-		'auditExportContracts',
-		'generatedAdminReset',
-		'generatedApp.security',
-		'generatedAuthJourneys',
-		'generatedBillingRollback',
-		'generatedModule',
-		'generatedOidc',
-		'generatedResetContention',
-		'generatedRuntime',
-		'generatedSaml',
-		'generatedStartupCleanup',
-		'modelAttributeContracts',
-		'moduleCachedJson',
-		'nativeRouteContracts',
-		'redisProtocolContracts',
-		'relationQueryContracts',
-		'modelSessions',
-		'routeCollisionContracts',
-		'starterCombinations',
-		'starterCsrfTargetOrigin',
-	].map((name) => `tests/e2e/${name}.test.ts`),
-);
+// Files here may run beside each other against one PostgreSQL and one Redis: each owns the
+// databases, ports and keys it uses. A file that writes to the shared database stays outside.
+const PARALLEL_DIRECTORY = 'tests/e2e/parallel/';
 
 function e2eTestPlan(files: readonly string[]) {
 	assert.ok(files.length > 0, 'No E2E test files discovered');
@@ -57,9 +34,9 @@ function e2eTestPlan(files: readonly string[]) {
 		assert.match(file, /^tests\/e2e\/.+(?:\.|_)(?:test|spec)\.[cm]?[jt]sx?$/);
 	}
 
-	const parallel = files.filter((file) => PARALLEL_E2E_FILES.has(file));
+	const parallel = files.filter((file) => file.startsWith(PARALLEL_DIRECTORY));
 
-	const serial = files.filter((file) => !PARALLEL_E2E_FILES.has(file));
+	const serial = files.filter((file) => !file.startsWith(PARALLEL_DIRECTORY));
 
 	assert.deepEqual([...serial, ...parallel].sort(), [...files].sort());
 

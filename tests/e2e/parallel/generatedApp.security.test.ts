@@ -13,16 +13,16 @@ import type { MailMessage, MailSender } from '#core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
 import type { LivePostgresRole } from '#core/tenant/enableTenantRls';
 
-import { loadGeneratedApp } from '../../scripts/generated-app.ts';
-import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
-import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
-import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
-import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
-import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
-import { seedGeneratedApp } from '../helpers/seedGeneratedApp';
+import { loadGeneratedApp } from '../../../scripts/generated-app.ts';
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../../src/core/tenant/postgresAppRole';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
+import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp';
+import { generatedRuntimeGrants } from '../../helpers/generatedStarterMigrations';
+import { waitForHealthStatus } from '../../helpers/healthProbeExpiry';
+import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
+import { createSignedSamlResponse, samlFixtureRequestId } from '../../helpers/samlFixture';
+import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
 
 let fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>;
 

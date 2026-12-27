@@ -463,6 +463,10 @@ test('a real admitted HTTP handler drains before its backing resource closes', a
 		assert.equal(closed, 1);
 		assert.equal(listener.stopCalls, 1);
 		assert.equal(listener.closeCalls, 1);
+		// The port is free again once the application stopped.
+		const port = Number(new URL(listener.url()).port);
+
+		await Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response() }).stop(true);
 	} finally {
 		gate.resolve();
 		await listener.recover();

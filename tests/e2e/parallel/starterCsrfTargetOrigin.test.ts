@@ -3,9 +3,9 @@ import { join } from 'node:path';
 
 test('installed generated app admits HTTPS proxy forms with explicit target and host policy', async () => {
 	const proc = Bun.spawn(
-		[process.execPath, join(import.meta.dir, '../../scripts/verify-starter-csrf-origin.ts')],
+		[process.execPath, join(import.meta.dir, '../../../scripts/verify-starter-csrf-origin.ts')],
 		{
-			cwd: join(import.meta.dir, '../..'),
+			cwd: join(import.meta.dir, '../../..'),
 			env: { ...process.env, MAIL_DRIVER: 'log' },
 			stdout: 'pipe',
 			stderr: 'pipe',

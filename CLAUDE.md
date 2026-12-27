@@ -11,6 +11,12 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 
 ## Validate
 
+"Installed" means the published tarball in an application outside the repository; a test that runs
+the checkout never says installed. A behaviour has one owning level: unit for pure logic,
+integration for anything with a service, e2e only for an installed package, a real process or a
+browser. Never assert the text of a source file; assert behaviour, or let the compiler or linter
+refuse it.
+
 - `bun run validate:static`: types, format, lint, import boundaries, cast and
   ambient-env ratchets, docs links, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.

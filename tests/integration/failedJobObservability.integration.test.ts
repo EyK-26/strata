@@ -200,6 +200,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			await admin.unsafe('ALTER TABLE failed_job SET LOGGED');
 			await admin.unsafe('ALTER TABLE failed_job DROP CONSTRAINT failed_job_pkey');
 			await expect(collector.collect()).rejects.toThrow('standard global table');
+			// A unique index on the id is not the primary key.
+			await admin.unsafe('CREATE UNIQUE INDEX failed_job_id_unique ON failed_job (id)');
+			await expect(collector.collect()).rejects.toThrow('standard global table');
+			await admin.unsafe('DROP INDEX failed_job_id_unique');
 			await admin.unsafe('ALTER TABLE failed_job ADD PRIMARY KEY (id)');
 			await admin.unsafe('ALTER TABLE failed_job RENAME TO unavailable_failed_job');
 			await expect(collector.collect()).rejects.toThrow();
