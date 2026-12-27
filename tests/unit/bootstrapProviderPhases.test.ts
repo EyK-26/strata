@@ -2,7 +2,6 @@ import { expect, spyOn, test } from 'bun:test';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { RuntimeDefinition } from '#core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { CACHE_TOKEN, CORE_HTTP_METRICS_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
@@ -28,7 +27,7 @@ function context(definition: RuntimeDefinition, options: Partial<ApplicationCont
 		definition: {
 			...definition,
 			services: [
-				valueService(CACHE_TOKEN, new CacheRepository(new SimpleCacheStore(new SimpleCache()))),
+				valueService(CACHE_TOKEN, new CacheRepository(new SimpleCache())),
 				valueService(STORAGE_TOKEN, new StorageManager(new LocalStorageDriver())),
 				...(definition.services ?? []),
 			],

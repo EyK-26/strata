@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { CacheLike } from '#core/contracts/cache';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
@@ -81,7 +80,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			static $fillable = ['id'] as const;
 		}
 
-		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
+		const cache = new CacheRepository(new SimpleCache(60_000, 20));
 
 		const tokens = {
 			cache: createServiceToken<CacheLike>('owned-cache'),
@@ -162,7 +161,7 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const isolated = await createIsolatedPostgres('b4_invalidate');
 
-		const store = new SimpleCacheStore(new SimpleCache(60_000, 20));
+		const store = new SimpleCache(60_000, 20);
 
 		store.flushTags = async () => {
 			throw new Error('cache unavailable');
@@ -214,7 +213,7 @@ describe('createModelCacheInvalidationEffects', () => {
 	});
 
 	test('InvalidateCacheTagsJob flushes tagged cache entries', async () => {
-		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
+		const cache = new CacheRepository(new SimpleCache(60_000, 20));
 
 		const job = new InvalidateCacheTagsJob(cache);
 

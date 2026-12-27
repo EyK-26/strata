@@ -4,7 +4,6 @@ import { SQL } from 'bun';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
@@ -92,7 +91,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 			await admin.unsafe(
 				`GRANT SELECT,INSERT,UPDATE,DELETE ON organization,strata_outbox_event,strata_outbox_delivery TO "${role.role}"`,
 			);
-			const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
+			const cache = new CacheRepository(new SimpleCache(60_000, 20));
 
 			await cache.tags('organizations').remember('list', async () => 'old');
 			let unavailable = true;

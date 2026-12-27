@@ -10,7 +10,6 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CORE_ABILITY_CHECKER_TOKEN } from '#core/contracts/serviceTokens';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
@@ -36,7 +35,7 @@ function createTestDependencies() {
 
 	const dependencies = createMockDependencies(
 		container,
-		new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		new CacheRepository(new SimpleCache(60_000, 20)),
 	);
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));

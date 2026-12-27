@@ -10,7 +10,6 @@ import {
 } from '#core/auth/passwordConfirmCookie';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -43,7 +42,7 @@ function dependencies(
 
 	return createMockDependencies(
 		container,
-		new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		new CacheRepository(new SimpleCache(60_000, 20)),
 		undefined,
 		undefined,
 		http as HttpPersistenceOptions | undefined,

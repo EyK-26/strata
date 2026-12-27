@@ -18,6 +18,7 @@ import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { overrideQueueRecorder, withQueuePersistence } from '../helpers/queuePersistence';
+import { isScriptCommand, namesScript } from '../helpers/redisScripts';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const url = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -222,7 +223,16 @@ test('Streams non-connection failures remain fatal', async () => {
 		const oracle = new RedisClient(url);
 
 		// Redis refuses the poll itself, on a connection that stays open.
-		await oracle.send('ACL', ['SETUSER', user, 'on', `>${password}`, '~*', '+@all', '-eval']);
+		await oracle.send('ACL', [
+			'SETUSER',
+			user,
+			'on',
+			`>${password}`,
+			'~*',
+			'+@all',
+			'-eval',
+			'-evalsha',
+		]);
 
 		const limited = new URL(url);
 
@@ -261,7 +271,7 @@ function response(values: readonly string[]): string {
 function reservationUpdate(command: readonly string[]) {
 	const [name, script, , , , , id = '', , , action = ''] = command;
 
-	return name === 'EVAL' && script === UPDATE_STREAM ? { id, action } : null;
+	return isScriptCommand(name) && namesScript(script, UPDATE_STREAM) ? { id, action } : null;
 }
 
 function reserved(name: string, id: string, deliveries = 1): string {
@@ -289,7 +299,7 @@ test('a failed terminal write at the delivery limit still cannot quarantine a lo
 				return update.action === 'renew' ? ':1\r\n' : ':0\r\n';
 			}
 
-			return command[0] === 'EVAL' ? reserved('failing', '1-0', 5) : '+OK\r\n';
+			return isScriptCommand(command[0]) ? reserved('failing', '1-0', 5) : '+OK\r\n';
 		});
 
 		const registry = new JobRegistry();
@@ -402,7 +412,7 @@ test('a reservation reply after stop admits no handler or mutation', async () =>
 		const poll = deferred<(reply: string) => void>();
 
 		const server = startScriptedRedis((command, respond) => {
-			if (command[0] === 'EVAL') {
+			if (isScriptCommand(command[0])) {
 				poll.resolve(respond);
 
 				return undefined;
@@ -432,7 +442,7 @@ test('a reservation reply after stop admits no handler or mutation', async () =>
 			await bounded(running);
 			expect(constructed).toBe(0);
 			expect(worker.isRunning()).toBe(false);
-			expect(server.commands.filter((command) => command[0] === 'EVAL')).toHaveLength(1);
+			expect(server.commands.filter((command) => isScriptCommand(command[0]))).toHaveLength(1);
 		} finally {
 			worker.close();
 			await running.catch(() => {});
@@ -467,7 +477,7 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 				return undefined;
 			}
 
-			if (command[0] !== 'EVAL') {
+			if (!isScriptCommand(command[0])) {
 				return '+OK\r\n';
 			}
 
@@ -573,7 +583,7 @@ test('concurrent settlement failures are all reported and every attempt is joine
 				return undefined;
 			}
 
-			return command[0] === 'EVAL' ? reserved('settling', `${++polls}-0`) : '+OK\r\n';
+			return isScriptCommand(command[0]) ? reserved('settling', `${++polls}-0`) : '+OK\r\n';
 		});
 
 		const registry = new JobRegistry();
@@ -646,7 +656,7 @@ test('graceful join retains a terminal ack failure', async () => {
 				return '+PONG\r\n';
 			}
 
-			if (command[0] === 'EVAL') {
+			if (isScriptCommand(command[0])) {
 				if (reservationUpdate(command)) {
 					return '-ERR terminal ack failed\r\n';
 				}
@@ -794,7 +804,7 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 		const updates: string[] = [];
 
 		const server = startScriptedRedis((command, respond) => {
-			if (command[0] !== 'EVAL') {
+			if (!isScriptCommand(command[0])) {
 				return '+OK\r\n';
 			}
 
@@ -864,7 +874,7 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 			await new Promise(setImmediate);
 			// Inspect send calls here: Bun can buffer a command behind the first reply.
 			expect(
-				send.mock.calls.filter(([name, args]) => name === 'EVAL' && args[8] === 'renew'),
+				send.mock.calls.filter(([name, args]) => isScriptCommand(name) && args[8] === 'renew'),
 			).toHaveLength(1);
 			expect(updates).toEqual(['renew']);
 			expect(writes).toBe(0);
@@ -885,7 +895,7 @@ test('a worker connects again when a reply does not arrive within the command ti
 		let polls = 0;
 
 		const server = startScriptedRedis((command) => {
-			if (command[0] !== 'EVAL') {
+			if (!isScriptCommand(command[0])) {
 				return '+OK\r\n';
 			}
 

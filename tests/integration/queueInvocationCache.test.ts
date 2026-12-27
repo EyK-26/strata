@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import { registerDefaultJobs } from '#bootstrap/queue/defaultJobs';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createSystemQueueServices } from '#core/queue/queueServices';
@@ -15,8 +14,8 @@ test('two applications execute the same cache job definition against their own c
 	const a = await createQueuePersistenceFixture(),
 		b = await createQueuePersistenceFixture();
 
-	const cacheA = new CacheRepository(new SimpleCacheStore(new SimpleCache(10000, 20))),
-		cacheB = new CacheRepository(new SimpleCacheStore(new SimpleCache(10000, 20)));
+	const cacheA = new CacheRepository(new SimpleCache(10000, 20)),
+		cacheB = new CacheRepository(new SimpleCache(10000, 20));
 
 	const registryA = new JobRegistry(),
 		registryB = new JobRegistry();

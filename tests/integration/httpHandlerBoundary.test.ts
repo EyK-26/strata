@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -118,7 +117,7 @@ async function fixture() {
 
 	const kernel = createHttpKernel({
 		container,
-		cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		cache: new CacheRepository(new SimpleCache(60_000, 20)),
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 		invoke: (envelope, work) => {
 			counts.invoke++;

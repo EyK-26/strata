@@ -10,7 +10,6 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
 import { composeMiddleware } from '#core/http/middleware';
 
@@ -39,10 +38,7 @@ function createKernelDependencies(): AppDependencies {
 	container.set(CORE_POLICY_GATE_TOKEN, gate);
 	container.set(CORE_POLICY_REGISTRY_TOKEN, gate);
 
-	return createMockDependencies(
-		container,
-		new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-	);
+	return createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20)));
 }
 
 describe('createAuthorizeMiddleware', () => {

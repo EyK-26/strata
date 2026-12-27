@@ -90,26 +90,6 @@ class ScopedCacheStore implements CacheStore {
 		return this.inner.set(scopedKey(scope, key), value, ttlMs, memberTags(scope, tags));
 	}
 
-	getOrSet<T>(
-		key: string,
-		loader: (signal?: AbortSignal) => Promise<T>,
-		ttlMs?: number | null,
-	): Promise<T> {
-		const invalid = invalidInput(key);
-
-		if (invalid) {
-			return Promise.reject(invalid);
-		}
-
-		const scope = this.scope();
-
-		if (scope === null) {
-			return this.inner.getOrSet(globalKey(key), loader, ttlMs);
-		}
-
-		return this.inner.getOrSetTagged(scopedKey(scope, key), loader, memberTags(scope, []), ttlMs);
-	}
-
 	getOrSetTagged<T>(
 		key: string,
 		loader: (signal?: AbortSignal) => Promise<T>,
@@ -214,11 +194,6 @@ class ScopedCacheStore implements CacheStore {
 			`Tenant-scoped cache entries support at most ${TENANT_ENTRY_MAX_TAGS} tags ` +
 				`(each tag is kept per tenant and across tenants); received ${requested}.`,
 		);
-	}
-
-	/** Entry counts are kept per store, not per scope, so this reports the whole store. */
-	size(): Promise<number> {
-		return this.inner.size();
 	}
 }
 

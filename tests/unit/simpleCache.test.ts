@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 
 import { SimpleCache } from '#core/cache/simpleCache';
 
@@ -24,8 +24,8 @@ describe('SimpleCache', () => {
 		};
 
 		const [first, second] = await Promise.all([
-			cache.getOrSet('answer', loader),
-			cache.getOrSet('answer', loader),
+			cache.getOrSetTagged('answer', loader, []),
+			cache.getOrSetTagged('answer', loader, []),
 		]);
 
 		expect(first).toEqual({ value: 42 });
@@ -36,47 +36,69 @@ describe('SimpleCache', () => {
 	test('expires cached entries and can repopulate them', async () => {
 		const cache = new SimpleCache(10, 10);
 
-		cache.set('temporary', 1);
-		expect(cache.get<number>('temporary')).toBe(1);
+		await cache.set('temporary', 1);
+		expect(await cache.get<number>('temporary')).toBe(1);
 
 		await Bun.sleep(20);
 
-		expect(cache.get<number>('temporary')).toBeUndefined();
+		expect(await cache.get<number>('temporary')).toBeUndefined();
 
-		const refreshedValue = await cache.getOrSet('temporary', async () => 2);
+		const refreshedValue = await cache.getOrSetTagged('temporary', async () => 2, []);
 
 		expect(refreshedValue).toBe(2);
-		expect(cache.get<number>('temporary')).toBe(2);
+		expect(await cache.get<number>('temporary')).toBe(2);
 	});
 
 	test('evicts the least recently used entry when max size is reached', async () => {
 		const cache = new SimpleCache(1_000, 2);
 
-		cache.set('first', 1);
-		await Bun.sleep(2);
-		cache.set('second', 2);
-		await Bun.sleep(2);
-		cache.get('first');
-		await Bun.sleep(2);
-		cache.set('third', 3);
+		await cache.set('first', 1);
+		await cache.set('second', 2);
+		await cache.get('first');
+		await cache.set('third', 3);
 
-		expect(cache.get<number>('first')).toBe(1);
-		expect(cache.get<number>('second')).toBeUndefined();
-		expect(cache.get<number>('third')).toBe(3);
+		expect(await cache.get<number>('first')).toBe(1);
+		expect(await cache.get<number>('second')).toBeUndefined();
+		expect(await cache.get<number>('third')).toBe(3);
 	});
 
-	test('size() prunes expired entries and their tag index', async () => {
-		const cache = new SimpleCache(1_000, 10);
+	test('a write and a remembered hit count as use', async () => {
+		const cache = new SimpleCache(1_000, 3);
 
-		cache.set('short', 'gone', 5, ['reports']);
-		cache.set('long', 'kept', 1_000, ['reports']);
-		expect(cache.size()).toBe(2);
+		await cache.set('rewritten', 1);
+		await cache.set('remembered', 2);
+		await cache.set('idle', 3);
+		await cache.set('rewritten', 4);
+		expect(await cache.getOrSetTagged('remembered', async () => 0, [])).toBe(2);
+		await cache.set('new', 5);
 
-		await Bun.sleep(15);
+		expect(await cache.get<number>('idle')).toBeUndefined();
+		expect(await cache.get<number>('rewritten')).toBe(4);
+		expect(await cache.get<number>('remembered')).toBe(2);
+	});
 
-		expect(cache.size()).toBe(1);
-		expect(cache.get<string>('long')).toBe('kept');
-		cache.flushTags(['reports']);
-		expect(cache.size()).toBe(0);
+	test('expired and evicted entries leave the tag index', async () => {
+		const cache = new SimpleCache(1_000, 2);
+
+		const indexed = () => [[...cache['indexedTags'].keys()], [...cache['tagIndex'].keys()]];
+
+		for (let i = 0; i < 10; i++) {
+			await cache.set(`report:${i}`, i, undefined, [`tag:${i}`]);
+		}
+
+		expect(indexed()).toEqual([
+			['report:8', 'report:9'],
+			['tag:8', 'tag:9'],
+		]);
+
+		try {
+			setSystemTime(Date.now() + 2_000);
+			expect(await cache.get('report:8')).toBeUndefined();
+			expect(await cache.get('report:9')).toBeUndefined();
+		} finally {
+			setSystemTime();
+		}
+
+		expect(indexed()).toEqual([[], []]);
 	});
 });

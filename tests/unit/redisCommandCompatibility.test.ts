@@ -12,11 +12,15 @@ const introducedIn: Readonly<Record<string, readonly [number, number]>> = {
 	DEL: [1, 0],
 	EVAL: [2, 6],
 	EVAL_RO: [7, 0],
+	EVALSHA: [2, 6],
+	EVALSHA_RO: [7, 0],
 	EXISTS: [1, 0],
 	GET: [1, 0],
 	HELLO: [6, 0],
+	HEXISTS: [2, 0],
 	HGET: [2, 0],
 	HINCRBY: [2, 0],
+	HMGET: [2, 0],
 	HSET: [2, 0],
 	INCR: [1, 0],
 	PEXPIRE: [2, 6],
@@ -88,7 +92,7 @@ test('every Lua script and client command exists in the documented minimum Redis
 	expect(dynamic).toEqual([]);
 	// The scan must keep finding the scripts it guards.
 	expect(used.get('XAUTOCLAIM')?.size).toBeGreaterThan(0);
-	expect(used.get('EVAL_RO')?.size).toBeGreaterThan(0);
+	expect(used.get('EVALSHA_RO')?.size).toBeGreaterThan(0);
 	expect(used.get('HINCRBY')?.has('src/core/http/redisThrottleStore.ts')).toBe(true);
 
 	const unknown = [...used.keys()].filter((command) => !(command in introducedIn));

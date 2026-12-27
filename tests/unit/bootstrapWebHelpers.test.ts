@@ -4,7 +4,6 @@ import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -20,10 +19,7 @@ describe('web routes on the HTTP kernel', () => {
 		container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 
 		return createHttpKernel(
-			createMockDependencies(
-				container,
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-			),
+			createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20))),
 		);
 	}
 

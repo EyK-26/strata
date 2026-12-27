@@ -74,8 +74,8 @@ describe('distributed throttle failure boundaries', () => {
 
 			await Promise.all([refund(), refund()]);
 			expect(send.mock.calls).toEqual([
-				['EVAL', [expect.any(String), '1', 'account', '60000', '1', expect.any(String)]],
-				['EVAL', [expect.any(String), '1', 'account', '60000', window, '1']],
+				['EVALSHA', [expect.any(String), '1', 'account', '60000', '1', expect.any(String)]],
+				['EVALSHA', [expect.any(String), '1', 'account', '60000', window, '1']],
 			]);
 			expect(send.mock.calls[0]?.[1][5]).toMatch(/^[0-9a-f-]{36}$/);
 			expect(send.mock.calls[0]?.[1][5]).not.toBe(window);

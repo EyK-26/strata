@@ -64,11 +64,6 @@ test('a custom cache cannot advertise unsafe post-load tagging', () => {
 	let effects = 0;
 
 	const store = {
-		getOrSet: async () => {
-			effects++;
-
-			return 1;
-		},
 		attachTags: async () => {
 			effects++;
 		},

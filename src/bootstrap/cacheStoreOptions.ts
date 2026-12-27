@@ -1,5 +1,6 @@
 import {
 	cacheEnvSchema,
+	cacheNamespace,
 	type CreateCacheStoreOptions,
 	snapshotCacheStoreOptions,
 } from '#core/cache/createCacheStore';
@@ -30,7 +31,7 @@ function cacheStoreOptionsFromEnvironment(
 		ttlMs: values.CACHE_TTL_MS,
 		maxEntries: values.CACHE_MAX_ENTRIES,
 		redisUrl: env.REDIS_URL || undefined,
-		namespace: `${appKeyPrefix(env)}:cache:v5:`,
+		namespace: cacheNamespace(appKeyPrefix(env)),
 		tenantScoped,
 	});
 }

@@ -1,5 +1,6 @@
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 import type { RedisCommandChannel } from '../runtime/redisCommandChannel';
+import { runScript } from '../runtime/redisScript';
 
 import { assertWellFormed, CACHE_KEY_MAX_BYTES } from './entryTags';
 import type { LockResult, LockWork } from './store';
@@ -55,9 +56,9 @@ export function createRedisLocks(channel: RedisCommandChannel, prefix: string): 
 		channel.run(async (client) => {
 			const id = new Bun.CryptoHasher('sha256').update(key).digest('hex');
 
-			const args = [REDIS_LOCK, '1', `${prefix}${id}`, op, token, String(ttlMs)];
+			const args = [op, token, String(ttlMs)];
 
-			const changed = await client.send('EVAL', args);
+			const changed = await runScript(client, REDIS_LOCK, [`${prefix}${id}`], args);
 
 			if (changed !== 0 && changed !== 1) {
 				throw new Error('Invalid Redis lock response.');

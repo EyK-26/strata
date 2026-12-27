@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
@@ -29,7 +28,7 @@ const cacheBindings = () => [
 			name: 'handoff.backend',
 			open: () => ({
 				ok: true,
-				value: new CacheRepository(new SimpleCacheStore(new SimpleCache())),
+				value: new CacheRepository(new SimpleCache()),
 			}),
 			close: (backend) => backend.close(),
 		}),
@@ -357,7 +356,7 @@ test('application stop joins handed-off jobs and strict descendants before closi
 
 	let job: Promise<number> | undefined;
 
-	const backend = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
+	const backend = new CacheRepository(new SimpleCache());
 
 	const app = createApplication({
 		shutdownTimeoutMs: 10,

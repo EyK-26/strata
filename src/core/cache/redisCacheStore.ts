@@ -4,6 +4,7 @@ import {
 	createRedisCommandChannel,
 	type RedisCommandChannel,
 } from '../runtime/redisCommandChannel';
+import { runScript } from '../runtime/redisScript';
 import { stringifyForStorage } from '../runtime/storedValues';
 
 import { CacheLoader } from './cacheLoader';
@@ -29,7 +30,12 @@ type RedisCacheOptions = {
 	maxConcurrentLoads?: number;
 };
 
-const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v5:';
+/** The namespace of one application's cache. The version names the stored entry format. */
+function cacheNamespace(prefix: string): string {
+	return `${prefix}:cache:v6:`;
+}
+
+const DEFAULT_CACHE_NAMESPACE = cacheNamespace('strata');
 
 function validateCacheNamespace(namespace: unknown): asserts namespace is string {
 	if (typeof namespace !== 'string' || namespace.length === 0) {
@@ -93,13 +99,16 @@ function normalizeRedisCacheOptions(
 type ScriptResult = {
 	/** `bypass`: joining the running fill would exceed the entry tag limit; load uncached. */
 	kind?: 'value' | 'missing' | 'owner' | 'wait' | 'bypass';
-	payload?: string;
+	/** Names the write whose payload the reply stands for. */
+	token?: string;
 	owned?: boolean;
 	removed?: number;
 };
 
 type ScriptExtra = {
 	readonly tags?: Iterable<string>;
+	/** Leave the payload of a claimed entry in Redis. */
+	readonly withoutPayload?: boolean;
 	readonly [field: string]: unknown;
 };
 
@@ -123,7 +132,7 @@ function parseScriptResult(raw: unknown): ScriptResult {
 
 	const kind = 'kind' in parsed ? parsed.kind : undefined;
 
-	const payload = 'payload' in parsed ? parsed.payload : undefined;
+	const token = 'token' in parsed ? parsed.token : undefined;
 
 	const owned = 'owned' in parsed ? parsed.owned : undefined;
 
@@ -131,14 +140,29 @@ function parseScriptResult(raw: unknown): ScriptResult {
 
 	if (
 		(kind !== undefined && !isScriptKind(kind)) ||
-		(payload !== undefined && typeof payload !== 'string') ||
+		(token !== undefined && typeof token !== 'string') ||
 		(owned !== undefined && typeof owned !== 'boolean') ||
 		(removed !== undefined && typeof removed !== 'number')
 	) {
 		throw new Error('Invalid Redis cache script result.');
 	}
 
-	return { kind, payload, owned, removed };
+	return { kind, token, owned, removed };
+}
+
+/** The payload of an `HMGET key token payload` reply, if it was written under `token`. */
+function payloadUnder(token: string | undefined, raw: unknown): string | undefined {
+	if (
+		!Array.isArray(raw) ||
+		raw.length !== 2 ||
+		!raw.every((field) => field === null || typeof field === 'string')
+	) {
+		throw new Error('Invalid Redis cache entry.');
+	}
+
+	const [stored, payload] = raw;
+
+	return token !== undefined && stored === token ? (payload ?? undefined) : undefined;
 }
 
 class RedisCacheStore implements CacheStore {
@@ -189,25 +213,13 @@ class RedisCacheStore implements CacheStore {
 	async get<T>(key: string): Promise<T | undefined> {
 		const result = await this.execute('get', key);
 
-		return result.kind === 'value' ? (JSON.parse(result.payload ?? 'null') as T) : undefined;
+		return result.payload === undefined ? undefined : (JSON.parse(result.payload) as T);
 	}
 
 	async set<T>(key: string, value: T, ttlMs?: number | null, tags: string[] = []): Promise<void> {
 		const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
 
-		await this.execute('set', key, {
-			payload: resolved !== null && resolved <= 0 ? 'null' : this.serialize(value),
-			ttlMs: resolved,
-			tags,
-		});
-	}
-
-	async getOrSet<T>(
-		key: string,
-		loader: (signal?: AbortSignal) => Promise<T>,
-		ttlMs?: number | null,
-	): Promise<T> {
-		return this.getOrSetTagged(key, loader, [], ttlMs);
+		await this.execute('set', key, { ttlMs: resolved, tags }, this.payload(value, resolved));
 	}
 
 	async getOrSetTagged<T>(
@@ -221,16 +233,28 @@ class RedisCacheStore implements CacheStore {
 
 		const end = performance.now() + this.options.waitTimeoutMs;
 
+		// Polls for another caller's fill leave out the payload: the entry there is not the one
+		// they wait for, and it may be large. A caller that takes a stale value needs it: the
+		// value it waited for can be stale by the next poll.
+		let waiting = false;
+
 		while (!this.closed) {
 			const claim = await this.execute('claim', key, {
+				withoutPayload: waiting,
 				staleMs: refresh?.staleMs,
 				owner,
 				tags,
 				ttlMs: resolveCacheTtl(ttlMs, this.ttlMs),
 			});
 
-			if (claim.kind === 'value') {
-				return JSON.parse(claim.payload ?? 'null') as T;
+			if (waiting && claim.kind === 'value') {
+				waiting = false;
+				continue;
+			}
+
+			// Without the payload the entry was replaced between the two reads: claim again.
+			if (claim.kind === 'value' && claim.payload !== undefined) {
+				return JSON.parse(claim.payload) as T;
 			}
 
 			if (claim.kind === 'owner') {
@@ -275,6 +299,7 @@ class RedisCacheStore implements CacheStore {
 				throw new Error('Redis cache fill wait deadline exceeded.');
 			}
 
+			waiting = claim.kind === 'wait' && !refresh;
 			this.closing.signal.throwIfAborted();
 			await new Promise<void>((resolve, reject) => {
 				const abort = () => {
@@ -309,41 +334,6 @@ class RedisCacheStore implements CacheStore {
 	}
 	async clear(): Promise<void> {
 		await this.execute('clear', '');
-	}
-	/** Administrative enumeration; normal cache operations never scan Redis. */
-	async size(): Promise<number> {
-		let cursor = '0';
-
-		let count = 0;
-
-		const pattern = `${this.base.replace(/[\\*?[\]]/g, (character) => `\\${character}`)}e:*`;
-
-		do {
-			const page = await this.channel.run(async (client) => {
-				const raw: unknown = await client.send('SCAN', [cursor, 'MATCH', pattern, 'COUNT', '100']);
-
-				if (
-					!Array.isArray(raw) ||
-					raw.length !== 2 ||
-					!Array.isArray(raw[1]) ||
-					typeof raw[0] !== 'string' ||
-					!raw[1].every((entry) => typeof entry === 'string')
-				) {
-					throw new Error('Invalid Redis cache scan result.');
-				}
-
-				return { cursor: raw[0], entries: raw[1].map(String) };
-			});
-
-			cursor = page.cursor;
-			for (const entry of page.entries) {
-				if ((await this.execute('get', '', { dataKey: entry })).kind === 'value') {
-					count++;
-				}
-			}
-		} while (cursor !== '0');
-
-		return count;
 	}
 
 	/** The filled value, or undefined when the fill lost its lease (taken or not renewed in time). */
@@ -381,11 +371,12 @@ class RedisCacheStore implements CacheStore {
 					controller.signal.throwIfAborted();
 					const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
 
-					await this.execute('publish', key, {
-						owner,
-						payload: resolved !== null && resolved <= 0 ? 'null' : this.serialize(value),
-						ttlMs: resolved,
-					});
+					await this.execute(
+						'publish',
+						key,
+						{ owner, ttlMs: resolved },
+						this.payload(value, resolved),
+					);
 					// Publication atomically checks ownership and generations. A completed loader
 					// still returns its uncached result if that check rejects publication.
 
@@ -410,7 +401,12 @@ class RedisCacheStore implements CacheStore {
 		}
 	}
 
-	private serialize(value: unknown): string {
+	/** What a write stores: nothing when its TTL only removes the entry. */
+	private payload(value: unknown, ttlMs: number | null): string | undefined {
+		if (ttlMs !== null && ttlMs <= 0) {
+			return undefined;
+		}
+
 		const payload = stringifyForStorage(value, 'the cache');
 
 		if (typeof payload !== 'string') {
@@ -420,7 +416,12 @@ class RedisCacheStore implements CacheStore {
 		return payload;
 	}
 
-	private async execute(op: string, key: string, extra: ScriptExtra = {}): Promise<ScriptResult> {
+	private async execute(
+		op: string,
+		key: string,
+		extra: ScriptExtra = {},
+		payload?: string,
+	): Promise<ScriptResult & { payload?: string }> {
 		if (this.closed) {
 			throw new Error('Redis cache store is closed.');
 		}
@@ -460,21 +461,15 @@ class RedisCacheStore implements CacheStore {
 
 		const identity = new Bun.CryptoHasher('sha256').update(key).digest('hex');
 
-		const keys = [
-			`${this.base}generation`,
-			typeof extra.dataKey === 'string' ? extra.dataKey : `${this.base}e:${identity}`,
-			`${this.base}l:${identity}`,
-			...scopes,
-		];
+		const entry = `${this.base}e:${identity}`;
+
+		const keys = [`${this.base}generation`, entry, `${this.base}l:${identity}`, ...scopes];
 
 		const resolved = resolveCacheTtl(extra.ttlMs, this.ttlMs);
 
 		const ttlMs = resolved === null ? this.options.generationRetentionMs : resolved;
 
 		const args = [
-			CACHE_SCRIPT,
-			String(keys.length),
-			...keys,
 			JSON.stringify({
 				op,
 				key,
@@ -486,27 +481,42 @@ class RedisCacheStore implements CacheStore {
 				maxTags: CACHE_ENTRY_MAX_TAGS,
 				ttlMs,
 			}),
+			...(payload === undefined ? [] : [payload]),
 		];
 
 		// The reply is checked on the connection that carried it: an off-contract reply retires it.
 		return this.channel.run(async (client) => {
-			const result = parseScriptResult(await client.send(op === 'get' ? 'EVAL_RO' : 'EVAL', args));
+			const reads = op === 'get' || (op === 'claim' && !extra.withoutPayload);
+
+			// Sent together: one round trip. Another command may run between them, so the
+			// payload counts only under the token the script saw.
+			const [reply, stored] = await Promise.all([
+				runScript(client, CACHE_SCRIPT, keys, args, { readOnly: op === 'get' }),
+				reads ? client.send('HMGET', [entry, 'token', 'payload']) : undefined,
+			]);
+
+			const result = parseScriptResult(reply);
 
 			if (
 				(op === 'get' && result.kind !== 'value' && result.kind !== 'missing') ||
 				(op === 'claim' && !['value', 'owner', 'wait', 'bypass'].includes(result.kind ?? '')) ||
-				(result.kind === 'value' && typeof result.payload !== 'string') ||
+				(result.kind === 'value' && result.token === undefined) ||
 				(['renew', 'publish', 'release'].includes(op) && typeof result.owned !== 'boolean') ||
 				(op === 'invalidate' && result.removed !== 0 && result.removed !== 1)
 			) {
 				throw new Error('Invalid Redis cache script result.');
 			}
 
-			return result;
+			return reads ? { ...result, payload: payloadUnder(result.token, stored) } : result;
 		});
 	}
 }
 
 export type { RedisCacheOptions };
-export { DEFAULT_CACHE_NAMESPACE, normalizeRedisCacheOptions, validateCacheNamespace };
+export {
+	cacheNamespace,
+	DEFAULT_CACHE_NAMESPACE,
+	normalizeRedisCacheOptions,
+	validateCacheNamespace,
+};
 export default RedisCacheStore;

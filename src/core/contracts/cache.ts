@@ -27,15 +27,7 @@ interface CacheLike {
 		): Promise<T>;
 		flush(): Promise<void>;
 	};
-	getOrSet<T>(
-		key: string,
-		loader: (signal?: AbortSignal) => Promise<T>,
-		ttlMs?: number,
-	): Promise<T>;
-	invalidate(key: string): Promise<boolean>;
 	invalidateByPrefix(prefix: string): Promise<void>;
-	clear(): Promise<void>;
-	size(): Promise<number>;
 }
 
 export type { CacheLike };

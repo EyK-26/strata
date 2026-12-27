@@ -17,6 +17,7 @@ import { streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
 import { UPDATE_STREAM } from '../../src/core/queue/redisStreamsScripts';
 import { withOutboxes } from '../helpers/outboxApplication';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
+import { isScriptCommand, namesScript } from '../helpers/redisScripts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { stubRuns } from '../helpers/scheduledRuns';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -204,7 +205,15 @@ const cache: HeartbeatUser = {
 		let firstOwner: string | undefined;
 
 		const server = startScriptedRedis((command, respond) => {
-			const request = JSON.parse(command.at(-1) ?? '{}') as { op?: string; owner?: string };
+			if (command[0] === 'HMGET') {
+				return '*2\r\n$-1\r\n$-1\r\n';
+			}
+
+			// The script's own argument follows its keys.
+			const request = JSON.parse(command[3 + Number(command[2])] ?? '{}') as {
+				op?: string;
+				owner?: string;
+			};
 
 			const op = request.op;
 
@@ -257,15 +266,19 @@ const cache: HeartbeatUser = {
 		const clock = healthy ? spyOn(performance, 'now').mockImplementation(() => elapsed) : undefined;
 
 		try {
-			const result = store.getOrSet('item', async (signal) => {
-				if (healthy) {
-					advance(interval);
-				}
+			const result = store.getOrSetTagged(
+				'item',
+				async (signal) => {
+					if (healthy) {
+						advance(interval);
+					}
 
-				await control.work(defined(signal));
+					await control.work(defined(signal));
 
-				return 'value';
-			});
+					return 'value';
+				},
+				[],
+			);
 
 			if (healthy) {
 				expect(await result).toBe('value');
@@ -498,8 +511,8 @@ const worker: HeartbeatUser = {
 			args: string[],
 		) {
 			if (
-				command === 'EVAL' &&
-				args[0] === UPDATE_STREAM &&
+				isScriptCommand(command) &&
+				namesScript(args[0], UPDATE_STREAM) &&
 				args[8] === 'renew' &&
 				keys.some((key) => args[2] === streamQueueKey(key))
 			) {

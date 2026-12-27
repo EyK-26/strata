@@ -82,7 +82,7 @@ suite('Redis cache transport recovery', () => {
 
 		url.hostname = '127.0.0.1';
 		url.port = String(proxy.port);
-		const namespace = `cache-recovery-${crypto.randomUUID()}:cache:v5:`;
+		const namespace = `cache-recovery-${crypto.randomUUID()}:cache:v6:`;
 
 		const store = new RedisCacheStore(
 			url.href,
@@ -125,12 +125,16 @@ suite('Redis cache transport recovery', () => {
 			});
 
 			const fill = store
-				.getOrSet('old-fill', async () => {
-					began();
-					await gate;
+				.getOrSetTagged(
+					'old-fill',
+					async () => {
+						began();
+						await gate;
 
-					return 'stale';
-				})
+						return 'stale';
+					},
+					[],
+				)
 				.then(
 					() => undefined,
 					(error) => error,
@@ -142,7 +146,7 @@ suite('Redis cache transport recovery', () => {
 				socket.terminate();
 			}
 
-			const failures = await Promise.allSettled([store.get('retained'), store.size()]);
+			const failures = await Promise.allSettled([store.get('retained'), store.get('other')]);
 
 			expect(failures.every((result) => result.status === 'rejected')).toBe(true);
 			expect(await fill).toBeInstanceOf(Error);

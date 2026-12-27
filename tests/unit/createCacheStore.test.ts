@@ -56,7 +56,7 @@ describe('createCacheStore', () => {
 			ttlMs: 1_000,
 			maxEntries: 10,
 			redisUrl,
-			namespace: `cache-factory-${crypto.randomUUID()}:cache:v5:`,
+			namespace: `cache-factory-${crypto.randomUUID()}:cache:v6:`,
 		});
 
 		try {

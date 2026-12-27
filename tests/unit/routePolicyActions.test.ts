@@ -9,7 +9,6 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -68,10 +67,7 @@ function kernelWith(policies: Record<string, Policy>) {
 	container.set(CORE_POLICY_REGISTRY_TOKEN, gate);
 
 	return createHttpKernel(
-		createMockDependencies(
-			container,
-			new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-		),
+		createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20))),
 	);
 }
 

@@ -28,7 +28,6 @@ import { Policy, PolicyGate } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '#core/contracts/serviceTokens';
 import { createServiceToken } from '#core/contracts/token';
 import { defineModel, field } from '#core/database/modelAuthoring';
@@ -212,7 +211,7 @@ async function serve(
 	work: (harness: Harness) => Promise<void>,
 	rows: { title: string } = { title: 'First' },
 	{
-		cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 100))),
+		cache = new CacheRepository(new SimpleCache(60_000, 100)),
 		notes = new NotePolicy(),
 		registry = false,
 		verification = false,
@@ -653,7 +652,7 @@ describe('declared routes at runtime', () => {
 	test('serves a stored response only for the same output, role and credential version', async () => {
 		let loads = 0;
 
-		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 100)));
+		const cache = new CacheRepository(new SimpleCache(60_000, 100));
 
 		const counter = defineJsonResource<{ loads: number }>()({
 			loads: { schema: { type: 'integer' }, read: (value) => value.loads },

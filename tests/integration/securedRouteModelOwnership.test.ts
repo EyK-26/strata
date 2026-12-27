@@ -8,7 +8,6 @@ import type { AuthUser } from '#core/auth/authContext';
 import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { defineTable } from '#core/database/table';
 import { BadRequestError, ForbiddenError, NotFoundError } from '#core/errors/http';
@@ -365,7 +364,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 			}),
 		});
 
-		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60000, 20)));
+		const cache = new CacheRepository(new SimpleCache(60000, 20));
 
 		cleanups.push(async () => {
 			const errors: unknown[] = [];

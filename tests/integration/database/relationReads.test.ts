@@ -7,7 +7,6 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { createFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { defineModel, encrypted, field } from '#core/database/modelAuthoring';
 import type { Database, DatabaseSession } from '#core/database/session';
@@ -340,7 +339,7 @@ test('every way of loading a relation yields related models and keeps rows out o
 			],
 		];
 
-		const store = new SimpleCacheStore(new SimpleCache());
+		const store = new SimpleCache();
 
 		for (const [way, owner, name] of loaded) {
 			if (!owner) {

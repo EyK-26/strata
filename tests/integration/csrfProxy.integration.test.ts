@@ -8,7 +8,6 @@ import { createWebServer } from '#bootstrap/web/server';
 import { AuthManager } from '#core/auth/guard';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -301,7 +300,7 @@ async function fixture(
 		kernel = createHttpKernel(
 			createMockDependencies(
 				container,
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+				new CacheRepository(new SimpleCache(60_000, 20)),
 				new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 				undefined,
 				options.appUrlOnly ? { production: true } : undefined,

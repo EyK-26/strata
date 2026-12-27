@@ -1,5 +1,7 @@
 import { RedisClient } from 'bun';
 
+import { runScript } from '../runtime/redisScript';
+
 import {
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	type QueueRuntimeConfig,
@@ -99,10 +101,7 @@ async function readRedisQueueSnapshot(
 			queueKeys.map(async (key, index): Promise<QueuePrioritySnapshot> => {
 				const keys = [streamQueueKey(key), streamRetryKey(key), streamDeadLetterKey(key)];
 
-				const raw = await client.send('EVAL', [
-					STREAM_SNAPSHOT,
-					'3',
-					...keys,
+				const raw = await runScript(client, STREAM_SNAPSHOT, keys, [
 					STREAM_GROUP,
 					String(INFLIGHT_SAMPLE_LIMIT),
 				]);

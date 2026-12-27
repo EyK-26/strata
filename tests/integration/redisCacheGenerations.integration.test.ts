@@ -28,7 +28,7 @@ function gate() {
 }
 
 function fixture(settings: RedisCacheOptions = options) {
-	const namespace = `cache-generations-${crypto.randomUUID()}:cache:v5:`;
+	const namespace = `cache-generations-${crypto.randomUUID()}:cache:v6:`;
 
 	const store = new RedisCacheStore(redisUrl, 10_000, settings, namespace);
 
@@ -74,6 +74,9 @@ suite('Redis cache generation protocol', () => {
 				'+get',
 				'+type',
 				'+eval_ro',
+				'+evalsha_ro',
+				'+hmget',
+				'+hexists',
 				'+ping',
 				'+hello',
 				'+select',

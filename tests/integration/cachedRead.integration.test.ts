@@ -5,7 +5,6 @@ import type { AppModule } from '#bootstrap/contracts';
 import { defineRoutes, get } from '#bootstrap/routes';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { setLanguages, t } from '#core/language/language';
 import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
@@ -17,7 +16,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 async function withModuleServer(
 	routes: NonNullable<AppModule['routes']>,
 	verify: (url: URL, cache: CacheRepository) => Promise<void>,
-	cache = new CacheRepository(new SimpleCacheStore(new SimpleCache())),
+	cache = new CacheRepository(new SimpleCache()),
 ): Promise<void> {
 	const tenancy = process.env.TENANCY_DRIVER;
 
@@ -179,8 +178,8 @@ test('a cached read propagates a handler failure without storing it', async () =
 test('a cached read stays on the replaced cache backend, under the policy read at boot', async () => {
 	const calls = { tagged: 0, closed: 0 };
 
-	class ObservedStore extends SimpleCacheStore {
-		override getOrSetTagged<T>(...args: Parameters<SimpleCacheStore['getOrSetTagged']>) {
+	class ObservedStore extends SimpleCache {
+		override getOrSetTagged<T>(...args: Parameters<SimpleCache['getOrSetTagged']>) {
 			calls.tagged += 1;
 
 			return super.getOrSetTagged(...args) as Promise<T>;
@@ -191,7 +190,7 @@ test('a cached read stays on the replaced cache backend, under the policy read a
 		}
 	}
 
-	const backend = new CacheRepository(new ObservedStore(new SimpleCache()));
+	const backend = new CacheRepository(new ObservedStore());
 
 	const routes = defineRoutes({
 		cached: get('/cached', () => ({ ok: true }), { cache: { tags: ['reports'] } }),

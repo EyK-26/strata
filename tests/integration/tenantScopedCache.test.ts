@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { CacheStore } from '#core/cache/store';
 import {
 	isTenantCacheScope,
@@ -21,7 +20,7 @@ const tenant = (id: number): TenantContext => ({ id, slug: `t${id}` }) as Tenant
 const asTenant = <T>(id: number, work: () => Promise<T>): Promise<T> =>
 	Promise.resolve(runWithTenant(tenant(id), work));
 
-const arrayStore = (): CacheStore => new SimpleCacheStore(new SimpleCache(60_000, 100));
+const arrayStore = (): CacheStore => new SimpleCache(60_000, 100);
 
 describe('tenantCacheScope', () => {
 	test('names a tenant partition and rejects invalid tenant ids', () => {
@@ -95,10 +94,10 @@ describe('ScopedCacheStore', () => {
 
 		const load = async () => ++calls;
 
-		expect(await asTenant(1, () => store.getOrSet('count', load))).toBe(1);
-		expect(await asTenant(1, () => store.getOrSet('count', load))).toBe(1);
-		expect(await asTenant(2, () => store.getOrSet('count', load))).toBe(2);
-		expect(await store.getOrSet('count', load)).toBe(3);
+		expect(await asTenant(1, () => store.getOrSetTagged('count', load, []))).toBe(1);
+		expect(await asTenant(1, () => store.getOrSetTagged('count', load, []))).toBe(1);
+		expect(await asTenant(2, () => store.getOrSetTagged('count', load, []))).toBe(2);
+		expect(await store.getOrSetTagged('count', load, [])).toBe(3);
 	});
 
 	test('flushes a tag only within the current tenant', async () => {
@@ -179,7 +178,7 @@ describe('ScopedCacheStore', () => {
 		const { store } = scoped();
 
 		await asTenant(1, () => store.set('a', 1));
-		await asTenant(1, () => store.getOrSet('b', async () => 1));
+		await asTenant(1, () => store.getOrSetTagged('b', async () => 1, []));
 		await asTenant(2, () => store.set('a', 2));
 		await store.set('a', 'global');
 
@@ -193,16 +192,6 @@ describe('ScopedCacheStore', () => {
 		await store.clear();
 
 		expect(await asTenant(2, () => store.get('a'))).toBeUndefined();
-		expect(await store.size()).toBe(0);
-	});
-
-	test('reports the size of the whole underlying store', async () => {
-		const { store } = scoped();
-
-		await asTenant(1, () => store.set('a', 1));
-		await asTenant(2, () => store.set('a', 2));
-
-		expect(await asTenant(1, () => store.size())).toBe(2);
 	});
 });
 
@@ -365,7 +354,7 @@ const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 			ttlMs: 60_000,
 			maxEntries: 100,
 			redisUrl,
-			namespace: `tenant-scope-${crypto.randomUUID()}:cache:v5:`,
+			namespace: `tenant-scope-${crypto.randomUUID()}:cache:v6:`,
 		});
 
 		const cache = new CacheRepository(store);
@@ -453,7 +442,7 @@ describe('global and tenant cache names never collide', () => {
 			ttlMs: 60_000,
 			maxEntries: 100,
 			redisUrl,
-			namespace: `tenant-collision-${crypto.randomUUID()}:cache:v5:`,
+			namespace: `tenant-collision-${crypto.randomUUID()}:cache:v6:`,
 		});
 
 		try {

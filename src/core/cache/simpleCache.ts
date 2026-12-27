@@ -1,14 +1,19 @@
 import { assertStorable } from '../runtime/storedValues';
 
-import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags, invalidationTags } from './entryTags';
+import {
+	assertWellFormed,
+	CACHE_ENTRY_MAX_TAGS,
+	carriesTags,
+	entryTags,
+	invalidationTags,
+} from './entryTags';
 import { resolveCacheTtl } from './expiration';
 import { createMemoryLocks, withLock } from './lock';
-import type { LockWork, Refresh } from './store';
+import type { CacheStore, LockWork, Refresh } from './store';
 
 type CacheEntry<T> = {
 	value: T;
 	expiresAt: number;
-	lastAccessedAt: number;
 	/** The tags of the write that stored this value. A later write replaces them. */
 	readonly tags: ReadonlySet<string>;
 };
@@ -28,8 +33,17 @@ function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): v
 	}
 }
 
-class SimpleCache {
+/** Keys the Redis driver could not encode are refused here too, so drivers fail alike. */
+function assertEncodableKey(key: unknown): void {
+	if (typeof key === 'string') {
+		assertWellFormed(key);
+	}
+}
+
+/** The cache of one process. */
+class SimpleCache implements CacheStore {
 	private readonly locks = createMemoryLocks();
+	/** In order of use, the least recently used first: every read and write moves its key last. */
 	private readonly cache = new Map<string, CacheEntry<unknown>>();
 	private readonly inflight = new Map<string, Fill>();
 	private invalidationEpoch = 0n;
@@ -51,17 +65,16 @@ class SimpleCache {
 		return withLock(this.locks, key, leaseMs, work);
 	}
 
-	get<T>(key: string): T | undefined {
+	async get<T>(key: string): Promise<T | undefined> {
+		assertEncodableKey(key);
+
 		return this.getFreshEntry<T>(key)?.value;
 	}
 
 	/** Stores the value with exactly these tags; tags of an earlier value do not carry over. */
-	set<T>(key: string, value: T, ttlMs?: number | null, tags: string[] = []): void {
+	async set<T>(key: string, value: T, ttlMs?: number | null, tags: string[] = []): Promise<void> {
+		assertEncodableKey(key);
 		this.write(key, value, ttlMs, entryTags(tags));
-	}
-
-	async getOrSet<T>(key: string, loader: () => Promise<T>, ttlMs?: number | null): Promise<T> {
-		return this.getOrSetTagged(key, loader, [], ttlMs);
 	}
 
 	/**
@@ -76,10 +89,9 @@ class SimpleCache {
 		ttlMs?: number | null,
 		refresh?: Refresh<T>,
 	): Promise<T> {
+		assertEncodableKey(key);
 		resolveCacheTtl(ttlMs, this.ttlMs);
 		const requested = entryTags(tags);
-
-		this.pruneExpired();
 
 		const cachedEntry = this.getFreshEntry<T>(key);
 
@@ -144,7 +156,7 @@ class SimpleCache {
 	}
 
 	/** Removes entries, and fences fills, that carry any of these tags. */
-	flushTags(tags: string[]): void {
+	async flushTags(tags: string[]): Promise<void> {
 		const flushed = new Set(invalidationTags(tags));
 
 		this.invalidationEpoch++;
@@ -194,24 +206,23 @@ class SimpleCache {
 		}
 	}
 
-	invalidate(key: string): boolean {
-		const removed = this.cache.delete(key);
+	async invalidate(key: string): Promise<boolean> {
+		assertEncodableKey(key);
 
-		this.inflight.delete(key);
-		this.reindex(key);
-
-		return removed;
+		return this.remove(key);
 	}
 
-	invalidateByPrefix(prefix: string): void {
+	async invalidateByPrefix(prefix: string): Promise<void> {
+		assertEncodableKey(prefix);
+
 		for (const key of new Set([...this.cache.keys(), ...this.inflight.keys()])) {
 			if (key === prefix || key.startsWith(`${prefix}?`)) {
-				this.invalidate(key);
+				this.remove(key);
 			}
 		}
 	}
 
-	clear(): void {
+	async clear(): Promise<void> {
 		this.cache.clear();
 		this.inflight.clear();
 		this.tagIndex.clear();
@@ -219,10 +230,14 @@ class SimpleCache {
 		this.tagInvalidations.clear();
 	}
 
-	size(): number {
-		this.pruneExpired();
+	/** Drops the key's entry and fences its fill; answers whether an entry was there. */
+	private remove(key: string): boolean {
+		const removed = this.cache.delete(key);
 
-		return this.cache.size;
+		this.inflight.delete(key);
+		this.reindex(key);
+
+		return removed;
 	}
 
 	/** A nonpositive TTL removes the key and fences its fill; an explicit write owns the key. */
@@ -235,7 +250,7 @@ class SimpleCache {
 		const resolvedTtlMs = resolveCacheTtl(ttlMs, this.ttlMs);
 
 		if (resolvedTtlMs !== null && resolvedTtlMs <= 0) {
-			this.invalidate(key);
+			this.remove(key);
 
 			return;
 		}
@@ -245,12 +260,10 @@ class SimpleCache {
 		// An older loader may still return its value to its own caller, but not publish it.
 		this.inflight.delete(key);
 
-		const now = Date.now();
-
+		this.cache.delete(key);
 		this.cache.set(key, {
 			value,
-			expiresAt: resolvedTtlMs === null ? Infinity : now + resolvedTtlMs,
-			lastAccessedAt: now,
+			expiresAt: resolvedTtlMs === null ? Infinity : Date.now() + resolvedTtlMs,
 			tags: new Set(tags),
 		});
 		this.reindex(key);
@@ -315,29 +328,20 @@ class SimpleCache {
 			return undefined;
 		}
 
-		entry.lastAccessedAt = Date.now();
+		this.cache.delete(key);
+		this.cache.set(key, entry);
 
 		return entry;
 	}
 
-	private pruneExpired(): void {
-		const now = Date.now();
-
-		for (const [key, entry] of this.cache.entries()) {
-			if (entry.expiresAt <= now) {
-				this.evict(key);
-			}
-		}
-	}
-
 	private evictOverflow(): void {
-		while (this.cache.size > this.maxEntries) {
-			// The cache is over capacity, so it has at least one entry to evict.
-			const [oldestKey] = [...this.cache.entries()].reduce((oldest, candidate) =>
-				candidate[1].lastAccessedAt < oldest[1].lastAccessedAt ? candidate : oldest,
-			);
+		// A Map may be deleted from while it is walked.
+		for (const oldest of this.cache.keys()) {
+			if (this.cache.size <= this.maxEntries) {
+				return;
+			}
 
-			this.evict(oldestKey);
+			this.evict(oldest);
 		}
 	}
 }

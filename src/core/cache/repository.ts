@@ -79,7 +79,7 @@ class CacheRepository {
 	): Promise<T> {
 		this.assertWritable(key);
 
-		return this.store.getOrSet(key, callback, ttlMs);
+		return this.store.getOrSetTagged(key, callback, [], ttlMs);
 	}
 
 	async forget(key: string): Promise<boolean> {
@@ -94,28 +94,8 @@ class CacheRepository {
 		return new TaggedCache(this.store, names, (key) => this.assertWritable(key));
 	}
 
-	async getOrSet<T>(
-		key: string,
-		loader: (signal?: AbortSignal) => Promise<T>,
-		ttlMs?: number,
-	): Promise<T> {
-		return this.remember(key, loader, ttlMs);
-	}
-
-	async invalidate(key: string): Promise<boolean> {
-		return this.forget(key);
-	}
-
 	async invalidateByPrefix(prefix: string): Promise<void> {
 		return this.store.invalidateByPrefix(prefix);
-	}
-
-	async clear(): Promise<void> {
-		await this.flush();
-	}
-
-	async size(): Promise<number> {
-		return this.store.size();
 	}
 }
 

@@ -46,8 +46,11 @@ interface ChannelUser {
 const users: readonly ChannelUser[] = [
 	{
 		name: 'Redis cache store',
-		head: 'EVAL_RO',
-		replies: { EVAL_RO: '$18\r\n{"kind":"missing"}\r\n' },
+		head: 'EVALSHA_RO',
+		replies: {
+			EVALSHA_RO: '$18\r\n{"kind":"missing"}\r\n',
+			HMGET: '*2\r\n$-1\r\n$-1\r\n',
+		},
 		deadline: 'Redis cache command deadline exceeded.',
 		closed: 'Redis cache store is closed.',
 		open(url) {
@@ -70,8 +73,8 @@ const users: readonly ChannelUser[] = [
 	},
 	{
 		name: 'Redis throttle consumer',
-		head: 'EVAL',
-		replies: { EVAL: ':1\r\n' },
+		head: 'EVALSHA',
+		replies: { EVALSHA: ':1\r\n' },
 		deadline: 'Throttle store deadline exceeded.',
 		closed: 'Throttle consumer is disposed.',
 		open(url) {
@@ -82,9 +85,9 @@ const users: readonly ChannelUser[] = [
 	},
 	{
 		name: 'job lock',
-		head: 'EVAL',
+		head: 'EVALSHA',
 		// Somebody else holds the lock: the operation is one command.
-		replies: { EVAL: ':0\r\n' },
+		replies: { EVALSHA: ':0\r\n' },
 		deadline: 'Redis job lock command deadline exceeded.',
 		closed: 'Job locks are closed.',
 		open(url) {
@@ -122,24 +125,40 @@ function serve(user: ChannelUser) {
 
 	let heads = 0;
 
+	// Redis answers in order: what follows an unanswered head command waits for it.
+	let behind: (() => void)[] | undefined;
+
 	const server: ScriptedRedisServer = startScriptedRedis((command, respond) => {
 		const name = command[0]?.toUpperCase() ?? '';
 
 		const reply = user.replies[name] ?? '-ERR unexpected command\r\n';
 
 		if (name !== user.head) {
-			return reply;
+			if (!behind) {
+				return reply;
+			}
+
+			behind.push(() => respond(reply));
+
+			return undefined;
 		}
 
 		heads++;
 		const fault = plan.shift();
+
+		behind = fault === 'stall' || fault === 'hold' ? [] : undefined;
 
 		if (fault === 'stall') {
 			return undefined;
 		}
 
 		if (fault === 'hold') {
-			held.push(() => respond(reply));
+			held.push(() => {
+				respond(reply);
+				for (const next of behind?.splice(0) ?? []) {
+					next();
+				}
+			});
 
 			return undefined;
 		}

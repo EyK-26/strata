@@ -97,7 +97,6 @@ for (const driver of ['array', 'redis'] as const) {
 					await cache.tags('orders').forever('item', 5);
 					await cache.tags('orders').put('item', 6, ttl);
 					expect(await cache.get('item')).toBeUndefined();
-					expect(await cache.size()).toBe(0);
 					// An uncached result need not be serializable by a persistent backend.
 					expect(await cache.remember('void', async () => undefined, ttl)).toBeUndefined();
 				});
@@ -140,7 +139,6 @@ for (const driver of ['array', 'redis'] as const) {
 				async (cache) => {
 					await cache.forever('old', 1);
 					await cache.forever('new', 2);
-					expect(await cache.size()).toBe(driver === 'array' ? 1 : 2);
 					expect(await cache.get('old')).toBe(driver === 'array' ? undefined : 1);
 					expect(await cache.get('new')).toBe(2);
 				},

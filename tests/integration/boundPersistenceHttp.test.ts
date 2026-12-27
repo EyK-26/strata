@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { ExecutionEnvelope } from '#core/contracts/application';
 import type { AuthUserDirectory, AuthUserRecord } from '#core/contracts/authUserDirectory';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
@@ -154,7 +153,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 	const kernel = createHttpKernel({
 		invoke,
 		container,
-		cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		cache: new CacheRepository(new SimpleCache(60_000, 20)),
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 	});
 
@@ -550,7 +549,7 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 		csrf: csrfOptionsFromEnvironment(process.env),
 		...options,
 	});
-	const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
+	const cache = new CacheRepository(new SimpleCache());
 
 	const kernel = createHttpKernel({
 		invoke,
@@ -1060,7 +1059,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 	const kernel = createHttpKernel({
 		invoke,
 		container,
-		cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		cache: new CacheRepository(new SimpleCache(60_000, 20)),
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 	});
 

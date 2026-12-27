@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
@@ -32,7 +31,7 @@ const intent =
 
 const observed = createServiceToken<AfterCommitModelListener<Organization>>('test.cache.observed');
 
-const cache = () => new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
+const cache = () => new CacheRepository(new SimpleCache(60_000, 20));
 
 async function withCacheOutbox<T>(
 	options: {

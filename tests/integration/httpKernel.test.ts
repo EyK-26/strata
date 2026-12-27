@@ -17,7 +17,6 @@ import {
 } from '#core/auth/passwordConfirmCookie';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
@@ -61,7 +60,7 @@ function createKernelDependencies(
 
 	return createMockDependencies(
 		container,
-		new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		new CacheRepository(new SimpleCache(60_000, 20)),
 		undefined,
 		undefined,
 		undefined,

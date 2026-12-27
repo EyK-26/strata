@@ -45,7 +45,7 @@ for (const invalidation of ['forget', 'clear', 'prefix', 'tag'] as const) {
 		if (invalidation === 'forget') {
 			await cache.forget('inventory/41');
 		} else if (invalidation === 'clear') {
-			await cache.clear();
+			await cache.flush();
 		} else if (invalidation === 'prefix') {
 			await cache.invalidateByPrefix('inventory/41');
 		} else {
@@ -176,11 +176,11 @@ test('invalidation history pressure retires fills and preserves unrelated values
 	);
 
 	await started.promise;
-	cache.set('resident', 9, null, ['kept']);
-	cache.flushTags(Array.from({ length: 33 }, (_, index) => `unrelated-${index}`));
-	expect(cache.get('resident')).toBe(9);
+	await cache.set('resident', 9, null, ['kept']);
+	await cache.flushTags(Array.from({ length: 33 }, (_, index) => `unrelated-${index}`));
+	expect(await cache.get('resident')).toBe(9);
 	old.resolve(1);
 	expect(await first).toBe(1);
-	expect(cache.get('pending')).toBeUndefined();
+	expect(await cache.get('pending')).toBeUndefined();
 	expect(await cache.getOrSetTagged('pending', async () => 2, ['original'])).toBe(2);
 });

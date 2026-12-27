@@ -55,11 +55,7 @@ function createMockCache(overrides: Partial<CacheLike> = {}): CacheLike {
 			remember: async (_key, callback) => callback(),
 			flush: async () => undefined,
 		}),
-		getOrSet: async (_key, loader) => loader(),
-		invalidate: async () => true,
 		invalidateByPrefix: async () => undefined,
-		clear: async () => undefined,
-		size: async () => 0,
 		...overrides,
 	};
 }

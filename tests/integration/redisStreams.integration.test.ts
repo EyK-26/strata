@@ -34,6 +34,7 @@ import {
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { queueDepth } from '../helpers/queueDepth';
 import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';
+import { isScriptCommand } from '../helpers/redisScripts';
 import { promoteStreamRetries, reserveStreamJob } from '../helpers/redisStreams';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -245,7 +246,7 @@ function observeRenewals(worker: RedisStreamsWorker) {
 		inflight.add(settled);
 		void settled.then(() => inflight.delete(settled));
 
-		if (command === 'EVAL' && args[8] === 'renew') {
+		if (isScriptCommand(command) && args[8] === 'renew') {
 			requests++;
 			void settled.then((value) => replies.push(value));
 		}
@@ -1011,7 +1012,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				const delay = spyOn(connection, 'send').mockImplementation((command, args) => {
 					const response = send(command, args);
 
-					if (command !== 'EVAL' || args[8] !== 'renew') {
+					if (!isScriptCommand(command) || args[8] !== 'renew') {
 						return response;
 					}
 
@@ -2117,7 +2118,7 @@ const jobRegistry = new JobRegistry();
 				const running = worker.processNext();
 
 				await started;
-				await client.send('ACL', ['SETUSER', user, '-eval']);
+				await client.send('ACL', ['SETUSER', user, '-eval', '-evalsha']);
 				await running;
 				expect(aborted).toBe(true);
 				expect(

@@ -12,7 +12,6 @@ import { defineRoutes, get, post } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
@@ -70,7 +69,7 @@ await owner.start();
 const dependencies = {
 	container,
 	invoke: createPersistenceInvocation(owner),
-	cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 32))),
+	cache: new CacheRepository(new SimpleCache(60_000, 32)),
 	storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 };
 

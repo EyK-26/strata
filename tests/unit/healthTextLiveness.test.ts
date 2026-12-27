@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { healthRoutes } from '../helpers/healthRoutes';
@@ -49,7 +48,7 @@ describe('text liveness probe without dependency pings', () => {
 	test('answers plain-text ok without touching dependencies or evaluating extra data', async () => {
 		const base = createMockDependencies(
 			new ServiceContainer(),
-			new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+			new CacheRepository(new SimpleCache(60_000, 20)),
 		);
 
 		let invoked = false;

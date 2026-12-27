@@ -2,6 +2,7 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import { defineEnvSchema } from '../config/envSchema';
 
 import RedisCacheStore, {
+	cacheNamespace,
 	DEFAULT_CACHE_NAMESPACE,
 	normalizeRedisCacheOptions,
 	type RedisCacheOptions,
@@ -9,7 +10,6 @@ import RedisCacheStore, {
 } from './redisCacheStore';
 import { ScopedCacheStore } from './scopedCacheStore';
 import SimpleCache, { validateSimpleCacheOptions } from './simpleCache';
-import SimpleCacheStore from './simpleCacheStore';
 import type { CacheStore } from './store';
 import { resolveTenantCacheScope } from './tenantCacheScope';
 
@@ -125,8 +125,8 @@ function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 		return new RedisCacheStore(copied.redisUrl, copied.ttlMs, copied.redis, copied.namespace);
 	}
 
-	return new SimpleCacheStore(new SimpleCache(copied.ttlMs, copied.maxEntries ?? 100));
+	return new SimpleCache(copied.ttlMs, copied.maxEntries ?? 100);
 }
 
 export type { CreateCacheStoreOptions, RedisCacheOptions };
-export { cacheEnvSchema, createCacheStore, snapshotCacheStoreOptions };
+export { cacheEnvSchema, cacheNamespace, createCacheStore, snapshotCacheStoreOptions };

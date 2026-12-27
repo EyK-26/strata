@@ -2,7 +2,6 @@
 import { expect, test } from 'bun:test';
 
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { CommandScope } from '#core/contracts/application';
 import { createFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
@@ -324,7 +323,7 @@ test('a model with encrypted columns cannot be cached or stored whole', async ()
 
 		const customer = await customers.create({ name: 'Ada', passport: 'P-100' });
 
-		const store = new SimpleCacheStore(new SimpleCache());
+		const store = new SimpleCache();
 
 		await expect(store.set('customer', { rows: [customer] })).rejects.toThrow(
 			'cannot go into the cache',

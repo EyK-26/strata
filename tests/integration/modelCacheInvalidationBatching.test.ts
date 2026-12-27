@@ -3,7 +3,6 @@ import { expect, spyOn, test } from 'bun:test';
 import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
@@ -56,7 +55,7 @@ async function withInvalidation(
 
 	const recovered: InvalidateCacheTagsPayload[] = [];
 
-	const store = new SimpleCacheStore(new SimpleCache(60_000, 20));
+	const store = new SimpleCache(60_000, 20);
 
 	const flush = store.flushTags.bind(store);
 

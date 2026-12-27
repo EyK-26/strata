@@ -4,7 +4,6 @@ import { pingDatabase } from '#bootstrap/health';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { Application } from '#core/contracts/application';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { createApplication } from '#core/runtime/application';
@@ -109,7 +108,7 @@ describe('createHealthRoutes', () => {
 		const routes = healthRoutes(
 			createMockDependencies(
 				new ServiceContainer(),
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+				new CacheRepository(new SimpleCache(60_000, 20)),
 			),
 		);
 
@@ -143,10 +142,7 @@ describe('createHealthRoutes', () => {
 		container.set(APPLICATION_SETTINGS, config);
 
 		const routes = healthRoutes(
-			createMockDependencies(
-				container,
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-			),
+			createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20))),
 			{ extra: { app: 'sibling' } },
 		);
 
@@ -169,7 +165,7 @@ describe('createHealthRoutes', () => {
 		const routes = healthRoutes(
 			createMockDependencies(
 				new ServiceContainer(),
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+				new CacheRepository(new SimpleCache(60_000, 20)),
 			),
 			{ pingOnHealth: true },
 		);
@@ -188,7 +184,7 @@ describe('createHealthRoutes', () => {
 		const routes = healthRoutes(
 			createMockDependencies(
 				new ServiceContainer(),
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+				new CacheRepository(new SimpleCache(60_000, 20)),
 			),
 			{ extra: { app: 'hidden' } },
 		);
@@ -211,10 +207,7 @@ describe('createHealthRoutes', () => {
 		container.set(APPLICATION_SETTINGS, config);
 
 		const routes = healthRoutes(
-			createMockDependencies(
-				container,
-				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-			),
+			createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20))),
 		);
 
 		const response = await routes['/ready']();
@@ -250,10 +243,7 @@ describe('schema/container health probes', () => {
 		config.redisUrl = '';
 		container.set(APPLICATION_SETTINGS, config);
 
-		return createMockDependencies(
-			container,
-			new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
-		);
+		return createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20)));
 	};
 
 	test('text probe reports only readiness, ignores extra data and never caches', async () => {
@@ -305,7 +295,7 @@ describe('schema/container health probes', () => {
 		container.set(APPLICATION_SETTINGS, config);
 		const deps = createMockDependencies(
 			container,
-			new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+			new CacheRepository(new SimpleCache(60_000, 20)),
 		);
 
 		const response = await healthRoutes(deps, {

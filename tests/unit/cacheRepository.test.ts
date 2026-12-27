@@ -2,11 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 describe('CacheRepository', () => {
 	test('remember stores and returns cached values', async () => {
-		const repository = new CacheRepository(new SimpleCacheStore(new SimpleCache(1_000, 10)));
+		const repository = new CacheRepository(new SimpleCache(1_000, 10));
 
 		let calls = 0;
 
@@ -28,7 +27,7 @@ describe('CacheRepository', () => {
 	});
 
 	test('forget removes a single cache entry', async () => {
-		const repository = new CacheRepository(new SimpleCacheStore(new SimpleCache(1_000, 10)));
+		const repository = new CacheRepository(new SimpleCache(1_000, 10));
 
 		await repository.remember('users:1', async () => 1);
 		expect(await repository.forget('users:1')).toBe(true);
@@ -36,7 +35,7 @@ describe('CacheRepository', () => {
 	});
 
 	test('tags flush only entries in the selected tag groups', async () => {
-		const repository = new CacheRepository(new SimpleCacheStore(new SimpleCache(1_000, 10)));
+		const repository = new CacheRepository(new SimpleCache(1_000, 10));
 
 		await repository
 			.tags('organizations')
@@ -46,31 +45,24 @@ describe('CacheRepository', () => {
 			.tags('organizations', 'reports')
 			.remember('reports/summary', async () => ({ total: 3 }));
 
-		expect(await repository.size()).toBe(3);
-
 		expect(await repository.tags('organizations').flush()).toBeUndefined();
 		expect(await repository.get('organizations?page=1')).toBeUndefined();
 		expect(await repository.get('reports/summary')).toBeUndefined();
 		expect(await repository.get<Array<{ id: number }>>('projects?page=1')).toEqual([{ id: 2 }]);
 	});
 
-	test('exposes alias helpers for store operations', async () => {
-		const repository = new CacheRepository(new SimpleCacheStore(new SimpleCache(1_000, 10)));
+	test('invalidates by prefix and flushes everything', async () => {
+		const repository = new CacheRepository(new SimpleCache(1_000, 10));
 
-		await repository.getOrSet('widgets:1', async () => ({ id: 1 }));
-		expect(await repository.get<{ id: number }>('widgets:1')).toEqual({ id: 1 });
-
-		expect(await repository.invalidate('widgets:1')).toBe(true);
-		expect(await repository.get('widgets:1')).toBeUndefined();
-
-		await repository.getOrSet('widgets:prefix', async () => 1);
-		await repository.getOrSet('widgets:prefix?page=2', async () => 2);
+		await repository.put('widgets:prefix', 1);
+		await repository.put('widgets:prefix?page=2', 2);
+		await repository.put('widgets:remaining', 3);
 		expect(await repository.invalidateByPrefix('widgets:prefix')).toBeUndefined();
 		expect(await repository.get('widgets:prefix')).toBeUndefined();
 		expect(await repository.get('widgets:prefix?page=2')).toBeUndefined();
+		expect(await repository.get<number>('widgets:remaining')).toBe(3);
 
-		await repository.getOrSet('widgets:remaining', async () => 3);
-		await repository.clear();
-		expect(await repository.size()).toBe(0);
+		await repository.flush();
+		expect(await repository.get('widgets:remaining')).toBeUndefined();
 	});
 });

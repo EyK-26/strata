@@ -3,6 +3,7 @@ import {
 	type RedisChannelConnection,
 	type RedisCommandClient,
 } from '../runtime/redisCommandChannel';
+import { runScript } from '../runtime/redisScript';
 
 import type { ThrottleAttempt, ThrottleStore } from './throttleMiddleware';
 
@@ -86,17 +87,19 @@ function throttleCommand(
 	}
 
 	return async (client) => {
-		const args = [CONSUME_THROTTLE, '1', key, String(expiryMs)];
+		let script = CONSUME_THROTTLE;
+
+		const args = [String(expiryMs)];
 
 		if (reservation?.kind === 'reserve') {
-			args[0] = RESERVE_THROTTLE;
+			script = RESERVE_THROTTLE;
 			args.push(String(reservation.limit), reservation.window);
 		} else if (reservation?.kind === 'refund') {
-			args[0] = REFUND_THROTTLE;
+			script = REFUND_THROTTLE;
 			args.push(reservation.window, String(reservation.attempts));
 		}
 
-		const result = await client.send('EVAL', args);
+		const result = await runScript(client, script, [key], args);
 
 		if (reservation?.kind === 'reserve') {
 			// 0 refuses the attempt; anything else names the window it was counted in.

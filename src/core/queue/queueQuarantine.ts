@@ -1,5 +1,7 @@
 import { RedisClient } from 'bun';
 
+import { runScript } from '../runtime/redisScript';
+
 import type { QueuePriority } from './job';
 import { parseQueueJobEnvelope, type QueueJobEnvelope } from './jobEnvelope';
 import type { QueueServices } from './queueServices';
@@ -241,11 +243,12 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 
 		async flush() {
 			return Number(
-				await client.send('EVAL', [
+				await runScript(
+					client,
 					COUNT_AND_DELETE,
-					String(byPriority.length),
-					...byPriority.map(({ key }) => key),
-				]),
+					byPriority.map(({ key }) => key),
+					[],
+				),
 			);
 		},
 

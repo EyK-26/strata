@@ -42,7 +42,7 @@ for (const driver of ['array', 'redis'] as const) {
 				ttlMs: 60_000,
 				maxEntries: 100,
 				redisUrl,
-				namespace: `tag-ownership-${crypto.randomUUID()}:cache:v5:`,
+				namespace: `tag-ownership-${crypto.randomUUID()}:cache:v6:`,
 				tenantScoped,
 			});
 
@@ -90,7 +90,7 @@ for (const driver of ['array', 'redis'] as const) {
 						expect(await cache.getOrSetTagged('dashboard', load('unused'), ['projects'])).toBe(
 							'stored',
 						);
-						expect(await cache.getOrSet('dashboard', load('unused'))).toBe('stored');
+						expect(await cache.getOrSetTagged('dashboard', load('unused'), [])).toBe('stored');
 						expect(loads).toBe(0);
 
 						// The stored value lacks `users`, so it cannot serve this read. The read
@@ -163,7 +163,7 @@ for (const driver of ['array', 'redis'] as const) {
 
 							await cache.set(key, bytes);
 							expect(await cache.get(key)).toBe(bytes);
-							expect(await cache.getOrSet(key, async () => -1)).toBe(bytes);
+							expect(await cache.getOrSetTagged(key, async () => -1, [])).toBe(bytes);
 							expect(await cache.invalidate(key)).toBe(true);
 							expect(await cache.get(key)).toBeUndefined();
 							await cache.set(key, bytes);
@@ -175,7 +175,7 @@ for (const driver of ['array', 'redis'] as const) {
 
 						await expect(cache.set(over, 1)).rejects.toThrow(keyLimit);
 						await expect(cache.get(over)).rejects.toThrow(keyLimit);
-						await expect(cache.getOrSet(over, async () => 1)).rejects.toThrow(keyLimit);
+						await expect(cache.getOrSetTagged(over, async () => 1, [])).rejects.toThrow(keyLimit);
 						await expect(cache.getOrSetTagged(over, async () => 1, ['t'])).rejects.toThrow(
 							keyLimit,
 						);
@@ -218,7 +218,7 @@ for (const driver of ['array', 'redis'] as const) {
 
 						await expect(cache.set(key, 1)).rejects.toThrow(malformed);
 						await expect(cache.get(key)).rejects.toThrow(malformed);
-						await expect(cache.getOrSet(key, async () => 1)).rejects.toThrow(malformed);
+						await expect(cache.getOrSetTagged(key, async () => 1, [])).rejects.toThrow(malformed);
 						await expect(cache.invalidate(key)).rejects.toThrow(malformed);
 						await expect(cache.invalidateByPrefix(key)).rejects.toThrow(malformed);
 						await expect(cache.set('report', 1, null, [`tag:${loneSurrogate}`])).rejects.toThrow(
@@ -241,7 +241,7 @@ for (const driver of ['array', 'redis'] as const) {
 
 				await expect(cache.set(key, 1)).rejects.toThrow(malformed);
 				await expect(cache.get(key)).rejects.toThrow(malformed);
-				await expect(cache.getOrSet(key, async () => 1)).rejects.toThrow(malformed);
+				await expect(cache.getOrSetTagged(key, async () => 1, [])).rejects.toThrow(malformed);
 				await expect(cache.getOrSetTagged(key, async () => 1, ['t'])).rejects.toThrow(malformed);
 				await expect(cache.invalidate(key)).rejects.toThrow(malformed);
 				await expect(cache.invalidateByPrefix(key)).rejects.toThrow(malformed);

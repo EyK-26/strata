@@ -5,7 +5,6 @@ import type { Server } from 'bun';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { Application, ResourceSpec } from '#core/contracts/application';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { resourceService } from '#core/contracts/services';
@@ -85,7 +84,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 	const kernel = createHttpKernel({
 		invoke,
 		container,
-		cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		cache: new CacheRepository(new SimpleCache(60_000, 20)),
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 	});
 
@@ -232,7 +231,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 	const kernel = createHttpKernel({
 		invoke,
 		container,
-		cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		cache: new CacheRepository(new SimpleCache(60_000, 20)),
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 	});
 

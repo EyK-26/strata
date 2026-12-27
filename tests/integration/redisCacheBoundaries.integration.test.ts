@@ -9,7 +9,9 @@ import RedisCacheStore, {
 	type RedisCacheOptions,
 	validateCacheNamespace,
 } from '../../src/core/cache/redisCacheStore';
+import { CacheRepository } from '../../src/core/cache/repository';
 import { defined } from '../helpers/defined';
+import { isScriptCommand } from '../helpers/redisScripts';
 
 const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
 
@@ -65,7 +67,7 @@ function sharedStores(
 	options: RedisCacheOptions = fast,
 	capacity = 10,
 ): RedisCacheStore[] {
-	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v5:`;
+	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v6:`;
 
 	return Array.from({ length: count }, () => {
 		const store = new RedisCacheStore(
@@ -108,7 +110,8 @@ function interceptOperation(
 	) {
 		const forward = () => original.call(this, command, args);
 
-		const request = command === 'EVAL' || command === 'EVAL_RO' ? args.at(-1) : undefined;
+		// The script's own arguments follow its keys; a written payload comes after them.
+		const request = isScriptCommand(command) ? args[2 + Number(args[1])] : undefined;
 
 		const operation = request ? (JSON.parse(request) as { op?: string; key?: string }) : undefined;
 
@@ -181,7 +184,7 @@ describe('Redis cache input bounds', () => {
 		await expect(store?.set('item', undefined)).rejects.toThrow(
 			'Redis cache values must be JSON serializable.',
 		);
-		expect(await store?.size()).toBe(0);
+		expect(await store?.get('item')).toBeUndefined();
 	});
 });
 
@@ -201,22 +204,30 @@ describe('Redis cache fill waiting', () => {
 
 		const release = gate();
 
-		const filling = owner?.getOrSet('item', async () => {
-			started.open();
-			await release.opened;
+		const filling = owner?.getOrSetTagged(
+			'item',
+			async () => {
+				started.open();
+				await release.opened;
 
-			return 'owned';
-		});
+				return 'owned';
+			},
+			[],
+		);
 
 		await started.opened;
 		let loaderCalled = false;
 
 		await expect(
-			limited.getOrSet('item', async () => {
-				loaderCalled = true;
+			limited.getOrSetTagged(
+				'item',
+				async () => {
+					loaderCalled = true;
 
-				return 'local';
-			}),
+					return 'local';
+				},
+				[],
+			),
 		).rejects.toThrow('Redis cache fill wait deadline exceeded.');
 		expect(loaderCalled).toBe(false);
 		release.open();
@@ -238,12 +249,16 @@ describe('Redis cache fill waiting', () => {
 
 		const release = gate();
 
-		const filling = owner?.getOrSet('item', async () => {
-			started.open();
-			await release.opened;
+		const filling = owner?.getOrSetTagged(
+			'item',
+			async () => {
+				started.open();
+				await release.opened;
 
-			return 'owned';
-		});
+				return 'owned';
+			},
+			[],
+		);
 
 		await started.opened;
 		const claimed = gate();
@@ -258,7 +273,9 @@ describe('Redis cache fill waiting', () => {
 
 			return result;
 		});
-		const waiting = waiter.getOrSet('item', async () => 'local').catch((error: Error) => error);
+		const waiting = waiter
+			.getOrSetTagged('item', async () => 'local', [])
+			.catch((error: Error) => error);
 
 		await claimed.opened;
 		waiter.close();
@@ -298,26 +315,34 @@ describe('Redis cache fill waiting', () => {
 
 		let ran = false;
 
-		const second = defined(store).getOrSet('second', async () => {
-			ran = true;
+		const second = defined(store).getOrSetTagged(
+			'second',
+			async () => {
+				ran = true;
 
-			return 2;
-		});
+				return 2;
+			},
+			[],
+		);
 
 		await Promise.race([granted.opened, second]);
-		const first = defined(store).getOrSet('first', async (signal) => {
-			attempts.push(defined(signal));
+		const first = defined(store).getOrSetTagged(
+			'first',
+			async (signal) => {
+				attempts.push(defined(signal));
 
-			if (attempts.length === 1) {
-				started.open();
-			} else {
-				reclaimed.open();
-			}
+				if (attempts.length === 1) {
+					started.open();
+				} else {
+					reclaimed.open();
+				}
 
-			await release.opened;
+				await release.opened;
 
-			return 1;
-		});
+				return 1;
+			},
+			[],
+		);
 
 		try {
 			await Promise.race([started.opened, first]);
@@ -330,7 +355,9 @@ describe('Redis cache fill waiting', () => {
 			await expect(second).rejects.toThrow('Redis cache local fill capacity exceeded.');
 			expect(ran).toBe(false);
 			expect(released).toContain('second');
-			expect(await defined(observer).getOrSet('second', async () => 'other')).toBe('other');
+			expect(await defined(observer).getOrSetTagged('second', async () => 'other', [])).toBe(
+				'other',
+			);
 		} finally {
 			reclaimed.open();
 			release.open();
@@ -349,13 +376,17 @@ describe('Redis cache lease renewal', () => {
 
 		const signals: AbortSignal[] = [];
 
-		const filling = owner?.getOrSet('item', async (signal) => {
-			signals.push(defined(signal));
-			started.open();
-			await release.opened;
+		const filling = owner?.getOrSetTagged(
+			'item',
+			async (signal) => {
+				signals.push(defined(signal));
+				started.open();
+				await release.opened;
 
-			return `run-${signals.length}`;
-		});
+				return `run-${signals.length}`;
+			},
+			[],
+		);
 
 		await started.opened;
 		await other?.invalidate('item');
@@ -386,23 +417,27 @@ describe('Redis cache lease renewal', () => {
 		restores.push(() => clock.mockRestore());
 		let loads = 0;
 
-		const filling = owner?.getOrSet('item', async (signal) => {
-			loads++;
-			started.open();
-			await new Promise<void>((resolve) => {
-				// The wait deadline passes as the lease is lost.
-				defined(signal).addEventListener(
-					'abort',
-					() => {
-						skew = fast.waitTimeoutMs;
-						resolve();
-					},
-					{ once: true },
-				);
-			});
+		const filling = owner?.getOrSetTagged(
+			'item',
+			async (signal) => {
+				loads++;
+				started.open();
+				await new Promise<void>((resolve) => {
+					// The wait deadline passes as the lease is lost.
+					defined(signal).addEventListener(
+						'abort',
+						() => {
+							skew = fast.waitTimeoutMs;
+							resolve();
+						},
+						{ once: true },
+					);
+				});
 
-			return 'stale';
-		});
+				return 'stale';
+			},
+			[],
+		);
 
 		await started.opened;
 		await other?.invalidate('item');
@@ -433,11 +468,15 @@ describe('Redis cache lease renewal', () => {
 			}
 		});
 
-		const result = await owner?.getOrSet('item', async () => {
-			await Bun.sleep(200);
+		const result = await owner?.getOrSetTagged(
+			'item',
+			async () => {
+				await Bun.sleep(200);
 
-			return 'value';
-		});
+				return 'value';
+			},
+			[],
+		);
 
 		expect(result).toBe('value');
 		expect(renewals).toBeGreaterThan(1);
@@ -456,11 +495,15 @@ describe('Redis cache lease renewal', () => {
 		let signal: AbortSignal | undefined;
 
 		await expect(
-			owner?.getOrSet('item', async (value) => {
-				signal = value;
+			owner?.getOrSetTagged(
+				'item',
+				async (value) => {
+					signal = value;
 
-				return new Promise<never>(() => {});
-			}),
+					return new Promise<never>(() => {});
+				},
+				[],
+			),
 		).rejects.toBe(failure);
 		expect(signal?.reason).toBe(failure);
 	});
@@ -484,11 +527,213 @@ describe('Redis cache retirement', () => {
 	});
 });
 
+describe('Redis cache payloads', () => {
+	test('an entry whose payload is gone is a miss that the next remember fills', async () => {
+		const [store] = sharedStores(1, fast);
+
+		const redis = new RedisClient(redisUrl);
+
+		try {
+			await store?.set('item', 'stored');
+			const namespace = namespaceOf.get(store as RedisCacheStore);
+
+			const [entry = ''] = await redis.keys(`${namespace}*:e:*`);
+
+			expect(await redis.send('HDEL', [entry, 'payload'])).toBe(1);
+			expect(await store?.get('item')).toBeUndefined();
+			expect(await store?.getOrSetTagged('item', async () => 'filled', [])).toBe('filled');
+			expect(await store?.get('item')).toBe('filled');
+		} finally {
+			redis.close();
+		}
+	});
+
+	/**
+	 * Holds back the next payload read, after the script has been asked, until `between` ran.
+	 * Call the result again to arm it for a later read.
+	 */
+	function interleave(): (between: () => Promise<unknown>) => void {
+		const original = RedisClient.prototype.send;
+
+		let next: (() => Promise<unknown>) | undefined;
+
+		const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
+			this: RedisClient,
+			command: string,
+			args: string[],
+		) {
+			const between = command === 'HMGET' ? next : undefined;
+
+			if (!between) {
+				return original.call(this, command, args);
+			}
+
+			next = undefined;
+
+			return between().then(() => original.call(this, command, args));
+		});
+
+		restores.push(() => spy.mockRestore());
+
+		return (between) => {
+			next = between;
+		};
+	}
+
+	test('a payload replaced between the two reads is never taken for the checked entry', async () => {
+		const [reader, writer] = sharedStores(2, fast);
+
+		const beforeNextPayloadRead = interleave();
+
+		await reader?.set('item', 'old', undefined, ['a']);
+		beforeNextPayloadRead(async () => writer?.set('item', 'other', undefined, ['b']));
+		expect(await reader?.get('item')).toBeUndefined();
+		expect(await reader?.get('item')).toBe('other');
+
+		// remember asks again and takes the value that replaced the one it checked.
+		beforeNextPayloadRead(async () => writer?.set('item', 'newest'));
+		let loads = 0;
+
+		expect(await reader?.getOrSetTagged('item', async () => String(++loads), [])).toBe('newest');
+		expect(loads).toBe(0);
+	});
+
+	test('an entry removed between the two reads is a miss', async () => {
+		const [reader, writer] = sharedStores(2, fast);
+
+		const beforeNextPayloadRead = interleave();
+
+		await reader?.set('item', 'old');
+		beforeNextPayloadRead(async () => writer?.invalidate('item'));
+		expect(await reader?.get('item')).toBeUndefined();
+	});
+
+	test('callers waiting for a fill do not fetch the entry it replaces on each poll', async () => {
+		const [filling, waiting] = sharedStores(2, held);
+
+		await filling?.set('item', 'without the tag', undefined, ['one']);
+		const loading = Promise.withResolvers<void>();
+
+		const loaded = Promise.withResolvers<string>();
+
+		const fill = filling?.getOrSetTagged(
+			'item',
+			() => {
+				loading.resolve();
+
+				return loaded.promise;
+			},
+			['two'],
+		);
+
+		await loading.promise;
+		const original = RedisClient.prototype.send;
+
+		let polls = 0;
+
+		let payloadReads = 0;
+
+		const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
+			this: RedisClient,
+			command: string,
+			args: string[],
+		) {
+			if (command === 'HMGET') {
+				payloadReads++;
+			} else if (args.some((arg) => arg.startsWith('{"op":"claim"')) && ++polls === 4) {
+				loaded.resolve('with the tag');
+			}
+
+			return original.call(this, command, args);
+		});
+
+		restores.push(() => spy.mockRestore());
+		expect(await waiting?.getOrSetTagged('item', async () => 'not run', ['two'])).toBe(
+			'with the tag',
+		);
+		expect(await fill).toBe('with the tag');
+		expect(polls).toBeGreaterThanOrEqual(5);
+		// One with the first claim, one for the value that was filled.
+		expect(payloadReads).toBe(2);
+	});
+
+	test('a caller that may take a stale value takes the one it waited for', async () => {
+		const [filling, waiting] = sharedStores(2, held).map((store) => new CacheRepository(store));
+
+		const loading = Promise.withResolvers<void>();
+
+		const loaded = Promise.withResolvers<string>();
+
+		// Every value is stale as soon as it is written.
+		const window = [0, 60_000] as const;
+
+		const fill = filling?.flexible('item', window, () => {
+			loading.resolve();
+
+			return loaded.promise;
+		});
+
+		await loading.promise;
+		const original = RedisClient.prototype.send;
+
+		let polls = 0;
+
+		const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
+			this: RedisClient,
+			command: string,
+			args: string[],
+		) {
+			if (args.some((arg) => arg.startsWith('{"op":"claim"')) && ++polls === 3) {
+				loaded.resolve('first');
+			}
+
+			return original.call(this, command, args);
+		});
+
+		restores.push(() => spy.mockRestore());
+
+		const waited = await waiting?.flexible('item', window, async (): Promise<string> => {
+			throw new Error('The second load failed.');
+		});
+
+		expect(waited?.value).toBe('first');
+		await expect(waited?.refresh).rejects.toThrow('The second load failed.');
+		expect((await fill)?.value).toBe('first');
+		expect(polls).toBeGreaterThanOrEqual(3);
+	});
+
+	test('an off-contract payload reply fails the operation', async () => {
+		const [store] = sharedStores(1, fast);
+
+		const replies: unknown[] = [null, ['only'], [1, 'payload']];
+
+		const original = RedisClient.prototype.send;
+
+		const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
+			this: RedisClient,
+			command: string,
+			args: string[],
+		) {
+			return command === 'HMGET'
+				? (Promise.resolve(replies.shift()) as ReturnType<RedisClient['send']>)
+				: original.call(this, command, args);
+		});
+
+		restores.push(() => spy.mockRestore());
+
+		for (let attempt = 0; attempt < 3; attempt++) {
+			await expect(store?.get('item')).rejects.toThrow('Invalid Redis cache entry.');
+		}
+
+		expect(replies).toHaveLength(0);
+	});
+});
+
 describe('Redis cache script replies', () => {
 	test('off-contract script replies fail the operation instead of being trusted', async () => {
 		const [store] = sharedStores(1, fast);
 
-		const replies = ['null', '[]', '{"payload":3}', '{"kind":"stale"}', '{"kind":"value"}'];
+		const replies = ['null', '[]', '{"token":3}', '{"kind":"stale"}', '{"kind":"value"}'];
 
 		interceptOperation('get', async () => replies.shift());
 
@@ -500,7 +745,7 @@ describe('Redis cache script replies', () => {
 	});
 });
 
-test('invalid cache settings, tags and enumeration replies are rejected', async () => {
+test('invalid cache settings and tags are rejected', async () => {
 	const misplaced = { ...fast, maxEntries: 7 };
 
 	expect(() => normalizeRedisCacheOptions(1000, misplaced)).toThrow(
@@ -509,15 +754,9 @@ test('invalid cache settings, tags and enumeration replies are rejected', async 
 	const [store] = sharedStores(1);
 
 	await expect(store?.flushTags(['é'.repeat(513)])).rejects.toThrow('1024 bytes');
-	const replies = [[], ['0', [1]]];
-
-	interceptOperation('SCAN', async () => replies.shift());
-	await expect(store?.size()).rejects.toThrow('Invalid Redis cache scan result.');
-	await expect(store?.size()).rejects.toThrow('Invalid Redis cache scan result.');
-	expect(replies).toHaveLength(0);
 });
 
-test('retired caches reject new claims, enumeration and bypass loads', async () => {
+test('retired caches reject new claims and bypass loads', async () => {
 	const [store] = sharedStores(1);
 
 	const loads = new CacheLoader(1, 200);
@@ -528,21 +767,7 @@ test('retired caches reject new claims, enumeration and bypass loads', async () 
 
 	loads.close();
 	store?.close();
-	await expect(store?.getOrSet('retired', loader)).rejects.toThrow('closed');
-	await expect(store?.size()).rejects.toThrow('closed');
+	await expect(store?.getOrSetTagged('retired', loader, [])).rejects.toThrow('closed');
 	await expect(loads.runLoader(loader)).rejects.toThrow('closed');
 	expect(attempts).toBe(0);
-});
-
-test('administrative enumeration matches literal Redis glob characters', async () => {
-	const namespace = `wild:*?[x]:${crypto.randomUUID()}:`;
-
-	const store = new RedisCacheStore(redisUrl, 10000, fast, namespace);
-
-	try {
-		await store.set('first', 1);
-		expect(await store.size()).toBe(1);
-	} finally {
-		store.close();
-	}
 });

@@ -24,7 +24,7 @@ function fixture(
 ) {
 	const prefix = `cache-coordination-${crypto.randomUUID()}`;
 
-	const namespace = `${prefix}:cache:v5:`;
+	const namespace = `${prefix}:cache:v6:`;
 
 	const stores: [RedisCacheStore, RedisCacheStore, RedisCacheStore] = [
 		new RedisCacheStore(
@@ -154,7 +154,7 @@ try {
 	return Bun.spawn([process.execPath, '-e', script], {
 		env: {
 			...process.env,
-			CACHE_NAMESPACE: `${prefix}:cache:v5:`,
+			CACHE_NAMESPACE: `${prefix}:cache:v6:`,
 			CACHE_CONTROL: control,
 			CACHE_OPTIONS: JSON.stringify(coordination),
 			CACHE_VALUE: value,
@@ -324,14 +324,78 @@ describeRedis('bounded shared Redis cache coordination', () => {
 				await f.stores[0].set(`item:${i}`, i);
 			}
 
-			expect(await f.stores[2].size()).toBe(125);
 			await f.stores[1].set('short', 'expires', 60);
-			expect(await f.stores[2].get('item:0')).toBe(0);
-			expect(await f.stores[2].get('item:124')).toBe(124);
 			await Bun.sleep(100);
 			expect(await f.client.send('EXISTS', [f.keys.entry('short')])).toBe(0);
-			expect(await f.stores[2].size()).toBe(125);
+			for (let i = 0; i < 125; i++) {
+				expect(await f.stores[2].get(`item:${i}`)).toBe(i);
+			}
 		} finally {
+			await f.close();
+		}
+	});
+
+	test('a flushed entry is gone while another store refills it', async () => {
+		const f = fixture();
+
+		const gate = Promise.withResolvers<void>();
+
+		try {
+			await f.stores[0].set('item', 'flushed', undefined, ['catalog']);
+			await f.stores[0].flushTags(['catalog']);
+			expect(await f.stores[2].get('item')).toBeUndefined();
+			expect(await f.client.send('EXISTS', [f.keys.entry('item')])).toBe(1);
+
+			const entered = Promise.withResolvers<void>();
+
+			const fill = f.stores[0].getOrSetTagged(
+				'item',
+				async () => {
+					entered.resolve();
+					await gate.promise;
+
+					return 'refilled';
+				},
+				['catalog'],
+			);
+
+			await entered.promise;
+			expect(await f.client.send('EXISTS', [f.keys.entry('item')])).toBe(0);
+			gate.resolve();
+			expect(await fill).toBe('refilled');
+		} finally {
+			gate.resolve();
+			await f.close();
+		}
+	});
+
+	test('an entry that lacks a requested tag stays readable while it is refilled', async () => {
+		const f = fixture();
+
+		const gate = Promise.withResolvers<void>();
+
+		try {
+			await f.stores[0].set('item', 'kept', undefined, ['one']);
+
+			const entered = Promise.withResolvers<void>();
+
+			const fill = f.stores[0].getOrSetTagged(
+				'item',
+				async () => {
+					entered.resolve();
+					await gate.promise;
+
+					return 'refilled';
+				},
+				['two'],
+			);
+
+			await entered.promise;
+			expect(await f.stores[2].get<string>('item')).toBe('kept');
+			gate.resolve();
+			expect(await fill).toBe('refilled');
+		} finally {
+			gate.resolve();
 			await f.close();
 		}
 	});
@@ -465,17 +529,21 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			const [owner, next, reader] = f.stores;
 
 			for (const key of ['vacant', 'replaced']) {
-				const result = await owner.getOrSet(key, async (signal) => {
-					expect(await f.client.del(f.keys.lease(key))).toBe(1);
+				const result = await owner.getOrSetTagged(
+					key,
+					async (signal) => {
+						expect(await f.client.del(f.keys.lease(key))).toBe(1);
 
-					if (key === 'replaced') {
-						expect(await next.getOrSet(key, async () => 'fresh')).toBe('fresh');
-					}
+						if (key === 'replaced') {
+							expect(await next.getOrSetTagged(key, async () => 'fresh', [])).toBe('fresh');
+						}
 
-					expect(signal?.aborted).toBe(false);
+						expect(signal?.aborted).toBe(false);
 
-					return 'late';
-				});
+						return 'late';
+					},
+					[],
+				);
 
 				expect(result).toBe('late');
 				expect(await reader.get(key)).toBe(key === 'replaced' ? 'fresh' : undefined);
@@ -498,26 +566,30 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 			let cancellation: unknown;
 
-			const result = await owner.getOrSet('item', async (signal) => {
-				calls++;
+			const result = await owner.getOrSetTagged(
+				'item',
+				async (signal) => {
+					calls++;
 
-				if (!signal) {
-					throw new Error('Expected the cache fill cancellation signal');
-				}
+					if (!signal) {
+						throw new Error('Expected the cache fill cancellation signal');
+					}
 
-				signal.addEventListener(
-					'abort',
-					() => {
-						cancellation = signal.reason;
-						aborted.resolve();
-					},
-					{ once: true },
-				);
-				await next.set('item', 'fresh');
-				await aborted.promise;
+					signal.addEventListener(
+						'abort',
+						() => {
+							cancellation = signal.reason;
+							aborted.resolve();
+						},
+						{ once: true },
+					);
+					await next.set('item', 'fresh');
+					await aborted.promise;
 
-				return 'late';
-			});
+					return 'late';
+				},
+				[],
+			);
 
 			expect(result).toBe('fresh');
 			expect(cancellation).toEqual(new Error('Redis cache fill lease lost.'));
@@ -553,15 +625,19 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 		try {
 			await expect(
-				store.getOrSet('item', async (value) => {
-					signal = value;
-					await gate;
+				store.getOrSetTagged(
+					'item',
+					async (value) => {
+						signal = value;
+						await gate;
 
-					return 'old';
-				}),
+						return 'old';
+					},
+					[],
+				),
 			).rejects.toThrow('fill deadline');
 			expect(signal?.aborted).toBe(true);
-			expect(await f.stores[1].getOrSet('item', async () => 'fresh')).toBe('fresh');
+			expect(await f.stores[1].getOrSetTagged('item', async () => 'fresh', [])).toBe('fresh');
 			release();
 			await Bun.sleep(30);
 			expect(await f.stores[2].get<string>('item')).toBe('fresh');
@@ -613,11 +689,15 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 		try {
 			await expect(
-				f.stores[0].getOrSet('item', async () => {
-					throw new Error('loader failed');
-				}),
+				f.stores[0].getOrSetTagged(
+					'item',
+					async () => {
+						throw new Error('loader failed');
+					},
+					[],
+				),
 			).rejects.toThrow('loader failed');
-			expect(await f.stores[1].getOrSet('item', async () => 2)).toBe(2);
+			expect(await f.stores[1].getOrSetTagged('item', async () => 2, [])).toBe(2);
 			let start!: () => void;
 
 			const ready = new Promise<void>((resolve) => {
@@ -626,12 +706,16 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 			let signal: AbortSignal | undefined;
 
-			const pending = f.stores[0].getOrSet('other', async (value) => {
-				signal = value;
-				start();
+			const pending = f.stores[0].getOrSetTagged(
+				'other',
+				async (value) => {
+					signal = value;
+					start();
 
-				return new Promise<never>(() => {});
-			});
+					return new Promise<never>(() => {});
+				},
+				[],
+			);
 
 			const rejected = pending.catch((error) => error);
 
@@ -662,11 +746,15 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 		try {
 			await expect(
-				store.getOrSet('item', async () => {
-					called = true;
+				store.getOrSetTagged(
+					'item',
+					async () => {
+						called = true;
 
-					return 1;
-				}),
+						return 1;
+					},
+					[],
+				),
 			).rejects.toThrow();
 			expect(called).toBe(false);
 			expect(performance.now() - started).toBeLessThan(2000);
@@ -699,7 +787,6 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			await f.stores[0].set('item', 'orphan');
 			await f.client.del(f.keys.prefix('item'));
 			expect(await f.stores[1].get('item')).toBeUndefined();
-			expect(await f.stores[1].size()).toBe(0);
 			await f.stores[1].set('item?fresh=1', 'fresh');
 			expect(await f.stores[2].get('item')).toBeUndefined();
 			expect(await f.stores[2].get('item?fresh=1')).toBe('fresh');
@@ -758,7 +845,6 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			);
 			await restricted.getOrSetTagged('item', async () => 1, ['catalog']);
 			expect(await restricted.get<number>('item')).toBe(1);
-			await expect(restricted.size()).rejects.toThrow();
 			expect(await restricted.flushTags(['catalog'])).toBeUndefined();
 			await restricted.set('other?x=1', 2);
 			expect(await restricted.invalidateByPrefix('other')).toBeUndefined();
@@ -777,13 +863,14 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 		try {
 			await expect(
-				f.stores[0].getOrSet(
+				f.stores[0].getOrSetTagged(
 					'item',
 					async () => {
 						called = true;
 
 						return 1;
 					},
+					[],
 					NaN,
 				),
 			).rejects.toThrow('ttlMs');

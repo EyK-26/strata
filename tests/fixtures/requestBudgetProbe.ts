@@ -13,7 +13,6 @@ import { convertAppRoutesToBunRoutes } from '#bootstrap/web/server';
 import { authenticatedAuth } from '#core/auth/authOutcome';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
@@ -88,7 +87,7 @@ container.set(HTTP_PERSISTENCE_OPTIONS, {
 const dependencies = {
 	container,
 	invoke: createPersistenceInvocation(application),
-	cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 32))),
+	cache: new CacheRepository(new SimpleCache(60_000, 32)),
 	storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 };
 

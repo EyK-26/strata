@@ -1,4 +1,5 @@
 import type { RedisCommandClient } from '../runtime/redisCommandChannel';
+import { runScript } from '../runtime/redisScript';
 
 import { type QueueJobEnvelope, serializeQueueJobEnvelope } from './jobEnvelope';
 import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
@@ -33,11 +34,9 @@ async function scheduleStreamRetry(
 		throw new Error('Invalid Streams retry delay');
 	}
 
-	const scheduled = await client.send('EVAL', [
-		SCHEDULE_RETRY,
-		'2',
-		streamQueueKey(key),
-		streamRetryKey(key),
+	const keys = [streamQueueKey(key), streamRetryKey(key)];
+
+	const scheduled = await runScript(client, SCHEDULE_RETRY, keys, [
 		STREAM_GROUP,
 		reservation.id,
 		reservation.owner,
@@ -70,10 +69,7 @@ async function pollStreamPriorities(
 		keys.push(streamQueueKey(key), streamRetryKey(key));
 	}
 
-	const raw = await client.send('EVAL', [
-		POLL_STREAM_PRIORITIES,
-		String(keys.length),
-		...keys,
+	const raw = await runScript(client, POLL_STREAM_PRIORITIES, keys, [
 		STREAM_GROUP,
 		owner,
 		String(visibilityMs),
@@ -174,20 +170,21 @@ async function updateStreamReservation(
 ): Promise<boolean> {
 	return (
 		Number(
-			await client.send('EVAL', [
+			await runScript(
+				client,
 				UPDATE_STREAM,
-				'2',
-				streamQueueKey(key),
-				streamDeadLetterKey(key),
-				STREAM_GROUP,
-				reservation.id,
-				reservation.owner,
-				String(visibilityMs),
-				typeof action === 'string' ? action : 'quarantine',
-				reservation.payload,
-				typeof action === 'string' ? '' : action.quarantine,
-				typeof action === 'string' ? '' : String(action.minDeliveries ?? ''),
-			]),
+				[streamQueueKey(key), streamDeadLetterKey(key)],
+				[
+					STREAM_GROUP,
+					reservation.id,
+					reservation.owner,
+					String(visibilityMs),
+					typeof action === 'string' ? action : 'quarantine',
+					reservation.payload,
+					typeof action === 'string' ? '' : action.quarantine,
+					typeof action === 'string' ? '' : String(action.minDeliveries ?? ''),
+				],
+			),
 		) === 1
 	);
 }

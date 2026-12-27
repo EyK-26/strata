@@ -35,6 +35,7 @@ interface RedisCommandChannel {
 	/**
 	 * Runs one operation's commands on a healthy connection within the deadline. Any failure,
 	 * the deadline, a Redis error reply or a reply `work` rejects, retires that connection.
+	 * Once the run has ended, the client it gave `work` sends nothing more.
 	 */
 	run<T>(work: (client: RedisCommandClient) => Promise<T> | T): Promise<T>;
 	readonly closed: boolean;
@@ -160,6 +161,14 @@ function createRedisCommandChannel(options: RedisCommandChannelOptions): RedisCo
 
 			const target = client;
 
+			let ended = false;
+
+			// Work outlives a run that timed out: a command it sends then must not reach Redis.
+			const fenced: RedisCommandClient = {
+				send: (command, args) =>
+					ended ? Promise.reject(options.deadlineError()) : target.send(command, args),
+			};
+
 			let timer: ReturnType<typeof setTimeout> | undefined;
 
 			let onClose: (() => void) | undefined;
@@ -172,7 +181,7 @@ function createRedisCommandChannel(options: RedisCommandChannelOptions): RedisCo
 							throw options.closedError();
 						}
 
-						return work(target);
+						return work(fenced);
 					}),
 					new Promise<never>((_resolve, reject) => {
 						timer = setTimeout(() => reject(options.deadlineError()), timeoutMs);
@@ -196,6 +205,7 @@ function createRedisCommandChannel(options: RedisCommandChannelOptions): RedisCo
 
 				throw error;
 			} finally {
+				ended = true;
 				clearTimeout(timer);
 
 				if (onClose) {

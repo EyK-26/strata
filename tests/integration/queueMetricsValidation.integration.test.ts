@@ -11,6 +11,7 @@ import {
 import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
+import { isScriptCommand } from '../helpers/redisScripts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scriptedRedisServer';
 
@@ -32,7 +33,7 @@ function evalReply(values: readonly string[]): string {
 }
 
 function serveEval(reply: string): string {
-	scripted = startScriptedRedis((command) => (command[0] === 'EVAL' ? reply : '+OK\r\n'));
+	scripted = startScriptedRedis((command) => (isScriptCommand(command[0]) ? reply : '+OK\r\n'));
 
 	return scripted.url;
 }

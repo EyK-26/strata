@@ -100,7 +100,7 @@ test('a hit on an empty priority key is rejected before job admission', async ()
 
 	try {
 		await expect(worker.processNext()).rejects.toThrow('Invalid Redis stream poll response');
-		expect(send.mock.calls.map(([command]) => command)).toEqual(['XGROUP', 'EVAL']);
+		expect(send.mock.calls.map(([command]) => command)).toEqual(['XGROUP', 'EVALSHA']);
 	} finally {
 		worker.close();
 		send.mockRestore();

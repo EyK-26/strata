@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import type { CacheStore } from '#core/cache/store';
 import { resolveTenantCacheScope, runInCacheScope } from '#core/cache/tenantCacheScope';
 import { createJobLock } from '#core/queue/jobLock';
@@ -251,10 +250,7 @@ describe('cache partitions stay isolated under generated operations', () => {
 	for (const seed of SEEDS) {
 		test(`array store, seed ${seed}`, async () => {
 			await exercise(
-				new ScopedCacheStore(
-					new SimpleCacheStore(new SimpleCache(60_000, 10_000)),
-					resolveTenantCacheScope,
-				),
+				new ScopedCacheStore(new SimpleCache(60_000, 10_000), resolveTenantCacheScope),
 				seed,
 				300,
 			);
@@ -270,7 +266,7 @@ describe('cache partitions stay isolated under generated operations', () => {
 					ttlMs: 60_000,
 					maxEntries: 10_000,
 					redisUrl,
-					namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v5:`,
+					namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v6:`,
 				});
 
 				try {
@@ -304,7 +300,6 @@ for (const driver of ['array', 'redis'] as const) {
 					() => cache.put(key, 'forged'),
 					() => cache.forever(key, 'forged'),
 					() => cache.remember(key, load),
-					() => cache.getOrSet(key, load),
 					() => cache.flexible(key, [1, 1000], load),
 					() => cache.lock(key, 1000, load),
 					() => cache.tags('t').put(key, 'forged'),
@@ -320,7 +315,7 @@ for (const driver of ['array', 'redis'] as const) {
 				// Removing an entry only makes the route compute it again.
 				expect(await cache.forget(key)).toBeTrue();
 			} finally {
-				await cache.clear();
+				await cache.flush();
 				await cache.close();
 			}
 		},
@@ -336,7 +331,7 @@ for (const driver of ['array', 'redis'] as const) {
 			const shared = driver === 'redis' ? { redisUrl } : {};
 
 			const cache = new CacheRepository(
-				createCacheStore({ driver, ttlMs: 60_000, redisUrl, namespace: `${app}:cache:v5:` }),
+				createCacheStore({ driver, ttlMs: 60_000, redisUrl, namespace: `${app}:cache:v6:` }),
 			);
 
 			const locks = createJobLock({ ...shared, app });
@@ -352,7 +347,7 @@ for (const driver of ['array', 'redis'] as const) {
 			try {
 				const held = await locks.lock('orders', 5000, async ({ assertOwnership }) => {
 					expect(await cache.lock('orders', 5000, done)).toEqual(free);
-					await cache.clear();
+					await cache.flush();
 					expect(await peer.lock('orders', 5000, done)).toEqual({ acquired: false });
 					expect(await peer.lock('invoices', 5000, done)).toEqual(free);
 					expect(await stranger.lock('orders', 5000, done)).toEqual(free);
@@ -381,7 +376,7 @@ for (const driver of ['array', 'redis'] as const) {
 }
 
 test('the default cache namespace selects the per-entry stored format', () => {
-	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v5:');
+	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v6:');
 });
 for (const driver of ['array', 'redis'] as const) {
 	(driver === 'array' || redisUrl ? test : test.skip)(
@@ -476,6 +471,26 @@ for (const driver of ['array', 'redis'] as const) {
 
 				await expect(failure.refresh).rejects.toThrow('refresh error');
 				expect(await cache.get('orders')).toBe(14);
+
+				// Two callers of an empty entry whose values are never fresh: both get the first.
+				const filling = Promise.withResolvers<void>();
+
+				const filled = Promise.withResolvers<number>();
+
+				const first = cache.flexible('never fresh', [0, 60_000], () => {
+					filling.resolve();
+
+					return filled.promise;
+				});
+
+				await filling.promise;
+				const second = peer.flexible('never fresh', [0, 60_000], async (): Promise<number> => {
+					throw Error('second load');
+				});
+
+				filled.resolve(7);
+				expect((await first).value).toBe(7);
+				expect((await second).value).toBe(7);
 			} finally {
 				await cache.flush();
 				await cache.close();

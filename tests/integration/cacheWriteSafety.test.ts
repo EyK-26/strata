@@ -48,7 +48,6 @@ for (const driver of ['array', 'redis'] as const) {
 			await usingStore(async (cache) => {
 				await cache.set('', 1);
 				await cache.set('new', 2);
-				expect(await cache.size()).toBe(driver === 'array' ? 1 : 2);
 				expect(await cache.get('')).toBe(driver === 'array' ? undefined : 1);
 				expect(await cache.get('new')).toBe(2);
 			}, 1);
@@ -97,11 +96,15 @@ for (const driver of ['array', 'redis'] as const) {
 
 				const result = deferred<number>();
 
-				const pending = cache.getOrSet('item', async () => {
-					started.resolve();
+				const pending = cache.getOrSetTagged(
+					'item',
+					async () => {
+						started.resolve();
 
-					return result.promise;
-				});
+						return result.promise;
+					},
+					[],
+				);
 
 				await started.promise;
 				await expect(cache.set('item', 2, NaN)).rejects.toThrow('ttlMs');
@@ -114,9 +117,13 @@ for (const driver of ['array', 'redis'] as const) {
 		test('a failed loader releases ownership and permits a fresh tagged fill', async () => {
 			await usingStore(async (cache) => {
 				await expect(
-					cache.getOrSet('item', async () => {
-						throw new Error('upstream failed');
-					}),
+					cache.getOrSetTagged(
+						'item',
+						async () => {
+							throw new Error('upstream failed');
+						},
+						[],
+					),
 				).rejects.toThrow('upstream failed');
 				expect(await cache.get('item')).toBeUndefined();
 
@@ -140,13 +147,14 @@ for (const driver of ['array', 'redis'] as const) {
 
 					for (const key of ['item', 'missing']) {
 						await expect(
-							cache.getOrSet(
+							cache.getOrSetTagged(
 								key,
 								async () => {
 									calls++;
 
 									return 3;
 								},
+								[],
 								ttl,
 							),
 						).rejects.toThrow('ttlMs');
