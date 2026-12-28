@@ -320,7 +320,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			expect(empty.states.every((row) => row.count === 0)).toBe(true);
 			await admin.unsafe(
-				`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at, publication_token) VALUES ('metrics', 'private-name', 1, 999, 'private-payload', 1, 'private-token')`,
+				`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at) VALUES ('metrics', 'private-name', 1, 999, 'private-payload', 1)`,
 			);
 			for (const [listener, status, available, lease] of [
 				['due1', 'pending', 1, null],
@@ -502,7 +502,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	test('operations on RLS tables seek indexes instead of scanning completed history', async () => {
 		await admin.unsafe(
-			`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at, publication_token) VALUES ('metrics-plan', 'private', 1, 999, 'private', 1, 'private')`,
+			`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at) VALUES ('metrics-plan', 'private', 1, 999, 'private', 1)`,
 		);
 		try {
 			await admin.unsafe(`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
@@ -922,6 +922,28 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		expect(
 			await runWithOperations((selected) => outbox.getDelivery(selected, 'committed', 'effect')),
 		).toMatchObject({ status: 'completed', attempts: 1 });
+	});
+	test('a workspace publishes its id again, and another cannot take that id', async () => {
+		const id = 'shared-id';
+
+		const from = (workspaceId: number) =>
+			runWithWorkspaceDatabase({ ...workspace, id: workspaceId }, (selected) =>
+				outbox.publish(selected, 'order', { value: 1 }, { id }),
+			);
+
+		try {
+			expect(await from(workspace.id)).toBe(id);
+			expect(await from(workspace.id)).toBe(id);
+			await expect(from(102)).rejects.toThrow('Conflicting durable event ID.');
+			expect(
+				await admin.unsafe(
+					'SELECT workspace_id::int AS workspace_id FROM strata_outbox_event JOIN strata_outbox_delivery ON event_id = id WHERE id = $1',
+					[id],
+				),
+			).toEqual([{ workspace_id: workspace.id }]);
+		} finally {
+			await admin.unsafe('DELETE FROM strata_outbox_event WHERE id=$1', [id]);
+		}
 	});
 	test('public delivery inspection retains caller RLS and native operations access', async () => {
 		const outbox = make(async () => {});

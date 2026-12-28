@@ -23,8 +23,7 @@ function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }):
 		async up(db) {
 			await db.unsafe(`CREATE TABLE strata_outbox_event (
         id VARCHAR(64) PRIMARY KEY, name VARCHAR(128) NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
-        workspace_id BIGINT, payload TEXT NOT NULL, created_at BIGINT NOT NULL,
-        publication_token VARCHAR(64) NOT NULL, traceparent VARCHAR(55))`);
+        workspace_id BIGINT, payload TEXT NOT NULL, created_at BIGINT NOT NULL, traceparent VARCHAR(55))`);
 			await db.unsafe(`CREATE TABLE strata_outbox_delivery (
         event_id VARCHAR(64) NOT NULL,
         listener_name VARCHAR(128) NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'processing', 'failed', 'completed')),

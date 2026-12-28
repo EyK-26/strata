@@ -105,17 +105,13 @@ class OutboxOperations {
 
 			return this.context.owner;
 		} catch (error) {
-			if (
-				!this.context.operationsOwner ||
-				!(error instanceof PersistenceError) ||
-				error.code !== 'DATABASE_TRANSACTION_SCOPE'
-			) {
+			if (!(error instanceof PersistenceError) || error.code !== 'DATABASE_TRANSACTION_SCOPE') {
 				throw error;
 			}
 
-			assertOwnedSession(this.context.operationsOwner, db);
+			assertOwnedSession(this.context.coordinator, db);
 
-			return this.context.operationsOwner;
+			return this.context.coordinator;
 		}
 	}
 

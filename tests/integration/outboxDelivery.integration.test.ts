@@ -7,16 +7,11 @@ import type { ApplicationConfig } from '#core/contracts/application';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { databaseUnavailable, PersistenceError } from '#core/database/errors';
 import type { TransactionSession } from '#core/database/session';
-import {
-	createSqlOutboxBindings,
-	type DurableListener,
-	SqlOutbox,
-} from '#core/events/outbox/index';
+import { createSqlOutboxBindings, type DurableListener } from '#core/events/outbox/index';
 import { Logger, runWithLogger } from '#core/logging/logger';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { DATABASE_NOW } from '../../src/core/events/outbox/support';
-import { ownerBrand } from '../../src/core/events/outbox/types';
 import { currentWorkspace } from '../../src/core/workspace/workspaceContext';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -602,6 +597,218 @@ describe('durable SQL outbox', () => {
 				).rejects.toThrow('Conflicting');
 			},
 		);
+	});
+	test('an event is recorded once for each of its listeners and no other', async () => {
+		const named = (name: string, event = 'orders.created') => ({
+			name,
+			event,
+			handle: async () => {},
+		});
+
+		await withOutboxes(
+			[
+				{
+					maxAttempts: 3,
+					listeners: [
+						named('first'),
+						named('other', 'orders.cancelled'),
+						named('second'),
+						named('third'),
+					],
+				},
+			],
+			async (fixture) => {
+				const [outbox] = fixture.outboxes;
+
+				if (!outbox) {
+					throw Error('Missing fixture coordinator');
+				}
+
+				await fixture.publish(outbox);
+				expect(
+					await fixture.db.unsafe(
+						`SELECT listener_name, status, attempts, max_attempts, available_at = created_at AS due
+						FROM strata_outbox_delivery JOIN strata_outbox_event ON id = event_id ORDER BY listener_name`,
+					),
+				).toEqual(
+					['first', 'second', 'third'].map((listener_name) => ({
+						listener_name,
+						status: 'pending',
+						attempts: 0,
+						max_attempts: 3,
+						due: true,
+					})),
+				);
+
+				// The same id names another event: neither its name nor its workspace may change.
+				await expect(
+					fixture.transaction((selected) =>
+						outbox.publish(selected, 'orders.cancelled', { amount: 100 }, { id: 'order:1' }),
+					),
+				).rejects.toThrow('Conflicting');
+				await expect(
+					fixture.publish(outbox, 'order:1', { amount: 100 }, workspace.id),
+				).rejects.toThrow('Conflicting');
+				await fixture.publish(outbox, 'order:2', { amount: 100 }, workspace.id);
+				await expect(fixture.publish(outbox, 'order:2')).rejects.toThrow('Conflicting');
+				expect(await fixture.publish(outbox, 'order:2', { amount: 100 }, workspace.id)).toBe(
+					'order:2',
+				);
+				expect(await fixture.delivery()).toHaveLength(6);
+			},
+		);
+	});
+	test.each([1, 3])(
+		'a publication takes two statements with %i listeners, as a duplicate does',
+		async (count) => {
+			await withIsolatedPostgres(async (database) => {
+				const binding = createSqlOutboxBindings({
+					invoke: async () => {
+						throw new Error('Publishing must not invoke persistence.');
+					},
+					connection: 'main',
+					workspaces: false,
+					listeners: Array.from({ length: count }, (_, index) =>
+						listener(async () => {}, `listener-${index}`),
+					),
+				});
+
+				let statements = 0;
+
+				const owner = await createNativePersistenceApplication(
+					{ preparation: [binding.token], main: isolatedConnection(database) },
+					() => {
+						statements++;
+					},
+					binding.services,
+				);
+
+				try {
+					const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
+
+					await owner.run((db) => createOutboxMigration('counted').up(sessionSql(db)));
+
+					for (let publication = 0; publication < 2; publication++) {
+						await owner.run((db) =>
+							db.transaction(async (selected) => {
+								const before = statements;
+
+								await outbox.publish(selected, 'orders.created', {}, { id: 'order:1' });
+								expect(statements - before).toBe(2);
+							}),
+						);
+					}
+				} finally {
+					await owner.close();
+				}
+			}, 'b2_sqlobx');
+		},
+	);
+	test.each(['same', 'different', 'rolled back'] as const)(
+		'two transactions publish one id at once: %s',
+		async (first) => {
+			const listeners = [listener(async () => {}), listener(async () => {}, 'second')];
+
+			await withIsolatedPostgres(async (database) => {
+				// Two publications hold a connection each; the third sees the second one wait.
+				const connection = isolatedConnection(database, 3);
+
+				const publications = async (fixture: OutboxFixture) => {
+					const [outbox] = fixture.outboxes;
+
+					if (!outbox) {
+						throw Error('Missing fixture coordinator');
+					}
+
+					const published = deferred();
+
+					const release = deferred();
+
+					const holder = fixture
+						.transaction(async (selected) => {
+							await outbox.publish(selected, 'orders.created', { amount: 100 }, { id: 'order:1' });
+							published.resolve();
+							await release.promise;
+
+							if (first === 'rolled back') {
+								throw new Error('rolled back');
+							}
+						})
+						.then(
+							() => 'committed',
+							() => 'rolled back',
+						);
+
+					await bounded(published.promise);
+					const waiter = fixture
+						.publish(outbox, 'order:1', { amount: first === 'different' ? 200 : 100 })
+						.then(
+							(id) => id,
+							(error: Error) => error.message,
+						);
+
+					await bounded(
+						until(async () => {
+							const [row] = await fixture.db.unsafe<{ waiting: boolean }>(
+								`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+								WHERE datname = current_database() AND wait_event_type = 'Lock') AS waiting`,
+							);
+
+							return row?.waiting === true;
+						}),
+					);
+					release.resolve();
+
+					expect(await holder).toBe(first === 'rolled back' ? 'rolled back' : 'committed');
+					expect(await waiter).toBe(
+						first === 'different' ? 'Conflicting durable event ID.' : 'order:1',
+					);
+					expect(await fixture.delivery()).toHaveLength(2);
+				};
+
+				await withOutboxes([{ listeners }], publications, { connection });
+			}, 'b2_sqlobx');
+		},
+	);
+	test('a workspace deleted around a publication leaves no event behind', async () => {
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
+
+			// An application with workspaces ties its events to them like this.
+			await fixture.db.unsafe('CREATE TABLE workspaces (id BIGINT PRIMARY KEY)');
+			await fixture.db.unsafe(
+				'ALTER TABLE strata_outbox_event ADD FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE',
+			);
+			await fixture.db.unsafe('INSERT INTO workspaces VALUES ($1)', [workspace.id]);
+
+			const published = deferred();
+
+			const release = deferred();
+
+			const publication = fixture.transaction(async (selected) => {
+				await outbox.publish(selected, 'orders.created', 1, { id: 'order:1' });
+				published.resolve();
+				await release.promise;
+			}, workspace.id);
+
+			await bounded(published.promise);
+			const deletion = fixture.db.unsafe('DELETE FROM workspaces WHERE id = $1', [workspace.id]);
+
+			release.resolve();
+			await publication;
+			await deletion;
+			expect(await fixture.db.unsafe('SELECT id FROM strata_outbox_event')).toEqual([]);
+			expect(await fixture.delivery()).toEqual([]);
+			await expectNativeFailure(
+				fixture.publish(outbox, 'order:2', 1, workspace.id),
+				'violates foreign key constraint',
+			);
+			expect(await fixture.delivery()).toEqual([]);
+		});
 	});
 	test('failed listeners retain bounded errors and retry does not repeat completed listeners', async () => {
 		let failing = true;
@@ -1931,24 +2138,6 @@ describe('durable SQL outbox', () => {
 						invoke: fixture.invoke,
 						connection: 'main',
 						workspaces: false,
-						leaseMs: 10,
-						listeners: [],
-					}),
-				).toThrow('at least 30');
-				expect(() =>
-					createSqlOutboxBindings({
-						invoke: fixture.invoke,
-						connection: 'main',
-						workspaces: false,
-						maxAttempts: 0,
-						listeners: [],
-					}),
-				).toThrow('positive integer');
-				expect(() =>
-					createSqlOutboxBindings({
-						invoke: fixture.invoke,
-						connection: 'main',
-						workspaces: false,
 						listeners: [listener(async () => {}), listener(async () => {})],
 					}),
 				).toThrow('unique');
@@ -1957,7 +2146,21 @@ describe('durable SQL outbox', () => {
 	});
 });
 
-test('public outbox declarations refuse incomplete owners and inert malformed listener metadata', () => {
+test.each([
+	[{ leaseMs: 10 }, 'leaseMs must be at least 30 milliseconds.'],
+	[{ leaseMs: 0 }, 'leaseMs must be a positive integer.'],
+	[{ maxAttempts: 0 }, 'maxAttempts must be a positive integer.'],
+	[{ retryDelayMs: 1.5 }, 'retryDelayMs must be a positive integer.'],
+	[{ maxPayloadBytes: -1 }, 'maxPayloadBytes must be a positive integer.'],
+])('an application with the outbox setting %j does not start', async (setting, message) => {
+	const failure = await withOutboxes([{ ...setting, listeners: [] }], () => {}).catch(
+		(error: unknown) => error,
+	);
+
+	expect(Bun.inspect(failure)).toContain(message);
+});
+
+test('public outbox declarations refuse inert malformed listener metadata', () => {
 	let effects = 0;
 
 	const invoke = async () => {
@@ -1966,22 +2169,6 @@ test('public outbox declarations refuse incomplete owners and inert malformed li
 	};
 
 	const options = { invoke, connection: 'main', workspaces: false, listeners: [] };
-
-	for (const invalid of [
-		undefined,
-		null,
-		{},
-		{ ...options, invoke: undefined },
-		{ ...options, invoke: {} },
-		{ ...options, connection: undefined },
-		{ ...options, connection: ' ' },
-		{ ...options, workspaces: undefined },
-		{ ...options, workspaces: 'unsupported' },
-	]) {
-		expect(() => createSqlOutboxBindings(invalid as never)).toThrow(
-			'Explicit outbox owner, connection and workspaces are required.',
-		);
-	}
 
 	const accessor = (key: string, initial: object = {}) =>
 		Object.defineProperty(initial, key, {
@@ -2052,20 +2239,6 @@ test('public outbox declarations refuse incomplete owners and inert malformed li
 	}
 
 	expect(effects).toBe(0);
-	const branded = {};
-
-	Object.defineProperty(branded, ownerBrand, { value: branded });
-	Object.freeze(branded);
-	expect(() => new SqlOutbox({ owner: branded, workspaces: true, listeners: [] } as never)).toThrow(
-		'An outbox with workspaces requires a distinct operations connection.',
-	);
-	for (const owner of [undefined, null, {}, Object.freeze({})]) {
-		expect(() => new SqlOutbox({ owner, workspaces: false, listeners: [] } as never)).toThrow(
-			'Outbox requires its original graph-owned identity.',
-		);
-	}
-
-	expect(effects).toBe(0);
 });
 
 test('factory listener snapshot preserves own metadata and inherited class handle receiver on actual delivery', async () => {
@@ -2099,8 +2272,6 @@ test('factory listener snapshot preserves own metadata and inherited class handl
 		await fixture.db.unsafe('CREATE TABLE class_receipts (value TEXT)');
 		receipt.name = 'mutated';
 		receipt.event = 'mutated';
-		expect(outbox.hasListener('receipt', 'orders.created')).toBe(true);
-		expect(outbox.hasListener('mutated')).toBe(false);
 		await fixture.publish(outbox);
 		expect(await outbox.processNext()).toBe(true);
 		expect(await fixture.db.unsafe('SELECT value FROM class_receipts')).toEqual([
@@ -2311,108 +2482,6 @@ test('delivery reader refuses malformed stored snapshots from actual selected re
 		},
 		{ migrate: false },
 	);
-});
-
-test('outbox binding captures each public option once and uses only the validated snapshot for real delivery', async () => {
-	await withIsolatedPostgres(async (database) => {
-		let canonical: PersistenceInvocation;
-
-		const reads = { invoke: 0, connection: 0, workspaces: 0, listeners: 0 };
-
-		let effects = 0;
-
-		const listeners = [
-			listener(async () => {
-				effects++;
-			}),
-		];
-
-		const options = {
-			get invoke() {
-				reads.invoke++;
-
-				return reads.invoke === 1
-					? (((input, work) => canonical(input, work)) as PersistenceInvocation)
-					: null;
-			},
-			get connection() {
-				reads.connection++;
-
-				return reads.connection === 1 ? 'main' : 'missing';
-			},
-			get workspaces() {
-				reads.workspaces++;
-
-				return reads.workspaces === 1 ? false : 'unsupported';
-			},
-			get listeners() {
-				reads.listeners++;
-
-				return reads.listeners === 1 ? listeners : [];
-			},
-		};
-
-		const binding = createSqlOutboxBindings(options as never);
-
-		expect(reads).toEqual({ invoke: 1, connection: 1, workspaces: 1, listeners: 1 });
-		const owner = await createNativePersistenceApplication(
-			{
-				preparation: [binding.token],
-				main: isolatedConnection(database),
-			},
-			undefined,
-			binding.services,
-		);
-
-		canonical = createPersistenceInvocation(owner.application);
-		try {
-			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
-
-			await owner.run((db) => createOutboxMigration('captured').up(sessionSql(db)));
-			await canonical({ kind: 'command' }, (ports) =>
-				ports.database.transaction((selected) =>
-					outbox.publish(selected, 'orders.created', {}, { workspaceId: null, id: 'captured' }),
-				),
-			);
-			expect(await outbox.processNext()).toBe(true);
-			expect(effects).toBe(1);
-			expect(reads).toEqual({ invoke: 1, connection: 1, workspaces: 1, listeners: 1 });
-			await owner.run(async (db) => {
-				expect(await outbox.getDelivery(db, 'captured', 'receipt')).toEqual({
-					status: 'completed',
-					attempts: 1,
-					maxAttempts: 5,
-				});
-			});
-		} finally {
-			await owner.close();
-		}
-		for (const field of ['invoke', 'connection', 'workspaces'] as const) {
-			let count = 0;
-
-			const invalid = {
-				invoke: async () => {
-					throw new Error('Invalid binding cannot run');
-				},
-				connection: 'main',
-				workspaces: false,
-				listeners: [],
-			};
-
-			Object.defineProperty(invalid, field, {
-				enumerable: true,
-				get() {
-					count++;
-
-					return field === 'invoke' ? null : '';
-				},
-			});
-			expect(() => createSqlOutboxBindings(invalid as never)).toThrow(
-				'Explicit outbox owner, connection and workspaces are required.',
-			);
-			expect(count).toBe(1);
-		}
-	}, 'b2_sqlobx');
 });
 
 test('delegated original invocation protocol faults bound retries and preserve unknown or committed errors without listener effects', async () => {

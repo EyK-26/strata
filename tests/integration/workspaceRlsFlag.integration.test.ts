@@ -20,10 +20,10 @@ test('a restricted request role cannot expand workspace visibility with the blan
 			await admin.unsafe('INSERT INTO notes VALUES (1, 10), (2, 20)');
 			await admin.unsafe(`
 				INSERT INTO strata_outbox_event
-					(id, name, version, workspace_id, payload, created_at, publication_token)
-				VALUES ('own', 'test', 1, 10, '{}', 0, 'publication-a'),
-					('foreign', 'test', 1, 20, '{}', 0, 'publication-b'),
-					('global', 'test', 1, NULL, '{}', 0, 'publication-c')
+					(id, name, version, workspace_id, payload, created_at)
+				VALUES ('own', 'test', 1, 10, '{}', 0),
+					('foreign', 'test', 1, 20, '{}', 0),
+					('global', 'test', 1, NULL, '{}', 0)
 			`);
 			await admin.unsafe(`
 				INSERT INTO strata_outbox_delivery

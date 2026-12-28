@@ -232,8 +232,8 @@ INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, outcome, attempt
 	SELECT 1, 'old-' || n, 'updated', 'delivered', NOW() - INTERVAL '100 days' FROM generate_series(1, 2500) n;
 INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, outcome, attempted_at)
 	VALUES (1, 'day-ninety', 'updated', 'delivered', NOW() - INTERVAL '90 days 12 hours');
-INSERT INTO strata_outbox_event (id, name, version, payload, created_at, publication_token)
-	SELECT id, 'created', 1, '{}', 0, id FROM (
+INSERT INTO strata_outbox_event (id, name, version, payload, created_at)
+	SELECT id, 'created', 1, '{}', 0 FROM (
 		SELECT 'done-' || n AS id FROM generate_series(1, 2500) n UNION ALL SELECT 'unfinished'
 	) AS events;
 INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at, completed_at)

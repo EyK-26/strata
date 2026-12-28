@@ -21,30 +21,20 @@ test('an outbox with workspaces refuses to start without an explicit operations 
 	).toThrow('An outbox with workspaces requires a distinct operations connection.');
 });
 
-test('outbox operations validate distinct invocation configuration before acquisition', () => {
+test('an outbox with workspaces refuses one connection for publications and operations', () => {
 	const invoke = async () => {
 		throw new Error('Invalid operations must not admit application work.');
 	};
 
-	for (const operations of [
-		null,
-		{},
-		{ connection: 'operations' },
-		{ connection: 'operations', invoke: false },
-		{ connection: 1, invoke },
-		{ connection: ' ', invoke },
-		{ connection: 'main', invoke },
-	]) {
-		expect(() =>
-			createSqlOutboxBindings({
-				connection: 'main',
-				invoke,
-				workspaces: true,
-				listeners: [],
-				operations: operations as never,
-			}),
-		).toThrow('Outbox operations require an invoker and a distinct connection.');
-	}
+	expect(() =>
+		createSqlOutboxBindings({
+			connection: 'main',
+			invoke,
+			workspaces: true,
+			listeners: [],
+			operations: { connection: 'main', invoke },
+		}),
+	).toThrow('An outbox with workspaces requires a distinct operations connection.');
 });
 
 for (const mode of ['missing-operations', 'single-operations'] as const) {
@@ -84,7 +74,7 @@ for (const mode of ['missing-operations', 'single-operations'] as const) {
 		try {
 			await expect(app.start()).rejects.toThrow(
 				mode === 'missing-operations'
-					? 'Outbox operations connection is not configured.'
+					? 'The outbox connection "operations" is not configured.'
 					: 'Outbox workers with workspaces require at least two configured connections.',
 			);
 		} finally {

@@ -39,8 +39,8 @@ test.skipIf(!enabled)(
 
 			for (const state of ['pending', 'processing', 'failed', 'completed']) {
 				await db.unsafe(
-					`INSERT INTO strata_outbox_event (id,name,version,payload,created_at,publication_token) VALUES (${bind[0]},'fixture',1,'{}',0,${bind[1]})`,
-					[state, state],
+					`INSERT INTO strata_outbox_event (id,name,version,payload,created_at) VALUES (${bind[0]},'fixture',1,'{}',0)`,
+					[state],
 				);
 				await db.unsafe(
 					`INSERT INTO strata_outbox_delivery (event_id,listener_name,status,max_attempts,available_at) VALUES (${bind[0]},'fixture',${bind[1]},3,0)`,

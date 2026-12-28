@@ -125,7 +125,7 @@ test('the account schema migrates again over the rows its rollback left in the f
 		await up(sql, [createFrameworkSchemaMigration('0001', { rls: true }), accounts]);
 		await local();
 		await record(1);
-		await sql.unsafe("INSERT INTO strata_outbox_event VALUES ('e','n',1,1,'{}',0,'t',null)");
+		await sql.unsafe("INSERT INTO strata_outbox_event VALUES ('e','n',1,1,'{}',0,null)");
 		await accounts.down(sql);
 		await accounts.up(sql);
 
@@ -270,7 +270,7 @@ test('an undelivered event hidden by forced row security stops the outbox rollba
 			await sql.unsafe(`SET ROLE ${role}`);
 			await outbox.up(sql);
 			await sql.unsafe('RESET ROLE');
-			await sql.unsafe("INSERT INTO strata_outbox_event VALUES ('e','n',1,7,'{}',0,'t',null)");
+			await sql.unsafe("INSERT INTO strata_outbox_event VALUES ('e','n',1,7,'{}',0,null)");
 			await sql.unsafe(
 				"INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at) VALUES ('e','l','pending',3,0)",
 			);

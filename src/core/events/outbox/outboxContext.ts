@@ -5,8 +5,7 @@ import type { TransactionSession } from '../../database/session';
 import { resolveWorkspace } from '../../workspace/resolveWorkspace';
 import type { WorkspaceContext } from '../../workspace/workspaceContext';
 
-import { identifier, positiveInteger, retryable } from './support';
-import { ownerBrand } from './types';
+import { positiveInteger, retryable } from './support';
 import type { DurableListener, SqlOutboxOptions, SqlOutboxOwner } from './types';
 
 /**
@@ -14,7 +13,7 @@ import type { DurableListener, SqlOutboxOptions, SqlOutboxOwner } from './types'
  * operator commands of one `SqlOutbox` share.
  */
 class OutboxContext {
-	readonly listeners = new Map<string, DurableListener>();
+	readonly listeners: ReadonlyMap<string, DurableListener>;
 	readonly leaseMs: number;
 	readonly maxAttempts: number;
 	readonly retryDelayMs: number;
@@ -25,7 +24,6 @@ class OutboxContext {
 	) => Promise<WorkspaceContext | null>;
 	/** Publications and workspace-scoped listeners. */
 	readonly owner: SqlOutboxOwner;
-	readonly operationsOwner: SqlOutboxOwner | undefined;
 	/** Leases, system listeners and operator commands: the operations owner when configured. */
 	readonly coordinator: SqlOutboxOwner;
 	readonly workspaces: boolean;
@@ -33,34 +31,16 @@ class OutboxContext {
 	readonly services: ServiceResolver;
 
 	constructor(options: SqlOutboxOptions) {
-		if (typeof options.workspaces !== 'boolean') {
-			throw new TypeError('Outbox workspaces must be true or false.');
-		}
-
-		const owners = options.operationsOwner
-			? [options.owner, options.operationsOwner]
-			: [options.owner];
-
-		for (const owner of owners) {
-			if (
-				!owner ||
-				Object.getOwnPropertyDescriptor(owner, ownerBrand)?.value !== owner ||
-				!Object.isFrozen(owner) ||
-				owner.app !== options.owner.app
-			) {
-				throw new TypeError('Outbox requires its original graph-owned identity.');
-			}
-		}
-
-		if (options.workspaces && !options.operationsOwner) {
-			throw new TypeError('An outbox with workspaces requires a distinct operations connection.');
-		}
-
+		this.listeners = new Map(options.listeners.map((listener) => [listener.name, listener]));
 		this.owner = options.owner;
-		this.operationsOwner = options.operationsOwner;
-		this.coordinator = options.operationsOwner ?? options.owner;
+		this.coordinator = options.coordinator;
 		this.workspaces = options.workspaces;
 		this.leaseMs = positiveInteger(options.leaseMs ?? 60_000, 'leaseMs');
+
+		if (this.leaseMs < 30) {
+			throw new Error('leaseMs must be at least 30 milliseconds.');
+		}
+
 		this.maxAttempts = positiveInteger(options.maxAttempts ?? 5, 'maxAttempts');
 		this.retryDelayMs = positiveInteger(options.retryDelayMs ?? 1_000, 'retryDelayMs');
 		this.maxPayloadBytes = positiveInteger(options.maxPayloadBytes ?? 65_536, 'maxPayloadBytes');
@@ -70,11 +50,6 @@ class OutboxContext {
 			createDeferredServices(
 				'Durable listener services are unavailable: this outbox was created without application services.',
 			).services;
-		for (const listener of options.listeners) {
-			identifier(listener.name, 128);
-			identifier(listener.event, 128);
-			this.listeners.set(listener.name, listener);
-		}
 	}
 
 	/** Worker loops and operator commands open their own executions, never inside a caller's. */

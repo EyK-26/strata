@@ -64,11 +64,8 @@ interface ForgottenOutboxDeliveries {
 	readonly registered: number;
 }
 
-const ownerBrand: unique symbol = Symbol('sql.outbox.owner');
-
 interface SqlOutboxOwner extends SessionOwnerIdentity {
 	readonly invoke: PersistenceInvocation;
-	readonly [ownerBrand]: object;
 }
 
 interface SqlOutboxBindingOptions {
@@ -95,7 +92,8 @@ interface SqlOutboxOptions extends Omit<
 	'invoke' | 'connection' | 'operations'
 > {
 	readonly owner: SqlOutboxOwner;
-	readonly operationsOwner?: SqlOutboxOwner;
+	/** Leases, system listeners and operator commands: the operations owner when configured. */
+	readonly coordinator: SqlOutboxOwner;
 }
 
 interface SqlOutboxBindings {
@@ -111,7 +109,6 @@ interface EventRow {
 	payload: string;
 	traceparent: string | null;
 	created_at: number;
-	publication_token: string;
 }
 
 interface ClaimedRow extends EventRow {
@@ -121,13 +118,11 @@ interface ClaimedRow extends EventRow {
 	lease_token: string;
 }
 
-export { ownerBrand };
 export type {
 	ClaimedRow,
 	DurableEvent,
 	DurableListener,
 	DurableListenerContext,
-	EventRow,
 	FailedOutboxDelivery,
 	ForgottenOutboxDeliveries,
 	OutboxDeliverySnapshot,

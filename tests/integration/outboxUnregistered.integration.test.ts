@@ -57,7 +57,7 @@ async function store(
 	{ status = 'pending', event = 'orders.created', dueFor = 1, lease }: StoredDelivery = {},
 ): Promise<void> {
 	await db.unsafe(
-		`INSERT INTO strata_outbox_event VALUES ($1, $2, 1, NULL, '{}', 1, 'token') ON CONFLICT DO NOTHING`,
+		`INSERT INTO strata_outbox_event VALUES ($1, $2, 1, NULL, '{}', 1, NULL) ON CONFLICT DO NOTHING`,
 		[id, event],
 	);
 	await db.unsafe(
@@ -153,7 +153,7 @@ test('forgetting a listener keeps what runs, what is completed and what a worker
 test('forgetting a listener goes on until none of its deliveries is left', () =>
 	withOutbox(async (outbox, fixture) => {
 		await fixture.db.unsafe(
-			"INSERT INTO strata_outbox_event SELECT 'event-' || n, 'orders.created', 1, NULL, '{}', 1, 't' FROM generate_series(1, 1001) n",
+			"INSERT INTO strata_outbox_event SELECT 'event-' || n, 'orders.created', 1, NULL, '{}', 1, NULL FROM generate_series(1, 1001) n",
 		);
 		await fixture.db.unsafe(
 			"INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at) SELECT id, 'removed', 'pending', 5, 1 FROM strata_outbox_event",

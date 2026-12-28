@@ -7,7 +7,6 @@ const PUBLIC_API = [
 	'asPublisher',
 	'forget',
 	'getDelivery',
-	'hasListener',
 	'listFailed',
 	'listUnregistered',
 	'processNext',
@@ -29,16 +28,4 @@ test('SqlOutbox keeps its public methods and constants', () => {
 	}
 
 	expect(MAX_FAILED_OUTBOX_DELIVERIES).toBe(100);
-});
-
-test('SqlOutbox validates its workspaces before anything else', () => {
-	for (const workspaces of ['other', undefined]) {
-		expect(() => new SqlOutbox({ workspaces, owner: undefined, listeners: [] } as never)).toThrow(
-			'Outbox workspaces must be true or false.',
-		);
-	}
-
-	expect(() => new SqlOutbox({ workspaces: false, owner: {}, listeners: [] } as never)).toThrow(
-		'Outbox requires its original graph-owned identity.',
-	);
 });

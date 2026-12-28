@@ -35,10 +35,6 @@ class SqlOutbox {
 		return Object.freeze({ publish: this.publish.bind(this) });
 	}
 
-	hasListener(name: string, event?: string): boolean {
-		return this.publisher.hasListener(name, event);
-	}
-
 	/** Read-only advisory observation: caller owns workspace/RLS scope; no implicit bypass. */
 	getDelivery(
 		db: SelectedSession,

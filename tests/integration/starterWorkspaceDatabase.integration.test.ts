@@ -114,7 +114,7 @@ postgresAdminTest(
 			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash) VALUES('reset',2,'workspace-two-reset');
 			INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up) VALUES('other-passkey',2,'other','fixture',0,'singleDevice',false);
 			INSERT INTO auth_passkey_challenges(id,user_id,purpose,workspace_id,auth_version,expires_at) VALUES('other-challenge',2,'register',2,0,now());
-			INSERT INTO strata_outbox_event(id,name,version,workspace_id,payload,created_at,publication_token) VALUES('other','created',1,2,'private',0,'publication');
+			INSERT INTO strata_outbox_event(id,name,version,workspace_id,payload,created_at) VALUES('other','created',1,2,'private',0);
 			INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','listener','pending',3,0);
 		`);
 
@@ -173,7 +173,7 @@ postgresAdminTest(
 					"INSERT INTO audit_log (workspace_id,action,subject_type) VALUES (1,'created','request')",
 				);
 				await sql.unsafe(
-					"INSERT INTO strata_outbox_event(id,name,version,workspace_id,payload,created_at,publication_token) VALUES('same','created',1,1,'{}',0,'publication')",
+					"INSERT INTO strata_outbox_event(id,name,version,workspace_id,payload,created_at) VALUES('same','created',1,1,'{}',0)",
 				);
 				await sql.unsafe(
 					"INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('same','listener','pending',3,0)",
@@ -242,7 +242,7 @@ postgresAdminTest(
 			});
 
 			for (const query of [
-				"INSERT INTO strata_outbox_event(id,name,version,workspace_id,payload,created_at,publication_token) VALUES('foreign','created',1,2,'{}',0,'token')",
+				"INSERT INTO strata_outbox_event(id,name,version,workspace_id,payload,created_at) VALUES('foreign','created',1,2,'{}',0)",
 				"INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','different','pending',3,0)",
 				"INSERT INTO audit_log(workspace_id,action,subject_type) VALUES(2,'attempt','request')",
 			]) {

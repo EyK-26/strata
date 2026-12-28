@@ -595,7 +595,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 			await assert.rejects(
 				app.start(),
 				mode === 'missing-connection'
-					? /Outbox connection is not configured/
+					? /The outbox connection "missing" is not configured/
 					: /Outbox workers with workspaces require at least two configured connections/,
 			);
 			const stopped = await app.stop();

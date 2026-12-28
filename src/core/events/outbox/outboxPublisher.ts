@@ -6,7 +6,6 @@ import { currentTraceparent } from '../../tracing/traceContext';
 
 import type { OutboxContext } from './outboxContext';
 import { DATABASE_NOW, identifier, ownField, positiveInteger, rejected, sql } from './support';
-import type { EventRow } from './types';
 
 type Publication = {
 	workspaceId: number | null;
@@ -25,12 +24,6 @@ type PublishOptions = Readonly<{
 /** Writes durable events and their delivery rows inside the publisher's own transaction. */
 class OutboxPublisher {
 	constructor(private readonly context: OutboxContext) {}
-
-	hasListener(name: string, event?: string): boolean {
-		const listener = this.context.listeners.get(name);
-
-		return listener !== undefined && (event === undefined || listener.event === event);
-	}
 
 	publish(
 		db: TransactionSession,
@@ -91,9 +84,9 @@ class OutboxPublisher {
 			throw new Error('Invalid or oversized durable payload.');
 		}
 
-		const listeners = [...this.context.listeners.values()].filter(
-			(listener) => listener.event === name,
-		);
+		const listeners = [...this.context.listeners.values()]
+			.filter((listener) => listener.event === name)
+			.map((listener) => listener.name);
 
 		if (listeners.length === 0) {
 			throw new Error('No durable listeners registered for this event.');
@@ -105,40 +98,35 @@ class OutboxPublisher {
 			positiveInteger(workspaceId, 'workspaceId');
 		}
 
-		const token = crypto.randomUUID();
-
-		await sql(
+		// Two statements: the row-level policy of the delivery table looks up the stored event.
+		const [created] = await sql<{ created_at: number }>(
 			db,
-			`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, traceparent, created_at, publication_token)
-      VALUES ($1, $2, $3, $4, $5, $6, ${DATABASE_NOW}, $7)${upsertSuffix(['id'], [])}`,
-			[id, name, version, workspaceId, serialized, options.traceparent, token],
+			`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, traceparent, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6, ${DATABASE_NOW})${upsertSuffix(['id'], [])} RETURNING created_at`,
+			[id, name, version, workspaceId, serialized, options.traceparent],
 		);
-		const [existing] = await sql<EventRow>(db, `SELECT * FROM strata_outbox_event WHERE id = $1`, [
-			id,
-		]);
 
-		if (
-			!existing ||
-			existing.name !== name ||
-			Number(existing.version) !== version ||
-			(existing.workspace_id === null ? null : Number(existing.workspace_id)) !== workspaceId ||
-			existing.payload !== serialized
-		) {
-			throw new Error('Conflicting durable event ID.');
-		}
-
-		// A duplicate cannot retroactively add listeners to the original delivery snapshot.
-		if (existing.publication_token !== token) {
-			return id;
-		}
-
-		for (const listener of listeners) {
+		if (created) {
 			await sql(
 				db,
 				`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
-        VALUES ($1, $2, $3, $4, $5)`,
-				[id, listener.name, 'pending', this.context.maxAttempts, existing.created_at],
+      SELECT $1, listener, 'pending', $2, $3 FROM unnest($4::text[]) AS listener`,
+				[id, this.context.maxAttempts, created.created_at, listeners],
 			);
+
+			return id;
+		}
+
+		// A duplicate cannot retroactively add listeners to the original delivery snapshot.
+		const [existing] = await sql<{ same: boolean }>(
+			db,
+			`SELECT name = $2 AND version = $3 AND workspace_id IS NOT DISTINCT FROM $4::bigint AND payload = $5 AS same
+      FROM strata_outbox_event WHERE id = $1`,
+			[id, name, version, workspaceId, serialized],
+		);
+
+		if (!existing?.same) {
+			throw new Error('Conflicting durable event ID.');
 		}
 
 		return id;

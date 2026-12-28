@@ -545,8 +545,8 @@ describe('the accounts of a workspace', () => {
 			workspace_removals:
 				'INSERT INTO workspace_removals (workspace_id, user_id, removed_at) VALUES ($1, $2, now())',
 			strata_outbox_event: `WITH event AS (
-					INSERT INTO strata_outbox_event (workspace_id, id, name, version, payload, created_at, publication_token)
-						VALUES ($1, 'event', 'note.seen', 1, '{}', 1, 'token') RETURNING id
+					INSERT INTO strata_outbox_event (workspace_id, id, name, version, payload, created_at)
+						VALUES ($1, 'event', 'note.seen', 1, '{}', 1) RETURNING id
 				) INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
 					SELECT event.id, 'mail', 'pending', 3, 1 FROM event, users WHERE users.id = $2`,
 			stripe_customer: `INSERT INTO stripe_customer (workspace_id, stripe_customer_id)

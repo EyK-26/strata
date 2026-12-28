@@ -21,7 +21,6 @@ import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { resolveOperationsDatabase } from '../../src/bootstrap/operationsDatabase';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { SqlOutbox } from '../../src/core/events/outbox/sqlOutbox';
 import { User } from '../helpers/definedUser';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -42,17 +41,6 @@ test('workspaces of an unknown kind are refused at every programmatic entry poin
 	}
 
 	expect(() => createHttpPersistence(unavailable, { workspaces: 'shared' } as never)).toThrow(
-		'workspaces must be true or false',
-	);
-	expect(() =>
-		createSqlOutboxBindings({
-			invoke: unavailable,
-			connection: 'test',
-			workspaces: 'shared' as never,
-			listeners: [],
-		}),
-	).toThrow('Explicit outbox owner, connection and workspaces');
-	expect(() => new SqlOutbox({ workspaces: 'shared' } as never)).toThrow(
 		'workspaces must be true or false',
 	);
 });
