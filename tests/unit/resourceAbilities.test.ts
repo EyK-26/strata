@@ -7,7 +7,6 @@ import { authenticatedAuth, type AuthOutcome } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { defineModel, field } from '#core/database/modelAuthoring';
-import { resourceAbilities } from '#core/http/resources';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
@@ -131,16 +130,6 @@ function harness() {
 }
 
 const api = '/api/v1';
-
-test('resource abilities are named after the resource, one per action', () => {
-	expect(resourceAbilities('projects')).toEqual([
-		'projects:list',
-		'projects:view',
-		'projects:create',
-		'projects:update',
-		'projects:delete',
-	]);
-});
 
 test('each resource action requires its ability of API tokens', () => {
 	const inventory = getRouteInventory(harness().app);

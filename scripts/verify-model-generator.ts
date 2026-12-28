@@ -387,7 +387,7 @@ try{
   const generated=numericRows.find(row=>row.id!==17);assert.ok(generated);
   assert.ok(Number.isSafeInteger(generated.id)&&generated.id>0);
   const assigned=await counters.find(generated.id);assert.ok(assigned);
-  assigned.fill({id:9999});assert.equal(assigned.toObject().id,generated.id);
+  assert.throws(()=>assigned.fill({id:9999}),/Cannot assign "id" to Counter/);assert.equal(assigned.toObject().id,generated.id);
   assert.equal(await counters.find(9999),null);
   const contacts=database.model(Contact);
   const contactFactory=createContactFactory(()=>({id:crypto.randomUUID(),name:'Příliš žluťoučký'}));

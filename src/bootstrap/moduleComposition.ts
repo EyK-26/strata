@@ -1,12 +1,10 @@
 import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
-import { isPolicyClass } from '#core/auth/policy';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import type { RegisteredRoute, RouteRecord } from '#core/openapi/registeredRoute';
 import { requiresSignIn } from '#core/openapi/routeLabels';
 
 import { bootRefusal } from './bootRefusal';
 import type { AppModule } from './contracts';
-import { isListener } from './listeners';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 
 type ModelEntry = NonNullable<DatabaseDefinition['models']>[number];
@@ -64,20 +62,6 @@ function assertModuleDeclarations(module: object, location: string): void {
 		if (declarations !== undefined && !Array.isArray(declarations)) {
 			throw new TypeError(`Invalid ${name} at ${location}: list them in an array.`);
 		}
-	}
-
-	const policies: unknown = Reflect.get(module, 'policies');
-
-	if (Array.isArray(policies) && !policies.every(isPolicyClass)) {
-		throw new TypeError(`Invalid policies at ${location}: list classes that extend Policy.`);
-	}
-
-	const listeners: unknown = Reflect.get(module, 'listeners');
-
-	if (Array.isArray(listeners) && !listeners.every(isListener)) {
-		throw new TypeError(
-			`Invalid listener in ${location}: use defineModelListener, defineEventListener or defineDurableListener.`,
-		);
 	}
 
 	const abilities: unknown = 'abilities' in module ? module.abilities : undefined;

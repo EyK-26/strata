@@ -436,7 +436,7 @@ test.each([
 		},
 	});
 
-	const cache = boot.context.dependencies.cache.tags('notes');
+	const cache = boot.context.dependencies.cache.tags('note');
 
 	expect(await cache.remember('recent', async () => 'cached', 60_000)).toBe('cached');
 	await boot.invoke(
@@ -2643,8 +2643,6 @@ test("module models and abilities join the application's without central edits",
 			modules: [
 				{
 					name: 'notes',
-					tableName: 'note',
-					cacheTags: ['notes'],
 					models: [Note],
 					abilities: { member: ['notes:list'], admin: ['notes:delete'] },
 					routes: defineRoutes({
@@ -2670,7 +2668,7 @@ test("module models and abilities join the application's without central edits",
 	});
 
 	// The module's model is registered, with the same cache invalidation as an application model.
-	const cache = boot.context.dependencies.cache.tags('notes');
+	const cache = boot.context.dependencies.cache.tags('note');
 
 	expect(await cache.remember('recent', async () => 'cached', 60_000)).toBe('cached');
 	await boot.invoke(
@@ -3383,8 +3381,8 @@ export default {name:"${name}",policies:[NotePolicy]};`,
 			}),
 		).rejects.toThrow(
 			collision === 'application-module'
-				? 'Policy resource "notes" is registered by the application and by module "first".'
-				: 'Policy resource "notes" is registered by module "first" and by module "second".',
+				? 'Duplicate policy "notes" in register.policies[0] and module "first".'
+				: 'Duplicate policy "notes" in module "first" and module "second".',
 		);
 		expect(transported).toBe(false);
 	},

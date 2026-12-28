@@ -16,7 +16,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	auth: {
 		values:
-			'activeWorkspaceMember currentAuthUser defineAuth isGlobalAdmin isWorkspaceAdmin Policy resourceAbilities',
+			'activeWorkspaceMember currentAuthUser defineAuth isGlobalAdmin isWorkspaceAdmin Policy',
 		types: 'AuthUser RecordPolicyContext',
 	},
 	config: {

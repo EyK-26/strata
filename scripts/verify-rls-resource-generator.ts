@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { resourceAbilities } from '../src/core/auth/resourceAbilities';
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { awaitReady } from '../tests/helpers/awaitReady';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
@@ -24,7 +23,7 @@ const slugs = ['default', 'branch'] as const;
 
 const widgetPath = '/api/v1/widgets';
 
-const abilities = resourceAbilities('widgets');
+const abilities = ['list', 'view', 'create', 'update', 'delete'].map((verb) => `widgets:${verb}`);
 
 const readAbilities = ['widgets:list', 'widgets:view'];
 

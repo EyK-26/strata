@@ -182,7 +182,7 @@ describe('Redis cache input bounds', () => {
 			'Redis cache identities support at most 32 query separators.',
 		);
 		await expect(store?.set('item', undefined)).rejects.toThrow(
-			'Redis cache values must be JSON serializable.',
+			'Cache values must be JSON serializable.',
 		);
 		expect(await store?.get('item')).toBeUndefined();
 	});

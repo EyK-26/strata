@@ -5,8 +5,8 @@ import type { Model } from './model.ts';
 import { followModel, getModelBinding, inspectModelState } from './modelAccess.ts';
 import {
 	applyCasts,
+	assignableValues,
 	assignedValues,
-	filterMassAssignable,
 	type LoadedAttributes,
 	type ModelCasts,
 	snapshotAttributes,
@@ -128,7 +128,7 @@ class ModelMapper<R extends object, K extends keyof R & string, M extends Model<
 	newRecord(values: Partial<R>): M {
 		getBindingPorts(this.binding).assertActive();
 		assertWriteData(values);
-		const attributes = filterMassAssignable(this.$fillable, this.$guarded, values);
+		const attributes = assignableValues(this, values);
 
 		return this.hydrate(assignedValues(attributes, this.$casts), false);
 	}

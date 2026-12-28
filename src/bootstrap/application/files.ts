@@ -25,14 +25,10 @@ export function applicationFiles(
 ) {
 	let pendingModules: Promise<readonly AppModule[]> | undefined;
 
-	/** The modules in their order; a failed load is tried again by the next call. */
+	/** The modules, by folder name or as listed; a failed load is tried again by the next call. */
 	function modules(options: DiscoverOptions): Promise<readonly AppModule[]> {
 		pendingModules ??= discover('modules', root, { ...options, register })
-			.then((found) =>
-				Object.freeze(
-					values(found).sort((left, right) => (left.order ?? 100) - (right.order ?? 100)),
-				),
-			)
+			.then((found) => Object.freeze(values(found)))
 			.catch((error: unknown) => {
 				pendingModules = undefined;
 				throw error;
@@ -58,8 +54,6 @@ export function applicationFiles(
 
 		const declaredModels = await models(options);
 
-		const policies = values(await discover('policies', root, options));
-
 		const providers = values(await discover('providers', root, options));
 
 		const loaded = await modules(options);
@@ -68,6 +62,13 @@ export function applicationFiles(
 			loaded.flatMap((module) =>
 				(list(module) ?? []).map((value) => ({ value, location: `module "${module.name}"` })),
 			);
+
+		const policies = values(
+			await discover('policies', root, {
+				...options,
+				more: declaredBy((module) => module.policies),
+			}),
+		);
 
 		const listeners = [
 			...values(

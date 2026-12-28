@@ -5,7 +5,6 @@ import {
 	type RedisCommandChannel,
 } from '../runtime/redisCommandChannel';
 import { runScript } from '../runtime/redisScript';
-import { stringifyForStorage } from '../runtime/storedValues';
 
 import { CacheLoader } from './cacheLoader';
 import {
@@ -19,6 +18,7 @@ import { resolveCacheTtl } from './expiration';
 import { createRedisLocks, withLock } from './lock';
 import { CACHE_SCRIPT } from './redisCacheScript.ts';
 import type { CacheStore, LockWork, Refresh } from './store';
+import { cacheText } from './storedText';
 
 type RedisCacheOptions = {
 	commandTimeoutMs?: number;
@@ -407,13 +407,7 @@ class RedisCacheStore implements CacheStore {
 			return undefined;
 		}
 
-		const payload = stringifyForStorage(value, 'the cache');
-
-		if (typeof payload !== 'string') {
-			throw new TypeError('Redis cache values must be JSON serializable.');
-		}
-
-		return payload;
+		return cacheText(value);
 	}
 
 	private async execute(

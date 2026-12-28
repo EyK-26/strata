@@ -201,7 +201,7 @@ describe('awaited password write casts', () => {
 	test('new save, existing save and update await hashing before SQL', async () => {
 		await fixture(async ({ Account }) => {
 			await (async () => {
-				const account = Account.newRecord({ id: 1, name: 'one', password: 'initial' });
+				const account = Account.newRecord({ name: 'one', password: 'initial' });
 
 				await account.save();
 				expect(account.$exists).toBe(true);
@@ -286,7 +286,7 @@ describe('awaited password write casts', () => {
 					await expect(Account.create({ name: 'new', password: 'plain' })).rejects.toThrow(
 						'hash failed',
 					);
-					const pending = Account.newRecord({ id: 2, name: 'new', password: 'plain' });
+					const pending = Account.newRecord({ name: 'new', password: 'plain' });
 
 					await expect(pending.save()).rejects.toThrow('hash failed');
 					expect(pending.$exists).toBe(false);
@@ -446,7 +446,7 @@ describe('awaited password write casts', () => {
 				const hash = spyOn(Bun.password, 'hash').mockRejectedValue(new Error('unexpected hash'));
 
 				try {
-					const account = Account.newRecord({ id: 1, name: 'one', password: 'plain' });
+					const account = Account.newRecord({ name: 'one', password: 'plain' });
 
 					expect(await account.save()).toBe(account);
 					expect(account.$exists).toBe(false);

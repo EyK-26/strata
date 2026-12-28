@@ -148,7 +148,8 @@ async function withGraph(
 			const definition = defineFactory<Application>({
 				construct: () => ({
 					definition: () => ({ id: 0, user_id: 0, position_id: 0 }),
-					persist: async (values) => (await model.create(values)).toObject(),
+					persist: async ({ user_id, position_id }) =>
+						(await model.create({ user_id, position_id })).toObject(),
 				}),
 			});
 

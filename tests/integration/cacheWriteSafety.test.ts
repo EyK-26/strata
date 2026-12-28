@@ -137,6 +137,56 @@ for (const driver of ['array', 'redis'] as const) {
 			});
 		});
 
+		test('every read is a fresh copy of the JSON of what was written', async () => {
+			await usingStore(async (cache) => {
+				const written = {
+					at: new Date('2026-01-02T03:04:05.000Z'),
+					map: new Map([['a', 1]]),
+					absent: undefined,
+					rows: [1, 2],
+				};
+
+				const stored = { at: '2026-01-02T03:04:05.000Z', map: {}, rows: [1, 2] };
+
+				await cache.set('put', written);
+				const loaded = await cache.getOrSetTagged('load', async () => written, []);
+
+				// The caller that loads takes what its loader returned.
+				expect(loaded).toBe(written);
+				written.rows.push(3);
+
+				for (const key of ['put', 'load']) {
+					const first = await cache.get<typeof stored>(key);
+
+					expect(first).toStrictEqual(stored);
+					first?.rows.push(99);
+					expect(await cache.get<typeof stored>(key)).toStrictEqual(stored);
+					const hit = await cache.getOrSetTagged(key, async () => stored, []);
+
+					hit.rows.push(99);
+					expect(await cache.get<typeof stored>(key)).toStrictEqual(stored);
+				}
+			});
+		});
+
+		test('a value without JSON text is refused and leaves the entry', async () => {
+			await usingStore(async (cache) => {
+				await cache.set('item', 1);
+
+				for (const value of [undefined, () => 1, Symbol('value')]) {
+					await expect(cache.set('item', value)).rejects.toThrow(
+						'Cache values must be JSON serializable.',
+					);
+					await expect(cache.getOrSetTagged('other', async () => value, [])).rejects.toThrow(
+						'Cache values must be JSON serializable.',
+					);
+				}
+
+				expect(await cache.get('item')).toBe(1);
+				expect(await cache.get('other')).toBeUndefined();
+			});
+		});
+
 		for (const ttl of [NaN, Infinity, -Infinity, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
 			test(`invalid TTL ${ttl} rejects before mutation or loader invocation`, async () => {
 				await usingStore(async (cache) => {

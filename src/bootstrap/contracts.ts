@@ -149,10 +149,6 @@ interface NamedCommand extends ApplicationCommand {
 
 interface AppModule {
 	name: string;
-	order?: number;
-	tableName?: string;
-	cacheTags?: readonly string[];
-	cacheDeleteExtraTags?: readonly string[];
 	/** Services of this feature, declared like those of src/providers. */
 	providers?: readonly import('#core/contracts/services').ServiceDeclaration[];
 	policies?: readonly import('#core/auth/policy').PolicyClass[];

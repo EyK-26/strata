@@ -150,37 +150,59 @@ function assignedValues(values: object, casts: ModelCasts = {}): LoadedAttribute
 	);
 }
 
-function filterMassAssignable<T extends object>(
-	fillable: readonly string[] | undefined,
-	guarded: readonly string[] | true | undefined,
+/** What a model says about the fields that calls taking values may write. */
+type AssignmentRules = Readonly<{
+	name: string;
+	$fillable?: readonly string[] | undefined;
+	$guarded?: readonly string[] | true | undefined;
+}>;
+
+function declaresAssignment({ $fillable, $guarded }: AssignmentRules): boolean {
+	return $fillable !== undefined || $guarded !== undefined;
+}
+
+/** A `$fillable` that lists something decides alone; otherwise `$guarded` does. */
+function isMassAssignable({ $fillable, $guarded = true }: AssignmentRules, field: string): boolean {
+	if ($fillable?.length) {
+		return $fillable.includes(field);
+	}
+
+	return $guarded !== true && !$guarded.includes('*') && !$guarded.includes(field);
+}
+
+/**
+ * The values of `input` that are given, which `undefined` is not. Throws rather than leave one
+ * out that the model does not let a call assign.
+ */
+function assignableValues<T extends object>(
+	model: AssignmentRules,
 	input: T,
 ): Partial<T> & LoadedAttributes;
-function filterMassAssignable(
-	fillable: readonly string[] | undefined,
-	guarded: readonly string[] | true | undefined,
-	input: object,
-): LoadedAttributes {
-	if (fillable === undefined && guarded === undefined && Object.keys(input).length > 0) {
-		throw new Error(
-			'Mass assignment is not configured for this model. Declare static $fillable = [...] to allow specific columns, or static $guarded = [] to allow all of them.',
+function assignableValues(model: AssignmentRules, input: object): LoadedAttributes {
+	const given = Object.entries(input).filter(([, value]) => value !== undefined);
+
+	if (given.length > 0 && !declaresAssignment(model)) {
+		throw new TypeError(
+			`Mass assignment is not configured for ${model.name}. Declare static $fillable = [...] to allow specific columns, or static $guarded = [] to allow all of them.`,
 		);
 	}
 
-	const resolvedGuarded = guarded ?? true;
+	const refused = given.map(([key]) => key).filter((key) => !isMassAssignable(model, key));
 
-	if (fillable && fillable.length > 0) {
-		const allowed = new Set(fillable);
+	if (refused.length > 0) {
+		const fields = refused.map((field) => `"${field}"`).join(', ');
 
-		return Object.fromEntries(Object.entries(input).filter(([key]) => allowed.has(key)));
+		const list =
+			model.$fillable?.length || model.$guarded === undefined
+				? '$fillable does not list'
+				: '$guarded refuses';
+
+		const them = refused.length > 1 ? 'them' : 'it';
+
+		throw new TypeError(`Cannot assign ${fields} to ${model.name}: static ${list} ${them}.`);
 	}
 
-	if (resolvedGuarded === true || resolvedGuarded.includes('*')) {
-		return {};
-	}
-
-	const blocked = new Set(resolvedGuarded);
-
-	return Object.fromEntries(Object.entries(input).filter(([key]) => !blocked.has(key)));
+	return Object.fromEntries(given);
 }
 
 function applyCasts(
@@ -291,15 +313,17 @@ function applyTimestampsOnUpdate(
 	return result;
 }
 
-export type { CastType, LoadedAttributes, ModelCasts };
+export type { AssignmentRules, CastType, LoadedAttributes, ModelCasts };
 export {
 	applyCasts,
 	applyTimestampsOnCreate,
 	applyTimestampsOnUpdate,
+	assignableValues,
 	assignedValues,
 	changedAttributes,
+	declaresAssignment,
 	dehydrateValue,
-	filterMassAssignable,
 	hydrateValue,
+	isMassAssignable,
 	snapshotAttributes,
 };

@@ -16,18 +16,18 @@ import { appLogger } from '#core/logging/logger';
 import { transportErrorCodes } from '#core/mail/mailer';
 import type { QueueDispatcher } from '#core/queue/index';
 
-import { cacheTagsForModelWrite } from '../cache/modelCacheTags';
-import type { AppModule } from '../contracts';
 import type { ListenerDeclarations } from '../listeners';
 
 const ACTIONS = ['created', 'updated', 'deleted', 'restored', 'force-deleted'] as const;
 
-/** Immutable effect graph; declared dependencies prepare before database pool effects. */
+/**
+ * Immutable effect graph; declared dependencies prepare before database pool effects. A write
+ * through a model flushes the tag named like its table.
+ */
 export function createModelCacheInvalidationEffects<
 	C extends CacheLike,
 	Q extends QueueDispatcher = QueueDispatcher,
 >(
-	modules: readonly AppModule[],
 	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Q> },
 	models: readonly AnyModelClass[] = [],
 ): ListenerDeclarations {
@@ -45,12 +45,6 @@ export function createModelCacheInvalidationEffects<
 		const table = modelTable(model);
 
 		for (const action of ACTIONS) {
-			const tags = Object.freeze(cacheTagsForModelWrite(table.name, action, modules));
-
-			if (!tags.length) {
-				continue;
-			}
-
 			const name = `cache.${table.name}.${action}`;
 
 			const invalidate = (cache: C, queue: Q) => {
@@ -116,9 +110,7 @@ export function createModelCacheInvalidationEffects<
 								pending.set(owner, collected);
 								const batch = collected.get(scope) ?? new Set<string>();
 
-								for (const tag of tags) {
-									batch.add(tag);
-								}
+								batch.add(table.name);
 
 								collected.set(scope, batch);
 							},

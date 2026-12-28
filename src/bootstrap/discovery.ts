@@ -184,12 +184,6 @@ function moduleEntry(value: unknown): AppModule {
 		throw new TypeError('the module needs a name.');
 	}
 
-	const order = field('order');
-
-	if (order !== undefined && (typeof order !== 'number' || !Number.isFinite(order))) {
-		throw new TypeError('"order" must be a number.');
-	}
-
 	for (const routes of ['routes', 'webRoutes']) {
 		if (field(routes) !== undefined && !isRouteSet(field(routes))) {
 			throw new TypeError(`"${routes}" must be what defineRoutes returns.`);

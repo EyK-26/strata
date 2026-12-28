@@ -135,9 +135,11 @@ test('model bulk insert preserves defaults, mass assignment and timestamps', () 
 		expect(await Items.insertMany([])).toBe(0);
 		expect(batchStatements(statements)).toHaveLength(0);
 
-		expect(
-			await Items.insertMany([{ id: 45, workspace_id: 8, label: 'input' }, { amount: 8 }]),
-		).toBe(2);
+		await expect(
+			Items.insertMany([{ label: 'first' }, { id: 45, workspace_id: 8, label: 'input' }]),
+		).rejects.toThrow('Cannot assign "id", "workspace_id" to Item');
+		expect(await rowsQuery.clone().count()).toBe(0);
+		expect(await Items.insertMany([{ label: 'input' }, { amount: 8 }])).toBe(2);
 
 		const records = await rowsQuery.clone().orderBy({ column: 'id' }).get();
 
@@ -206,12 +208,11 @@ test('model query writes require caller predicates and preserve model scope and 
 		await expect(Items.query().delete()).rejects.toThrow('explicit predicate');
 		await expect(Items.where({ id: op({ notIn: [] }) }).delete()).rejects.toThrow('empty NOT IN');
 
+		await expect(
+			Items.where({ id: 1 }).update({ id: 42, workspace_id: 99, amount: 3 }),
+		).rejects.toThrow('Cannot assign "id", "workspace_id" to Item');
 		expect(
-			await Items.where({ id: 1 }).orWhere({ id: 2 }).orWhere({ id: 3 }).update({
-				id: 42,
-				workspace_id: 99,
-				amount: 3,
-			}),
+			await Items.where({ id: 1 }).orWhere({ id: 2 }).orWhere({ id: 3 }).update({ amount: 3 }),
 		).toBe(1);
 
 		expect(await Items.where({ id: 1 }).orWhere({ id: 2 }).delete()).toBe(1);
@@ -247,7 +248,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 		const second = await Items.findOrFail(1);
 
 		expect(first.is(second)).toBe(true);
-		expect(Items.newFromRecord({ id: 1 }, false).is(first)).toBe(false);
+		expect(Items.newFromTrustedRecord({ id: 1 }, false).is(first)).toBe(false);
 
 		first.set('id', 42);
 		expect(first.is(second)).toBe(true);
@@ -302,7 +303,10 @@ test('model write preconditions and observer veto leave the stored row unchanged
 		await database.table(rows).insertMany([{ id: 1, amount: 10 }]);
 		const item = await Items.findOrFail(1);
 
-		await expect(Items.where({ id: 1 }).update({ workspace_id: 8 })).rejects.toThrow('assignable');
+		await expect(Items.where({ id: 1 }).update({ workspace_id: 8 })).rejects.toThrow(
+			'Cannot assign',
+		);
+		await expect(Items.where({ id: 1 }).update({})).rejects.toThrow('assignable');
 		await expect(Items.where({ id: 1 }).with('children').delete()).rejects.toThrow('eager loading');
 		await expect(Items.newRecord({}).refresh()).rejects.toThrow('persisted model');
 		await expect(item.increment('amount', Infinity)).rejects.toThrow('finite amount');

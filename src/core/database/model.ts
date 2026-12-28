@@ -3,9 +3,9 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BoundModel, ModelBinding, ModelState } from './definitions';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
 import {
+	assignableValues,
 	assignedValues,
 	changedAttributes,
-	filterMassAssignable,
 	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
@@ -628,7 +628,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
 			const ModelClass = modelFacade(this);
 
-			const assignable = filterMassAssignable(ModelClass.$fillable, ModelClass.$guarded, snapshot);
+			const assignable = assignableValues(ModelClass, snapshot);
 
 			this.#attributes = attributes;
 			Object.assign(this.#attributes, assignedValues(assignable, ModelClass.$casts));
@@ -1103,7 +1103,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		getBindingPorts(this.#follow()).assertEditable(this);
 		const facade = modelFacade(this);
 
-		const accepted = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+		const accepted = assignableValues(facade, values);
 
 		Object.assign(this.#attributes, assignedValues(accepted, facade.$casts));
 

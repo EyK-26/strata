@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { applicationFiles } from '#bootstrap/application/files';
 import {
 	discover,
 	type DiscoverOptions,
@@ -250,12 +251,6 @@ test.each<[string, Kind, Record<string, string>, string]>([
 		'src/modules/a/index.ts: the module needs a name.',
 	],
 	[
-		'a module with a bad order',
-		'modules',
-		{ 'src/modules/a/index.ts': 'export default { name: "a", order: "1" };' },
-		'src/modules/a/index.ts: "order" must be a number.',
-	],
-	[
 		'a module with a bad route set',
 		'modules',
 		{ 'src/modules/a/index.ts': 'export default { name: "a", routes: {} };' },
@@ -283,18 +278,6 @@ test.each<[string, Kind, Record<string, string>, string]>([
 		'src/modules/a/index.ts: "providers" must be a list of services.',
 	],
 	[
-		'a module with a policy that is no class',
-		'modules',
-		{ 'src/modules/a/index.ts': 'export default { name: "a", policies: [1] };' },
-		'list classes that extend Policy.',
-	],
-	[
-		'a module with a listener that is none',
-		'modules',
-		{ 'src/modules/a/index.ts': 'export default { name: "a", listeners: [1] };' },
-		'use defineModelListener, defineEventListener or defineDurableListener.',
-	],
-	[
 		'one module name twice',
 		'modules',
 		{
@@ -306,6 +289,38 @@ test.each<[string, Kind, Record<string, string>, string]>([
 ])('%s is refused', async (_label, kind, files, message) => {
 	await refuses(kind, files, message);
 });
+
+test.each([
+	[
+		'a policy that is no class',
+		'export default { name: "a", policies: [1] };',
+		'module "a": lists no class that extends Policy.',
+	],
+	[
+		'a policy with constructor arguments',
+		`${POLICY}class APolicy extends Policy { constructor(readonly repository: unknown) { super(); } }
+export default { name: "a", policies: [APolicy] };`,
+		'module "a": APolicy takes constructor arguments, but a policy is constructed without any.',
+	],
+	[
+		'a listener that is none',
+		'export default { name: "a", listeners: [1] };',
+		'module "a": use defineModelListener, defineEventListener or defineDurableListener.',
+	],
+])(
+	'what a module lists is checked like a file of its kind: %s',
+	async (_label, module, message) => {
+		const root = await application({ 'src/modules/a/index.ts': module });
+
+		const failure = await applicationFiles(root, {}, undefined)
+			.all({}, () => {}, [])
+			.catch((error: unknown) => error);
+
+		expect(failure).toMatchObject({ code: 'STRATA_BOOT_REFUSAL' });
+		expect((failure as Error).message).toStartWith(message.slice(0, message.indexOf(':') + 1));
+		expect((failure as Error).message).toContain(message.slice(message.indexOf(':') + 2));
+	},
+);
 
 test('modules come one per folder, whatever the entry file', async () => {
 	const root = await application({

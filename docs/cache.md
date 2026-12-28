@@ -22,7 +22,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-A write through the `Product` model flushes the tag `products` after the commit, so the next call reads the database again.
+After the commit, a write through a model flushes the tag named like its table, here `products`.
 
 ## Calls
 
@@ -95,5 +95,5 @@ A loader may run again, so it must not change anything. Redis errors reach the c
 | ----------------------------------------------------------------------- | -------------------------------------------------- |
 | `Cache keys and tags must be well-formed Unicode (no lone surrogates).` | Clean the string.                                  |
 | `RangeError` on a long key or tag                                       | Shorten it, for example with a hash.               |
-| Stale data after a query `update` or `DB.table` write                   | Flush the tag yourself after the commit.           |
+| Stale data after a `DB.table` write                                     | Flush the tag yourself after the commit.           |
 | `details.data` is `committed` in an error response                      | The write succeeded. Refresh and do not repeat it. |

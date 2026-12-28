@@ -54,7 +54,7 @@ type AccountRow<F extends ModelFields> = InferModelFields<typeof ACCOUNT_FIELDS 
 
 /**
  * Values of the application's own columns. The type refuses a value for a column of the framework,
- * in any object. The call refuses every name that `fields` does not declare, whatever its value.
+ * in any object. The call refuses a value for every name that `fields` does not declare.
  */
 type ProfileValues<F extends ModelFields> = ModelWriteValues<InferModelFields<F>> & {
 	readonly [Column in AccountColumn]?: never;
@@ -121,7 +121,7 @@ async function updateAccountProfile(
 ) {
 	const { facade, accounts } = accountModel(account, 'updateProfile');
 
-	const changes = { ...values };
+	const changes = assignedValues({ ...values });
 
 	const others = Object.keys(changes).filter((name) => !own.includes(name));
 

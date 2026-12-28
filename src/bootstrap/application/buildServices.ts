@@ -171,13 +171,7 @@ function databaseServices(
 	const invalidation =
 		definition.cache.invalidateOnModelWrite === false
 			? []
-			: [
-					createModelCacheInvalidationEffects(
-						prepared.modules,
-						{ cache: CACHE_TOKEN, queue: QUEUE_TOKEN },
-						models,
-					),
-				];
+			: [createModelCacheInvalidationEffects({ cache: CACHE_TOKEN, queue: QUEUE_TOKEN }, models)];
 
 	const listeners = [...invalidation, ...prepared.listeners];
 

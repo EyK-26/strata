@@ -3,30 +3,9 @@ import { CORE_POLICY_GATE_TOKEN, CORE_POLICY_REGISTRY_TOKEN } from '#core/contra
 import { type ServiceDeclaration, valueService } from '#core/contracts/services';
 import { isProductionEnv } from '#core/runtime/appEnv';
 
-/** The policies of the application and its modules by resource, each registered once. */
-export function declaredPolicies(
-	owners: readonly (readonly [owner: string, policies: readonly PolicyClass[]])[],
-): ReadonlyMap<string, Policy> {
-	const registered = new Map<string, string>();
-
-	const policies = new Map<string, Policy>();
-
-	for (const [owner, declared] of owners) {
-		for (const Declared of declared) {
-			const name = policyResourceName(Declared);
-
-			const previous = registered.get(name);
-
-			if (previous !== undefined) {
-				throw new Error(`Policy resource "${name}" is registered by ${previous} and by ${owner}.`);
-			}
-
-			registered.set(name, owner);
-			policies.set(name, new Declared());
-		}
-	}
-
-	return policies;
+/** The declared policies by resource; no two share one. */
+export function declaredPolicies(policies: readonly PolicyClass[]): ReadonlyMap<string, Policy> {
+	return new Map(policies.map((Declared) => [policyResourceName(Declared), new Declared()]));
 }
 
 /** The gate that decides for those policies; outside production it warns of an unknown resource. */

@@ -1,6 +1,6 @@
 # Models
 
-A model is a class for one table. Its fields give typed reads and writes.
+A model is a class for one table, with typed fields.
 
 ```ts
 // src/models/Article.ts
@@ -54,9 +54,9 @@ export default {
 } satisfies NamedCommand;
 ```
 
-Run it with `bun strata article:demo` after a [migration](migrations.md) creates the table. With workspaces, use `withWorkspace("1", ...)` instead of `withDatabase`.
+After [migrating](migrations.md), run `bun strata article:demo`. With workspaces, use `withWorkspace("1", ...)` instead of `withDatabase`.
 
-Generate a model with `bun strata make:model Article -m --fields="title:string,body:text"`. `bun strata model:check` compares every model with its table, and `bun strata model:sync Article` rewrites the fields from the table. A [workspace table](workspaces.md#add-a-workspace-table)'s `workspace_id` needs no field.
+Generate a model with `bun strata make:model Article -m --fields="title:string,body:text"`. `bun strata model:check` compares models with tables; `bun strata model:sync Article` rewrites fields from the table. A [workspace table](workspaces.md#add-a-workspace-table)'s `workspace_id` needs no field.
 
 ## Declaration
 
@@ -67,11 +67,11 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | `softDeletes`     | `true` uses `deleted_at`; `{ column: "archived_at" }` uses another field.                                                                           |
 | `defaultOrderBy`  | Order of queries that set none.                                                                                                                     |
 
-`timestamp` and `date` fields read as `Date`, a `date` as midnight UTC. `create`, `update` and `fill` also take a string, in the form the validation rules accept (`YYYY-MM-DD` for a `date`, an ISO time with a zone for a `timestamp`); `set` takes a `Date`. Filters take any string PostgreSQL reads.
+`timestamp` and `date` fields read as `Date`, a `date` as midnight UTC. Writes also take a string in the form validation accepts (`YYYY-MM-DD` for a `date`, an ISO time with a zone for a `timestamp`); `set` takes only a `Date`. Filters take any string PostgreSQL reads.
 
 | Static property           | Meaning                                                                                                                                                                |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `$fillable` or `$guarded` | Which columns `create`, `update` and `fill` accept. Declare one.                                                                                                       |
+| `$fillable` or `$guarded` | Which columns calls that take values may write. Declare one.                                                                                                           |
 | `$casts`                  | `integer`, `boolean`, `date`, `datetime`, `json`, `json-text` (JSON in a text column), `hashed`: a write hashes the text it is given (not for the account `password`). |
 | `$timestamps`             | `true` by default.                                                                                                                                                     |
 | `$hidden`, `$visible`     | Which columns JSON output leaves out or keeps.                                                                                                                         |
@@ -83,17 +83,19 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `Article.find(id)`, `findOrFail(id)`                            | A model, or `null` / a "not found" error.                                    |
 | `Article.all()`, `Article.where(...)`                           | See [queries](queries.md).                                                   |
-| `Article.create(values)`                                        | The saved model.                                                             |
-| `firstOrCreate(match, values)`, `updateOrCreate(match, values)` | Add a unique index on the matched columns.                                   |
+| `Article.create(values, forced)`                                | The saved model. `forced` skips `$fillable`.                                 |
+| `firstOrCreate(match, values)`, `updateOrCreate(match, values)` | Index the matched columns as unique.                                         |
 | `insertMany(rows)`                                              | Saves many rows without observers.                                           |
 | `article.get("title")`, `set("title", v)`, `save()`             | Read, assign and save. `set` skips `$fillable`; never pass it request input. |
-| `article.update(values)`, `fill(values)`                        | Assign with `$fillable`, skipping `undefined`; `update` also saves.          |
+| `article.update(values)`, `fill(values)`                        | Assign; `update` also saves.                                                 |
 | `article.isDirty()`, `wasChanged()`, `refresh()`, `fresh()`     | Inspect and reload.                                                          |
 | `article.increment("views")`, `touch()`, `replicate()`          | Count up, bump `updated_at`, copy.                                           |
 | `article.delete()`, `restore()`                                 | With `softDeletes`, mark and unmark the row.                                 |
 | `article.makeHidden("body")`, `makeVisible("deleted_at")`       | Change JSON output for one instance.                                         |
 
-`JSON.stringify(article)` includes appended and loaded relation values and leaves out hidden columns. For a stable public response, return a [resource](routing.md) with explicit fields. Decimal and bigint columns are read as strings: declare them `field.string()`.
+`create`, `update`, `fill` and their relatives throw a `TypeError` for a value outside `$fillable`, and ignore `undefined`. Take ids of related records out first; `create` takes them as `forced`.
+
+JSON output includes appended and loaded relation values, not hidden columns. For stable public responses, return a [resource](routing.md). Decimal and bigint columns are read as strings: declare them `field.string()`.
 
 An `encrypted()` field is a string [stored as ciphertext](encryption.md).
 
@@ -103,7 +105,7 @@ An `encrypted()` field is a string [stored as ciphertext](encryption.md).
 returns `null` for an unknown address, an account outside the current workspace and a value that is
 not a string.
 
-Add your own `users` columns to the `fields` of `defineAccountModel`. Change them with:
+Add `users` columns to the `fields` of `defineAccountModel`; change them with:
 
 ```ts fragment
 await User.updateProfile(user.id, { bio: input.bio });
@@ -111,12 +113,12 @@ await User.updateProfile(user.id, { bio: input.bio });
 
 Await it before the next query. It takes no other column and returns the record, or `null` for an
 unknown id. `$fillable` does not limit it, so name each column. It also changes accounts outside the
-current workspace. For an id other than the signed-in user's, check first who may change it and,
+current workspace. For another user's id, first check who may change it and,
 with workspaces, the `status` of `services.workspaces.member(id)`.
 
 ## Search over a relation
 
-A callback given to `where` or `orWhere` is a group in parentheses. It filters like the query, relations included; related models still leave out deleted records and stay in the workspace. Tickets whose subject or a message matches:
+A callback given to `where` or `orWhere` is a parenthesised group. It filters like the query, relations included; related models still skip deleted records and stay in the workspace. Tickets whose subject or a message matches:
 
 ```ts
 // src/models/Ticket.ts
@@ -147,20 +149,21 @@ export function searchTickets(text: string) {
 }
 ```
 
-Filters added after the group apply to both sides of it: `searchTickets('refund').whereNotNull('subject')`.
+Later filters apply to both sides: `searchTickets('refund').whereNotNull('subject')`.
 
 ## Factories and seeders
 
-`bun strata make:factory Article` writes `src/db/factories/ArticleFactory.ts`. A factory has `make` (in memory), `create` (saved), `count(n)`, `state(values)`, `sequence(a, b)`, `for(parent)`, `has(childFactory, "article_id")`, `makeMany`, `createMany`, `afterMaking` and `afterCreating`. Seeding is in [migrations](migrations.md#seed).
+`bun strata make:factory Article` writes `src/db/factories/ArticleFactory.ts`. A factory has `make` (in memory), `create` (saved), `count(n)`, `state(values)`, `sequence(a, b)`, `for(parent)`, `has(childFactory, "article_id")`, `makeMany`, `createMany`, `afterMaking` and `afterCreating`. See [seeding](migrations.md#seed).
 
 ## What goes wrong
 
 | Message                                                  | Fix                                                                                            |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Mass assignment is not configured for this model.`      | Declare `static $fillable` or `$guarded`.                                                      |
-| `Product 999 not found.`                                 | `findOrFail` found no row. Over HTTP it answers 404.                                           |
+| `Mass assignment is not configured for Product.`         | Declare `static $fillable` or `$guarded`.                                                      |
+| `Cannot assign "stock" to Product: ...`                  | List `stock` in `$fillable`, or pass it as `forced`.                                           |
+| `Product 999 not found.`                                 | No row; HTTP answers 404.                                                                      |
 | `Queries require an active model scope`                  | Run the query in a request, job or scheduled task, or inside `withDatabase` / `withWorkspace`. |
 | `model:check` reports `column stock is not in the model` | Run `bun strata model:sync Product`.                                                           |
 | Type error in a factory after adding a column            | Add the column to the factory's `definition`.                                                  |
 
-A response body that is still streaming is outside its request: [read the rows first](responses.md#export-rows-as-a-file).
+A streaming response body is outside its request: [read the rows first](responses.md#export-rows-as-a-file).

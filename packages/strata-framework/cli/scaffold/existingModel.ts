@@ -5,7 +5,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { filterMassAssignable } from '#core/database/modelAttributes';
+import { isMassAssignable } from '#core/database/modelAttributes';
 import {
 	isModelClass,
 	modelColumns,
@@ -51,26 +51,21 @@ async function modelClass(className: string, segments: readonly string[]) {
 }
 
 /** Which columns a request may set, and which a response may show. */
-function exposure(model: object, columns: readonly string[]) {
+function exposure(model: object) {
 	const declared = (name: string): readonly string[] | undefined => Reflect.get(model, name);
 
-	const [fillable, guarded] = [declared('$fillable'), Reflect.get(model, '$guarded')];
-
-	const assignable =
-		fillable === undefined && guarded === undefined
-			? {}
-			: filterMassAssignable(
-					fillable,
-					guarded,
-					Object.fromEntries(columns.map((column) => [column, true])),
-				);
+	const rules = {
+		name: '',
+		$fillable: declared('$fillable'),
+		$guarded: Reflect.get(model, '$guarded'),
+	};
 
 	const hidden = declared('$hidden') ?? [];
 
 	const visible = declared('$visible') ?? [];
 
 	return {
-		assignable: (column: string) => Object.hasOwn(assignable, column),
+		assignable: (column: string) => isMassAssignable(rules, column),
 		hidden: (column: string) =>
 			hidden.includes(column) || (visible.length > 0 && !visible.includes(column)),
 	};
@@ -151,7 +146,7 @@ async function existingModel(
 		(name) => name !== 'id' && !lookups.has(name) && !BOOKKEEPING.includes(name),
 	);
 
-	const { assignable, hidden } = exposure(model, names);
+	const { assignable, hidden } = exposure(model);
 
 	const unwritten: string[] = [];
 

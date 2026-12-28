@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { applyCasts, dehydrateValue, filterMassAssignable } from '#core/database/modelAttributes';
+import { applyCasts, assignableValues, dehydrateValue } from '#core/database/modelAttributes';
 import { op } from '#core/database/queryExpression';
 import { buildSelectQuery } from '#core/database/querySelect';
 import { defineTable } from '#core/database/table';
@@ -103,33 +103,36 @@ describe('upload mime allowlist', () => {
 });
 
 describe('mass assignment policy', () => {
-	test('an undeclared model fails loudly instead of dropping every attribute', () => {
-		expect(() => filterMassAssignable(undefined, undefined, { title: 'x' })).toThrow(
-			/Mass assignment is not configured/,
-		);
+	const of = (rules: { $fillable?: string[]; $guarded?: string[] | true }) => ({
+		name: 'Note',
+		...rules,
 	});
 
-	test('the error explains both ways to opt in', () => {
-		expect(() => filterMassAssignable(undefined, undefined, { title: 'x' })).toThrow(/\$fillable/);
-		expect(() => filterMassAssignable(undefined, undefined, { title: 'x' })).toThrow(/\$guarded/);
+	test('an undeclared model fails loudly, and both ways to opt in are named', () => {
+		for (const expected of [/not configured for Note/, /\$fillable/, /\$guarded/]) {
+			expect(() => assignableValues(of({}), { title: 'x' })).toThrow(expected);
+		}
 	});
 
-	test('an undeclared model with no attributes is still a no-op', () => {
-		expect(filterMassAssignable(undefined, undefined, {})).toEqual({});
+	test('nothing given is a no-op for every model', () => {
+		expect(assignableValues(of({}), {})).toEqual({});
+		expect(assignableValues(of({ $guarded: true }), { a: undefined })).toEqual({});
 	});
 
-	test("guarded [] allows everything, matching Laravel's default", () => {
-		expect(filterMassAssignable(undefined, [], { a: 1, b: 2 })).toEqual({ a: 1, b: 2 });
-	});
+	test('what the rules allow is returned, and anything else is refused', () => {
+		expect(assignableValues(of({ $guarded: [] }), { a: 1, b: 2 })).toEqual({ a: 1, b: 2 });
+		expect(assignableValues(of({ $fillable: ['a'] }), { a: 1, b: undefined })).toEqual({ a: 1 });
 
-	test('explicit guarded true still blocks everything without throwing', () => {
-		expect(filterMassAssignable(undefined, true, { a: 1 })).toEqual({});
-	});
-
-	test('fillable and guarded keep their existing semantics', () => {
-		expect(filterMassAssignable(['a'], undefined, { a: 1, b: 2 })).toEqual({ a: 1 });
-		expect(filterMassAssignable(undefined, ['b'], { a: 1, b: 2 })).toEqual({ a: 1 });
-		expect(filterMassAssignable(undefined, ['*'], { a: 1 })).toEqual({});
+		for (const rules of [
+			{ $fillable: ['a'] },
+			{ $fillable: ['a'], $guarded: [] },
+			{ $fillable: [] },
+			{ $guarded: ['b'] },
+			{ $guarded: ['*'] },
+			{ $guarded: true as const },
+		]) {
+			expect(() => assignableValues(of(rules), { b: 2 })).toThrow('Cannot assign "b" to Note');
+		}
 	});
 });
 

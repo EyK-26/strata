@@ -61,10 +61,7 @@ export async function declare(configured: Configured): Promise<Declared> {
 		...configured,
 		modules,
 		models: composeModuleModels(files.models, modules),
-		policies: declaredPolicies([
-			['the application', files.policies],
-			...modules.map((module) => [`module "${module.name}"`, module.policies ?? []] as const),
-		]),
+		policies: declaredPolicies(files.policies),
 		providers: [...files.providers, ...modules.flatMap((module) => module.providers ?? [])],
 		listeners: listeners.inProcess,
 		durableListeners: [...integrations.listeners, ...listeners.durable],

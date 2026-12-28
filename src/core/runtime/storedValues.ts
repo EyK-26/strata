@@ -11,19 +11,6 @@ function detectPlaintextModels(detector: Detector): void {
 	detect = detector;
 }
 
-function refusal(store: string): TypeError {
-	return new TypeError(
-		`A model with encrypted columns cannot go into ${store}: it would be stored as plaintext. Store its id, or the columns you choose from it.`,
-	);
-}
-
-/** For a store that keeps the value itself. */
-function assertStorable(value: unknown, store: string): void {
-	if (detect?.(value)) {
-		throw refusal(store);
-	}
-}
-
 /** `JSON.stringify` for a value that is about to be stored outside the model's table. */
 function stringifyForStorage(value: unknown, store: string): string | undefined {
 	if (!detect) {
@@ -32,10 +19,14 @@ function stringifyForStorage(value: unknown, store: string): string | undefined 
 
 	return JSON.stringify(value, function (this: Record<string, unknown>, key, serialized) {
 		// The holder still has the model; `serialized` is what its toJSON returned.
-		assertStorable(this[key], store);
+		if (detect?.(this[key])) {
+			throw new TypeError(
+				`A model with encrypted columns cannot go into ${store}: it would be stored as plaintext. Store its id, or the columns you choose from it.`,
+			);
+		}
 
 		return serialized;
 	});
 }
 
-export { assertStorable, detectPlaintextModels, stringifyForStorage };
+export { detectPlaintextModels, stringifyForStorage };

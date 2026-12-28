@@ -63,54 +63,32 @@ async function fixture(
 	}
 }
 
-test('first save persists explicit guarded attributes while newRecord, fill and create stay guarded', async () => {
+test('set writes a field that newRecord, fill, update and create refuse', async () => {
 	await fixture(async (db) => {
 		const Item = db.model(Entry);
 
-		const explicit = Item.newRecord({
-			code: 'explicit',
-			title: 'explicit',
-			admin: 99,
-			note: 'untrusted',
-		});
+		const values = { code: 'explicit', title: 'explicit' };
 
-		expect(explicit.get('admin')).toBeUndefined();
-		expect(explicit.get('note')).toBeUndefined();
+		const refused = 'Cannot assign "admin", "note" to Entry';
+
+		const untrusted = { admin: 99, note: 'untrusted' };
+
+		expect(() => Item.newRecord({ ...values, ...untrusted })).toThrow(refused);
+		expect(() => Item.newFromRecord({ ...values, ...untrusted }, false)).toThrow(refused);
+		await expect(Item.create({ ...values, ...untrusted })).rejects.toThrow(refused);
+		const explicit = Item.newRecord(values);
+
 		explicit.set('admin', 7).set('note', 'trusted');
-		explicit.fill({ title: 'explicit filled', admin: 88, note: 'untrusted fill' });
+		expect(() => explicit.fill(untrusted)).toThrow(refused);
 		await explicit.save();
 		expect(explicit.$exists).toBe(true);
-		expect((await Item.findOrFail(explicit.id)).toObject()).toMatchObject({
-			title: 'explicit filled',
-			admin: 7,
-			note: 'trusted',
-		});
-		await explicit.update({ title: 'updated', admin: 77, note: 'untrusted update' });
+		await expect(explicit.update(untrusted)).rejects.toThrow(refused);
+		await explicit.update({ title: 'updated' });
 		expect((await Item.findOrFail(explicit.id)).toObject()).toMatchObject({
 			title: 'updated',
 			admin: 7,
 			note: 'trusted',
 		});
-		const fromRecord = Item.newFromRecord(
-			{ code: 'from-record', title: 'from-record', admin: 99 },
-			false,
-		);
-
-		await fromRecord.save();
-		expect(fromRecord.get('admin')).toBe(0);
-		const assigned = Item.newRecord({ code: 'assigned', title: 'assigned', admin: 99 });
-
-		await assigned.save();
-		expect(assigned.get('admin')).toBe(0);
-		const created = await Item.create({
-			code: 'created',
-			title: 'created',
-			admin: 99,
-			note: 'untrusted',
-		});
-
-		expect(created.get('admin')).toBe(0);
-		expect(created.get('note')).toBeNull();
 	});
 });
 
@@ -138,7 +116,7 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 					const run = async (session: DatabaseSession | TransactionSession) => {
 						const Item = session.model(Entry);
 
-						const entry = await Item[method]({ code: 'race' }, { title: 'candidate', admin: 99 });
+						const entry = await Item[method]({ code: 'race' }, { title: 'candidate' });
 
 						expect(winnerId).toBeNumber();
 						expect(winnerId).toBe(entry.id);

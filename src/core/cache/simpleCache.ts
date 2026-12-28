@@ -1,5 +1,3 @@
-import { assertStorable } from '../runtime/storedValues';
-
 import {
 	assertWellFormed,
 	CACHE_ENTRY_MAX_TAGS,
@@ -10,9 +8,11 @@ import {
 import { resolveCacheTtl } from './expiration';
 import { createMemoryLocks, withLock } from './lock';
 import type { CacheStore, LockWork, Refresh } from './store';
+import { cacheText } from './storedText';
 
-type CacheEntry<T> = {
-	value: T;
+type CacheEntry = {
+	/** The value as JSON text: each read parses its own copy. */
+	readonly text: string;
 	expiresAt: number;
 	/** The tags of the write that stored this value. A later write replaces them. */
 	readonly tags: ReadonlySet<string>;
@@ -40,11 +40,15 @@ function assertEncodableKey(key: unknown): void {
 	}
 }
 
+function read<T>(entry: CacheEntry): T {
+	return JSON.parse(entry.text);
+}
+
 /** The cache of one process. */
 class SimpleCache implements CacheStore {
 	private readonly locks = createMemoryLocks();
 	/** In order of use, the least recently used first: every read and write moves its key last. */
-	private readonly cache = new Map<string, CacheEntry<unknown>>();
+	private readonly cache = new Map<string, CacheEntry>();
 	private readonly inflight = new Map<string, Fill>();
 	private invalidationEpoch = 0n;
 	/** Only retained while a fill could predate a newly requested tag's invalidation. */
@@ -68,7 +72,9 @@ class SimpleCache implements CacheStore {
 	async get<T>(key: string): Promise<T | undefined> {
 		assertEncodableKey(key);
 
-		return this.getFreshEntry<T>(key)?.value;
+		const entry = this.getFreshEntry(key);
+
+		return entry && read<T>(entry);
 	}
 
 	/** Stores the value with exactly these tags; tags of an earlier value do not carry over. */
@@ -93,7 +99,7 @@ class SimpleCache implements CacheStore {
 		resolveCacheTtl(ttlMs, this.ttlMs);
 		const requested = entryTags(tags);
 
-		const cachedEntry = this.getFreshEntry<T>(key);
+		const cachedEntry = this.getFreshEntry(key);
 
 		const hit = cachedEntry && carriesTags(cachedEntry.tags, requested);
 
@@ -104,7 +110,7 @@ class SimpleCache implements CacheStore {
 				cachedEntry.expiresAt - Date.now() > refresh.staleMs ||
 				this.inflight.has(key))
 		) {
-			return cachedEntry.value;
+			return read<T>(cachedEntry);
 		}
 
 		const fill = this.inflight.get(key);
@@ -149,7 +155,7 @@ class SimpleCache implements CacheStore {
 		if (hit && refresh) {
 			refresh.schedule(promise);
 
-			return cachedEntry.value;
+			return read<T>(cachedEntry);
 		}
 
 		return promise;
@@ -255,14 +261,14 @@ class SimpleCache implements CacheStore {
 			return;
 		}
 
-		assertStorable(value, 'the cache');
+		const text = cacheText(value);
 
 		// An older loader may still return its value to its own caller, but not publish it.
 		this.inflight.delete(key);
 
 		this.cache.delete(key);
 		this.cache.set(key, {
-			value,
+			text,
 			expiresAt: resolvedTtlMs === null ? Infinity : Date.now() + resolvedTtlMs,
 			tags: new Set(tags),
 		});
@@ -315,8 +321,8 @@ class SimpleCache implements CacheStore {
 		}
 	}
 
-	private getFreshEntry<T>(key: string): CacheEntry<T> | undefined {
-		const entry = this.cache.get(key) as CacheEntry<T> | undefined;
+	private getFreshEntry(key: string): CacheEntry | undefined {
+		const entry = this.cache.get(key);
 
 		if (!entry) {
 			return undefined;

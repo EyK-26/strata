@@ -30,7 +30,10 @@ test('ordinary declarations use canonical entities with explicit session and tra
 			});
 			const model = db.model(Product);
 
-			const saved = await model.create({ sku: 'one', title: 'First', secret: 'injected' });
+			await expect(
+				model.create({ sku: 'one', title: 'First', secret: 'injected' }),
+			).rejects.toThrow('Cannot assign "secret" to SimpleProduct');
+			const saved = await model.create({ sku: 'one', title: 'First' });
 
 			expect(saved).toBeInstanceOf(Model);
 			const key: string = saved.id;

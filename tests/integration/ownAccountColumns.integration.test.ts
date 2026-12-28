@@ -325,6 +325,21 @@ describe.each([
 		expect(await stored(user.id)).toMatchObject({ bio: 'Kept.', phone: expect.any(String) });
 	});
 
+	test('an undeclared name without a value is not given, and one with a value is refused', async () => {
+		const user = await app.user();
+
+		await app.run(async () => {
+			const values = { bio: 'Given.', colour: undefined };
+
+			expect((await User.updateProfile(user.id, values))?.get('bio')).toBe('Given.');
+			// @ts-expect-error The types refuse the name too.
+			await expect(User.updateProfile(user.id, { colour: 'red' })).rejects.toThrow(
+				'updateProfile takes the fields given to defineAccountModel, not colour.',
+			);
+		});
+		expect(await stored(user.id)).toMatchObject({ bio: 'Given.' });
+	});
+
 	test('an account that is deleted between the read and the write is no account', async () => {
 		const user = await app.user();
 
@@ -470,7 +485,7 @@ describe('the accounts of a workspace', () => {
 			firstOrCreate: () => User.firstOrCreate({ name: 'ada' }),
 			updateOrCreate: () => User.updateOrCreate({ name: 'ada' }, {}),
 			'save of a new record': async () => (await User.firstOrNew({ name: 'ada' })).save(),
-			insertMany: () => User.insertMany([values('ada'), values('ben')]),
+			insertMany: () => User.insertMany([{ name: 'ada' }, { name: 'ben' }]),
 		};
 
 		for (const [way, insert] of Object.entries(ways)) {

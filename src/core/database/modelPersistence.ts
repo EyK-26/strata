@@ -11,8 +11,11 @@ import {
 import {
 	applyTimestampsOnCreate,
 	applyTimestampsOnUpdate,
+	assignableValues,
+	assignedValues,
 	changedAttributes,
-	filterMassAssignable,
+	declaresAssignment,
+	isMassAssignable,
 	type LoadedAttributes,
 	type ModelCasts,
 	snapshotAttributes,
@@ -384,10 +387,11 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 	return ports.mutate(pending, async () => {
 		const table = facade.binding.table;
 
-		const assignable = {
-			...filterMassAssignable(facade.$fillable, facade.$guarded, attributes),
+		// An undefined forced value wins over the given one, and is then not given at all.
+		const assignable = assignedValues({
+			...assignableValues(facade, attributes),
 			...forcedValues,
-		};
+		});
 
 		const payload = await facade.dehydrateAttributes(
 			applyTimestampsOnCreate(table.columns, assignable, facade.$timestamps),
@@ -456,7 +460,7 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 		const rows: MutationValues<R>[] = [];
 
 		for (const values of captured) {
-			const attributes = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+			const attributes = assignableValues(facade, values);
 
 			const initialized = applyTimestampsOnCreate(
 				facade.binding.table.columns,
@@ -480,9 +484,9 @@ async function prepareModelUpdate<R extends object, K extends keyof R & string>(
 	values: object,
 ): Promise<UpdateValues<R, K>> {
 	getBindingPorts(facade.binding).assertMutation('updated', 'bulk');
-	const assignable = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+	const assignable = assignableValues(facade, values);
 
-	if (!Object.values(assignable).some((value) => value !== undefined)) {
+	if (Object.keys(assignable).length === 0) {
 		throw new Error('Conditional updates require at least one assignable value.');
 	}
 
@@ -523,6 +527,8 @@ function replicateModel<TEntity extends object, PrimaryKey extends keyof TEntity
 			!omit.has(column) &&
 			(!facade.$visible || facade.$visible.includes(column)) &&
 			facade.$casts[column] !== 'hashed' &&
+			// A model that declares neither list is refused by fill().
+			(!declaresAssignment(facade) || isMassAssignable(facade, column)) &&
 			Object.hasOwn(values, column)
 		) {
 			attributes[column] = values[column];

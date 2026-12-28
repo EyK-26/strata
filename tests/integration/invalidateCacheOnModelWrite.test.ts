@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { join } from 'node:path';
 
 import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '#core/cache/repository';
@@ -15,7 +14,6 @@ import type { QueueDispatcher } from '#core/queue/index';
 import { createApplication } from '#core/runtime/application';
 import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
-import { fixtureModules } from '../helpers/fixtureModules';
 import { inlineQueue } from '../helpers/inlineQueue';
 import {
 	createIsolatedPostgres,
@@ -24,16 +22,11 @@ import {
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
-const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
-
-const modules = await fixtureModules(FIXTURE_MODULES);
-
 describe('createModelCacheInvalidationEffects', () => {
 	test('registers organization write listeners', () => {
 		class Entity extends defineModel({ table: 'organization', fields: { id: field.number() } }) {}
 
 		const declarations = createModelCacheInvalidationEffects(
-			modules,
 			{
 				cache: createServiceToken<CacheLike>('cache'),
 				queue: createServiceToken<QueueDispatcher>('queue'),
@@ -57,7 +50,6 @@ describe('createModelCacheInvalidationEffects', () => {
 		}) {}
 
 		const declarations = createModelCacheInvalidationEffects(
-			modules,
 			{
 				cache: createServiceToken<CacheLike>('class-cache'),
 				queue: createServiceToken<QueueDispatcher>('class-queue'),
@@ -87,7 +79,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			queue: createServiceToken<QueueDispatcher>('owned-queue'),
 		};
 
-		const effects = createModelCacheInvalidationEffects(modules, tokens, [Organization]);
+		const effects = createModelCacheInvalidationEffects(tokens, [Organization]);
 
 		const isolated = await createIsolatedPostgres('b4_invalidate');
 
@@ -116,7 +108,7 @@ describe('createModelCacheInvalidationEffects', () => {
 						text: 'CREATE TABLE organization (id INTEGER PRIMARY KEY)',
 						params: [],
 					});
-					await cache.tags('organizations').remember('class-orgs', async () => []);
+					await cache.tags('organization').remember('class-orgs', async () => []);
 					await expect(
 						database.transaction(async (tx) => {
 							await tx.model(Organization).create({ id: 1 });
@@ -157,7 +149,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			queue: createServiceToken<QueueDispatcher>('scoped-queue'),
 		};
 
-		const effects = createModelCacheInvalidationEffects(modules, tokens, [Organization]);
+		const effects = createModelCacheInvalidationEffects(tokens, [Organization]);
 
 		const isolated = await createIsolatedPostgres('b4_invalidate');
 
@@ -217,11 +209,11 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const job = new InvalidateCacheTagsJob(cache);
 
-		await cache.tags('organizations').remember('/organizations', async () => ({ data: [] }));
+		await cache.tags('organization').remember('/organizations', async () => ({ data: [] }));
 
 		expect(await cache.get('/organizations')).toBeDefined();
 
-		await job.handle({ tags: ['organizations'], scope: null });
+		await job.handle({ tags: ['organization'], scope: null });
 
 		expect(await cache.get('/organizations')).toBeUndefined();
 	});

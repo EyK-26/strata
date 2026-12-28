@@ -77,5 +77,3 @@ function serializeDate(value: Date | string): string {
 }
 
 export { defineJsonResource, paginatedResourceSchema, serializeDate };
-
-export { resourceAbilities } from '../auth/resourceAbilities';

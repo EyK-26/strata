@@ -786,7 +786,7 @@ test('invalidation after a model write goes to the replaced cache and queue', as
 		expect(await Note.all()).toHaveLength(1);
 	});
 
-	expect(flushed).toEqual(['notes']);
+	expect(flushed).toEqual(['note']);
 	expect(queued).toEqual(['InvalidateCacheTagsJob']);
 });
 

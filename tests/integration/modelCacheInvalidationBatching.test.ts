@@ -96,14 +96,7 @@ async function withInvalidation(
 		queue: createServiceToken<QueueDispatcher>('batch-queue'),
 	};
 
-	const effects = createModelCacheInvalidationEffects(
-		[
-			{ name: 'organizations', tableName: 'organization', cacheTags: ['organizations'] },
-			{ name: 'reports', tableName: 'report', cacheTags: ['reports'] },
-		],
-		tokens,
-		[Organization, Report],
-	);
+	const effects = createModelCacheInvalidationEffects(tokens, [Organization, Report]);
 
 	const isolated = await createIsolatedPostgres('cache_batch');
 
@@ -147,8 +140,8 @@ async function withInvalidation(
 
 test('one commit merges tags and later commits invalidate refilled values', async () => {
 	await withInvalidation(async (database, cache, invalidated) => {
-		await cache.tags('organizations').remember('organizations', async () => 'before');
-		await cache.tags('reports').remember('reports', async () => 'before');
+		await cache.tags('organization').remember('organizations', async () => 'before');
+		await cache.tags('report').remember('reports', async () => 'before');
 		await database.transaction(async (tx) => {
 			await tx.model(Organization).create({ id: 1 });
 			await tx.model(Organization).create({ id: 2 });
@@ -156,18 +149,18 @@ test('one commit merges tags and later commits invalidate refilled values', asyn
 			expect(invalidated).toEqual([]);
 			expect(await cache.get('organizations')).toBe('before');
 		});
-		expect(invalidated).toEqual([{ tags: ['organizations', 'reports'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization', 'report'], scope: null }]);
 		expect(await cache.get('organizations')).toBeUndefined();
 		expect(await cache.get('reports')).toBeUndefined();
 
-		await cache.tags('organizations').remember('organizations', async () => 'between');
+		await cache.tags('organization').remember('organizations', async () => 'between');
 		await database.transaction(async (tx) => {
 			await tx.model(Organization).create({ id: 3 });
 		});
 		expect(invalidated).toHaveLength(2);
 		expect(await cache.get('organizations')).toBeUndefined();
 
-		await cache.tags('organizations').remember('organizations', async () => 'standalone');
+		await cache.tags('organization').remember('organizations', async () => 'standalone');
 		await database.model(Organization).create({ id: 4 });
 		expect(invalidated).toHaveLength(3);
 		expect(await cache.get('organizations')).toBeUndefined();
@@ -176,7 +169,7 @@ test('one commit merges tags and later commits invalidate refilled values', asyn
 
 test('rolled-back transactions and savepoints discard their pending invalidations', async () => {
 	await withInvalidation(async (database, cache, invalidated) => {
-		await cache.tags('reports').remember('reports', async () => 'retained');
+		await cache.tags('report').remember('reports', async () => 'retained');
 		await expect(
 			database.transaction(async (tx) => {
 				await tx.model(Report).create({ id: 1 });
@@ -194,7 +187,7 @@ test('rolled-back transactions and savepoints discard their pending invalidation
 			).rejects.toThrow('savepoint rollback');
 			await tx.model(Organization).create({ id: 2 });
 		});
-		expect(invalidated).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization'], scope: null }]);
 		expect(await cache.get('reports')).toBe('retained');
 	});
 });
@@ -212,8 +205,8 @@ test('a shared transaction keeps workspace partitions separate', async () => {
 			expect(invalidated).toEqual([]);
 		});
 		expect(invalidated).toEqual([
-			{ tags: ['organizations', 'reports'], scope: 'workspace:5' },
-			{ tags: ['organizations'], scope: 'workspace:6' },
+			{ tags: ['organization', 'report'], scope: 'workspace:5' },
+			{ tags: ['organization'], scope: 'workspace:6' },
 		]);
 	});
 });
@@ -232,7 +225,7 @@ test('invalidation failures propagate after commit and preserve committed rows',
 			data: 'committed',
 			cause: { errors: [expect.any(Error), failure] },
 		});
-		expect(invalidated).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization'], scope: null }]);
 		expect(
 			await database.execute({
 				text: 'SELECT id FROM organization ORDER BY id',
@@ -244,19 +237,19 @@ test('invalidation failures propagate after commit and preserve committed rows',
 
 test('a cache-refilling commit callback separates invalidation batches', async () => {
 	await withInvalidation(async (database, cache, invalidated) => {
-		await cache.tags('organizations').remember('organizations', async () => 'before');
+		await cache.tags('organization').remember('organizations', async () => 'before');
 		await database.transaction(async (tx) => {
 			await tx.model(Organization).create({ id: 1 });
 			tx.afterCommit(async () => {
-				expect(invalidated).toEqual([{ tags: ['organizations'], scope: null }]);
+				expect(invalidated).toEqual([{ tags: ['organization'], scope: null }]);
 				expect(await cache.get('organizations')).toBeUndefined();
-				await cache.tags('organizations').remember('organizations', async () => 'refilled');
+				await cache.tags('organization').remember('organizations', async () => 'refilled');
 			});
 			await tx.model(Organization).create({ id: 2 });
 		});
 		expect(invalidated).toEqual([
-			{ tags: ['organizations'], scope: null },
-			{ tags: ['organizations'], scope: null },
+			{ tags: ['organization'], scope: null },
+			{ tags: ['organization'], scope: null },
 		]);
 		expect(await cache.get('organizations')).toBeUndefined();
 	});
@@ -274,7 +267,7 @@ test('successful nested savepoints join adjacent invalidations at the root commi
 			await tx.model(Organization).create({ id: 2 });
 			expect(invalidated).toEqual([]);
 		});
-		expect(invalidated).toEqual([{ tags: ['organizations', 'reports'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization', 'report'], scope: null }]);
 	});
 });
 
@@ -299,8 +292,8 @@ test('a failed partition recovery does not abandon other committed invalidations
 			},
 		});
 		expect(invalidated).toEqual([
-			{ tags: ['organizations'], scope: 'workspace:5' },
-			{ tags: ['reports'], scope: 'workspace:6' },
+			{ tags: ['organization'], scope: 'workspace:5' },
+			{ tags: ['report'], scope: 'workspace:6' },
 		]);
 	}, failure);
 });
@@ -437,7 +430,6 @@ test('collector failures retain the committed outcome and original cause', async
 
 test('cache effects declare post-commit work without requiring transactional preflight', () => {
 	const effects = createModelCacheInvalidationEffects(
-		[],
 		{
 			cache: createServiceToken<CacheRepository>('postcommit-cache'),
 			queue: createServiceToken<QueueDispatcher>('postcommit-queue'),
@@ -461,7 +453,7 @@ test('standalone cache invalidation awaits recovery and preserves its failure af
 		await expect(database.model(Organization).create({ id: 1 })).rejects.toMatchObject({
 			errors: [expect.any(Error), failure],
 		});
-		expect(invalidated).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization'], scope: null }]);
 		expect(await database.execute({ text: 'SELECT id FROM organization', params: [] })).toEqual([
 			{ id: 1 },
 		]);
@@ -472,13 +464,13 @@ test('inline invalidation recovers once through the queue and later commits do n
 	await withInvalidation(
 		async (database, cache, invalidated, recovered) => {
 			for (const id of [1, 2]) {
-				await cache.tags('organizations').put('list', 'old');
+				await cache.tags('organization').put('list', 'old');
 				await database.transaction(async (tx) => {
 					await tx.model(Organization).create({ id });
 					expect(await cache.get('list')).toBe('old');
 				});
 				expect(await cache.get('list')).toBeUndefined();
-				expect(recovered).toEqual([{ tags: ['organizations'], scope: null }]);
+				expect(recovered).toEqual([{ tags: ['organization'], scope: null }]);
 			}
 
 			expect(invalidated).toHaveLength(2);
@@ -492,14 +484,14 @@ test('bulk cache effects follow changed rows, commit, savepoints and the actual 
 	await withInvalidation(async (database, cache, invalidated) => {
 		const organizations = database.model(Organization);
 
-		await cache.tags('organizations').remember('list', async () => 'empty');
+		await cache.tags('organization').remember('list', async () => 'empty');
 		expect(await organizations.insertMany([])).toBe(0);
 		expect(invalidated).toEqual([]);
 		expect(await organizations.insertMany([{ id: 1 }, { id: 2 }])).toBe(2);
-		expect(invalidated).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization'], scope: null }]);
 		expect(await cache.get('list')).toBeUndefined();
 		invalidated.length = 0;
-		await cache.tags('organizations').remember('list', async () => 'original');
+		await cache.tags('organization').remember('list', async () => 'original');
 		await expect(organizations.insertMany([{ id: 3 }, { id: 1 }])).rejects.toThrow();
 		expect(await organizations.where({ id: 9 }).update({ name: 'no match' })).toBe(0);
 		expect(await organizations.where({ id: 9 }).delete()).toBe(0);
@@ -523,7 +515,7 @@ test('bulk cache effects follow changed rows, commit, savepoints and the actual 
 			expect(invalidated).toEqual([]);
 			expect(await cache.get('list')).toBe('original');
 		});
-		expect(invalidated).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(invalidated).toEqual([{ tags: ['organization'], scope: null }]);
 		expect(await cache.get('list')).toBeUndefined();
 		expect((await organizations.findOrFail(1)).get('name')).toBe('changed');
 		expect(await organizations.count()).toBe(1);
@@ -533,6 +525,6 @@ test('bulk cache effects follow changed rows, commit, savepoints and the actual 
 			});
 		});
 		expect(invalidated).toHaveLength(2);
-		expect(invalidated[1]).toEqual({ tags: ['organizations'], scope: 'workspace:5' });
+		expect(invalidated[1]).toEqual({ tags: ['organization'], scope: 'workspace:5' });
 	});
 });

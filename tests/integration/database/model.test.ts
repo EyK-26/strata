@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { RecordNotFoundError } from '#core/database/errors';
 import type { Model } from '#core/database/model';
-import { filterMassAssignable, hydrateValue } from '#core/database/modelAttributes';
+import { hydrateValue } from '#core/database/modelAttributes';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 
@@ -89,26 +89,6 @@ async function withArticles(
 		async (db) => work(bound(db)),
 	);
 }
-
-describe('Model mass assignment', () => {
-	test('fillable restricts assignable keys', () => {
-		const filtered = filterMassAssignable(['title', 'body', 'meta', 'published'], undefined, {
-			id: 99,
-			title: 'Hello',
-			body: 'World',
-			created_at: new Date(),
-		});
-
-		expect(filtered).toEqual({
-			title: 'Hello',
-			body: 'World',
-		});
-	});
-
-	test('guarded blocks all keys when set to true', () => {
-		expect(filterMassAssignable(undefined, true, { title: 'Blocked' })).toEqual({});
-	});
-});
 
 describe('Model casts', () => {
 	test('hydrates json and bool values', () => {
