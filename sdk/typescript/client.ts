@@ -467,7 +467,7 @@ export function createClient(options: ClientOptions = {}) {
 				return $call(request, { method: "POST", path: "/api/v1/auth/confirm-password", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** List or revoke account credentials */
-			async credentials(body: AuthCredentialsInput, options?: CallOptions): Promise<Success<200, AuthCredentials> | ValidationFailure<ErrorResponse, "password" | "revoke"> | Failure<400 | 401 | 403 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+			async credentials(body: AuthCredentialsInput, options?: CallOptions): Promise<Success<200, AuthCredentials> | ValidationFailure<ErrorResponse, "password" | "revoke"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/credentials", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Fetch a browser CSRF token */
@@ -503,7 +503,7 @@ export function createClient(options: ClientOptions = {}) {
 				return $call(request, { method: "POST", path: "/api/v1/auth/tokens", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Request another verification link */
-			async verificationNotification(options?: CallOptions): Promise<Success<200, AuthVerificationNotification> | Failure<401 | 403 | 429 | 503, ErrorResponse> | OtherFailure<401 | 403 | 429 | 503>> {
+			async verificationNotification(options?: CallOptions): Promise<Success<200, AuthVerificationNotification> | Failure<401 | 403 | 409 | 429 | 503, ErrorResponse> | OtherFailure<401 | 403 | 409 | 429 | 503>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/verification-notification", options, expect: { 200: "json" } });
 			},
 			/** Verify the account email */
@@ -511,7 +511,7 @@ export function createClient(options: ClientOptions = {}) {
 				return $call(request, { method: "POST", path: "/api/v1/auth/verify-email" + $query(options.query, [["token", "scalar", true], ["id", "scalar", true], ["address", "scalar", true], ["expires", "scalar", true], ["signature", "scalar", true]]), options, expect: { 200: "json" } });
 			},
 			/** Accept a workspace invitation */
-			async workspaceInvitation(options?: CallOptions & { query?: { "invitation"?: string; "signature"?: string; "expires"?: number } }): Promise<Success<200, AuthWorkspaceInvitation> | Failure<401 | 403 | 404, ErrorResponse> | OtherFailure<401 | 403 | 404>> {
+			async workspaceInvitation(options?: CallOptions & { query?: { "invitation"?: string; "signature"?: string; "expires"?: number } }): Promise<Success<200, AuthWorkspaceInvitation> | Failure<401 | 403 | 404 | 409, ErrorResponse> | OtherFailure<401 | 403 | 404 | 409>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/workspace-invitation" + $query(options?.query, [["invitation", "scalar", false], ["signature", "scalar", false], ["expires", "scalar", false]]), options, expect: { 200: "json" } });
 			},
 			email: {

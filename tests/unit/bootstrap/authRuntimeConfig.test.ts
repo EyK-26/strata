@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';
+import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';
 import { intendedUrlTtlSeconds } from '#core/auth/intendedUrlCookie';
 import {
 	createPasswordConfirmCookie,
@@ -762,4 +762,107 @@ test('the session cookie takes its name and length from the environment', () => 
 		sessionCookie({ APP_KEY_PREFIX: 'shop', SESSION_COOKIE_NAME: ' custom ' }).cookieName,
 	).toBe('custom');
 	expect(sessionCookie({ SESSION_TTL_SECONDS: '600' }).maxAgeSeconds).toBe(600);
+});
+
+test('front-end links name a workspace only where there are workspaces', () => {
+	const options = { environment: { APP_ENV: 'test' }, production: false };
+
+	const links = { resetPassword: 'https://{workspace}.front.test/reset', verifyEmail: undefined };
+
+	const build = (tenantTable: boolean) =>
+		createAuthRuntimeConfig(
+			{ ...options, sessionSecret: 'x'.repeat(40) },
+			{ cookie: true, token: false, tenantTable, links },
+		);
+
+	expect(build(true).links).toEqual(links);
+	expect(() => build(false)).toThrow('which needs tenancy "rls"');
+});
+
+test('front-end links may follow the environment the application starts with', () => {
+	const build = (links: AuthRuntimeFeatures['links'], front?: string) =>
+		createAuthRuntimeConfig(
+			{
+				environment: { APP_ENV: 'test', ...(front ? { FRONT_URL: front } : {}) },
+				production: false,
+				sessionSecret: 'x'.repeat(40),
+			},
+			{ cookie: true, token: false, links },
+		);
+
+	const links: AuthRuntimeFeatures['links'] = (environment) => ({
+		invitation: `${environment.FRONT_URL ?? 'https://front.test'}/join`,
+	});
+
+	expect(build(links, 'http://localhost:5173').links).toEqual({
+		invitation: 'http://localhost:5173/join',
+	});
+	expect(build(links).links).toEqual({ invitation: 'https://front.test/join' });
+});
+
+test.each([
+	['https://user:pw@front.test/reset', 'credentials'],
+	['https://user@front.test/reset', 'credentials'],
+	['https://front.test/reset ', 'spaces'],
+	['https://front.test/re set', 'spaces'],
+	['https://front.test/reset\nX', 'spaces'],
+	['https://front.test/reset\u0000', 'spaces'],
+	['https://front.test/reset?from=mail', 'a query'],
+	['/reset', 'no origin'],
+])('the front-end link %j is refused at start: %s', (address) => {
+	expect(() =>
+		createAuthRuntimeConfig(
+			{ environment: { APP_ENV: 'test' }, production: false, sessionSecret: 'x'.repeat(40) },
+			{ cookie: true, token: false, links: { resetPassword: address } },
+		),
+	).toThrow('"links.resetPassword" must be an absolute http or https URL');
+});
+
+test('in production a front-end link uses https, or http on localhost for a trial', () => {
+	const build = (resetPassword: string, production: boolean) =>
+		createAuthRuntimeConfig(
+			{
+				environment: { APP_ENV: 'test', TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+				production,
+				sessionSecret: 'x'.repeat(40),
+			},
+			{ cookie: true, token: false, links: { resetPassword } },
+		).links.resetPassword;
+
+	for (const address of [
+		'https://front.test/reset',
+		'http://localhost:5173/reset',
+		'http://front.localhost/reset',
+		'http://localhost',
+	]) {
+		expect(build(address, true)).toBe(address);
+	}
+
+	for (const address of [
+		'http://front.test/reset',
+		'http://localhost.front.test/reset',
+		'http://front.test/x.localhost/',
+		'http://notlocalhost/reset',
+		'http://front.test#.localhost',
+		'http://front.test\\.localhost/',
+	]) {
+		expect(build(address, false)).toBe(address);
+		expect(() => build(address, true)).toThrow('"links.resetPassword" must be an https URL');
+	}
+});
+
+test('front-end links that are no object are refused by name', () => {
+	// The setting comes from an application the compiler may not have checked.
+	for (const links of [null, 'https://front.test', []]) {
+		const selected = { cookie: true, token: false };
+
+		Reflect.set(selected, 'links', links);
+
+		expect(() =>
+			createAuthRuntimeConfig(
+				{ environment: { APP_ENV: 'test' }, production: false, sessionSecret: 'x'.repeat(40) },
+				selected,
+			),
+		).toThrow('"links" must be an object');
+	}
 });

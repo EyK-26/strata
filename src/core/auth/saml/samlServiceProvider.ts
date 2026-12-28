@@ -1,5 +1,6 @@
 import { missingOptionalPeer } from '../../runtime/optionalPeer';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
+import { IdentityProviderError, type IdentityProviderReason } from '../identityProviderError';
 import type { OAuthProfile } from '../oauth/types';
 
 import {
@@ -129,7 +130,10 @@ function assertBearerRecipient(profile: NodeSamlProfile, acsUrl: string): void {
 		const expires = Date.parse(attributes.NotOnOrAfter) + CLOCK_SKEW_MS;
 
 		if (expires > now + REPLAY_RETENTION_MS) {
-			throw new Error('SAML assertion bearer recipient validity exceeds replay retention.');
+			throw new IdentityProviderError(
+				'provider-claims',
+				'SAML assertion bearer recipient validity exceeds replay retention.',
+			);
 		}
 
 		if (expires > now) {
@@ -138,7 +142,10 @@ function assertBearerRecipient(profile: NodeSamlProfile, acsUrl: string): void {
 	}
 
 	if (!matches) {
-		throw new Error('SAML assertion bearer recipient is invalid.');
+		throw new IdentityProviderError(
+			'provider-claims',
+			'SAML assertion bearer recipient is invalid.',
+		);
 	}
 }
 
@@ -163,7 +170,8 @@ interface XmlDomModule {
 async function assertResponseDestination(profile: NodeSamlProfile, acsUrl: string): Promise<void> {
 	const xml = profile.getSamlResponseXml?.();
 
-	const invalid = () => new Error('SAML response destination is invalid.');
+	const invalid = () =>
+		new IdentityProviderError('provider-claims', 'SAML response destination is invalid.');
 
 	if (typeof xml !== 'string' || !xml.trim()) {
 		throw invalid();
@@ -199,6 +207,28 @@ async function assertResponseDestination(profile: NodeSamlProfile, acsUrl: strin
 	) {
 		throw invalid();
 	}
+}
+
+/** node-saml says why it refused in the message alone, which is read here and nowhere else. */
+const LIBRARY_REFUSALS: readonly (readonly [RegExp, IdentityProviderReason])[] = [
+	[/^(Subject)?InResponseTo\b/u, 'request-correlation'],
+	[/^(Unknown|Missing|Expected one) SAML issuer\b/u, 'provider-claims'],
+	[/^SAML assertion (expired|not yet valid|audience|has no Audience|Audience)/u, 'provider-claims'],
+	// What the library says of a bearer confirmation that has expired or names another recipient.
+	[/^No valid subject confirmation\b/u, 'provider-claims'],
+	// The XML signature library names the part of a signature it could not use. Last, because the
+	// messages above quote addresses, which can hold any word.
+	[/signature|Digest(Method|Value)\b/iu, 'provider-signature'],
+];
+
+function libraryRefusal(error: unknown): unknown {
+	if (!(error instanceof Error)) {
+		return error;
+	}
+
+	const found = LIBRARY_REFUSALS.find(([pattern]) => pattern.test(error.message));
+
+	return found ? new IdentityProviderError(found[1], error.message, { cause: error }) : error;
 }
 
 type NodeSamlClient = {
@@ -476,24 +506,22 @@ class SamlServiceProvider {
 				...(relayState ? { RelayState: relayState } : {}),
 			});
 		} catch (error) {
-			// Newer node-saml versions check the issuer before returning the profile.
-			if (error instanceof Error && error.message.startsWith('Unknown SAML issuer.')) {
-				throw new Error('SAML assertion issuer is invalid.');
-			}
-
-			throw error;
+			throw libraryRefusal(error);
 		}
 
 		const { profile, loggedOut } = result;
 
 		if (loggedOut || !profile) {
-			throw new Error('SAML assertion did not contain a signed user profile.');
+			throw new IdentityProviderError(
+				'provider-signature',
+				'SAML assertion did not contain a signed user profile.',
+			);
 		}
 
 		const issuer = typeof profile.issuer === 'string' ? profile.issuer.trim() : '';
 
 		if (!issuer || !timingSafeCompareString(issuer, this.options.idpIssuer)) {
-			throw new Error('SAML assertion issuer is invalid.');
+			throw new IdentityProviderError('provider-claims', 'SAML assertion issuer is invalid.');
 		}
 
 		const assertionId = readAssertionId(profile);
@@ -514,7 +542,10 @@ class SamlServiceProvider {
 				(profile.nameIDFormat === EMAIL_NAME_ID ? profile.nameID : undefined));
 
 		if (typeof email !== 'string' || !email.trim()) {
-			throw new Error('SAML assertion did not include an email address.');
+			throw new IdentityProviderError(
+				'provider-profile',
+				'SAML assertion did not include an email address.',
+			);
 		}
 
 		const subjectAttribute = this.options.subjectAttribute;
@@ -524,7 +555,10 @@ class SamlServiceProvider {
 			: profile.nameID;
 
 		if (!isStableSamlSubject(subject, subjectAttribute, profile.nameIDFormat)) {
-			throw new Error('SAML assertion did not include a stable subject.');
+			throw new IdentityProviderError(
+				'provider-profile',
+				'SAML assertion did not include a stable subject.',
+			);
 		}
 
 		if (
@@ -533,7 +567,10 @@ class SamlServiceProvider {
 				(profile.spNameQualifier !== undefined &&
 					profile.spNameQualifier !== this.options.spEntityId))
 		) {
-			throw new Error('SAML assertion subject qualifier is invalid.');
+			throw new IdentityProviderError(
+				'provider-claims',
+				'SAML assertion subject qualifier is invalid.',
+			);
 		}
 
 		return {

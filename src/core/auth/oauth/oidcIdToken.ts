@@ -3,6 +3,7 @@ import { constants, createHash, createPublicKey, createVerify, type KeyObject } 
 import { safeFetch } from '../../security/safeFetch';
 import type { DnsLookup } from '../../security/safeUrl';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
+import { IdentityProviderError } from '../identityProviderError';
 
 /** The claims of a verified ID token, as the issuer wrote them. */
 interface IdTokenClaims {
@@ -270,7 +271,10 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 
 	// OIDC Discovery 4.3: the document's issuer must be identical to the issuer it was fetched for.
 	if (declaredIssuer !== issuer) {
-		throw new Error('OIDC discovery issuer does not match the configured issuer.');
+		throw new IdentityProviderError(
+			'provider-claims',
+			'OIDC discovery issuer does not match the configured issuer.',
+		);
 	}
 
 	// Public clients share this cache entry: retain only validated immutable strings.
@@ -308,7 +312,10 @@ async function loadOidcJwks(
 	const keys = Array.isArray(listed) ? listed.flatMap(jsonWebKey) : [];
 
 	if (keys.length === 0) {
-		throw new Error('OIDC JWKS document did not include signing keys.');
+		throw new IdentityProviderError(
+			'provider-signature',
+			'OIDC JWKS document did not include signing keys.',
+		);
 	}
 
 	state.jwksCache.set(jwksUri, { keys, fetchedAt: Date.now() });
@@ -422,7 +429,7 @@ function assertIdTokenClaims(
 	const now = Date.now();
 
 	if (payload.iss !== options.issuer) {
-		throw new Error('OIDC ID token issuer mismatch.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token issuer mismatch.');
 	}
 
 	const audience = payload.aud;
@@ -432,15 +439,15 @@ function assertIdTokenClaims(
 	);
 
 	if (!audiences.includes(options.clientId)) {
-		throw new Error('OIDC ID token audience mismatch.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token audience mismatch.');
 	}
 
 	if (audiences.length > 1 && payload.azp !== options.clientId) {
-		throw new Error('OIDC ID token authorized party mismatch.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token authorized party mismatch.');
 	}
 
 	if (payload.azp !== undefined && payload.azp !== options.clientId) {
-		throw new Error('OIDC ID token authorized party mismatch.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token authorized party mismatch.');
 	}
 
 	// Code-flow ID tokens may omit at_hash. When supplied it must bind the access token.
@@ -450,16 +457,19 @@ function assertIdTokenClaims(
 			!options.accessToken ||
 			!timingSafeCompareString(payload.at_hash, oidcAccessTokenHash(options.accessToken))
 		) {
-			throw new Error('OIDC ID token access token hash mismatch.');
+			throw new IdentityProviderError(
+				'provider-claims',
+				'OIDC ID token access token hash mismatch.',
+			);
 		}
 	}
 
 	if (typeof payload.nonce !== 'string' || payload.nonce.length === 0) {
-		throw new Error('OIDC ID token nonce mismatch.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token nonce mismatch.');
 	}
 
 	if (payload.nonce !== options.nonce) {
-		throw new Error('OIDC ID token nonce mismatch.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token nonce mismatch.');
 	}
 
 	if (
@@ -467,7 +477,7 @@ function assertIdTokenClaims(
 		!Number.isFinite(payload.exp) ||
 		payload.exp * 1000 + toleranceMs <= now
 	) {
-		throw new Error('OIDC ID token is expired.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token is expired.');
 	}
 
 	if (
@@ -476,7 +486,7 @@ function assertIdTokenClaims(
 			!Number.isFinite(payload.nbf) ||
 			payload.nbf * 1000 - toleranceMs > now)
 	) {
-		throw new Error('OIDC ID token is not yet valid.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token is not yet valid.');
 	}
 
 	// OIDC Core 2: iat is required. A token issued in the future (beyond the skew) is refused.
@@ -485,7 +495,7 @@ function assertIdTokenClaims(
 		!Number.isFinite(payload.iat) ||
 		payload.iat * 1000 - toleranceMs > now
 	) {
-		throw new Error('OIDC ID token issue time is invalid.');
+		throw new IdentityProviderError('provider-claims', 'OIDC ID token issue time is invalid.');
 	}
 }
 
@@ -497,7 +507,7 @@ async function verifyOidcIdToken(
 	const parts = token.split('.');
 
 	if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
-		throw new Error('OIDC ID token signature is invalid.');
+		throw new IdentityProviderError('provider-signature', 'OIDC ID token signature is invalid.');
 	}
 
 	const header = decodeJwtHeader(parts[0]);
@@ -505,7 +515,10 @@ async function verifyOidcIdToken(
 	const algorithm = options.algorithm ?? 'RS256';
 
 	if (!isOidcIdTokenAlgorithm(algorithm) || header?.alg !== algorithm) {
-		throw new Error(`OIDC ID token algorithm must be ${algorithm}.`);
+		throw new IdentityProviderError(
+			'provider-signature',
+			`OIDC ID token algorithm must be ${algorithm}.`,
+		);
 	}
 
 	let keys = await loadOidcJwks(options.jwksUri, state);
@@ -535,17 +548,20 @@ async function verifyOidcIdToken(
 	}
 
 	if (!verified) {
-		throw new Error('OIDC ID token signature is invalid.');
+		throw new IdentityProviderError('provider-signature', 'OIDC ID token signature is invalid.');
 	}
 
 	const payload = decodeJwtClaims(parts[1]);
 
 	if (!payload) {
-		throw new Error('OIDC ID token signature is invalid.');
+		throw new IdentityProviderError('provider-signature', 'OIDC ID token signature is invalid.');
 	}
 
 	if (typeof payload.sub !== 'string' || payload.sub.length > 255 || !payload.sub.trim()) {
-		throw new Error('OIDC ID token did not include a stable subject.');
+		throw new IdentityProviderError(
+			'provider-profile',
+			'OIDC ID token did not include a stable subject.',
+		);
 	}
 
 	assertIdTokenClaims(payload, options);

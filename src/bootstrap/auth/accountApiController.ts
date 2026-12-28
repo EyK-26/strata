@@ -1,21 +1,25 @@
 import type { AuthUser } from '#core/auth/authContext';
 import type { AuthAccountLookup, AuthUserRecord } from '#core/contracts/authUserDirectory';
-import { ConflictError } from '#core/errors/http';
 import { API_PREFIX } from '#core/http/apiPrefix';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
 import { FormRequest, type FormRequestClass } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
 import { privateJsonResponse, refusalResponse } from '#core/http/response';
 import { parseJsonBody } from '#core/http/validation';
-import type { FrameworkText } from '#core/language/translate';
 import { rule } from '#core/validation/rules';
 
 import { parseWorkspaceChange, workspaceChangeSchema } from '../membershipService';
 import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceContracts';
 
 import type { AccountPersistence } from './accountDirectory';
-import type { AccountFlows, PasswordLoginDenial } from './accountFlows';
+import type { AccountFlows } from './accountFlows';
 import { passwordProofRule } from './accountPassword';
+import {
+	confirmationRequired,
+	loginDenied,
+	unsupportedCredential,
+	wrongPassword,
+} from './accountRefusals';
 import {
 	accountRequestContracts,
 	parseAccountName,
@@ -107,19 +111,6 @@ export const issuedApiToken = defineJsonResource<{ token: string; expiresAt: Dat
 		read: (outcome) => outcome.expiresAt.toISOString(),
 	},
 });
-
-const LOGIN_DENIALS = {
-	invalid_credentials: [422, 'These credentials do not match our records.'],
-	account_inactive: [422, 'This account is not active.'],
-	mfa_required: [401, 'A code from your authenticator is required.'],
-	mfa_invalid: [422, 'That authentication code is not valid.'],
-} as const satisfies Record<PasswordLoginDenial['error'], readonly [number, FrameworkText]>;
-
-function loginDenied(error: PasswordLoginDenial['error']): Response {
-	const [status, message] = LOGIN_DENIALS[error];
-
-	return refusalResponse(status, message, error);
-}
 
 interface AccountApiControllerOptions {
 	/** Issue signed links to the browser account pages when those pages are mounted. */
@@ -434,12 +425,12 @@ export class AccountApiController {
 			return outcome.response;
 		}
 
-		if (outcome.status === 'unconfirmed') {
-			return refusalResponse(403, 'That password is not correct.', 'invalid_credentials');
+		if (outcome.status === 'incorrect') {
+			return wrongPassword('current_password');
 		}
 
 		if (outcome.status === 'duplicate') {
-			return refusalResponse(409, 'The address is already in use.');
+			return refusalResponse(409, 'The address is already in use.', 'email_taken');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -461,8 +452,8 @@ export class AccountApiController {
 			return outcome.response;
 		}
 
-		if (outcome.status === 'unconfirmed') {
-			return refusalResponse(403, 'That password is not correct.', 'invalid_credentials');
+		if (outcome.status === 'incorrect') {
+			return wrongPassword('current_password');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -480,7 +471,7 @@ export class AccountApiController {
 			: credentialSource === 'bearer' && user?.tokenId !== undefined;
 
 		if (!user || !supported) {
-			return refusalResponse(403, 'Unsupported credential.');
+			return unsupportedCredential();
 		}
 
 		const command = await parseJsonBody(request, (payload) =>
@@ -493,8 +484,12 @@ export class AccountApiController {
 			return outcome.response;
 		}
 
+		if (outcome.status === 'incorrect') {
+			return wrongPassword('password');
+		}
+
 		if (outcome.status === 'unconfirmed') {
-			return refusalResponse(403, 'Confirm your password.', 'password_confirmation_required');
+			return confirmationRequired();
 		}
 
 		return privateJsonResponse({ devices: outcome.devices, tokens: outcome.tokens });
@@ -512,10 +507,8 @@ export class AccountApiController {
 		switch (outcome.status) {
 			case 'refused':
 				return outcome.response;
-			case 'changed':
-				throw new ConflictError('Account changed. Sign in again.');
 			case 'incorrect':
-				return refusalResponse(422, 'That password is not correct.', 'invalid_credentials');
+				return wrongPassword('password');
 		}
 
 		if (outcome.status === 'issued') {
@@ -565,16 +558,17 @@ export class AccountApiController {
 			case 'refused':
 				return outcome.response;
 			case 'unconfirmed':
-				return refusalResponse(403, 'Confirm your password.', 'password_confirmation_required');
+				return confirmationRequired();
 			case 'already-enrolled':
-				return refusalResponse(409, 'An authenticator is already enrolled.');
+				return refusalResponse(409, 'An authenticator is already enrolled.', 'mfa_already_enabled');
 			case 'invalid-setup':
-			case 'invalid-code':
 				return refusalResponse(
 					422,
-					'Could not confirm that code or setup proposal.',
-					'mfa_invalid',
+					'This setup expired. Start the setup again.',
+					'mfa_setup_expired',
 				);
+			case 'invalid-code':
+				return loginDenied('mfa_invalid');
 			case 'enrolled': {
 				const response = privateJsonResponse({
 					recoveryCodes: outcome.recoveryCodes,
@@ -614,10 +608,16 @@ export class AccountApiController {
 		switch (result.status) {
 			case 'refused':
 				return result.response;
+			case 'incorrect':
+				return wrongPassword('password');
 			case 'unconfirmed':
-				return refusalResponse(423, 'Password confirmation required.');
+				return confirmationRequired();
+			case 'unsupported':
+				return unsupportedCredential();
+			case 'not-enrolled':
+				return refusalResponse(409, 'No authenticator is enrolled.', 'mfa_not_enabled');
 			case 'invalid-code':
-				return refusalResponse(422, 'That authentication code is not valid.', 'mfa_invalid');
+				return loginDenied('mfa_invalid');
 			case 'required':
 				return refusalResponse(403, 'Administrator MFA is required.', 'mfa_enrollment_required');
 			case 'changed':

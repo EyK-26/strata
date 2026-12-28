@@ -12,7 +12,7 @@ import type { BusinessRequestPorts, BusinessRouteHandler } from '#bootstrap/pers
 import type { AuthUser, CredentialSource } from '#core/auth/authContext';
 import { runWithEstablishedAuth } from '#core/auth/authReader';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
-import { ConflictError, UnauthorizedError } from '#core/errors/http';
+import { UnauthorizedError } from '#core/errors/http';
 import { pullFlash } from '#core/http/flashSession';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddleware';
@@ -397,7 +397,7 @@ test('API verification, reset, and credential change result codes remain distinc
 
 	for (const [result, status] of [
 		[refused, 429],
-		[{ status: 'unconfirmed' }, 403],
+		[{ status: 'incorrect' }, 422],
 		[{ status: 'duplicate' }, 409],
 		[{ status: 'pending' }, 200],
 		[{ status: 'changed' }, 200],
@@ -416,7 +416,7 @@ test('API verification, reset, and credential change result codes remain distinc
 
 	for (const [result, status] of [
 		[refused, 429],
-		[{ status: 'unconfirmed' }, 403],
+		[{ status: 'incorrect' }, 422],
 		[{ status: 'changed' }, 200],
 	] as const) {
 		const { api } = fixture({ changePassword: outcome<'changePassword'>(result) });
@@ -435,7 +435,8 @@ test('API verification, reset, and credential change result codes remain distinc
 test('API credential management distinguishes cookie and API token proof', async () => {
 	for (const [result, expected] of [
 		[refused, 429],
-		[{ status: 'unconfirmed' }, 403],
+		[{ status: 'unconfirmed' }, 423],
+		[{ status: 'incorrect' }, 422],
 		[{ status: 'managed', devices: [] }, 200],
 	] as const) {
 		const { api } = fixture(
@@ -603,13 +604,6 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 		expiresAt: expiresAt.toISOString(),
 	});
 	expect(issued.headers.get('set-cookie')).toBeNull();
-	await expect(
-		invoke(
-			fixture({ confirmPassword: outcome<'confirmPassword'>({ status: 'changed' }) }).api
-				.confirmPassword,
-			request(),
-		),
-	).rejects.toBeInstanceOf(ConflictError);
 	expect(await (await invoke(fixture().api.showMfaSetup, page())).json()).toMatchObject({
 		setupToken: 'fixture',
 		mfaEnabled: false,
@@ -632,7 +626,7 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 	expect(await proposal.json()).not.toHaveProperty('setCookie');
 	for (const [result, status] of [
 		[refused, 429],
-		[{ status: 'unconfirmed' }, 403],
+		[{ status: 'unconfirmed' }, 423],
 		[{ status: 'already-enrolled' }, 409],
 		[{ status: 'invalid-code' }, 422],
 		[{ status: 'invalid-setup' }, 422],
@@ -678,6 +672,7 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 	for (const [result, status] of [
 		[refused, 429],
 		[{ status: 'unconfirmed' }, 423],
+		[{ status: 'incorrect' }, 422],
 		[{ status: 'invalid-code' }, 422],
 		[{ status: 'required' }, 403],
 		[{ status: 'changed', recoveryCodes: ['test-code'] }, 200],
@@ -1240,7 +1235,6 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 	);
 	for (const [result, status] of [
 		[refused, 429],
-		[{ status: 'changed' }, 302],
 		[{ status: 'incorrect' }, 422],
 		[{ status: 'confirmed', setCookie: 'confirm=valid' }, 302],
 		[{ status: 'issued', confirmation: 'proof', expiresAt: new Date(0) }, 302],
@@ -1429,11 +1423,12 @@ test('account and ability refusals answer with their status and code', async () 
 				json(),
 			);
 
-	const manageMfa = (status: 'invalid-code' | 'required') => () =>
-		invoke(
-			api({ manageMfa: outcome<'manageMfa'>({ status }) }).manageMfa,
-			json({ password, code: '123456', action: 'regenerate' }),
-		);
+	const manageMfa =
+		(status: 'invalid-code' | 'required' | 'incorrect' | 'not-enrolled' | 'unsupported') => () =>
+			invoke(
+				api({ manageMfa: outcome<'manageMfa'>({ status }) }).manageMfa,
+				json({ password, code: '123456', action: 'regenerate' }),
+			);
 
 	/** A thrown refusal answers through the boundary every route has. */
 	const answered = async (work: () => Promise<unknown>) => {
@@ -1456,7 +1451,8 @@ test('account and ability refusals answer with their status and code', async () 
 
 	const intended = { cookieName: 'intended', ttlSeconds: 60, production: false };
 
-	const table: ReadonlyArray<readonly [number, string, () => Promise<unknown>]> = [
+	/** Status, code, the request, and the field a refused proof is said at. */
+	const table: ReadonlyArray<readonly [number, string, () => Promise<unknown>, string?]> = [
 		[
 			403,
 			'token_ability_missing',
@@ -1507,23 +1503,25 @@ test('account and ability refusals answer with their status and code', async () 
 		[401, 'mfa_required', signIn('mfa_required')],
 		[422, 'mfa_invalid', signIn('mfa_invalid')],
 		[
-			403,
+			422,
 			'invalid_credentials',
 			() =>
 				invoke(
-					api({ changePassword: outcome<'changePassword'>({ status: 'unconfirmed' }) })
+					api({ changePassword: outcome<'changePassword'>({ status: 'incorrect' }) })
 						.changePassword,
 					json(proof),
 				),
+			'current_password',
 		],
 		[
-			403,
+			422,
 			'invalid_credentials',
 			() =>
 				invoke(
-					api({ changeEmail: outcome<'changeEmail'>({ status: 'unconfirmed' }) }).changeEmail,
+					api({ changeEmail: outcome<'changeEmail'>({ status: 'incorrect' }) }).changeEmail,
 					json({ current_password: password, email: credentials.email }),
 				),
+			'current_password',
 		],
 		[
 			422,
@@ -1534,9 +1532,10 @@ test('account and ability refusals answer with their status and code', async () 
 						.confirmPassword,
 					json({ password }),
 				),
+			'password',
 		],
 		[
-			403,
+			423,
 			'password_confirmation_required',
 			() =>
 				invoke(
@@ -1548,7 +1547,7 @@ test('account and ability refusals answer with their status and code', async () 
 				),
 		],
 		[
-			403,
+			423,
 			'password_confirmation_required',
 			() =>
 				invoke(
@@ -1566,13 +1565,63 @@ test('account and ability refusals answer with their status and code', async () 
 				),
 		],
 		[422, 'mfa_invalid', manageMfa('invalid-code')],
+		[422, 'invalid_credentials', manageMfa('incorrect'), 'password'],
+		[409, 'mfa_not_enabled', manageMfa('not-enrolled')],
+		[403, 'credential_not_supported', manageMfa('unsupported')],
+		[
+			422,
+			'invalid_credentials',
+			() =>
+				invoke(
+					fixture(
+						{ manageCredentials: outcome<'manageCredentials'>({ status: 'incorrect' }) },
+						{ cookie: true },
+					).api.manageCredentials,
+					json({ password, action: 'list' }),
+				),
+			'password',
+		],
+		[
+			403,
+			'credential_not_supported',
+			() => invoke(fixture({}, { cookie: true }).api.manageCredentials, json({}), 'bearer'),
+		],
+		[
+			409,
+			'email_taken',
+			() =>
+				invoke(
+					api({ changeEmail: outcome<'changeEmail'>({ status: 'duplicate' }) }).changeEmail,
+					json({ current_password: password, email: credentials.email }),
+				),
+		],
+		[
+			409,
+			'mfa_already_enabled',
+			() =>
+				invoke(
+					api({ enrollMfa: outcome<'enrollMfa'>({ status: 'already-enrolled' }) }).enrollMfa,
+					json({ setupToken: 'setup', code: '123456' }),
+				),
+		],
+		[
+			422,
+			'mfa_setup_expired',
+			() =>
+				invoke(
+					api({ enrollMfa: outcome<'enrollMfa'>({ status: 'invalid-setup' }) }).enrollMfa,
+					json({ setupToken: 'setup', code: '123456' }),
+				),
+		],
 		[403, 'mfa_enrollment_required', manageMfa('required')],
 	];
 
-	for (const [status, code, work] of table) {
+	for (const [status, code, work, field] of table) {
 		const refusal = await answered(work);
 
-		expect([refusal.status, await refusal.json()]).toMatchObject([status, { code }]);
+		const details = field ? { details: { [field]: [expect.any(String)] } } : {};
+
+		expect([refusal.status, await refusal.json()]).toMatchObject([status, { code, ...details }]);
 	}
 });
 

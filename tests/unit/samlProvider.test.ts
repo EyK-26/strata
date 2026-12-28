@@ -271,6 +271,71 @@ describe('SamlServiceProvider', () => {
 		).rejects.toThrow('audience');
 	});
 
+	// Each document is refused by node-saml itself, whose message is all it says of why.
+	test.each([
+		['provider-signature', 'an unsigned assertion', { signed: false }],
+		['request-correlation', 'an answer to no request of ours', { requestId: 'unknown-request' }],
+		['provider-claims', 'an expired assertion', { validForMs: -10 * 60_000 }],
+		['provider-claims', 'another audience', { audience: 'https://other.example/metadata' }],
+		['provider-claims', 'another issuer', { issuer: 'https://signature.example/metadata' }],
+		['provider-signature', 'a reference without a URI', { strip: / URI="#[^"]*"/gu }],
+		[
+			'provider-signature',
+			'a reference without a digest',
+			{ strip: /<DigestValue>[^<]*<\/DigestValue>/gu },
+		],
+	] as const)('the refusal is reported as %s for %s', async (reason, _name, wrong) => {
+		const fixture = await createSignedSamlResponse({ audience: SP_ENTITY });
+
+		const provider = samlProvider({
+			replayStore,
+			requestCache: createMemorySamlRequestCache(),
+			idpSsoUrl: SSO,
+			idpIssuer: IDP_ISSUER,
+			idpCert: fixture.cert,
+			spEntityId: SP_ENTITY,
+			acsUrl: ACS,
+		});
+
+		const response = await solicited(provider, fixture, { audience: SP_ENTITY, ...wrong });
+
+		const xml = Buffer.from(response.responseB64, 'base64').toString('utf8');
+
+		const sent = 'strip' in wrong ? xml.replace(wrong.strip, '') : xml;
+
+		await expect(
+			provider.consumePost(Buffer.from(sent).toString('base64'), RELAY),
+		).rejects.toMatchObject({
+			name: 'IdentityProviderError',
+			reason,
+		});
+	});
+
+	test('a failure of the library that is no error leaves as it is', async () => {
+		loadSaml = async () => ({
+			SAML: class {
+				async getAuthorizeUrlAsync() {
+					return SSO;
+				}
+				async validatePostResponseAsync(): Promise<never> {
+					throw 'library failure';
+				}
+			},
+		});
+
+		const provider = samlProvider({
+			replayStore,
+			requestCache: createMemorySamlRequestCache(),
+			idpSsoUrl: SSO,
+			idpIssuer: IDP_ISSUER,
+			idpCert: 'certificate',
+			spEntityId: SP_ENTITY,
+			acsUrl: ACS,
+		});
+
+		await expect(provider.consumePost('Zg==')).rejects.toBe('library failure');
+	});
+
 	test('consumePost accepts a signed assertion and rejects replay', async () => {
 		const fixture = await createSignedSamlResponse({
 			audience: SP_ENTITY,
@@ -555,7 +620,7 @@ describe('SamlServiceProvider', () => {
 				(await solicited(provider, fixture, { issuer: 'https://evil.example/idp' })).responseB64,
 				RELAY,
 			),
-		).rejects.toThrow('issuer is invalid');
+		).rejects.toThrow('Unknown SAML issuer');
 	});
 
 	test('consumePost surfaces logged-out and missing-email profiles', async () => {

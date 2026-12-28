@@ -1054,6 +1054,49 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		admission.refuse = false;
 	});
 
+	test('the notice names the sign-in page of a front end of its own', async () => {
+		const { register } = createAccountServices(
+			options,
+			{ ...browserConfig, links: { signIn: 'https://front.test/login' } },
+			directory,
+		).workflows;
+
+		const { email } = await createUser();
+
+		mails.length = 0;
+		await run((ports) => register(ports, request(), { name: 'Again', email, password }));
+		await Promise.all(dispatched.splice(0));
+		expect(mails[0]?.body).toContain('sign in at https://front.test/login.');
+	});
+
+	test('registration fails alike for a taken and a free address when no link can be made', async () => {
+		const { register } = createAccountServices(
+			options,
+			{ ...browserConfig, links: { signIn: 'https://{workspace}.front.test/login' } },
+			directory,
+		).workflows;
+
+		const { email: taken } = await createUser();
+
+		const free = `register-${++sequence}@example.test`;
+
+		for (const email of [taken, free]) {
+			await expect(
+				run((ports) => {
+					const { established } = ports;
+
+					const tenant = { ...established.tenant, slug: 'No_Slug' };
+
+					return register({ ...ports, established: { ...established, tenant } }, request(), {
+						name: 'N',
+						email,
+						password,
+					});
+				}),
+			).rejects.toThrow('cannot stand in a link');
+		}
+	});
+
 	test('registration stays neutral and sends the verification link after commit', async () => {
 		expect(
 			await run((ports) =>
@@ -1544,7 +1587,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 		await expect(
 			enroll({ code: generateTotp(proposal.secret) }, { ...principal, authVersion: 5 }),
-		).rejects.toThrow('MFA configuration changed');
+		).rejects.toThrow('Account changed');
 
 		// A concurrent change between the read and the guarded write is a conflict too.
 		await admin.unsafe(
@@ -1555,7 +1598,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		);
 		try {
 			await expect(enroll({ code: generateTotp(proposal.secret) })).rejects.toThrow(
-				'MFA configuration changed',
+				'Account changed',
 			);
 		} finally {
 			await admin.unsafe('DROP TRIGGER skip_mfa_write ON users');
@@ -1579,16 +1622,169 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(Number(row.auth_version)).toBe(1);
 	});
 
+	test('every action of a signed-in account refuses a changed or inactive one alike', async () => {
+		const stale = await createUser({ mfa: generateTotpSecret() });
+
+		const inactive = await createUser({ is_active: false });
+
+		for (const [account, authVersion] of [
+			[stale, 9],
+			[inactive, 0],
+		] as const) {
+			const user = { id: account.id, authVersion };
+
+			const before = await userRow(account.id);
+
+			const actions: Record<string, (ports: AccountRequestPorts) => Promise<unknown>> = {
+				changeName: (ports) => flows.changeName(ports, user, { name: 'Changed' }),
+				changePassword: (ports) =>
+					flows.changePassword(ports, request(), user, {
+						currentPassword: password,
+						newPassword: 'Another!Password123',
+					}),
+				changeEmail: (ports) =>
+					flows.changeEmail(ports, request(), user, {
+						currentPassword: password,
+						newEmail: 'moved@example.test',
+					}),
+				confirmPassword: (ports) => flows.confirmPassword(ports, request(), user, password),
+				manageCredentials: (ports) => flows.manageCredentials(ports, request(), user, { password }),
+				enrollMfa: (ports) =>
+					flows.enrollMfa(ports, request(), user, { setupToken: 'token', code: '000000' }),
+				manageMfa: (ports) =>
+					flows.manageMfa(ports, request(), user, { action: 'disable', code: '000000' }),
+				sendVerification: (ports) =>
+					flows.sendVerification(ports, request(), user, { link: '/email/verify' }),
+				invitationState: (ports) => flows.workspaceInvitationState(ports, user),
+				acceptInvitation: (ports) => flows.acceptWorkspaceInvitation(ports, request(), user),
+			};
+
+			for (const [name, action] of Object.entries(actions)) {
+				await expect(run(action), name).rejects.toThrow('Account changed. Sign in again.');
+			}
+
+			expect(await userRow(account.id)).toEqual(before);
+		}
+	});
+
+	test('only an accepted proof gives its attempt back', async () => {
+		/** The status of one call, and how many attempts it gave back. */
+		const counted = async <T extends { readonly status: string }>(
+			work: (ports: AccountRequestPorts) => Promise<T>,
+		) => {
+			const before = admission.refunds;
+
+			const result = await run(work);
+
+			return { result, outcome: [result.status, admission.refunds - before] };
+		};
+
+		const account = await createUser();
+
+		const signed = await run((ports) =>
+			flows.signIn(ports, request(), { email: account.email, password }),
+		);
+
+		const session = signed.status === 'signed-in' ? cookieOf(signed.setCookie) : '';
+
+		const browser = (...cookies: string[]) =>
+			request('/', { headers: { cookie: cookies.join('; ') } });
+
+		const principal = { id: account.id, authVersion: 0 };
+
+		const confirm = (from: string, user: typeof principal, proof: string) =>
+			counted((ports) => flows.confirmPassword(ports, browser(from), user, proof));
+
+		expect((await confirm(session, principal, 'wrong')).outcome).toEqual(['incorrect', 0]);
+
+		const confirmed = await confirm(session, principal, password);
+
+		expect(confirmed.outcome).toEqual(['confirmed', 1]);
+
+		for (const [proof, outcome] of [
+			['wrong', ['incorrect', 0]],
+			[password, ['managed', 1]],
+		] as const) {
+			const managed = await counted((ports) =>
+				flows.manageCredentials(ports, browser(session), principal, { password: proof }),
+			);
+
+			expect(managed.outcome).toEqual([...outcome]);
+		}
+
+		const fresh = (from: string, result: (typeof confirmed)['result']) =>
+			browser(from, result.status === 'confirmed' ? cookieOf(result.setCookie) : '');
+
+		const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal, request()));
+
+		const enroll = (code: string) =>
+			counted((ports) =>
+				flows.enrollMfa(ports, fresh(session, confirmed.result), principal, {
+					setupToken: proposal.setupToken,
+					code,
+				}),
+			);
+
+		expect((await enroll('abcdef')).outcome).toEqual(['invalid-code', 0]);
+
+		const enrolled = await enroll(generateTotp(proposal.secret));
+
+		expect(enrolled.outcome).toEqual(['enrolled', 1]);
+
+		if (enrolled.result.status !== 'enrolled') {
+			throw new Error('Expected enrollment');
+		}
+
+		const replaced = cookieOf(enrolled.result.setCookie ?? '');
+
+		const next = { ...principal, authVersion: 1 };
+
+		const again = await confirm(replaced, next, password);
+
+		for (const [code, outcome] of [
+			['000000', ['invalid-code', 0]],
+			[enrolled.result.recoveryCodes[0] ?? '', ['changed', 1]],
+		] as const) {
+			const managed = await counted((ports) =>
+				flows.manageMfa(ports, fresh(replaced, again.result), next, {
+					action: 'regenerate',
+					code,
+				}),
+			);
+
+			expect(managed.outcome).toEqual([...outcome]);
+		}
+
+		const factor = generateTotpSecret();
+
+		const challenged = await createUser({ mfa: factor });
+
+		const challenge = await run((ports) =>
+			flows.signInBrowser(ports, request(), { email: challenged.email, password }),
+		);
+
+		const pending =
+			challenge.status === 'challenge'
+				? cookieOf(challenge.response.headers.get('set-cookie') ?? '')
+				: '';
+
+		for (const [code, outcome] of [
+			['000000', ['invalid-code', 0]],
+			[generateTotp(factor), ['signed-in', 1]],
+		] as const) {
+			const completed = await counted((ports) =>
+				flows.completeMfaChallenge(ports, browser(pending), code),
+			);
+
+			expect(completed.outcome).toEqual([...outcome]);
+		}
+	});
+
 	test('password confirmation and credential management prove the current password', async () => {
 		const account = await createUser();
 
 		const principal = { id: account.id, authVersion: 0 };
 
-		expect(
-			await run((ports) =>
-				flows.confirmPassword(ports, request(), { ...principal, authVersion: 9 }, password),
-			),
-		).toEqual({ status: 'changed' });
 		admission.refuse = true;
 		expect(
 			(await run((ports) => flows.confirmPassword(ports, request(), principal, password))).status,
@@ -1639,7 +1835,12 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			await run((ports) =>
 				flows.manageCredentials(ports, request(), principal, { password: 'wrong' }),
 			),
-		).toEqual({ status: 'unconfirmed' });
+		).toEqual({ status: 'incorrect' });
+
+		// Without a password and without a fresh confirmation there is nothing to check.
+		expect(await run((ports) => flows.manageCredentials(ports, request(), principal, {}))).toEqual({
+			status: 'unconfirmed',
+		});
 
 		const listed = await run((ports) =>
 			flows.manageCredentials(ports, request(), principal, { password }),

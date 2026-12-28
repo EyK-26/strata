@@ -380,7 +380,11 @@ async function identify<T extends Request>(
 		isTokenCredential(auth.user, auth.credentialSource)
 	) {
 		if (tokens === 'refuse') {
-			throw new ForbiddenError('This route does not accept API tokens.');
+			throw new ForbiddenError(
+				'This route does not accept API tokens.',
+				undefined,
+				'credential_not_supported',
+			);
 		}
 
 		// A browser never adds a bearer token on its own, so the caller still needs no

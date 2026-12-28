@@ -97,7 +97,7 @@ export type AccountServicesOptions = Omit<
 type AccountGuard = 'api' | 'session';
 
 /** The capabilities `defineAuth` switches. */
-type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification'> &
+type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification' | 'links'> &
 	Partial<Record<SwitchableCapability, CapabilitySwitch>> & {
 		readonly guards?: readonly AccountGuard[];
 		/** The users model. With it, `defineApplication` builds the accounts and registers their routes. */

@@ -1,6 +1,5 @@
 import { revokeUserSessions } from '#core/auth/oneTimeToken';
 import { hashPassword, verifyAccountPassword } from '#core/auth/password';
-import { ConflictError } from '#core/errors/http';
 import type { MailMessage } from '#core/mail/mailer';
 import { rule, validateObject } from '#core/validation/rules';
 
@@ -30,7 +29,7 @@ export function createAccountProfile(
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		'recordSuccess' | 'reserveCredential' | 'runAuthWrite' | 'withAccount'
+		'recordSuccess' | 'runAuthWrite' | 'withAttempt' | 'withPrincipal'
 	>,
 	mail: Pick<
 		ReturnType<typeof createAccountMail>,
@@ -50,37 +49,32 @@ export function createAccountProfile(
 		);
 
 	/** Confirm a current password and hold the credential epoch through a sensitive mutation. */
-	async function confirmCurrentAccount<T extends { readonly status: string }>(
+	function confirmCurrentAccount<T extends { readonly status: string }>(
 		ports: AccountRequestPorts,
 		request: Request,
 		user: AccountPrincipal,
 		password: string,
 		work: (record: AccountRecord, selected: AccountRequestPorts) => Promise<T>,
-	): Promise<T | Refused | { readonly status: 'unconfirmed' }> {
-		return identity.withAccount(ports, user.id, async (record, child) => {
-			if (!record?.is_active || record.auth_version !== user.authVersion) {
-				throw new ConflictError('Account changed. Sign in again.');
-			}
+	): Promise<T | Refused | { readonly status: 'incorrect' }> {
+		return identity.withPrincipal(ports, user, (record, child) =>
+			identity.withAttempt(request, record.email, async (refund) => {
+				if (
+					!isPasswordProof(password) ||
+					!(await verifyAccountPassword(password, record.password))
+				) {
+					return { status: 'incorrect' } as const;
+				}
 
-			const { refused, refund } = await identity.reserveCredential(request, record.email);
+				const result = await work(record, child);
 
-			if (refused) {
-				return { status: 'refused', response: refused };
-			}
+				// Asking after another account's address counts as an attempt, and so does a mail.
+				if (result.status !== 'duplicate' && result.status !== 'pending') {
+					await refund(child);
+				}
 
-			if (!isPasswordProof(password) || !(await verifyAccountPassword(password, record.password))) {
-				return { status: 'unconfirmed' };
-			}
-
-			const result = await work(record, child);
-
-			// Asking after another account's address counts as an attempt, and so does a mail.
-			if (result.status !== 'duplicate' && result.status !== 'pending') {
-				await deferAuthEffect(child, refund);
-			}
-
-			return result;
-		});
+				return result;
+			}),
+		);
 	}
 
 	return {
@@ -114,6 +108,9 @@ export function createAccountProfile(
 				'registration-notice',
 			);
 
+			// Prepared for a free address too, for the same reason.
+			const notice = await mail.prepareRegistrationNotice(ports, email);
+
 			let verification: MailMessage | undefined;
 
 			try {
@@ -141,8 +138,6 @@ export function createAccountProfile(
 				}
 
 				if (!limited) {
-					const notice = await mail.prepareRegistrationNotice(ports, email);
-
 					await mailAfterResponse(ports, notice, 'Registration notice');
 				}
 
@@ -162,11 +157,7 @@ export function createAccountProfile(
 			user: AccountPrincipal,
 			input: { readonly name: string },
 		) {
-			return identity.withAccount(ports, user.id, async (record, child) => {
-				if (!record?.is_active || record.auth_version !== user.authVersion) {
-					throw new ConflictError('Account changed. Sign in again.');
-				}
-
+			return identity.withPrincipal(ports, user, async (record, child) => {
 				const account = await child.database.model(User).findOrFail(record.id);
 
 				await account.set('name', input.name).save();

@@ -158,7 +158,6 @@ export const FRAMEWORK_TEXTS = [
 	'A code from your authenticator is required.',
 	'That authentication code is not valid.',
 	'That password is not correct.',
-	'Confirm your password.',
 	'Unsupported credential.',
 	'Browser session authentication is required.',
 	'Account changed. Sign in again.',
@@ -177,10 +176,10 @@ export const FRAMEWORK_TEXTS = [
 	'Could not confirm that code. Check the current code and try again.',
 	'This setup expired. Scan the new code below and enter the code it shows.',
 	'An authenticator is already enrolled.',
-	'Could not confirm that code or setup proposal.',
+	'No authenticator is enrolled.',
+	'This setup expired. Start the setup again.',
 	'Invalid MFA action.',
 	'Administrator MFA is required.',
-	'MFA configuration changed. Reload and confirm again.',
 	'Passkey request denied.',
 
 	// Sign-in through a provider.

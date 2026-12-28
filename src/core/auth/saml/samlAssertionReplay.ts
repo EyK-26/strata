@@ -1,6 +1,7 @@
 import type { SqlStatement } from '../../database/driverPorts';
 import { isUniqueConstraintError } from '../../database/errors';
 import type { DatabaseSession, TransactionSession } from '../../database/session';
+import { IdentityProviderError } from '../identityProviderError';
 
 interface SamlAssertionReplayStore {
 	consume(assertionId: string): Promise<void>;
@@ -29,7 +30,7 @@ async function consumeSqlAssertion(run: ReplayTransaction, assertionId: string):
 		});
 	} catch (error) {
 		if (isUniqueConstraintError(error)) {
-			throw new Error('SAML assertion replay detected.');
+			throw new IdentityProviderError('request-correlation', 'SAML assertion replay detected.');
 		}
 
 		throw error;

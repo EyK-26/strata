@@ -14,6 +14,7 @@ import type { MailMessage } from '#core/mail/mailer';
 import type { AccountRequestPorts } from '../../../src/bootstrap/auth/accountFlows';
 import { createAccountInvitations } from '../../../src/bootstrap/auth/accountInvitations';
 import { createWorkspaceOrigin } from '../../../src/bootstrap/workspaceOrigin';
+import { accountAccessOver } from '../../helpers/accountAccessOver';
 import { emailCipher } from '../../helpers/emailCipher';
 
 const actor = {
@@ -129,6 +130,7 @@ function workflows(
 		config: {
 			appUrl: 'https://app.example.test',
 			enterpriseSsoRequired: () => ssoRequired,
+			links: {},
 			signatureSecret: SECRET,
 		},
 		workspaceOrigin: createWorkspaceOrigin('https://app.example.test', {
@@ -444,13 +446,12 @@ test.each([
 });
 
 test('the invitation page is told nothing for a session the account has moved past', async () => {
-	const identity = {
-		withAccount: async (
-			ports: AccountRequestPorts,
-			_id: number,
-			work: (record: unknown, child: AccountRequestPorts) => Promise<unknown>,
-		) => work({ id: 9, auth_version: 2, email_verified_at: new Date() }, ports),
-	};
+	const identity = accountAccessOver(() => ({
+		id: 9,
+		is_active: true,
+		auth_version: 2,
+		email_verified_at: new Date(),
+	}));
 
 	const unused = {} as unknown;
 
@@ -532,7 +533,7 @@ test('a link to an address the running keys cannot read is closed', async () => 
 	const invitations = createAccountInvitations(
 		{
 			workspace: {},
-			config: { signatureSecret: SECRET },
+			config: { links: {}, signatureSecret: SECRET },
 			accounts: {
 				revealEmail: () => {
 					throw new Error('Unknown key.');
@@ -557,13 +558,7 @@ test('a link to an address the running keys cannot read is closed', async () => 
 });
 
 test('a browser is not signed in to an account that is gone', async () => {
-	const identity = {
-		withAccount: async (
-			ports: AccountRequestPorts,
-			_id: number,
-			work: (record: null, child: AccountRequestPorts) => Promise<unknown>,
-		) => work(null, ports),
-	};
+	const identity = accountAccessOver(() => null);
 
 	const invitations = createAccountInvitations(
 		{} as Invitations[0],
@@ -581,7 +576,7 @@ test('a workspace that requires single sign-on serves no password sign-up', asyn
 	const invitations = createAccountInvitations(
 		{
 			workspace: {},
-			config: { enterpriseSsoRequired: () => true, signatureSecret: SECRET },
+			config: { enterpriseSsoRequired: () => true, links: {}, signatureSecret: SECRET },
 			accounts: {
 				revealEmail: (stored: string) => stored,
 				directory: () => ({ findByEmail: async () => null }),
@@ -678,7 +673,7 @@ test('joining through the link of an unproven address records its verification',
 	const invitations = createAccountInvitations(
 		{
 			workspace: {},
-			config: { signatureSecret: SECRET },
+			config: { links: {}, signatureSecret: SECRET },
 			accounts: {
 				revealEmail: (email: string) => email,
 				directory: () => ({ findByEmail: async () => ({ id: 4 }) }),
@@ -687,8 +682,12 @@ test('joining through the link of an unproven address records its verification',
 		{} as Invitations[1],
 		{
 			openInvitation: async () => 'new@example.test',
-			withAccount: (_ports: unknown, _id: number, work: (...args: unknown[]) => unknown) =>
-				work({ id: 4, email: 'new@example.test', auth_version: 0, is_active: true }, ports),
+			withPrincipal: accountAccessOver(() => ({
+				id: 4,
+				email: 'new@example.test',
+				auth_version: 0,
+				is_active: true,
+			})).withPrincipal,
 			recordSuccess: (_ports: unknown, action: string, mechanism: string) => {
 				recorded.push([action, mechanism]);
 			},

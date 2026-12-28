@@ -196,11 +196,12 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 	const {
 		withAccount,
+		withPrincipal,
+		withAttempt,
 		withPasswordAccount,
 		authenticatePassword,
 		checkSecondFactor,
 		persistSecondFactor,
-		recordAuthRefusal,
 		recordSuccess,
 	} = identity;
 
@@ -222,6 +223,8 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 		// Building blocks for application credential flows such as passkeys.
 		withAccount,
+		withPrincipal,
+		withAttempt,
 		withPasswordAccount,
 		authenticatePassword,
 		hasFreshConfirmation: (request: Request, user: AccountPrincipal) =>
@@ -232,7 +235,6 @@ export function createAccountFlows(context: AccountFlowContext) {
 		tokenGrants,
 		createApiToken,
 		startSession,
-		recordAuthRefusal,
 		recordSuccess: (
 			ports: AccountRequestPorts,
 			action: Parameters<AuthEvents['record']>[0],

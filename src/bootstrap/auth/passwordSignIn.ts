@@ -1,7 +1,7 @@
 import { refusalResponse } from '#core/http/response';
 import { redirectResponse } from '#core/view/htmlResponse';
 
-import { type createAccountAccess, deferAuthEffect } from './accountAccess';
+import type { createAccountAccess } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
 import type { AccountRecord } from './accountDirectory';
 import type {
@@ -31,10 +31,9 @@ export function createPasswordSignIn(
 		| 'authenticatePassword'
 		| 'checkSecondFactor'
 		| 'persistSecondFactor'
-		| 'recordAuthRefusal'
 		| 'recordSuccess'
-		| 'reserveCredential'
 		| 'withAccount'
+		| 'withAttempt'
 		| 'withPasswordAccount'
 	>,
 	sessions: Pick<
@@ -52,13 +51,13 @@ export function createPasswordSignIn(
 		complete: (
 			record: AccountRecord,
 			child: AccountRequestPorts,
-			refund: () => Promise<void>,
+			refund: (ports: AccountRequestPorts) => Promise<void>,
 		) => Promise<T>,
 		onDenied: (
 			denial: PasswordLoginDenial,
 			record: AccountRecord | null,
 			child: AccountRequestPorts,
-			refund: () => Promise<void>,
+			refund: (ports: AccountRequestPorts) => Promise<void>,
 		) => Promise<D>,
 	): Promise<Refused | D | T> {
 		if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
@@ -76,41 +75,42 @@ export function createPasswordSignIn(
 
 		const { email, password, mfa_code } = credentials;
 
-		const { refused, refund } = await identity.reserveCredential(request, email);
-
-		if (refused) {
-			identity.recordAuthRefusal(refused, 'password');
-
-			return { status: 'refused', response: refused };
-		}
-
-		if (!isPasswordProof(password)) {
-			return onDenied({ status: 'denied', error: 'invalid_credentials' }, null, ports, refund);
-		}
-
-		return identity.withPasswordAccount(
-			ports,
+		return identity.withAttempt(
+			request,
 			email,
-			password,
-			async (candidate, child, verification) => {
-				const result = await identity.authenticatePassword(
-					child,
-					candidate,
-					mfa_code,
-					verification,
-				);
+			async (refund) => {
+				if (!isPasswordProof(password)) {
+					const denial = { status: 'denied', error: 'invalid_credentials' } as const;
 
-				if (!result.ok) {
-					return onDenied(
-						{ status: 'denied', error: result.error },
-						'user' in result ? result.user : null,
-						child,
-						refund,
-					);
+					return onDenied(denial, null, ports, refund);
 				}
 
-				return complete(result.user, child, refund);
+				return identity.withPasswordAccount(
+					ports,
+					email,
+					password,
+					async (candidate, child, verification) => {
+						const result = await identity.authenticatePassword(
+							child,
+							candidate,
+							mfa_code,
+							verification,
+						);
+
+						if (!result.ok) {
+							return onDenied(
+								{ status: 'denied', error: result.error },
+								'user' in result ? result.user : null,
+								child,
+								refund,
+							);
+						}
+
+						return complete(result.user, child, refund);
+					},
+				);
 			},
+			{ signIn: 'password' },
 		);
 	}
 
@@ -118,14 +118,14 @@ export function createPasswordSignIn(
 	async function deniedLogin(
 		denial: PasswordLoginDenial,
 		child: AccountRequestPorts,
-		refund: () => Promise<void>,
+		refund: (ports: AccountRequestPorts) => Promise<void>,
 	): Promise<PasswordLoginDenial> {
 		const challenged = denial.error === 'mfa_required';
 
 		events.record('login', challenged ? 'challenge' : 'denied', 'password');
 
 		if (challenged) {
-			await deferAuthEffect(child, refund);
+			await refund(child);
 		}
 
 		return denial;
@@ -184,7 +184,7 @@ export function createPasswordSignIn(
 						abilities: grantTokenAbilities(credentials.abilities, grants ?? []),
 					});
 
-					await deferAuthEffect(child, refund);
+					await refund(child);
 					identity.recordSuccess(child, 'login', 'password');
 
 					return { status: 'issued', ...issued } as const;
@@ -208,7 +208,7 @@ export function createPasswordSignIn(
 				async (record, child, refund) => {
 					const setCookie = await sessions.startSession(child, request, record);
 
-					await deferAuthEffect(child, refund);
+					await refund(child);
 					identity.recordSuccess(child, 'login', 'password');
 
 					return { status: 'signed-in', setCookie } as const;
@@ -238,7 +238,7 @@ export function createPasswordSignIn(
 				async (record, child, refund) => {
 					const response = await sessions.signInBrowserSession(request, child, record);
 
-					await deferAuthEffect(child, refund);
+					await refund(child);
 					identity.recordSuccess(child, 'login', 'password');
 
 					return { status: 'signed-in', response } as const;
@@ -256,7 +256,7 @@ export function createPasswordSignIn(
 							context.pendingMfa.setCookie(record.id, record.auth_version),
 						);
 						events.record('login', 'challenge', 'password');
-						await deferAuthEffect(child, refund);
+						await refund(child);
 
 						return { status: 'challenge', response } as const;
 					}
@@ -326,39 +326,38 @@ export function createPasswordSignIn(
 					return { status: 'restart', response } as const;
 				}
 
-				const { refused, refund } = await identity.reserveCredential(request, record.email);
-
-				if (refused) {
-					identity.recordAuthRefusal(refused, 'mfa');
-
-					return { status: 'refused', response: refused } as const;
-				}
-
-				const result = identity.checkSecondFactor(record, code.trim());
-
-				if (!result.ok) {
-					events.record('login', 'denied', 'mfa');
-
-					return { status: 'invalid-code' } as const;
-				}
-
-				await identity.persistSecondFactor(child, record, result);
-				const response = await sessions.signInBrowserSession(
+				return identity.withAttempt(
 					request,
-					child,
-					record,
-					!record.password,
-					enterprise && {
-						scope: enterprise.connection.sessionScope,
-						maxAgeSeconds: enterprise.connection.sessionMaxAgeSeconds,
+					record.email,
+					async (refund) => {
+						const result = identity.checkSecondFactor(record, code.trim());
+
+						if (!result.ok) {
+							events.record('login', 'denied', 'mfa');
+
+							return { status: 'invalid-code' } as const;
+						}
+
+						await identity.persistSecondFactor(child, record, result);
+						const response = await sessions.signInBrowserSession(
+							request,
+							child,
+							record,
+							!record.password,
+							enterprise && {
+								scope: enterprise.connection.sessionScope,
+								maxAgeSeconds: enterprise.connection.sessionMaxAgeSeconds,
+							},
+						);
+
+						response.headers.append('set-cookie', proofs.clearCookie());
+						await refund(child);
+						identity.recordSuccess(child, 'login', 'mfa');
+
+						return { status: 'signed-in', response } as const;
 					},
+					{ signIn: 'mfa' },
 				);
-
-				response.headers.append('set-cookie', proofs.clearCookie());
-				await deferAuthEffect(child, refund);
-				identity.recordSuccess(child, 'login', 'mfa');
-
-				return { status: 'signed-in', response } as const;
 			});
 		},
 	};

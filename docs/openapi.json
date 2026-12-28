@@ -107,7 +107,7 @@
             }
           },
           "422": {
-            "description": "Request validation failed",
+            "description": "Invalid input or a wrong password",
             "content": {
               "application/json": {
                 "schema": {
@@ -221,7 +221,17 @@
             }
           },
           "403": {
-            "description": "Unsupported credential or password confirmation required",
+            "description": "Unsupported credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -241,7 +251,17 @@
             }
           },
           "422": {
-            "description": "Request validation failed",
+            "description": "Invalid input or a wrong password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Password confirmation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -379,7 +399,7 @@
             }
           },
           "403": {
-            "description": "Could not confirm the current password",
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -389,7 +409,7 @@
             }
           },
           "409": {
-            "description": "Email address already in use or the account changed",
+            "description": "Email address already in use (`email_taken`) or the account changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -409,7 +429,7 @@
             }
           },
           "422": {
-            "description": "Request validation failed",
+            "description": "Invalid input or a wrong current password",
             "content": {
               "application/json": {
                 "schema": {
@@ -1110,7 +1130,7 @@
             }
           },
           "422": {
-            "description": "Request validation failed",
+            "description": "Invalid input, code or setup proposal",
             "content": {
               "application/json": {
                 "schema": {
@@ -1230,7 +1250,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Administrator MFA is required or unsupported credential",
             "content": {
               "application/json": {
                 "schema": {
@@ -1240,7 +1260,7 @@
             }
           },
           "409": {
-            "description": "Account changed",
+            "description": "No authenticator is enrolled or the account changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1260,7 +1280,7 @@
             }
           },
           "422": {
-            "description": "Request validation failed",
+            "description": "Invalid input, code or password",
             "content": {
               "application/json": {
                 "schema": {
@@ -1270,7 +1290,7 @@
             }
           },
           "423": {
-            "description": "Confirmation required",
+            "description": "Password confirmation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -1521,7 +1541,7 @@
             }
           },
           "403": {
-            "description": "Could not confirm the current password",
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -1551,7 +1571,7 @@
             }
           },
           "422": {
-            "description": "Request validation failed",
+            "description": "Invalid input or a wrong current password",
             "content": {
               "application/json": {
                 "schema": {
@@ -2180,6 +2200,16 @@
               }
             }
           },
+          "409": {
+            "description": "Account changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many verification requests",
             "content": {
@@ -2416,6 +2446,16 @@
           },
           "404": {
             "description": "No pending invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account changed",
             "content": {
               "application/json": {
                 "schema": {

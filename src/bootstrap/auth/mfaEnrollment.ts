@@ -8,7 +8,6 @@ import {
 } from '#core/auth/passwordConfirmCookie';
 import { parseRecoveryHashes } from '#core/auth/passwordLogin';
 import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
-import { ConflictError } from '#core/errors/http';
 import { readRequestCookie } from '#core/http/cookies';
 import { requireSigningKey } from '#core/runtime/appKeyPrefix';
 import { cookieHeader } from '#core/security/cookie';
@@ -16,7 +15,7 @@ import { purposeKey } from '#core/security/purposeKey';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
 import { buildOtpauthUrl, encodeBase32, findTotpStep } from '#core/security/totp';
 
-import { type createAccountAccess, deferAuthEffect } from './accountAccess';
+import { accountChanged, type createAccountAccess } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
 import type { AccountDirectoryDefinition } from './accountDirectory';
 import type {
@@ -42,11 +41,7 @@ export function createMfaEnrollment(
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		| 'checkSecondFactor'
-		| 'persistSecondFactor'
-		| 'recordSuccess'
-		| 'reserveCredential'
-		| 'withAccount'
+		'checkSecondFactor' | 'persistSecondFactor' | 'recordSuccess' | 'withAttempt' | 'withPrincipal'
 	>,
 	sessions: Pick<ReturnType<typeof createBrowserSessions>, 'startSession'>,
 	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
@@ -189,79 +184,71 @@ export function createMfaEnrollment(
 		> {
 			const id = user.id;
 
-			return identity.withAccount(ports, id, async (record, child) => {
-				if (!record?.is_active || record.auth_version !== user.authVersion) {
-					throw new ConflictError('MFA configuration changed. Reload and confirm again.');
-				}
+			return identity.withPrincipal(ports, user, (record, child) =>
+				identity.withAttempt(request, record.email, async (refund) => {
+					if (
+						!hasFreshPasswordConfirmation(
+							request,
+							id,
+							record.auth_version,
+							config.passwordConfirmation,
+						)
+					) {
+						return { status: 'unconfirmed' };
+					}
 
-				const { refused, refund } = await identity.reserveCredential(request, record.email);
+					if (record.mfa_enabled) {
+						return { status: 'already-enrolled' };
+					}
 
-				if (refused) {
-					return { status: 'refused', response: refused };
-				}
+					const setup = readProposal(input.setupToken.trim(), id, record.auth_version);
 
-				if (
-					!hasFreshPasswordConfirmation(
-						request,
-						id,
-						record.auth_version,
-						config.passwordConfirmation,
-					)
-				) {
-					return { status: 'unconfirmed' };
-				}
+					if (!setup) {
+						return { status: 'invalid-setup' };
+					}
 
-				if (record.mfa_enabled) {
-					return { status: 'already-enrolled' };
-				}
+					const { secret } = setup;
 
-				const setup = readProposal(input.setupToken.trim(), id, record.auth_version);
+					const step = findTotpStep(secret, input.code.trim());
 
-				if (!setup) {
-					return { status: 'invalid-setup' };
-				}
+					if (step === null) {
+						return { status: 'invalid-code' };
+					}
 
-				const { secret } = setup;
+					const recoveryCodes = generateRecoveryCodes();
 
-				const step = findTotpStep(secret, input.code.trim());
+					const changed = await child.database
+						.table(child.database.model(User).definition.table)
+						.where({ id, is_active: true, auth_version: record.auth_version, mfa_enabled: false })
+						.update({
+							mfa_secret: context.mfaSecrets.protectMfaSecret(secret),
+							mfa_last_totp_step: String(step),
+							mfa_enabled: true,
+							mfa_recovery_codes: JSON.stringify(
+								recoveryCodes.map((item) => hashRecoveryCode(item, pepper)),
+							),
+						});
 
-				if (step === null) {
-					return { status: 'invalid-code' };
-				}
+					if (changed !== 1) {
+						throw accountChanged();
+					}
 
-				const recoveryCodes = generateRecoveryCodes();
+					const activeScope = context.session?.(child).store.sessionScopeFromRequest(request);
 
-				const changed = await child.database
-					.table(child.database.model(User).definition.table)
-					.where({ id, is_active: true, auth_version: record.auth_version, mfa_enabled: false })
-					.update({
-						mfa_secret: context.mfaSecrets.protectMfaSecret(secret),
-						mfa_last_totp_step: String(step),
-						mfa_enabled: true,
-						mfa_recovery_codes: JSON.stringify(
-							recoveryCodes.map((item) => hashRecoveryCode(item, pepper)),
-						),
-					});
+					await revokeUserSessions(child.database, id);
 
-				if (changed !== 1) {
-					throw new ConflictError('MFA configuration changed. Reload and confirm again.');
-				}
+					const next = { ...record, auth_version: record.auth_version + 1, mfa_enabled: true };
 
-				const activeScope = context.session?.(child).store.sessionScopeFromRequest(request);
+					const replacement = context.session
+						? { setCookie: await sessions.startSession(child, request, next, activeScope) }
+						: await tokens.createApiToken(child, next, { name: 'MFA enrollment', abilities: [] });
 
-				await revokeUserSessions(child.database, id);
+					identity.recordSuccess(child, 'mfa-enrollment', 'mfa');
+					await refund(child);
 
-				const next = { ...record, auth_version: record.auth_version + 1, mfa_enabled: true };
-
-				const replacement = context.session
-					? { setCookie: await sessions.startSession(child, request, next, activeScope) }
-					: await tokens.createApiToken(child, next, { name: 'MFA enrollment', abilities: [] });
-
-				identity.recordSuccess(child, 'mfa-enrollment', 'mfa');
-				await deferAuthEffect(child, refund);
-
-				return { status: 'enrolled', recoveryCodes, ...replacement };
-			});
+					return { status: 'enrolled', recoveryCodes, ...replacement };
+				}),
+			);
 		},
 
 		/** Manage an enrolled factor using both account confirmation and an unused second factor. */
@@ -277,79 +264,80 @@ export function createMfaEnrollment(
 		) {
 			const id = user.id;
 
-			return identity.withAccount(ports, id, async (record, child) => {
-				if (!record?.is_active || record.auth_version !== user.authVersion) {
-					throw new ConflictError('MFA configuration changed. Reload and confirm again.');
-				}
+			return identity.withPrincipal(ports, user, (record, child) =>
+				identity.withAttempt(request, record.email, async (refund) => {
+					if (context.session) {
+						if (
+							!hasFreshPasswordConfirmation(
+								request,
+								id,
+								record.auth_version,
+								config.passwordConfirmation,
+							)
+						) {
+							return { status: 'unconfirmed' } as const;
+						}
+					} else if (user.tokenId === undefined) {
+						return { status: 'unsupported' } as const;
+					} else if (
+						!isPasswordProof(input.password) ||
+						!(await verifyAccountPassword(input.password, record.password))
+					) {
+						return { status: 'incorrect' } as const;
+					}
 
-				const { refused, refund } = await identity.reserveCredential(request, record.email);
+					if (!record.mfa_enabled) {
+						return { status: 'not-enrolled' } as const;
+					}
 
-				if (refused) {
-					return { status: 'refused', response: refused } as const;
-				}
+					const account = await child.database.model(User).findOrFail(id);
 
-				const confirmed = context.session
-					? hasFreshPasswordConfirmation(
-							request,
-							id,
-							record.auth_version,
-							config.passwordConfirmation,
-						)
-					: user.tokenId !== undefined &&
-						isPasswordProof(input.password) &&
-						(await verifyAccountPassword(input.password, record.password));
+					const disabling = input.action === 'disable';
 
-				if (!confirmed || !record.mfa_enabled) {
-					return { status: 'unconfirmed' } as const;
-				}
+					if (disabling && account.get('is_admin') === true) {
+						return { status: 'required' } as const;
+					}
 
-				const account = await child.database.model(User).findOrFail(id);
+					const secondFactor = identity.checkSecondFactor(record, input.code);
 
-				const disabling = input.action === 'disable';
+					if (!secondFactor.ok) {
+						return { status: 'invalid-code' } as const;
+					}
 
-				if (disabling && account.get('is_admin') === true) {
-					return { status: 'required' } as const;
-				}
+					await identity.persistSecondFactor(child, record, secondFactor);
 
-				const secondFactor = identity.checkSecondFactor(record, input.code);
+					const recoveryCodes = disabling ? [] : generateRecoveryCodes();
 
-				if (!secondFactor.ok) {
-					return { status: 'invalid-code' } as const;
-				}
+					const changed = await child.database.model(User).findOrFail(id);
 
-				await identity.persistSecondFactor(child, record, secondFactor);
-
-				const recoveryCodes = disabling ? [] : generateRecoveryCodes();
-
-				const changed = await child.database.model(User).findOrFail(id);
-
-				await changed
-					.set(
-						'mfa_recovery_codes',
-						disabling
-							? null
-							: JSON.stringify(recoveryCodes.map((item) => hashRecoveryCode(item, pepper))),
-					)
-					.save();
-
-				if (disabling) {
 					await changed
-						.set('mfa_enabled', false)
-						.set('mfa_secret', null)
-						.set('mfa_last_totp_step', null)
+						.set(
+							'mfa_recovery_codes',
+							disabling
+								? null
+								: JSON.stringify(recoveryCodes.map((item) => hashRecoveryCode(item, pepper))),
+						)
 						.save();
-				}
 
-				await revokeUserSessions(child.database, id);
-				identity.recordSuccess(
-					child,
-					disabling ? 'mfa-disabled' : 'mfa-recovery-regenerated',
-					'mfa',
-				);
-				await deferAuthEffect(child, refund);
+					if (disabling) {
+						await changed
+							.set('mfa_enabled', false)
+							.set('mfa_secret', null)
+							.set('mfa_last_totp_step', null)
+							.save();
+					}
 
-				return { status: 'changed', recoveryCodes } as const;
-			});
+					await revokeUserSessions(child.database, id);
+					identity.recordSuccess(
+						child,
+						disabling ? 'mfa-disabled' : 'mfa-recovery-regenerated',
+						'mfa',
+					);
+					await refund(child);
+
+					return { status: 'changed', recoveryCodes } as const;
+				}),
+			);
 		},
 	};
 }

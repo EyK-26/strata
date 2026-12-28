@@ -6,6 +6,7 @@ import {
 } from '#core/auth/passwordLogin';
 import type { SelectedSession } from '#core/contracts/persistence';
 import { isUniqueConstraintError } from '#core/database/errors';
+import { ConflictError } from '#core/errors/http';
 import type { AuthEvents } from '#core/security/securityEvents';
 
 import { findOpenInvitation } from '../membershipService';
@@ -13,9 +14,11 @@ import { findOpenInvitation } from '../membershipService';
 import type { AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
+	AccountPrincipal,
 	AccountQueries,
 	AccountRequestPorts,
 	AccountSettings,
+	Refused,
 } from './accountFlows';
 import { recordAuthEventAfterCommit } from './authEvents';
 
@@ -30,6 +33,11 @@ export const MISSING_ACCOUNT_LOCK_ID = 2_147_483_647;
 
 function withAuthDatabase<P extends AccountRequestPorts>(ports: P, database: SelectedSession): P {
 	return { ...ports, database };
+}
+
+/** The refusal of an action whose account is no longer the one that signed in. */
+export function accountChanged(): ConflictError {
+	return new ConflictError('Account changed. Sign in again.');
 }
 
 export function runAuthTransaction<T>(
@@ -97,18 +105,62 @@ export function createAccountAccess(
 		);
 	}
 
-	function recordAuthRefusal(refusal: Response, mechanism: 'password' | 'mfa' | 'passkey') {
-		events.record('login', refusal.status === 429 ? 'rate-limited' : 'unavailable', mechanism);
+	/**
+	 * Runs `work` under the lock of the signed-in account, while it is active and in the
+	 * credential epoch the principal signed in with.
+	 */
+	function withPrincipal<P extends AccountRequestPorts, T>(
+		ports: P,
+		user: AccountPrincipal,
+		work: (record: AccountRecord, child: P) => Promise<T>,
+	): Promise<T> {
+		return withAccount(ports, user.id, async (record, child) => {
+			if (!record?.is_active || record.auth_version !== user.authVersion) {
+				throw accountChanged();
+			}
+
+			return work(record, child);
+		});
 	}
 
-	async function reserveCredential(request: Request, account: string | null | undefined) {
-		let refund: () => Promise<void> = async () => {};
+	/**
+	 * Counts an attempt against the account's address and runs `work`. The attempt stays counted
+	 * unless `work` calls `refund` with the ports whose commit gives it back.
+	 */
+	async function withAttempt<T>(
+		request: Request,
+		account: string | null | undefined,
+		work: (refund: (ports: AccountRequestPorts) => Promise<void>) => Promise<T>,
+		options: {
+			readonly purpose?: Parameters<AccountFlowContext['credentialAdmission']>[3];
+			/** Sign-ins record a refused attempt as an event of this mechanism. */
+			readonly signIn?: 'password' | 'mfa' | 'passkey';
+		} = {},
+	): Promise<T | Refused> {
+		let release: () => Promise<void> = async () => {};
 
-		const refused = await context.credentialAdmission(request, account, (release) => {
-			refund = release;
-		});
+		const response = await context.credentialAdmission(
+			request,
+			account,
+			(reserved) => {
+				release = reserved;
+			},
+			options.purpose,
+		);
 
-		return { refused, refund };
+		if (!response) {
+			return work((ports) => deferAuthEffect(ports, release));
+		}
+
+		if (options.signIn) {
+			events.record(
+				'login',
+				response.status === 429 ? 'rate-limited' : 'unavailable',
+				options.signIn,
+			);
+		}
+
+		return { status: 'refused', response };
 	}
 
 	function recordSuccess(
@@ -205,8 +257,8 @@ export function createAccountAccess(
 
 	return {
 		withAccount,
-		recordAuthRefusal,
-		reserveCredential,
+		withPrincipal,
+		withAttempt,
 		recordSuccess,
 		runAuthWrite,
 		openInvitation,

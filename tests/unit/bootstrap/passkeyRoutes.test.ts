@@ -40,6 +40,8 @@ mock.module('@simplewebauthn/server', () => ({}));
 const { passkeyRoutes, passkeyScriptRoutes, PASSKEY_SCRIPT_PATH } =
 	await import('../../../src/bootstrap/auth/passkeyRoutes');
 
+const { accountAccessOver } = await import('../../helpers/accountAccessOver');
+
 const { createMemoryThrottleStore } = await import('#core/http/memoryThrottleMiddleware');
 
 const { createCredentialAdmission } = await import('#core/http/throttleMiddleware');
@@ -55,10 +57,12 @@ const kernel = {
 	document: (handler: () => Response) => handler,
 } as never;
 
+const hash = await Bun.password.hash('x');
+
 const record = {
 	id: 7,
 	email: 'user@example.test',
-	password: 'hash' as string | null,
+	password: hash as string | null,
 	is_active: true,
 	email_verified_at: new Date(),
 	auth_version: 1,
@@ -76,8 +80,9 @@ let world: {
 	admit: ReturnType<typeof createCredentialAdmission> | undefined;
 	events: string[];
 	fresh: boolean;
-	passwordRecord: typeof record | null;
 	passwordOk: boolean;
+	/** The second factor a right password is still refused for. */
+	codeRefused: 'mfa_required' | 'mfa_invalid' | undefined;
 	mfaOk: boolean;
 	sso: boolean;
 };
@@ -99,24 +104,32 @@ beforeEach(() => {
 		admit: undefined,
 		events: [],
 		fresh: false,
-		passwordRecord: { ...record },
 		passwordOk: true,
+		codeRefused: undefined,
 		mfaOk: true,
 		sso: false,
 	};
 });
+
+const credentialAdmission = async (
+	...args: Parameters<ReturnType<typeof createCredentialAdmission>>
+) => (world.admit ? world.admit(...args) : world.refused);
+
+const events = {
+	record: (action: string, outcome: string, mechanism: string) =>
+		world.events.push(`${action}:${outcome}:${mechanism}`),
+};
+
+/** The real account lock, principal check and attempt counting, over the case's record. */
+const access = accountAccessOver(() => world.record, { credentialAdmission, events });
 
 const services = {
 	config: {
 		appUrl: ORIGIN,
 		enterpriseSsoRequired: () => world.sso,
 	},
-	credentialAdmission: async (...args: Parameters<ReturnType<typeof createCredentialAdmission>>) =>
-		world.admit ? world.admit(...args) : world.refused,
-	events: {
-		record: (action: string, outcome: string, mechanism: string) =>
-			world.events.push(`${action}:${outcome}:${mechanism}`),
-	},
+	credentialAdmission,
+	events,
 	accounts: {
 		directory: () => ({
 			findByIdOrThrow: async () => world.candidate,
@@ -124,22 +137,17 @@ const services = {
 		}),
 	},
 	workflows: {
-		withAccount: async (ports: unknown, _id: number, run: Handler) =>
-			run(world.record as never, ports),
-		withPasswordAccount: async (
-			ports: unknown,
-			_email: string,
-			_password: string,
-			run: (...args: unknown[]) => Promise<Response>,
-		) => run(world.passwordRecord, ports, {}),
-		authenticatePassword: async () => ({ ok: world.passwordOk }),
+		...access,
+		authenticatePassword: async () => {
+			const error = world.passwordOk ? world.codeRefused : 'invalid_credentials';
+
+			return error ? { ok: false, error } : { ok: true };
+		},
 		hasFreshConfirmation: () => world.fresh,
 		checkSecondFactor: () => ({ ok: world.mfaOk }),
 		persistSecondFactor: async () => {},
 		startSession: async () => 'session=1',
 		recordSuccess: () => {},
-		recordAuthRefusal: (refusal: Response, mechanism: string) =>
-			world.events.push(`login:${refusal.status}:${mechanism}`),
 		rotateBrowserCsrf: (response: Response) => response,
 		createApiToken: async () => ({ token: 'issued', expiresAt: new Date(0) }),
 	},
@@ -178,33 +186,64 @@ async function status(response: Promise<Response>) {
 
 const get = () => new Request(`${ORIGIN}/passkeys`);
 
+/** The status of a request that the handler refuses by throwing. */
+async function refusedStatus(response: Promise<Response>) {
+	const failure = await response.then(
+		() => null,
+		(error: unknown) => error,
+	);
+
+	return Reflect.get(Object(failure), 'status');
+}
+
 describe('listing and managing devices', () => {
 	test('lists for the signed-in account and denies anyone else', async () => {
 		expect(await status(routes(true, true).list(get(), ports))).toBe(200);
 		world.record = null;
-		expect(await status(routes().list(get(), ports))).toBe(422);
+		expect(await refusedStatus(routes().list(get(), ports))).toBe(409);
 		world.source = 'bearer';
-		expect(await status(routes().list(get(), ports))).toBe(422);
-		expect(await status(routes(false).list(get(), ports))).toBe(422);
+
+		for (const response of [
+			await routes().list(get(), ports),
+			await routes().manage(post({ action: 'options' }), ports),
+		]) {
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({ code: 'credential_not_supported' });
+		}
+
+		expect(await refusedStatus(routes(false).list(get(), ports))).toBe(409);
 		world.user = null;
-		expect(await status(routes().list(get(), ports))).toBe(422);
-		expect(await status(routes().manage(post({ action: 'options' }), ports))).toBe(422);
+		expect(await status(routes().list(get(), ports))).toBe(403);
 	});
 
-	test('an inactive record holds no passkeys, verified or not', async () => {
-		world.record = { ...record, is_active: false };
-		expect(await status(routes().list(get(), ports))).toBe(422);
-		world.record = Object.assign({ ...record, is_active: false }, { email_verified_at: null });
-		expect(await status(routes().list(get(), ports))).toBe(422);
+	test('an inactive or changed account reaches no passkeys', async () => {
+		for (const changed of [
+			{ ...record, is_active: false },
+			Object.assign({ ...record, is_active: false }, { email_verified_at: null }),
+			{ ...record, auth_version: 2 },
+		]) {
+			world.record = changed;
+			expect(await refusedStatus(routes().list(get(), ports))).toBe(409);
+			expect(await refusedStatus(routes().manage(post({ action: 'options' }), ports))).toBe(409);
+			expect(
+				await refusedStatus(
+					routes().manage(post({ action: 'remove', id: 'abc', password: 'x' }), ports),
+				),
+			).toBe(409);
+		}
 	});
 
-	test('the list says so where the address is not verified', async () => {
+	test('every request says so where the address is not verified', async () => {
 		world.record = Object.assign({ ...record }, { email_verified_at: null });
 
-		const response = await routes().list(get(), ports);
-
-		expect(response.status).toBe(403);
-		expect(await response.json()).toMatchObject({ code: 'email_unverified' });
+		for (const response of [
+			await routes().list(get(), ports),
+			await routes().manage(post({ action: 'options' }), ports),
+			await routes().manage(post({ action: 'remove', id: 'abc', password: 'secret' }), ports),
+		]) {
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({ code: 'email_unverified' });
+		}
 	});
 
 	test('the request must come from the application with a well formed JSON body', async () => {
@@ -227,6 +266,7 @@ describe('listing and managing devices', () => {
 		expect(await status(routes().manage(post({ action: 'options' }), ports))).toBe(200);
 		state.account = false;
 		expect(await status(routes().manage(post({ action: 'options' }), ports))).toBe(422);
+		expect(await status(routes().list(get(), ports))).toBe(422);
 	});
 
 	test('a mutation needs a password, and each action reports its own refusal', async () => {
@@ -254,8 +294,16 @@ describe('listing and managing devices', () => {
 
 		world.passwordOk = false;
 		expect(await attempt()).toBe(422);
-		world.passwordRecord = null;
+		Object.assign(world, { passwordOk: true, codeRefused: 'mfa_required' });
+		expect(await attempt()).toBe(401);
+		world.codeRefused = 'mfa_invalid';
 		expect(await attempt()).toBe(422);
+		world.record = null;
+		expect(
+			await refusedStatus(
+				routes().manage(post({ action: 'remove', id: 'abc', password: 'x' }), ports),
+			),
+		).toBe(409);
 		world.refused = new Response(null, { status: 429 });
 		expect(await attempt()).toBe(429);
 		world.candidate = { ...record, email: '' };
@@ -273,6 +321,8 @@ describe('listing and managing devices', () => {
 		expect(await attempt()).toBe(200);
 		world.record = { ...record };
 		expect(await attempt()).toBe(422);
+		world.fresh = false;
+		expect(await attempt()).toBe(423);
 	});
 });
 
@@ -302,6 +352,24 @@ describe('signing in', () => {
 		world.record = { ...record };
 		state.account = false;
 		expect(await signIn({ email, mode: 'session' })).toBe(200);
+	});
+
+	test('a suspended or unverified account does not sign in with its passkey', async () => {
+		const answer = async (body: object) => {
+			const response = await routes().signIn(post({ email, mode: 'session', ...body }), ports);
+
+			return [response.status, response.headers.has('set-cookie'), await response.json()];
+		};
+
+		expect((await answer({ assertion: {} })).slice(0, 2)).toEqual([200, true]);
+		world.candidate = null;
+		const unknown = [await answer({}), await answer({ assertion: {} })];
+
+		world.candidate = { ...record };
+		for (const changed of [{ is_active: false }, { email_verified_at: null }]) {
+			world.record = Object.assign({ ...record }, changed);
+			expect([await answer({}), await answer({ assertion: {} })]).toEqual(unknown);
+		}
 	});
 
 	test('challenges, verifies both factors and issues the requested credential', async () => {
@@ -436,7 +504,10 @@ describe('attempt limits', () => {
 
 		refused.push(await passkey({}));
 		expect(refused).toEqual([...Array(5).fill([200, 422]).flat(), 429]);
-		expect(world.events).toEqual([...Array(5).fill('login:denied:passkey'), 'login:429:passkey']);
+		expect(world.events).toEqual([
+			...Array(5).fill('login:denied:passkey'),
+			'login:rate-limited:passkey',
+		]);
 	});
 
 	test('a passkey and a password never spend each other\u2019s attempts', async () => {
@@ -482,7 +553,7 @@ describe('attempt limits', () => {
 		expect(statuses).toEqual([...Array(25).fill(422), ...Array(15).fill(429)]);
 		expect(world.events).toEqual([
 			...Array(25).fill('login:denied:passkey'),
-			...Array(15).fill('login:429:passkey'),
+			...Array(15).fill('login:rate-limited:passkey'),
 		]);
 		// Nothing was guessed without a code, and the password's attempts are untouched.
 		expect(await passkey({ assertion: {} })).toBe(422);

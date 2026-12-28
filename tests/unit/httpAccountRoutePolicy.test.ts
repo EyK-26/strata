@@ -76,7 +76,7 @@ test('an opaque token needs a named route ability or explicit identity admission
 
 	expect(denied.status).toBe(403);
 	expect(await denied.json()).toEqual({
-		code: 'forbidden',
+		code: 'credential_not_supported',
 		error: 'This route does not accept API tokens.',
 	});
 	expect(handled).toBe(0);

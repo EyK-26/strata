@@ -10,6 +10,7 @@ import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefi
 import { createScimTokenResolver, parseScimTenantTokens } from '#core/security/scimTenantTokens';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
+import { type AccountLinksSetting, resolveAccountLinks } from './accountLinks';
 import { createEnterpriseConfig } from './enterpriseConfig';
 
 interface AuthRuntimeOptions {
@@ -37,6 +38,8 @@ export interface AuthRuntimeFeatures {
 	/** On unless `false`. */
 	readonly emailVerification?: boolean;
 	readonly passwordConfirmFallbackPath?: string;
+	/** Front-end pages the account mails lead to instead of the application's own. */
+	readonly links?: AccountLinksSetting;
 }
 
 /** Resolve security options once at composition, before any request can observe them. */
@@ -145,6 +148,11 @@ export function createAuthRuntimeConfig(
 		oauthEnabled: Boolean(github || oidc),
 		appName: env.APP_NAME ?? 'Strata',
 		appUrl,
+		links: resolveAccountLinks(features.links, {
+			environment: env,
+			production,
+			workspaces: features.tenantTable === true,
+		}),
 		github: Object.freeze({
 			clientId: github?.GITHUB_CLIENT_ID?.trim() ?? '',
 			clientSecret: github?.GITHUB_CLIENT_SECRET?.trim() ?? '',

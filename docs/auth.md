@@ -38,18 +38,16 @@ workspaces, an [invitation link](workspace-members.md#invite-members) registers 
 ## Browser accounts
 
 A React app serves `/login`, `/register`, `/forgot-password`, `/login/mfa`, `/account`,
-`/account/mfa`, `/email/verify` and `/confirm-password`. The layout's sign-out button posts to
-`auth.logout`.
-`bun run db:seed` creates a [local member](getting-started.md) to sign in with.
+`/account/mfa`, `/email/verify` and `/confirm-password`. `bun run db:seed` creates a [local member](getting-started.md) to sign in with.
 
-`/account` changes the name, email and password. The last two ask for the present password. Accounts
-that only use a provider have none, and see no such forms.
+`/account` changes the name, email and password; the last two need the present password, so
+provider-only accounts lack them.
 
 After sign-in, visitors return to the page that needed it, or to the path in
 `/login?redirect=/checkout`.
 
-Passwords have at least 8 characters and at most 256 bytes. A session lasts `SESSION_TTL_SECONDS` at
-most (14 days by default) and ends after 2 idle hours. A password or email change, password reset or
+Passwords have 8 characters to 256 bytes. A session lasts `SESSION_TTL_SECONDS` (default 14 days),
+or 2 idle hours. A password or email change, password reset or
 suspension ends all the account's sessions, tokens and mailed links. With email verification, an email change
 takes effect when the signed-in account opens the link mailed to the new address.
 
@@ -75,25 +73,29 @@ sign-out. A client with a bearer token needs neither.
 
 In an API-only app, `POST /api/v1/auth/login` issues the token.
 
-Its mails link to those `POST` addresses; redirect them to your pages:
+Its mails link to those `POST` addresses until `defineAuth` names your front end's pages:
 
-```ts
-// src/routes/api.ts
-import { defineRoutes, get } from '@getstrata/framework/routes';
+```ts fragment
+links: {
+	resetPassword: 'https://app.example/{workspace}/reset', // the slug
+	verifyEmail: 'https://app.example/{workspace}/verify',
+	invitation: 'https://app.example/{workspace}/join',
+},
+```
 
-export default defineRoutes({
-	verifyEmailPage: get('/auth/verify-email', ({ request }) =>
-		Response.redirect(`https://app.example/verify${new URL(request.url).search}`),
-	),
-	resetPasswordPage: get('/auth/reset-password', ({ request }) =>
-		Response.redirect(`https://app.example/reset${new URL(request.url).search}`),
-	),
+`links` may be a function of the environment; production needs https. With workspaces every link needs `{workspace}`: the
+query names none. The page posts the query to that workspace's API:
+
+```ts fragment
+const [, workspace] = location.pathname.split('/');
+await fetch(`https://${workspace}.api.example/api/v1/auth/reset-password${location.search}`, {
+	method: 'POST',
+	headers,
+	body,
 });
 ```
 
-The page sends the same query with its `POST` to the host the link had, so with workspaces on
-subdomains pass `new URL(request.url).host` along too; verification also needs the account's token.
-List a page on another origin in `CORS_ALLOWED_ORIGINS`.
+Verification needs the account's token too; list the front end's origin in `CORS_ALLOWED_ORIGINS`.
 
 ## API tokens
 
@@ -113,22 +115,21 @@ such as `/api/v1/auth/me`. Ask for abilities when you issue it, such as
 With `MAIL_DRIVER=log` and `APP_ENV=local` or `development`, account mail is printed: open
 the link from its `channel: "mail"` log line. Only the newest works.
 
-A verification link needs its account signed in. A password reset also verifies the address and
+A verification link needs its account signed in. A password reset verifies the address and
 keeps the authenticator. Registration
 and password-reset requests answer alike, and at once, whether the account exists; a taken
-address is mailed how to sign in. A failed send is logged. Resend the present address's link with
+address is mailed how to sign in (at `links.signIn` if set). A failed send is logged. Resend the link with
 `POST /api/v1/auth/verification-notification`. For a new address, request the email change again.
 
 ## Multi-factor authentication
 
-Every user can enrol an authenticator on `/account/mfa`. Administrators must enrol and verify
-their email to use their rights. Sign-in then asks for the six-digit code or a one-time
-recovery code.
+Users enrol an authenticator on `/account/mfa`; sign-in then asks for its code or a recovery
+code. Administrators must enrol and verify their email to use their rights.
 
 JSON clients: `POST /api/v1/auth/confirm-password` `{ password }`; then
 `GET /api/v1/auth/mfa` returns `{ secret, otpauth, setupToken }`, and `POST /api/v1/auth/mfa`
-with `{ code, setupToken }` returns the recovery codes. Cookies hold the confirmation in a
-browser. A token or Basic client gets `{ confirmation }` and sends it as
+with `{ code, setupToken }` returns the recovery codes. A browser keeps the confirmation in a
+cookie; a token or Basic client gets `{ confirmation }` to send as
 `X-Password-Confirmation`. `POST /api/v1/auth/mfa/management` with
 `{ action: "regenerate" | "disable", code }` changes them.
 
@@ -137,8 +138,8 @@ If a user lost the device and codes, check their identity, then run
 
 ## Password confirmation
 
-A route with `passwordConfirm: true` asks for the password again. The confirmation lasts
-`PASSWORD_CONFIRM_TIMEOUT` seconds (3 hours).
+`passwordConfirm: true` on a route asks for the password again, for `PASSWORD_CONFIRM_TIMEOUT`
+seconds (3 hours).
 
 ## The first administrator
 
@@ -160,15 +161,23 @@ With the `api` guard, `AUTH_BASIC_ENABLED=true` accepts HTTP Basic (plus `x-mfa-
 only. `AUTH_DEV_HEADERS=true` trusts identity headers in local development. Production refuses to
 start with it.
 
-Expired sessions, tokens and passkey challenges are removed by the [schedule](schedule.md).
+The [schedule](schedule.md) removes expired sessions, tokens and passkey challenges.
 
 ## When something fails
 
-| Symptom                       | What to do                           |
-| ----------------------------- | ------------------------------------ |
-| `invalid_credentials`         | Wrong email or password.             |
-| `account_inactive`            | The account is suspended.            |
-| `mfa_required`, `mfa_invalid` | Send the current code as `mfa_code`. |
-| `email_unverified`            | Open the verification link.          |
-| `csrf_token_mismatch`         | Fetch a new token and send again.    |
-| `429`                         | Wait for the limit window.           |
+| Code (status)                                                        | What to do                                  |
+| -------------------------------------------------------------------- | ------------------------------------------- |
+| `invalid_credentials`, `account_inactive` (422)                      | Wrong email or password; suspended.         |
+| `mfa_required` (401), `mfa_invalid` (422)                            | Send the current code.                      |
+| `mfa_enrollment_required` (403), `mfa_not_enabled` (409)             | Enrol one.                                  |
+| `mfa_already_enabled` (409)                                          | One exists.                                 |
+| `mfa_setup_expired` (422)                                            | Restart setup.                              |
+| `password_confirmation_required` (423)                               | Confirm your password, then retry.          |
+| `email_unverified` (403)                                             | Open the verification link.                 |
+| `email_taken`, `account_exists` (409)                                | The address has an account.                 |
+| `invalid_link`, `other_account` (403)                                | Ask for a new link; sign in as its account. |
+| `credential_not_supported` (403)                                     | Use the session, or a route with `ability`. |
+| `workspace_membership_required`, `enterprise_sign_in_required` (403) | Join it; use single sign-on.                |
+| `conflict` (409)                                                     | The account changed: sign in again.         |
+| `csrf_token_mismatch` (403)                                          | Fetch a new token.                          |
+| `too_many_requests` (429)                                            | Wait.                                       |

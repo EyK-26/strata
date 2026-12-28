@@ -72,7 +72,7 @@ const ANSWERED =
 
 /** Errors and log calls a developer reads. */
 const FOR_DEVELOPERS =
-	/^new (TypeError|Error|RangeError|SyntaxError|AggregateError|DOMException)$|^bootRefusal$|^assert|console\.|\b(logger|log)\??\.|\.(warn|error|info|debug)$/;
+	/^new (TypeError|Error|RangeError|SyntaxError|AggregateError|DOMException|IdentityProviderError)$|^bootRefusal$|^assert|console\.|\b(logger|log)\??\.|\.(warn|error|info|debug)$/;
 
 const SENTENCE = /^[A-Z":{][^\n]* [^\n]*[.?!…]$/;
 
@@ -273,7 +273,6 @@ const ENGLISH_ON_PURPOSE: readonly string[] = [
 	// Start, configuration and health: an operator or developer reads it.
 	'Cannot listen on {}:{}: {}. Stop what uses the port, or set PORT.',
 	// Names and causes that are logged or matched, and never answered as they are.
-	'Unknown SAML issuer.',
 	'Authentication account not found.',
 	'OIDC',
 	'OAuth',

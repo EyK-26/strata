@@ -9,6 +9,7 @@ import { listWorkspaceMembers } from '#bootstrap/membershipService';
 import type { BusinessRouteHandler } from '#bootstrap/persistenceContracts';
 import { HttpError, ValidationError } from '#core/errors/http';
 
+import { accountAccessOver } from '../../helpers/accountAccessOver';
 import { authControllerPorts } from '../../helpers/authControllerPorts.ts';
 
 const flash = { cookieName: 'flash', secret: 'account-pages-flash-secret', production: false };
@@ -141,13 +142,7 @@ test('a name is not saved for a session the account has ended', async () => {
 	const profile = createAccountProfile(
 		{} as never,
 		{} as never,
-		{
-			withAccount: async (
-				child: unknown,
-				_id: number,
-				work: (record: unknown, child: unknown) => unknown,
-			) => work({ is_active: true, auth_version: 2 }, child),
-		} as never,
+		accountAccessOver(() => ({ is_active: true, auth_version: 2 })),
 		{} as never,
 	);
 

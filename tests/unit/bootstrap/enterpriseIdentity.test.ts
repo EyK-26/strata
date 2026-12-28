@@ -6,6 +6,7 @@ import {
 	enterpriseIdentityBinding,
 	recordEnterpriseFailure,
 } from '#bootstrap/auth/enterpriseIdentity';
+import { IdentityProviderError } from '#core/auth/identityProviderError';
 import { AuthEvents } from '#core/security/securityEvents';
 
 test('enterprise bindings are stable and scoped by workspace, authentication mechanism, provider and subject', () => {
@@ -116,62 +117,40 @@ test('enterprise failure telemetry records only fixed categories for provider er
 
 	const events = new AuthEvents({ info, warn });
 
+	const detail = 'at https://idp.example.test/callback?code=private';
+
 	const cases = [
-		['oidc', 'start', 'Discovery unavailable', 'unavailable', 'provider-unavailable'],
-		['saml', 'state', 'RelayState missing', 'denied', 'browser-state'],
-		['oidc', 'cancel', 'Access denied', 'denied', 'provider-cancelled'],
-		['saml', 'response', 'InResponseTo mismatch', 'denied', 'request-correlation'],
-		['saml', 'response', 'Assertion replay detected', 'denied', 'request-correlation'],
-		['oidc', 'response', 'ID token algorithm rejected', 'denied', 'provider-signature'],
-		['saml', 'response', 'Signed user profile missing', 'denied', 'provider-signature'],
-		['oidc', 'response', 'OIDC ID token email is not verified.', 'denied', 'provider-profile'],
+		['oidc', 'start', new Error(detail), 'unavailable', 'provider-unavailable'],
+		['saml', 'state', undefined, 'denied', 'browser-state'],
+		['oidc', 'cancel', undefined, 'denied', 'provider-cancelled'],
 		[
 			'saml',
 			'response',
-			'SAML assertion did not include a stable subject.',
+			new IdentityProviderError('request-correlation', detail),
 			'denied',
-			'provider-profile',
+			'request-correlation',
 		],
-		['oidc', 'response', 'Audience mismatch', 'denied', 'provider-claims'],
-		['oidc', 'response', 'OIDC ID token authorized party mismatch.', 'denied', 'provider-claims'],
-		['oidc', 'response', 'OIDC ID token access token hash mismatch.', 'denied', 'provider-claims'],
 		[
 			'oidc',
 			'response',
-			'OIDC JWKS document did not include signing keys.',
-			'denied',
-			'provider-signature',
-		],
-		[
-			'saml',
-			'response',
-			'SAML assertion subject qualifier is invalid.',
+			new IdentityProviderError('provider-claims', detail),
 			'denied',
 			'provider-claims',
 		],
-		['saml', 'response', 'Bearer recipient invalid', 'denied', 'provider-claims'],
-		['oidc', 'response', 'Unexpected empty response', 'denied', 'provider-response'],
+		// What the words of an error say decides nothing: it may repeat what a provider sent.
+		['saml', 'response', new Error(`signature expired ${detail}`), 'denied', 'provider-response'],
+		['saml', 'response', { reason: 'provider-signature' }, 'denied', 'provider-response'],
 	] as const;
 
-	for (const [mechanism, phase, issue] of cases) {
-		recordEnterpriseFailure(
-			events,
-			mechanism,
-			phase,
-			new Error(`${issue} at https://idp.example.test/callback?code=private`),
-		);
+	for (const [mechanism, phase, cause] of cases) {
+		recordEnterpriseFailure(events, mechanism, phase, cause);
 	}
 
-	recordEnterpriseFailure(events, 'saml', 'response', { message: 'signature rejected' });
 	expect(info).not.toHaveBeenCalled();
-	expect(warn.mock.calls).toEqual([
-		...cases.map(([mechanism, , , outcome, reason]) => [
+	expect(warn.mock.calls).toEqual(
+		cases.map(([mechanism, , , outcome, reason]) => [
 			'Security event',
 			{ event: 'auth.login', mechanism, outcome, reason },
 		]),
-		[
-			'Security event',
-			{ event: 'auth.login', mechanism: 'saml', outcome: 'denied', reason: 'provider-response' },
-		],
-	]);
+	);
 });

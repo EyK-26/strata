@@ -108,9 +108,10 @@ function refusalResponse(
 	message: string,
 	code?: string,
 	request?: Request,
+	details?: unknown,
 ): Response {
 	const response = errorResponse(
-		new HttpError(status, message, undefined, code),
+		new HttpError(status, message, details, code),
 		request ?? currentRequestMeta().request,
 		false,
 	);

@@ -1,6 +1,6 @@
 import type { AuthUser } from '#core/auth/authContext';
 import { hashPassword } from '#core/auth/password';
-import { ConflictError, NotFoundError } from '#core/errors/http';
+import { NotFoundError } from '#core/errors/http';
 import { API_PREFIX } from '#core/http/apiPrefix';
 import { absoluteTemporarySignedUrl, hasValidSignature } from '#core/http/signedUrl';
 import { frameworkText } from '#core/language/language';
@@ -19,6 +19,7 @@ import {
 } from '../membershipService';
 
 import {
+	accountChanged,
 	addressTaken,
 	type createAccountAccess,
 	deferAuthEffect,
@@ -33,6 +34,7 @@ import type {
 	AccountRequestPorts,
 	AccountSettings,
 } from './accountFlows';
+import { mailedLink } from './accountLinks';
 import { assertNewPassword } from './accountPassword';
 import type { createBrowserSessions } from './browserSessions';
 
@@ -60,11 +62,11 @@ export function createAccountInvitations(
 			| 'revealEmail'
 			| 'revealName'
 		> &
-		AccountSettings<'enterpriseSsoRequired' | 'registrationEnabled' | 'signatureSecret'>,
+		AccountSettings<'enterpriseSsoRequired' | 'links' | 'registrationEnabled' | 'signatureSecret'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		'openInvitation' | 'recordSuccess' | 'runAuthWrite' | 'withAccount'
+		'openInvitation' | 'recordSuccess' | 'runAuthWrite' | 'withAccount' | 'withPrincipal'
 	>,
 	sessions: Pick<ReturnType<typeof createBrowserSessions>, 'signInBrowserSession'>,
 ) {
@@ -194,7 +196,7 @@ export function createAccountInvitations(
 		signInRegistered(ports: AccountRequestPorts, request: Request, id: number): Promise<Response> {
 			return identity.withAccount(ports, id, async (record, child) => {
 				if (!record) {
-					throw new ConflictError('Account changed. Sign in again.');
+					throw accountChanged();
 				}
 
 				identity.recordSuccess(child, 'login', 'password');
@@ -270,14 +272,17 @@ export function createAccountInvitations(
 
 				const days = WORKSPACE_INVITATION_DAYS;
 
-				const how = options.linkToPage
-					? `${frameworkText('Open this page within :days days to accept the invitation.', { days })}\n\n${link}`
-					: config.enterpriseSsoRequired(tenantId)
-						? frameworkText('Sign in and accept the invitation within :days days: :join', {
-								days,
-								join,
-							})
-						: `${frameworkText('Within :days days, create an account: :register', { days, register })}\n${frameworkText('With an account, sign in and accept: :join', { join })}`;
+				const front = config.links.invitation;
+
+				const how =
+					front !== undefined || options.linkToPage
+						? `${frameworkText('Open this page within :days days to accept the invitation.', { days })}\n\n${mailedLink(link.href, front, ports.established.tenant.slug)}`
+						: config.enterpriseSsoRequired(tenantId)
+							? frameworkText('Sign in and accept the invitation within :days days: :join', {
+									days,
+									join,
+								})
+							: `${frameworkText('Within :days days, create an account: :register', { days, register })}\n${frameworkText('With an account, sign in and accept: :join', { join })}`;
 
 				const workspace = frameworkText('You can join the workspace ":workspace".', {
 					workspace: ports.established.tenant.slug,
@@ -354,11 +359,7 @@ export function createAccountInvitations(
 			user: AccountPrincipal,
 			invitation?: LinkedInvitation | 'closed',
 		) {
-			return identity.withAccount(ports, user.id, async (record, child) => {
-				if (!record || record.auth_version !== user.authVersion) {
-					throw new ConflictError('Account changed. Sign in again.');
-				}
-
+			return identity.withPrincipal(ports, user, async (record, child) => {
 				const standing = await workspaceInvitationStanding(
 					child.database,
 					record.id,
@@ -387,11 +388,7 @@ export function createAccountInvitations(
 
 			const invitation = await linkedInvitation(ports, request);
 
-			return identity.withAccount(ports, user.id, async (record, child) => {
-				if (!record || record.auth_version !== user.authVersion) {
-					throw new ConflictError('Account changed. Sign in again.');
-				}
-
+			return identity.withPrincipal(ports, user, async (record, child) => {
 				let emailVerifiedAt = record.email_verified_at;
 
 				if (!emailVerifiedAt && proves(invitation, record.email)) {

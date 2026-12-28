@@ -4,6 +4,8 @@ import { inflateRawSync } from 'node:zlib';
 import { SignedXml } from 'xml-crypto';
 
 interface SamlFixtureOptions {
+	/** How long the assertion holds from now; negative for an expired one. */
+	validForMs?: number;
 	audience?: string;
 	destination?: string;
 	recipient?: string;
@@ -113,7 +115,7 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 
 	const notBefore = new Date(now.getTime() - 60_000).toISOString();
 
-	const notOnOrAfter = new Date(now.getTime() + 5 * 60_000).toISOString();
+	const notOnOrAfter = new Date(now.getTime() + (options.validForMs ?? 5 * 60_000)).toISOString();
 
 	const assertionId = options.assertionId ?? `a${crypto.randomUUID().replaceAll('-', '')}`;
 

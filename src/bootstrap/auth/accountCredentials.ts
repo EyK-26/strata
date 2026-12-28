@@ -10,7 +10,7 @@ import {
 import { hashApiToken, readApiToken } from '#core/auth/tokenHash';
 import { ValidationError } from '#core/errors/http';
 
-import { type createAccountAccess, deferAuthEffect, establishedTenantId } from './accountAccess';
+import { type createAccountAccess, establishedTenantId } from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -29,7 +29,7 @@ export function createAccountCredentials(
 	{ apiToken: ApiToken }: Pick<AccountDirectoryDefinition['models'], 'apiToken'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		'reserveCredential' | 'runAuthWrite' | 'withAccount'
+		'runAuthWrite' | 'withAttempt' | 'withPrincipal'
 	>,
 ) {
 	const { accounts, config } = context;
@@ -99,43 +99,37 @@ export function createAccountCredentials(
 				password: string,
 			): Promise<
 				| Refused
-				| { readonly status: 'changed' }
 				| { readonly status: 'incorrect' }
 				| { readonly status: 'confirmed'; readonly setCookie: string }
 				| { readonly status: 'issued'; readonly confirmation: string; readonly expiresAt: Date }
 			> {
-				return identity.withAccount(ports, user.id, async (record, child) => {
-					if (!record?.is_active || record.auth_version !== user.authVersion) {
-						return { status: 'changed' } as const;
-					}
+				return identity.withPrincipal(ports, user, (record, child) =>
+					identity.withAttempt(request, record.email, async (refund) => {
+						if (
+							!record.password ||
+							!isPasswordProof(password) ||
+							!(await verifyPassword(password, record.password))
+						) {
+							return { status: 'incorrect' } as const;
+						}
 
-					const { refused, refund } = await identity.reserveCredential(request, record.email);
+						await refund(child);
 
-					if (refused) {
-						return { status: 'refused', response: refused } as const;
-					}
+						const proof = [
+							user.id,
+							record.auth_version,
+							config.passwordConfirmation,
+							request,
+						] as const;
 
-					if (
-						!record.password ||
-						!isPasswordProof(password) ||
-						!(await verifyPassword(password, record.password))
-					) {
-						return { status: 'incorrect' } as const;
-					}
-
-					await deferAuthEffect(child, refund);
-
-					const proof = [
-						user.id,
-						record.auth_version,
-						config.passwordConfirmation,
-						request,
-					] as const;
-
-					return usesHeaderConfirmation()
-						? ({ status: 'issued', ...createPasswordConfirmToken(...proof) } as const)
-						: ({ status: 'confirmed', setCookie: createPasswordConfirmCookie(...proof) } as const);
-				});
+						return usesHeaderConfirmation()
+							? ({ status: 'issued', ...createPasswordConfirmToken(...proof) } as const)
+							: ({
+									status: 'confirmed',
+									setCookie: createPasswordConfirmCookie(...proof),
+								} as const);
+					}),
+				);
 			},
 
 			/**
@@ -153,6 +147,7 @@ export function createAccountCredentials(
 				},
 			): Promise<
 				| Refused
+				| { readonly status: 'incorrect' }
 				| { readonly status: 'unconfirmed' }
 				| {
 						readonly status: 'managed';
@@ -171,79 +166,78 @@ export function createAccountCredentials(
 
 				const { email } = await accounts.directory(ports).findByIdOrThrow(userId);
 
-				const { refused, refund } = await identity.reserveCredential(request, email ?? null);
+				return identity.withAttempt(request, email ?? null, (refund) =>
+					identity.withPrincipal(ports, user, async (account, child) => {
+						const fresh =
+							context.session !== undefined &&
+							hasFreshPasswordConfirmation(
+								request,
+								userId,
+								user.authVersion,
+								config.passwordConfirmation,
+							);
 
-				if (refused) {
-					return { status: 'refused', response: refused };
-				}
+						if (!fresh) {
+							if (command.password === undefined) {
+								return { status: 'unconfirmed' } as const;
+							}
 
-				return identity.withAccount(ports, userId, async (account, child) => {
-					if (
-						!account?.is_active ||
-						account.id !== userId ||
-						account.auth_version !== user.authVersion ||
-						!(
-							(context.session &&
-								hasFreshPasswordConfirmation(
-									request,
-									userId,
-									user.authVersion,
-									config.passwordConfirmation,
-								)) ||
-							(isPasswordProof(command.password) &&
-								(await verifyAccountPassword(command.password, account.password)))
-						)
-					) {
-						return { status: 'unconfirmed' } as const;
-					}
-
-					await deferAuthEffect(child, refund);
-
-					let devices: readonly Record<string, unknown>[] | undefined;
-
-					if (context.session) {
-						const store = context.session(child).store;
-
-						if (command.device) {
-							await store.revokeDevice(userId, command.device);
+							if (
+								!isPasswordProof(command.password) ||
+								!(await verifyAccountPassword(command.password, account.password))
+							) {
+								return { status: 'incorrect' } as const;
+							}
 						}
 
-						devices = (await store.devices(userId, request)).map((item) => ({
-							...item,
-							device: `device:${item.device}`,
-						}));
-					}
+						await refund(child);
 
-					if (config.tokenExpiryDays === null) {
-						return { status: 'managed', devices } as const;
-					}
+						let devices: readonly Record<string, unknown>[] | undefined;
 
-					const tokens = child.database.model(ApiToken);
+						if (context.session) {
+							const store = context.session(child).store;
 
-					const scope = { user_id: userId };
+							if (command.device) {
+								await store.revokeDevice(userId, command.device);
+							}
 
-					if (command.tokenId) {
-						await child.database
-							.table(tokens.definition.table)
-							.where({ ...scope, id: command.tokenId })
-							.delete();
-					}
+							devices = (await store.devices(userId, request)).map((item) => ({
+								...item,
+								device: `device:${item.device}`,
+							}));
+						}
 
-					const personal = await tokens.where(scope).get();
+						if (config.tokenExpiryDays === null) {
+							return { status: 'managed', devices } as const;
+						}
 
-					return {
-						status: 'managed',
-						devices,
-						tokens: personal.map((item) => ({
-							token: `token:${item.get('id')}`,
-							name: item.get('name'),
-							abilities: readApiToken(item)?.abilities ?? [],
-							...(context.tokenTenant ? { workspaceId: item.get('tenant_id') } : {}),
-							lastUsedAt: item.get('last_used_at'),
-							expiresAt: item.get('expires_at'),
-						})),
-					} as const;
-				});
+						const tokens = child.database.model(ApiToken);
+
+						const scope = { user_id: userId };
+
+						if (command.tokenId) {
+							await child.database
+								.table(tokens.definition.table)
+								.where({ ...scope, id: command.tokenId })
+								.delete();
+						}
+
+						const personal = await tokens.where(scope).get();
+
+						return {
+							status: 'managed',
+							devices,
+							tokens: personal.map((item) => ({
+								token: `token:${item.get('id')}`,
+								name: item.get('name'),
+								abilities: readApiToken(item)?.abilities ?? [],
+								...(context.tokenTenant ? { workspaceId: item.get('tenant_id') } : {}),
+								lastUsedAt: item.get('last_used_at'),
+								expiresAt: item.get('expires_at'),
+							})),
+						} as const;
+					}),
+				);
 			},
 
 			/** Revokes the request's bearer token, if it used one. */

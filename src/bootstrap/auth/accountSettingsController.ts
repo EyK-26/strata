@@ -146,7 +146,7 @@ export class AccountSettingsController extends AccountPageController<AccountSett
 		switch (outcome.status) {
 			case 'refused':
 				return this.throttled(request, ports, outcome.response);
-			case 'unconfirmed':
+			case 'incorrect':
 				return this.renderAccount(request, ports, { ...INCORRECT, old });
 			case 'duplicate':
 				return this.renderAccount(request, ports, {
@@ -192,7 +192,7 @@ export class AccountSettingsController extends AccountPageController<AccountSett
 		switch (outcome.status) {
 			case 'refused':
 				return this.throttled(request, ports, outcome.response);
-			case 'unconfirmed':
+			case 'incorrect':
 				return this.renderAccount(request, ports, INCORRECT);
 			case 'changed':
 				return this.done('Your password is changed. Sign in with it.', '/login');

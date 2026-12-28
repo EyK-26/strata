@@ -337,7 +337,7 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 	await post(endpoint, { action: 'remove', id, password: 'wrong' }, 422);
 
 	if (api) {
-		await post(endpoint, { action: 'remove', id, password }, 422);
+		await post(endpoint, { action: 'remove', id, password }, 401);
 	}
 
 	expect(

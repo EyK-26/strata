@@ -32,6 +32,7 @@ import {
 	sealOidcPkceCookie,
 } from '#core/security/oauthState';
 
+import { accountAccessOver } from '../../helpers/accountAccessOver';
 import { authControllerPorts } from '../../helpers/authControllerPorts.ts';
 import { expectMarked, markedLanguage, useMarkedLanguage } from '../../helpers/markedLanguage.ts';
 
@@ -194,7 +195,7 @@ describe('the account and members pages', () => {
 		await expectPage(settings({}).showAccount(get('/account'), ports), 'Account');
 
 		for (const [status, message] of [
-			['unconfirmed', 'That password is not correct.'],
+			['incorrect', 'That password is not correct.'],
 			['duplicate', 'The address is already in use.'],
 			['refused', 'Too many attempts. Try again later.'],
 		] as const) {
@@ -414,6 +415,26 @@ describe('passwords', () => {
 		expect(refused).toMatchObject({ password: [expect.stringContaining('<<password>>')] });
 	});
 
+	test('an account without an address has none to verify', async () => {
+		const identity = accountAccessOver(() => ({ is_active: true, auth_version: 1, email: '' }));
+
+		const { methods } = createAccountMail(
+			{ config: {} } as never,
+			{} as never,
+			{} as never,
+			identity,
+		);
+
+		await expect(
+			methods.sendVerification(
+				ports as never,
+				post('/email/verify'),
+				{ id: 4, authVersion: 1 },
+				{ link: '/email/verify' },
+			),
+		).rejects.toThrow('Account changed. Sign in again.');
+	});
+
 	test('the API reset flow names the field too', async () => {
 		const methods = createAccountMail(
 			{
@@ -452,6 +473,7 @@ function accountMail(sent: MailMessage[], delivered: () => void) {
 			config: {
 				appUrl: 'https://app.example.test',
 				enterpriseSsoRequired: () => false,
+				links: {},
 				signatureSecret: SECRET,
 				tokenPepper: SECRET,
 			},
@@ -551,7 +573,7 @@ describe('mails', () => {
 							emailIdentifier: (email: string) => email,
 							storedEmailColumns: (email: string) => ({ email }),
 						},
-						config: { enterpriseSsoRequired: () => sso, signatureSecret: SECRET },
+						config: { enterpriseSsoRequired: () => sso, links: {}, signatureSecret: SECRET },
 						mail: { send: async (message: MailMessage) => void sent.push(message) },
 						workspaceOrigin: async () => new URL('https://acme.example.test'),
 					} as never,

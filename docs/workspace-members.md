@@ -113,7 +113,7 @@ below, on `/members` (`resources/js/pages/auth/members.tsx`).
 | `{"action":"suspend" \| "resume" \| "remove","userId":5}`                               | Manages a member.                                  |
 | `{"action":"role","userId":5,"role":"admin"}`                                           | Changes a role.                                    |
 
-The mailed `/invitation` link is signed and proves the address. A newcomer creates a verified member account with it, even with `registration: false`. An existing account is verified when it joins through it. Without it, only verified accounts join. API-only apps add its query to `/api/v1/auth/register` or `/api/v1/auth/workspace-invitation`. With [single sign-on](single-sign-on.md) required, sign-in creates the account.
+The mailed `/invitation` link is signed and proves the address. A newcomer creates a verified member account with it, even with `registration: false`. An existing account is verified when it joins through it. Without it, only verified accounts join. A [front end of its own](auth.md) posts its query to `/api/v1/auth/register` or `/api/v1/auth/workspace-invitation`. With [single sign-on](single-sign-on.md) required, sign-in creates the account.
 
 An address is mailed at most once an hour. Inviting it again within the hour sends nothing; the earlier link then works.
 

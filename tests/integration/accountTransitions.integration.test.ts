@@ -511,7 +511,7 @@ test('email and password changes require current proof and retire only the affec
 			await run((ports) =>
 				flows.changeEmail(ports, request, user, { ...input, currentPassword: 'mistaken' }),
 			),
-		).toEqual({ status: 'unconfirmed' });
+		).toEqual({ status: 'incorrect' });
 		expect(
 			await run((ports) =>
 				flows.changeEmail(ports, request, user, { ...input, newEmail: otherEmail }),
@@ -672,6 +672,17 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 			throw new Error('Expected authenticated identity token.');
 		}
 
+		// With no authenticator there is nothing to manage.
+		expect(
+			await run((ports) =>
+				flows.manageMfa(ports, priorRequest, principal, {
+					action: 'regenerate',
+					code: '000000',
+					password,
+				}),
+			),
+		).toEqual({ status: 'not-enrolled' });
+
 		const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal, request));
 
 		const otherProposal = await run((ports) => flows.beginMfaEnrollment(ports, other, request));
@@ -815,6 +826,17 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 			response: admission.refusal,
 		});
 		admission.refusal = undefined;
+		// Without a session, only an identity token manages the authenticator.
+		expect(
+			await run((ports) =>
+				flows.manageMfa(
+					ports,
+					replacementRequest,
+					{ ...replacement, tokenId: undefined },
+					management,
+				),
+			),
+		).toEqual({ status: 'unsupported' });
 		expect(
 			await run((ports) =>
 				flows.manageMfa(ports, replacementRequest, replacement, {
@@ -823,7 +845,7 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 				}),
 			),
 		).toEqual({
-			status: 'unconfirmed',
+			status: 'incorrect',
 		});
 		expect(
 			await run((ports) =>

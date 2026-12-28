@@ -15,6 +15,7 @@ import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineJob } from '../../src/bootstrap/jobs';
 import type { WorkspaceMember } from '../../src/bootstrap/membershipService';
 import { createModuleServices } from '../../src/bootstrap/moduleServices';
+import { getRouteInventory } from '../../src/bootstrap/routeCompiler';
 import { defineRoutes, get, type ModuleServices } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import type { TestResponse } from '../../src/bootstrap/testing/response';
@@ -53,6 +54,7 @@ const application = defineApplication({
 		guards: ['session', 'api'],
 		encryptEmail: true,
 		registration: true,
+		passkeys: true,
 		workspaceGrants: { owner: [], admin: [], member: [] },
 	}),
 	register: {
@@ -474,6 +476,87 @@ describe('account and members pages', () => {
 			'Your password is changed. Sign in with it.',
 		);
 		(await client.get('/account')).assertRedirect();
+	});
+
+	test('every route that needs a fresh password asks for it the same way', async () => {
+		const { member } = await workspace();
+
+		const client = app.actingAs(member);
+
+		const declared = getRouteInventory(app.app.routes)
+			.filter(({ record, method }) => record?.passwordConfirm && method !== 'HEAD')
+			.map(({ method, path }) => `${method} ${path}`);
+
+		expect(declared.sort()).toEqual([
+			'GET /account/mfa',
+			'GET /api/v1/auth/mfa',
+			'POST /account/mfa',
+			'POST /api/v1/auth/mfa',
+		]);
+
+		// These two ask inside their flow instead of at the route.
+		const bodies: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+			'POST /api/v1/auth/mfa': { setupToken: 'token', code: '123456' },
+			'POST /api/v1/auth/mfa/management': { action: 'regenerate', code: '123456' },
+			'POST /api/v1/auth/credentials': {},
+			'POST /account/mfa': { setupToken: 'token', code: '123456' },
+		};
+
+		for (const route of new Set([...declared, ...Object.keys(bodies)])) {
+			const [method, path = ''] = route.split(' ');
+
+			const headers = { accept: 'application/json' };
+
+			const answer =
+				method === 'GET'
+					? await client.get(path, { headers })
+					: await client.post(path, bodies[route], { headers });
+
+			expect([route, answer.status, JSON.parse(answer.text).code]).toEqual([
+				route,
+				423,
+				'password_confirmation_required',
+			]);
+		}
+
+		// A page that is navigated to leads to the confirmation page.
+		(await client.get('/account/mfa')).assertRedirect(
+			'/confirm-password?redirect=%2Faccount%2Fmfa',
+		);
+
+		// An account without a password can only prove itself to passkeys by confirming.
+		await app.run((db) =>
+			db.execute({ text: "UPDATE users SET password = '' WHERE id = $1", params: [member.id] }),
+		);
+
+		const answer = await client.post('/api/v1/auth/passkeys', removal(), {
+			headers: fromTheApplication(),
+		});
+
+		expect([answer.status, JSON.parse(answer.text).code]).toEqual([
+			423,
+			'password_confirmation_required',
+		]);
+	});
+
+	const removal = (password?: string) => ({ action: 'remove', id: 'device', password });
+
+	const fromTheApplication = () => ({
+		accept: 'application/json',
+		origin: new URL(app.environment.APP_URL ?? 'http://test.local').origin,
+	});
+
+	test('passkeys answer a wrong password as every other route does', async () => {
+		const { member } = await workspace();
+
+		const answer = await app.actingAs(member).post('/api/v1/auth/passkeys', removal('nope nope'), {
+			headers: fromTheApplication(),
+		});
+
+		expect([answer.status, JSON.parse(answer.text)]).toMatchObject([
+			422,
+			{ code: 'invalid_credentials', details: { password: [expect.any(String)] } },
+		]);
 	});
 
 	test('members() lists this workspace alone, whichever host an account registered on', async () => {

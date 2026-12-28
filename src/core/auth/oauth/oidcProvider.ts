@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { safeFetch } from '../../security/safeFetch';
+import { IdentityProviderError } from '../identityProviderError';
 
 import {
 	createOidcClient,
@@ -268,14 +269,17 @@ class OidcProvider implements OAuthProvider {
 		const verified = payload[this.options.emailVerifiedClaim ?? 'email_verified'];
 
 		if (typeof email !== 'string' || !email.trim()) {
-			throw new Error('OIDC ID token did not include an email address.');
+			throw new IdentityProviderError(
+				'provider-profile',
+				'OIDC ID token did not include an email address.',
+			);
 		}
 
 		if (
 			verified !== true &&
 			!(verified === undefined && this.options.trustProviderEmail === true)
 		) {
-			throw new Error('OIDC ID token email is not verified.');
+			throw new IdentityProviderError('provider-profile', 'OIDC ID token email is not verified.');
 		}
 
 		return {

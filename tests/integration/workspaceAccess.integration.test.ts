@@ -1290,7 +1290,7 @@ describe.each([
 
 			const again = app.actingAs(user);
 
-			(await change(again, 'third@example.test')).assertStatus(403);
+			(await change(again, 'third@example.test')).assertStatus(422);
 			await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
 				user.id,
 				await hashPassword(password),

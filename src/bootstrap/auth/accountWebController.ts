@@ -634,7 +634,6 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 				return outcome.response;
 			// A page has no header to keep a token proof in.
 			case 'issued':
-			case 'changed':
 				return redirectResponse('/login');
 			case 'incorrect':
 				return this.renderPasswordConfirmation(

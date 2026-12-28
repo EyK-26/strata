@@ -50,6 +50,10 @@ token, see [sign-in](auth.md#json-clients). All paths start with `/api/v1/auth/p
 | `POST /login` | `{ email, mode }`                                                 | Request options                         |
 | `POST /login` | `{ email, mode, assertion, mfa_code? }`                           | A session, or a token without abilities |
 
+A wrong password or code on `POST` is answered as at [sign-in](auth.md#json-clients). A session
+without a password gets 423 until it confirms. `POST /login` answers every refusal within its
+limit with the same 422, a missing code too, so offer a code field.
+
 `mode` is `session` or `token`. A challenge lasts five minutes; start again after a failure.
 
 In the browser, `PublicKeyCredential.parseCreationOptionsFromJSON` and

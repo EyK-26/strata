@@ -2986,7 +2986,7 @@ export default probeModule;
 						body: JSON.stringify({ password }),
 					});
 
-				expect((await manage('wrong')).status).toBe(403);
+				expect((await manage('wrong')).status).toBe(422);
 				const inventory = await manage('StrataDemo!ChangeMe');
 
 				expect(inventory.status).toBe(200);

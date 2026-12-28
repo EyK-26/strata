@@ -6,12 +6,16 @@ import {
 	revokeUserSessions,
 } from '#core/auth/oneTimeToken';
 import { hashPassword } from '#core/auth/password';
-import { ConflictError } from '#core/errors/http';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 import { frameworkText, visitorText } from '#core/language/language';
 import type { FrameworkText } from '#core/language/translate';
 
-import { type createAccountAccess, deferAuthEffect, runAuthTransaction } from './accountAccess';
+import {
+	accountChanged,
+	type createAccountAccess,
+	deferAuthEffect,
+	runAuthTransaction,
+} from './accountAccess';
 import { deliverAccountMail } from './accountDelivery';
 import { type AccountDirectoryDefinition, readStored } from './accountDirectory';
 import type {
@@ -22,6 +26,7 @@ import type {
 	AccountSettings,
 	Refused,
 } from './accountFlows';
+import { mailedLink } from './accountLinks';
 import { isNewPassword, newPasswordRule } from './accountPassword';
 import { replaceCredentials } from './replaceCredentials';
 
@@ -47,7 +52,9 @@ export function createAccountMail(
 		AccountQueries<
 			'directory' | 'emailColumns' | 'storedEmailColumns' | 'revealEmail' | 'runWithLockedAuthUser'
 		> &
-		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'signatureSecret' | 'tokenPepper'>,
+		AccountSettings<
+			'appUrl' | 'enterpriseSsoRequired' | 'links' | 'signatureSecret' | 'tokenPepper'
+		>,
 	{
 		user: User,
 		oneTimeToken: OneTimeToken,
@@ -55,7 +62,7 @@ export function createAccountMail(
 	schema: Pick<AccountDirectoryDefinition['schema'], 'passkeys'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		'recordSuccess' | 'runAuthWrite' | 'withAccount'
+		'recordSuccess' | 'runAuthWrite' | 'withAccount' | 'withPrincipal'
 	>,
 ) {
 	const { events, accounts, config } = context;
@@ -80,7 +87,7 @@ export function createAccountMail(
 
 		const next = frameworkText(
 			'If it was you, sign in at :url. If you do not remember your password, ask for a password reset there.',
-			{ url: origin },
+			{ url: mailedLink(origin, config.links.signIn, ports.established.tenant.slug) },
 		);
 
 		return { to, subject, body: `${subject}\n\n${tried}\n\n${next}\n` };
@@ -135,7 +142,13 @@ export function createAccountMail(
 			? `${frameworkText('Sign in to your account first, then use this link.')}\n\n`
 			: '';
 
-		return { to, subject: title, body: `${title}\n\n${note}${link}\n` };
+		const shown = mailedLink(
+			link,
+			verification ? config.links.verifyEmail : config.links.resetPassword,
+			ports.established.tenant.slug,
+		);
+
+		return { to, subject: title, body: `${title}\n\n${note}${shown}\n` };
 	}
 
 	/** A link that proves `to` for the account, and makes it the account's address. */
@@ -424,9 +437,9 @@ export function createAccountMail(
 				user: AccountPrincipal,
 				options: { readonly link: string },
 			): Promise<Refused | { readonly status: 'accepted' }> {
-				return identity.withAccount(ports, user.id, async (account, child) => {
-					if (!account?.is_active || !account.email || account.auth_version !== user.authVersion) {
-						throw new ConflictError('Account changed. Sign in again.');
+				return identity.withPrincipal(ports, user, async (account, child) => {
+					if (!account.email) {
+						throw accountChanged();
 					}
 
 					const refused = await context.credentialAdmission(request, account.email);

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { IdentityProviderError } from '#core/auth/identityProviderError';
 import { refusalResponse } from '#core/http/response';
 import type { AuthEvents } from '#core/security/securityEvents';
 
@@ -76,36 +77,12 @@ export function recordEnterpriseFailure(
 	phase: 'start' | 'state' | 'cancel' | 'response',
 	cause?: unknown,
 ) {
-	const message = cause instanceof Error ? cause.message : '';
+	const reason = {
+		start: 'provider-unavailable',
+		state: 'browser-state',
+		cancel: 'provider-cancelled',
+		response: cause instanceof IdentityProviderError ? cause.reason : 'provider-response',
+	} as const;
 
-	let reason: NonNullable<Parameters<AuthEvents['record']>[3]>;
-
-	switch (phase) {
-		case 'start':
-			reason = 'provider-unavailable';
-			break;
-		case 'state':
-			reason = 'browser-state';
-			break;
-		case 'cancel':
-			reason = 'provider-cancelled';
-			break;
-		case 'response':
-			if (/InResponseTo|replay detected/u.test(message)) {
-				reason = 'request-correlation';
-			} else if (/signature|signed user profile|ID token algorithm|signing keys/iu.test(message)) {
-				reason = 'provider-signature';
-			} else if (/email address|email is not verified|stable subject/u.test(message)) {
-				reason = 'provider-profile';
-			} else if (
-				/issuer|audience|authorized party|access token hash|nonce|expired|time is invalid|not yet valid|bearer recipient|destination|subject qualifier/iu.test(
-					message,
-				)
-			) {
-				reason = 'provider-claims';
-			} else {
-				reason = 'provider-response';
-			}
-	}
-	events.record('login', phase === 'start' ? 'unavailable' : 'denied', mechanism, reason);
+	events.record('login', phase === 'start' ? 'unavailable' : 'denied', mechanism, reason[phase]);
 }

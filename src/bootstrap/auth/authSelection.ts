@@ -16,7 +16,15 @@ const FIXED = ['mfa', 'emailVerification', 'passkeys', 'encryptEmail'] as const;
 
 const GUARDS = ['api', 'session'];
 
-const KEYS = ['guards', 'model', ...SWITCHABLE, ...FIXED, 'workspaceGrants', 'apiTokenScheme'];
+const KEYS = [
+	'guards',
+	'model',
+	...SWITCHABLE,
+	...FIXED,
+	'workspaceGrants',
+	'apiTokenScheme',
+	'links',
+];
 
 function quoted(values: readonly string[]): string {
 	return values.map((value) => `"${value}"`).join(', ');

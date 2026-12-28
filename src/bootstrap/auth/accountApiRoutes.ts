@@ -138,13 +138,13 @@ export function accountApiRoutes(
 				body: controller.requestContracts[`change${credential}`],
 				resource: accountOkResponse,
 				responses: {
-					403: { description: 'Could not confirm the current password' },
 					409: {
 						description:
 							credential === 'Email'
-								? 'Email address already in use or the account changed'
+								? 'Email address already in use (`email_taken`) or the account changed'
 								: 'Account changed',
 					},
+					422: { description: 'Invalid input or a wrong current password' },
 					429: { description: 'Too many confirmation attempts' },
 				},
 			},
@@ -171,7 +171,10 @@ export function accountApiRoutes(
 								},
 							}),
 						},
-						403: { description: 'Unsupported credential or password confirmation required' },
+						403: { description: 'Unsupported credential' },
+						409: { description: 'Account changed' },
+						422: { description: 'Invalid input or a wrong password' },
+						423: { description: 'Password confirmation required' },
 						429: { description: 'Too many confirmation attempts' },
 					},
 				},
@@ -344,6 +347,7 @@ export function accountApiRoutes(
 					summary: 'Request another verification link',
 					resource: accountOkResponse,
 					responses: {
+						409: { description: 'Account changed' },
 						429: { description: 'Too many verification requests' },
 						503: { description: 'Mail delivery unavailable' },
 					},
@@ -365,6 +369,7 @@ export function accountApiRoutes(
 					responses: {
 						200: confirmationResponse,
 						409: { description: 'Account changed' },
+						422: { description: 'Invalid input or a wrong password' },
 						429: { description: 'Too many confirmation attempts' },
 					},
 				},
@@ -433,6 +438,7 @@ export function accountApiRoutes(
 						409: {
 							description: 'An authenticator is already enrolled or the account changed',
 						},
+						422: { description: 'Invalid input, code or setup proposal' },
 						429: { description: 'Too many enrollment attempts' },
 					},
 				},
@@ -455,8 +461,10 @@ export function accountApiRoutes(
 								properties: { recoveryCodes },
 							}),
 						},
-						409: { description: 'Account changed' },
-						423: { description: 'Confirmation required' },
+						403: { description: 'Administrator MFA is required or unsupported credential' },
+						409: { description: 'No authenticator is enrolled or the account changed' },
+						422: { description: 'Invalid input, code or password' },
+						423: { description: 'Password confirmation required' },
 						429: { description: 'Too many confirmation attempts' },
 					},
 				},
@@ -551,6 +559,7 @@ function workspaceRoutes(
 					responses: {
 						403: { description: 'The account is not verified' },
 						404: { description: 'No pending invitation' },
+						409: { description: 'Account changed' },
 					},
 				},
 			}),
