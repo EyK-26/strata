@@ -9,6 +9,8 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node
  *    source file exports, each name with one value across the paths. Nothing else resolves.
  * 2. Declarations: `tsc --skipLibCheck false` under `moduleResolution` bundler and nodenext, a
  *    third pass with common strict flags, and none of them reaches the framework's own assembly.
+ *    The type contracts of `tests/types/published` compile with them, so what they reject stays
+ *    rejected in the published declarations.
  * 3. Dependencies: every bare import in the published files of both packages is the package
  *    itself, a declared dependency or peer, or a Bun or Node builtin.
  * 4. Runtime: under Node.js every path fails with the "requires Bun" message.
@@ -29,6 +31,8 @@ import { outdatedBunMessage, unsupportedRuntimeMessage } from './runtime-guard';
 const ROOT = join(import.meta.dir, '..');
 
 const PACKAGE = '@getstrata/framework';
+
+const CONTRACTS = join(ROOT, 'tests/types/published');
 
 /** Where the published declarations of the public paths are. */
 const TYPES = 'dist/types/packages/strata-framework/src';
@@ -550,6 +554,10 @@ async function applicationProblems(
 			.join(''),
 	);
 	await write('src/routes.ts', APPLICATION_ROUTES);
+	for (const contract of await readdir(CONTRACTS)) {
+		await write(`src/contracts/${contract}`, await readFile(join(CONTRACTS, contract), 'utf8'));
+	}
+
 	await write('editor/empty.ts', 'export {};\n\n');
 
 	const base = {

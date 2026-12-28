@@ -1,4 +1,4 @@
-/** Compiled against source and packed declarations; controllers need no internal tokens. */
+/** Controllers need no internal tokens to dispatch jobs. */
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import { defineRoutes, post } from '#bootstrap/routes';
 import { Job, type QueueDispatcher } from '#core/queue/index';

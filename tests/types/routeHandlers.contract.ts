@@ -5,7 +5,7 @@ import type { RouteRequest } from '#core/http/route';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { routeHandler } from '../helpers/routeHandler';
 
-/** Compiled against both source and packed public declarations; not executed. */
+/** Compiled by the type check; never executed. */
 type ItemRequest = RouteRequest<{ id: string }>;
 
 export function routeHandlerContracts(request: ItemRequest, plain: Request): void {

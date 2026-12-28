@@ -1,4 +1,4 @@
-/** Compiled against source and packed public exports; never executed. */
+/** Compiled by the type check; never executed. */
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { renderTracingMetrics, type TracingMetricsSnapshot } from '#core/tracing/health';
 import {

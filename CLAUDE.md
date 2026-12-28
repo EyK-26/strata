@@ -25,8 +25,12 @@ compiler or linter refuse it.
   and create-strata tarballs in applications outside the repository, with each linker, with
   and without the optional peers. It checks every public path cold and in either order, one
   identity per export, that nothing else resolves, declarations under bundler and nodenext
-  with `skipLibCheck` off, declared dependencies, the Node.js runtime guard and the compiled
-  docs samples.
+  with `skipLibCheck` off, declared dependencies, the Node.js runtime guard, and that the
+  docs samples and the contracts of `tests/types/published` compile.
+- `bun run verify:generated-app:built` (after `bun run build:packages`, with the test services):
+  the one matrix of generated applications. Each profile is installed on the packed framework,
+  type-checked, booted and asked over HTTP. The script, `scripts/verify-starter-pairwise.ts`, stops
+  after the type check with `--compile-only`.
 - `bun run validate:focused`: build, static checks, affected tests and the generated
   Docker runtime. Start the same test services as for `validate:host`.
 - `bun run test:related`: `bun test --changed=origin/main` over the unit, tooling and integration
@@ -53,12 +57,6 @@ also runs on its own. The Compose PostgreSQL allows 300 connections and does not
 Check that Postgres and Redis are up before a full run: a dead server turns the run into
 hundreds of "Failed to connect" failures that hide real ones. Read a check's exit code;
 never pipe a check through `grep` in the same command that commits.
-
-## Standalone maintainer tools
-
-- After building packages, `bun scripts/verify-starter-pairwise.ts --compile-only`
-  exercises installed candidates. Omit the flag for full local service checks
-  with disposable PostgreSQL and Redis.
 
 ## Package rules
 

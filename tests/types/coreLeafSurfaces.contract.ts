@@ -6,7 +6,7 @@ import type * as View from '#core/view/webErrorView';
 
 type Absent<T, K extends PropertyKey> = Extract<keyof T, K> extends never ? true : never;
 
-/** These checks run in the repository and again against the installed package declarations. */
+/** Compiled by the type check; never executed. */
 export const authIsFocused: Absent<typeof AuthContext, 'Model' | 'SqlOutbox'> = true;
 
 export const modelIsFocused: Absent<typeof Model, 'SqlOutbox'> = true;

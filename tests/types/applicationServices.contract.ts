@@ -1,4 +1,4 @@
-/** Compiled in source and clean packed consumers; this function is never executed. */
+/** Compiled by the type check; never executed. */
 
 import {
 	aliasService,

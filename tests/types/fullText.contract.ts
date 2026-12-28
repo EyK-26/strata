@@ -2,7 +2,7 @@ import type { BoundModel } from '#core/database/definitions';
 import type { Model } from '#core/database/model';
 import { op } from '#core/database/queryExpression';
 import type { Blueprint, FullTextIndexOptions } from '#core/database/schema/blueprint';
-/** Compiled against source and packed public declarations; never executed. */
+/** Compiled by the type check; never executed. */
 import type { TableQuery } from '#core/database/tableQuery';
 import type { FullTextOptions, ModelWhere, QuerySelectItem } from '#core/database/types';
 

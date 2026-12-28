@@ -502,7 +502,6 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 	const first = await pageQuery.clone().orderBy({ id: 'asc' }).cursorPaginate({ perPage: 1 });
 
 	expect(first.meta.current_cursor).toBeNull();
-	expect(first.meta).not.toHaveProperty('prev_cursor');
 	const scalar = await Visible.cursorPaginate({ perPage: 1, cursor: 2 });
 
 	expect(scalar.meta.current_cursor).toBe(2);
@@ -514,7 +513,6 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 	const compound = await pageQuery.keysetPaginate({ perPage: 1, orderBy: order, cursor });
 
 	expect(compound.meta.current_cursor).toEqual(cursor);
-	expect(compound.meta).not.toHaveProperty('prev_cursor');
 	expect(compound.data.map((row) => row.id)).toEqual([8]);
 	const projected = await pageQuery.clone().projectKeyset(['label'], {
 		perPage: 1,

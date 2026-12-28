@@ -1,5 +1,5 @@
 import { defineApplication } from '#bootstrap/application';
-/** Checked against source and packed packages; never executed. */
+/** Compiled by the type check; never executed. */
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import type { ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
 import type { TenantResolver } from '#core/tenant/requestTenant';

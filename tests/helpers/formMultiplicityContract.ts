@@ -7,7 +7,7 @@ import { ValidationError } from '#core/errors/http';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { WebFormRequest } from '#core/http/webFormRequest';
 
-/** Application policy exercised over native HTTP, also copied into an installed consumer. */
+/** Application policy exercised over native HTTP. */
 export async function verifyFormMultiplicity() {
 	class SingleEmail extends WebFormRequest<{ email: string }> {
 		protected parse(payload: unknown) {

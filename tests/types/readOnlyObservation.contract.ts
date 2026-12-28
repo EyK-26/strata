@@ -1,4 +1,4 @@
-/** Compiled against source and packed exports. */
+/** Compiled by the type check; never executed. */
 
 import type { Application } from '#core/contracts/application';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';

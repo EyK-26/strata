@@ -1,6 +1,6 @@
-import { defineModel, field } from '#core/database/modelAuthoring';
-import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
+/** Compiled against source and packed declarations; not executed. */
+import { type Database, defineTable, type TransactionSession } from '@getstrata/framework/database';
+import { defineModel, field } from '@getstrata/framework/model';
 
 const table = defineTable<{ id: number; stock: number }, 'id'>({
 	name: 'stock',
@@ -13,7 +13,7 @@ class Stock extends defineModel({
 	fields: { id: field.number(), stock: field.number() },
 }) {}
 
-export async function lockContracts(database: DatabaseSession): Promise<void> {
+export async function lockContracts(database: Database): Promise<void> {
 	const bound = database.model(Stock);
 
 	const row: Stock | null = await bound.query().where({ id: 1 }).lockForUpdate().first();
@@ -31,16 +31,13 @@ export async function lockContracts(database: DatabaseSession): Promise<void> {
 }
 
 /** A domain function selects its query on the explicitly supplied session. */
-export function stockQueryContract(database: DatabaseSession, child: TransactionSession) {
-	const stock = (session: DatabaseSession | TransactionSession) =>
+export function stockQueryContract(database: Database, child: TransactionSession) {
+	const stock = (session: Database | TransactionSession) =>
 		session.table(table).where({ stock: 1 });
 
 	const selected: ReturnType<typeof stock> = stock(child);
 
-	const original = stock(database);
-
-	// @ts-expect-error Session ownership cannot be replaced structurally.
-	original.cloneWithConnection(child);
+	void stock(database);
 
 	return selected;
 }

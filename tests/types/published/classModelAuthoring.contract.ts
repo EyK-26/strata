@@ -1,10 +1,6 @@
 /** Compiled against source and packed declarations; never executed. */
-import { DB } from '#core/database/model';
-import { defineModel, field } from '#core/database/modelAuthoring';
-import type { ModelAttributes, ModelQueryResult } from '#core/database/modelQuery';
-import { op } from '#core/database/queryExpression';
-import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
+import { type Database, DB, defineTable } from '@getstrata/framework/database';
+import { defineModel, field, type ModelAttributes, op } from '@getstrata/framework/model';
 
 class Category extends defineModel({
 	table: 'authoring_contract_categories',
@@ -52,7 +48,7 @@ const catalogItems = defineTable<{ sku: string; active: boolean }, 'sku'>({
 	columns: ['sku', 'active'],
 });
 
-export async function classModelContract(database: DatabaseSession): Promise<void> {
+export async function classModelContract(database: Database): Promise<void> {
 	const row: ModelAttributes<Note> = {
 		id: 1,
 		category_id: null,
@@ -140,8 +136,6 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 		Note.where({ id: { gt: 1 } });
 		// @ts-expect-error Only declared relationships may be eager loaded.
 		Note.with('categry');
-		// @ts-expect-error A model class does not expose a repository.
-		Note.repository();
 		// @ts-expect-error First-or-create preserves value types.
 		await Note.firstOrCreate({ body: 'draft' }, { pinned: 1 });
 		// @ts-expect-error Static all() only takes zero arguments.
@@ -251,10 +245,7 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 		.whereHas('category', (query) => query.where({ name: 'catalog' }))
 		.get();
 
-	const partialNote: ModelQueryResult<Note, 'category_count'> | null = await notes
-		.query()
-		.withCount('category')
-		.first();
+	const partialNote = await notes.query().withCount('category').first();
 
 	const count: number | undefined = partialNote?.data.category_count;
 

@@ -1,5 +1,15 @@
+/**
+ * The one matrix of generated applications, each on the packed framework: the public profiles,
+ * the constrained pairwise profiles with their fixed combinations, and the applications that add
+ * capabilities with `strata install`. Every profile typechecks with the declared minimum
+ * TypeScript and no unused declaration, migrates, boots, answers over HTTP and runs its tests.
+ * The public profiles also run every `make:*` command first.
+ *
+ * Run after `bun run build:packages`: bun scripts/verify-starter-pairwise.ts [--compile-only]
+ */
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,10 +26,12 @@ import {
 	createStarterPairwiseDatabase,
 	starterLocalFixtureUrl,
 } from '../tests/helpers/starterPairwiseDatabase';
-import { createStarterPairwiseInventory } from '../tests/helpers/starterPairwiseProfiles';
+import {
+	createStarterPairwiseInventory,
+	starterInstallProfiles,
+} from '../tests/helpers/starterPairwiseProfiles';
 
 import { candidatePackage, useStrataPackage } from './candidate-packages';
-/** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
 
@@ -36,11 +48,42 @@ const publicProfiles = starterJourneyProfiles.map(({ name, frontend, tenancy, au
 
 	assert.equal(authLabel(decide(flags)), auth);
 
-	return { name: `public-${name}`, flags, source: 'public' as const };
+	return { name: `public-${name}`, flags };
 });
 
 assert.equal(publicProfiles.length, 6);
-const profiles = [...publicProfiles, ...inventory.profiles];
+const profiles = [...publicProfiles, ...inventory.profiles, ...starterInstallProfiles];
+
+const SCAFFOLDS: readonly (readonly string[])[] = [
+	['make:model', 'AuthoringProbe'],
+	['make:controller', 'AuthoringProbeController'],
+	['make:request', 'StoreAuthoringProbeRequest'],
+	['make:policy', 'AuthoringProbePolicy'],
+	['make:migration', 'schema_contract_probe'],
+	['make:factory', 'AuthoringProbe'],
+	['make:job', 'AuthoringProbeJob'],
+	['make:listener', 'AuthoringProbeCreated', '--event', 'authoring-probes.created'],
+	['make:view', 'authoring-probe/index'],
+	['make:module', 'scaffold-product'],
+	['make:middleware', 'Trace'],
+	['make:event', 'OrderPlaced'],
+	['make:listener', 'SendReceipt', '--event=order.placed', '--durable'],
+	['make:notification', 'OrderShipped'],
+	['make:mail', 'Invoice'],
+	['make:seeder', 'Product'],
+	['make:provider', 'Catalog'],
+	['make:command', 'RefreshCatalog'],
+	['make:task', 'RefreshCatalog'],
+	['make:language', 'de'],
+	['make:resource', 'Order'],
+	['make:test', 'Orders'],
+	['make:test', 'Pricing', '--unit'],
+	['make:rule', 'Reference'],
+	['make:exception', 'Unavailable'],
+	['make:observer', 'AuthoringProbe'],
+	['make:model', 'Shop/Order', '-mfs'],
+	['make:controller', 'ProductsController', '--resource'],
+];
 
 const root = await mkdtemp(join(tmpdir(), 'strata-pairwise-'));
 
@@ -127,6 +170,22 @@ async function run(
 	return stdout + stderr;
 }
 
+async function strata(app: string, args: readonly string[]) {
+	return run([process.execPath, 'x', '--no-install', 'strata', ...args], app);
+}
+
+/** Every `make:*` command writes its files; an application without pages refuses `make:view`. */
+async function scaffold(app: string, react: boolean): Promise<void> {
+	for (const args of SCAFFOLDS) {
+		if (args[0] === 'make:view' && !react) {
+			await assert.rejects(strata(app, args), /the application does not use views/);
+			assert.equal(existsSync(join(app, 'resources/js/pages/authoring-probe/index.tsx')), false);
+		} else {
+			await strata(app, args);
+		}
+	}
+}
+
 try {
 	if (!compileOnly) {
 		starterLocalFixtureUrl(process.env.REDIS_URL, ['redis:', 'rediss:']);
@@ -147,11 +206,15 @@ try {
 
 	for (const profile of profiles) {
 		assert.ok(!stopping, 'Profile qualification interrupted');
+		const installers = 'installers' in profile ? profile.installers : [];
+
 		const record = {
 			name: profile.name,
 			stages: {
 				generation: 'pending',
 				install: 'pending',
+				capabilities: 'not-run',
+				scaffolds: 'not-run',
 				typecheck: 'pending',
 				migration: 'not-run',
 				boot: 'not-run',
@@ -176,20 +239,29 @@ try {
 
 		useStrataPackage(manifest, await candidatePackage('package', root), 'package');
 
+		// The generated range is a minimum: that compiler is the one every profile typechecks with.
+		const compiler: string = manifest.devDependencies.typescript.replace(/^\^/, '');
+
+		manifest.devDependencies.typescript = compiler;
 		await writeFile(file, JSON.stringify(manifest));
 		// Exact semantic equality, including overrides and dev dependencies, before sharing resolution.
 		const key = starterInstallIdentity(manifest);
 
-		const existing = installs.get(key);
+		// `strata install` adds packages, so such an application shares its installation with none.
+		const existing = installers.length ? undefined : installs.get(key);
 
 		if (existing) {
 			await symlink(join(existing, 'node_modules'), join(app, 'node_modules'), 'dir');
 			record.stages.install = 'shared-identical-manifest';
 		} else {
 			await run([process.execPath, 'install', '--prefer-offline'], app);
-			installs.set(key, app);
+			installs.set(installers.length ? profile.name : key, app);
 			record.stages.install = 'pass';
 		}
+
+		const installed = await Bun.file(join(app, 'node_modules/typescript/package.json')).json();
+
+		assert.equal(installed.version, compiler, 'The declared minimum TypeScript is installed');
 
 		apps.push({ profile, app, record });
 	}
@@ -205,12 +277,35 @@ try {
 					break;
 				}
 
+				const { app, profile, record } = item;
+
+				let stage: 'capabilities' | 'scaffolds' | 'typecheck' = 'typecheck';
+
 				try {
-					await run([process.execPath, 'run', 'check'], item.app);
-					item.record.stages.typecheck = 'pass';
+					if ('installers' in profile) {
+						stage = 'capabilities';
+						for (const name of profile.installers) {
+							await strata(app, ['install', name]);
+						}
+
+						record.stages.capabilities = 'pass';
+					}
+
+					if (profile.name.startsWith('public-')) {
+						stage = 'scaffolds';
+						await scaffold(app, profile.flags.frontend !== 'api');
+						record.stages.scaffolds = 'pass';
+					}
+
+					stage = 'typecheck';
+					await run(
+						[process.execPath, 'run', 'check', '--noUnusedLocals', '--noUnusedParameters'],
+						app,
+					);
+					record.stages.typecheck = 'pass';
 				} catch (error) {
-					item.record.stages.typecheck = 'fail';
-					(item.record as (typeof records)[number]).error = String(error);
+					record.stages[stage] = 'fail';
+					(record as (typeof records)[number]).error = String(error);
 				}
 			}
 		}),
@@ -250,7 +345,9 @@ try {
 						// The developer fills these in; boot checks presence, and nothing calls them.
 						for (const key of CAPABILITIES.flatMap((capability) => capability.required)) {
 							if (env[key] === '') {
-								env[key] = key === 'OIDC_ISSUER' ? 'http://127.0.0.1:8080' : `pairwise-${key}`;
+								env[key] = /(_URL|_URI|_ISSUER)$/.test(key)
+									? 'http://127.0.0.1:8080'
+									: `pairwise-${key}`;
 							}
 						}
 
@@ -268,7 +365,15 @@ try {
 							KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 							MAIL_HOST: '127.0.0.1',
 							MAIL_PORT: '1025',
+							PAIRWISE_FRONTEND: item.profile.flags.frontend ?? 'react',
 						});
+						// A blank migration is for its author to write, and refuses to run until then.
+						for (const stub of new Bun.Glob(
+							'src/db/migrations/*_schema_contract_probe.ts',
+						).scanSync(app)) {
+							await rm(join(app, stub));
+						}
+
 						await run([process.execPath, 'run', 'db:migrate'], app, {
 							...env,
 							MIGRATION_DATABASE_URL: fixture.migrationUrl,
@@ -369,6 +474,7 @@ try {
 			{
 				publicProfiles: publicProfiles.length,
 				compilerProfiles: inventory.profiles.length,
+				installProfiles: starterInstallProfiles.length,
 				profiles: records.length,
 				installedGraphs: installs.size,
 				typechecked: records.filter((r) => r.stages.typecheck === 'pass').length,

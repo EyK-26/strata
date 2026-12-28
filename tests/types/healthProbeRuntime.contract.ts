@@ -1,6 +1,6 @@
 import { APPLICATION_SETTINGS } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
-/** Compiled against source and packed package exports; not executed. */
+/** Compiled by the type check; never executed. */
 import {
 	createHealthProbeBindings,
 	createHealthProbeRuntime,

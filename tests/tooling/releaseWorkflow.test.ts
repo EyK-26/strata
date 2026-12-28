@@ -177,7 +177,7 @@ describe('ci.yml quality gate', () => {
 		}
 	});
 
-	test('main pushes require commercial and pairwise consumer qualification once', async () => {
+	test('main pushes require the commercial consumer qualification once', async () => {
 		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
 
 		const gate = workflow.jobs.test;

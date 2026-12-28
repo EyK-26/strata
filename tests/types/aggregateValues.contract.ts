@@ -1,5 +1,5 @@
 import type { TableQuery } from '#core/database/tableQuery';
-/** Compiled against source and packed public declarations; never executed. */
+/** Compiled by the type check; never executed. */
 import type { NumericAggregateValue, ScalarAggregateValue } from '#core/database/types';
 
 type Row = { id: number; quantity: number; decimal: string; label: string; recorded_at: Date };

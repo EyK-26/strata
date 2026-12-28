@@ -1,4 +1,4 @@
-import type { ApplicationCommand } from '#bootstrap/contracts';
+import type { NamedCommand } from '@getstrata/framework/application';
 
 export default {
 	name: 'catalog-stock',
@@ -15,4 +15,4 @@ export default {
 		});
 		console.log(`Workspace ${workspaceId} stock: ${stock}`);
 	},
-} satisfies ApplicationCommand & { name: string };
+} satisfies NamedCommand;

@@ -1,15 +1,94 @@
+/** Boots the installed application and asks it what every generated application answers. */
 import assert from "node:assert/strict";
-import { bootApplication } from "@getstrata/framework/application";
+import { bootApplication, defineApplication } from "@getstrata/framework/application";
 import definition from "./src/app.ts";
-let owner: Awaited<ReturnType<typeof bootApplication>>["application"] | undefined;
+
+const completions: Array<{ requestId: string }> = [];
+const sink = {
+  write(line: string) {
+    const row = JSON.parse(line);
+    if (row.message === "HTTP request completed") completions.push(row);
+  },
+};
+const app = await bootApplication(defineApplication({ ...definition, logging: { sink } }), {
+  mode: "http",
+  migrate: false,
+  root: import.meta.dir,
+  environment: { ...process.env, PORT: "0", HOST: "127.0.0.1" },
+});
 try {
-  const app = await bootApplication(definition, { mode: "http", migrate: false, environment: { ...process.env, PORT: "0", HOST: "127.0.0.1" } });
-  owner = app.application;
-  assert.ok(app.server);
-  const response=await fetch(new URL("/health",app.server.url),{signal:AbortSignal.timeout(10000)});
-  assert.equal(response.status,200,await response.text());
-  assert.ok(response.headers.get("x-request-id"));
-  console.log("PASS installed generated boot and HTTP health");
+  const server = app.server;
+  assert.ok(server);
+
+  async function probe(
+    path: string,
+    expected: number,
+    { method = "GET", accept, type, id }: { method?: string; accept?: string; type?: string; id?: string } = {},
+  ) {
+    const before = completions.length;
+    const response = await fetch(new URL(path, server.url), {
+      method,
+      headers: { ...(id ? { "x-request-id": id } : {}), ...(accept ? { accept } : {}) },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    });
+    const body = await response.text();
+    assert.equal(response.status, expected, `${method} ${path}: ${body}`);
+    const answered = response.headers.get("content-type");
+    if (type) assert.ok(answered?.startsWith(type), `${method} ${path} (${accept}) answered ${answered}`);
+    for (const header of [
+      "content-security-policy",
+      "x-frame-options",
+      "x-content-type-options",
+      "referrer-policy",
+      "permissions-policy",
+      "cross-origin-opener-policy",
+    ])
+      assert.ok(response.headers.get(header), `${path} (${response.status}) lacks ${header}`);
+    const requestId = response.headers.get("x-request-id");
+    assert.ok(requestId);
+    if (id) assert.equal(requestId, id);
+    const logged = completions.slice(before);
+    assert.equal(logged.length, 1, `${method} ${path} is logged once`);
+    assert.equal(logged[0]?.requestId, requestId);
+    return body;
+  }
+
+  await probe("/health", 200);
+  await probe("/api/v1/auth/me", 401);
+  await probe("/api/v1/auth/me", 401, { id: "pairwise-correlation" });
+  if (process.env.PAIRWISE_FRONTEND === "react") {
+    const home = await probe("/", 200);
+    assert.match(home, /<!DOCTYPE html>/i);
+    assert.match(home, /Welcome to /);
+    const login = await probe("/login", 200);
+    assert.match(login, /<form noValidate="" action="\/login" method="post">/);
+    assert.match(login, /name="_token" value="[^"]+"/);
+    assert.match(login, /name="password"/);
+    assert.ok((await probe("/assets/site.css", 200)).length > 0);
+    await probe("/assets/not-a-route.css", 404);
+    // An unknown page answers as the client asks: the HTML page to a browser, JSON otherwise.
+    await probe("/orders/not-a-route", 404, { accept: "text/html", type: "text/html" });
+    await probe("/orders/not-a-route", 404, { accept: "application/json", type: "application/json" });
+    await probe("/", 200, { method: "HEAD" });
+    for (const method of ["TRACE", "POST", "PROPFIND"]) await probe("/", 405, { method });
+  } else {
+    // An API answers unknown paths in JSON, whatever the client accepts.
+    for (const path of ["/", "/login", "/orders/not-a-route"])
+      await probe(path, 404, { accept: "text/html", type: "application/json" });
+  }
+  await probe("/orders/not-a-route", 404);
+  await probe("/api/v1/not-a-route", 404, { accept: "text/html", type: "application/json" });
+
+  const start = completions.length;
+  const concurrent = await Promise.all(
+    Array.from({ length: 4 }, (_, index) => fetch(new URL(`/api/v1/auth/me?case=${index}`, server.url))),
+  );
+  await Promise.all(concurrent.map((response) => response.text()));
+  const ids = concurrent.map((response) => response.headers.get("x-request-id"));
+  assert.equal(new Set(ids).size, 4);
+  assert.deepEqual(new Set(completions.slice(start).map((row) => row.requestId)), new Set(ids));
+  console.log("PASS installed generated boot and HTTP policy");
 } finally {
-  if(owner)assert.ok((await owner.stop()).successful,"Owned generated application cleanup");
+  assert.ok((await app.application.stop()).successful, "Owned generated application cleanup");
 }

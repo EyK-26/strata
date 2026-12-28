@@ -1,41 +1,13 @@
+/**
+ * The server entrypoint on a port that is taken, with a service that fails to close: the startup
+ * cause and the close failure both stay inspectable, and everything else is released.
+ */
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { bootApplication, serveApplication } from '#bootstrap/application';
-import { getRouteInventory } from '#bootstrap/routeCompiler';
+import { bootApplication, serveApplication } from '@getstrata/framework/application';
 
-import { type Attempt, attempts, begin, captureOwner } from './state.ts';
-import type { ProbeCase } from './types.ts';
-
-const input = process.argv[2];
-
-const output = process.argv[3];
-
-assert.ok(input && output);
-const spec: ProbeCase = await Bun.file(input).json();
-
-const report: Record<string, unknown> = { mode: spec.mode, classification: spec.classification };
-
-const unknownNativeAcquisition = spec.mode === 'native-bad-pattern';
-
-function active(attempt: Attempt): boolean {
-	assert.ok(attempt.owner, 'Startup probe must capture the original application owner');
-
-	return attempt.owner.state.phase === 'ready';
-}
-
-async function assertClosedAdmission(attempt: Attempt) {
-	assert.ok(attempt.owner);
-	let admitted = false;
-
-	await assert.rejects(
-		attempt.owner.run(() => {
-			admitted = true;
-		}),
-	);
-	assert.equal(admitted, false, 'Stopped application must reject late business work');
-}
+import { built, cleanupError, events, resources } from './state.ts';
 
 function leaves(error: unknown, seen = new Set<unknown>()): Error[] {
 	if (!(error instanceof Error) || seen.has(error)) {
@@ -51,399 +23,73 @@ function leaves(error: unknown, seen = new Set<unknown>()): Error[] {
 	];
 }
 
-function describe(error: unknown) {
-	return leaves(error).map((e) => ({
-		name: e.name,
-		message: e.message,
-		code: Reflect.get(e, 'code') ?? null,
-	}));
-}
-
-async function released(a: Attempt, expectClosed: boolean) {
-	for (const resource of a.resources) {
-		if (expectClosed) {
-			assert.equal(resource.closed, 1);
-			const witness = Bun.serve({
-				hostname: '127.0.0.1',
-				port: resource.port,
-				fetch: () => new Response('owned-rebind'),
-			});
-
-			await witness.stop(true);
-		} else {
-			assert.equal(resource.closed, 0);
-			assert.equal(
-				await (
-					await fetch(`http://127.0.0.1:${resource.port}`, { signal: AbortSignal.timeout(2000) })
-				).text(),
-				`owned-${resource.label}`,
-			);
-		}
-	}
-}
-
-function snapshot(a: Attempt) {
-	return {
-		mode: a.mode,
-		events: a.events,
-		factoryCalls: a.factoryCalls,
-		handlers: a.handlers,
-		resources: a.resources.map((v) => ({ label: v.label, closedByProvider: v.closed })),
-	};
-}
-
-let server: ReturnType<typeof Bun.serve> | undefined;
-
-let occupier: ReturnType<typeof Bun.serve> | undefined;
-
-let context: { dispose(): Promise<void> } | undefined;
-
-let failure: unknown;
+const occupier = Bun.serve({
+	hostname: '127.0.0.1',
+	port: 0,
+	fetch: () => new Response('owned-occupier'),
+});
 
 try {
-	const first = begin(spec.mode);
-
-	if (spec.mode.startsWith('native-bind')) {
-		occupier = Bun.serve({
-			hostname: '127.0.0.1',
-			port: 0,
-			fetch: () => new Response('owned-occupier'),
-		});
-		assert.ok(occupier.port);
-		process.env.PORT = String(occupier.port);
-		process.env.HOST = '127.0.0.1';
-	}
-
-	type Options = {
-		migrate: false;
-		onConstructed: typeof captureOwner;
-		server?: { port: number; hostname: string };
-	};
-
+	assert.ok(occupier.port);
+	process.env.PORT = String(occupier.port);
+	process.env.HOST = '127.0.0.1';
 	const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
 
-	const start = (mode: 'command' | 'http', options: Options) =>
-		bootApplication(definition, { ...options, mode, root: join(import.meta.dir, '../..') });
+	// A server entrypoint reports a boot failure and exits 1; record the exit here so the
+	// probe can inspect the original error the entrypoint rethrows after it.
+	const exit = Object.getOwnPropertyDescriptor(process, 'exit');
 
-	const options: Options = {
-		migrate: false,
-		onConstructed: captureOwner,
-		server: { port: 0, hostname: '127.0.0.1' },
-	};
+	const exits: unknown[] = [];
 
 	let error: unknown;
 
-	const callerCleanup = false;
+	Object.defineProperty(process, 'exit', {
+		configurable: true,
+		writable: true,
+		value: (code?: number) => {
+			exits.push(code);
+		},
+	});
 
-	if (spec.mode.startsWith('native-bind')) {
-		// A server entrypoint reports a boot failure and exits 1; record the exit here so the
-		// probe can inspect the original error the entrypoint rethrows after it.
-		const exit = Object.getOwnPropertyDescriptor(process, 'exit');
+	try {
+		// No `server`: the listener is the one PORT names, which is taken.
+		await serveApplication(
+			() =>
+				bootApplication(definition, {
+					mode: 'http',
+					migrate: false,
+					root: join(import.meta.dir, '../..'),
+				}),
+			{ exitOnFailure: true },
+		);
+	} catch (caught) {
+		error = caught;
+	} finally {
+		assert.ok(exit);
+		Object.defineProperty(process, 'exit', exit);
+	}
 
-		const exits: unknown[] = [];
+	assert.deepEqual(exits, [1], 'The entrypoint exits 1 when startup fails.');
+	const native = leaves(error).find((value) => Reflect.get(value, 'code') === 'EADDRINUSE');
 
-		Object.defineProperty(process, 'exit', {
-			configurable: true,
-			writable: true,
-			value: (code?: number) => {
-				exits.push(code);
-			},
+	assert.ok(native, 'The entrypoint rejects with the native bind failure');
+	assert.equal((error as Error).cause, native, 'The entrypoint preserves the original cause');
+	assert.ok(leaves(error).includes(cleanupError), 'The close failure remains inspectable');
+	assert.equal(built.controllers, 1);
+	assert.deepEqual(events, ['A.acquire', 'B.acquire', 'B.close', 'A.close']);
+	for (const resource of resources) {
+		assert.equal(resource.closed, 1);
+		const witness = Bun.serve({
+			hostname: '127.0.0.1',
+			port: resource.port,
+			fetch: () => new Response('owned-rebind'),
 		});
 
-		try {
-			// No `server`: the listener is the one PORT names, which is taken.
-			await serveApplication(() => start('http', { migrate: false, onConstructed: captureOwner }), {
-				exitOnFailure: true,
-			});
-		} catch (caught) {
-			error = caught;
-		} finally {
-			assert.ok(exit);
-			Object.defineProperty(process, 'exit', exit);
-		}
-		assert.deepEqual(exits, [1], 'The entrypoint exits 1 when startup fails.');
-		assert.ok(error, 'The occupied entrypoint must reject.');
-		const errors = leaves(error);
-
-		report.nativeBindFailureRetained = errors.some((e) => Reflect.get(e, 'code') === 'EADDRINUSE');
-		assert.ok(errors.some((value) => Reflect.get(value, 'code') === 'EADDRINUSE'));
-
-		if (spec.mode === 'native-bind-close-failure') {
-			assert.ok(
-				errors.includes(first.cleanupError),
-				'The original service B cleanup exception remains inspectable',
-			);
-			assert.deepEqual(
-				first.events.filter((event) => event.endsWith('.close')),
-				['B.close', 'A.close'],
-			);
-		}
-	} else {
-		try {
-			const app = await start(spec.mode === 'drain-failure' ? 'command' : 'http', options);
-
-			context = app.context;
-			assert.equal(first.owner, app.application);
-			assert.equal(app.application.state.phase, 'ready');
-			assert.equal(first.handlers, 0, 'Bootstrap must not invoke fixture business handlers.');
-			report.ownerReadyAfterStartup = active(first);
-			await app.application.run(() => {
-				report.readyOwnerAdmitsExecution = true;
-			});
-
-			// A failing drain shows when the context is disposed below.
-			if (spec.mode !== 'drain-failure') {
-				server = app.server;
-				assert.ok(server?.port);
-				const response = await fetch(new URL('/startup-probe', server.url));
-
-				report.firstHttp = { status: response.status, body: await response.text() };
-				assert.equal(response.status, spec.mode === 'late-handler-failure' ? 500 : 200);
-				assert.equal(first.handlers, 1);
-			}
-
-			await Promise.all([context.dispose(), context.dispose()]);
-			server = undefined;
-			context = undefined;
-		} catch (caught) {
-			error = caught;
-
-			if (spec.mode === 'native-bad-pattern') {
-				report.ownerReadyAfterConstructorFailure = active(first);
-				report.listenerFailureCleanup = 'unknown-acquisition-retained';
-			}
-		}
+		await witness.stop(true);
 	}
 
-	assert.ok(first.owner, 'Every startup attempt must expose its actual original owner');
-	const originalStartupError = error;
-
-	const ownerErrors = first.owner.state.errors.map((diagnostic) => diagnostic.error);
-
-	if (ownerErrors.length) {
-		error = new AggregateError(
-			[error, ...ownerErrors].filter(Boolean),
-			'Observed startup and owner diagnostics',
-			{ cause: error },
-		);
-	}
-
-	report.owner = {
-		...first.owner.state,
-		errors: first.owner.state.errors.map(({ error, ...diagnostic }) => ({
-			...diagnostic,
-			errors: describe(error),
-		})),
-	};
-	report.fixtureStartupMarkerRetained = leaves(error).includes(first.startupError);
-	report.errors = describe(error);
-	report.callerCleanupAfterTransportRejection = callerCleanup;
-	assert.equal(first.factoryCalls, spec.expectedFactoryCalls);
-
-	if (
-		[
-			'open-failure',
-			'close-failure',
-			'flush-failure',
-			'route-factory-failure',
-			'startup-drain-failure',
-		].includes(spec.mode)
-	) {
-		assert.ok(leaves(error).includes(first.startupError));
-	}
-
-	if (['close-failure', 'flush-failure'].includes(spec.mode)) {
-		assert.ok(leaves(error).includes(first.cleanupError));
-	}
-
-	const drainFailed = ['drain-failure', 'startup-drain-failure'].includes(spec.mode);
-
-	if (spec.mode.startsWith('native-bind')) {
-		const nativeError = leaves(originalStartupError).find(
-			(value) => Reflect.get(value, 'code') === 'EADDRINUSE',
-		);
-
-		assert.ok(nativeError);
-		assert.ok(
-			ownerErrors.includes(nativeError),
-			'The owner retains the exact native startup error',
-		);
-		assert.equal(
-			spec.mode === 'native-bind-close-failure'
-				? (originalStartupError as Error).cause
-				: originalStartupError,
-			nativeError,
-			'The entrypoint preserves the original native error identity and cause',
-		);
-		assert.equal(first.owner.state.boot, 'failed');
-		assert.equal(first.owner.state.phase, 'failed');
-		assert.equal(first.owner.state.retainedResources.includes('http.server'), false);
-		assert.equal(
-			first.owner.state.errors.some(
-				(diagnostic) => diagnostic.code === 'ACQUISITION_OUTCOME_UNKNOWN',
-			),
-			false,
-		);
-	}
-
-	if (unknownNativeAcquisition) {
-		const state = first.owner.state;
-
-		assert.equal(state.phase, 'failed');
-		assert.equal(state.boot, 'failed');
-		assert.equal(state.cleanup, 'failed');
-		assert.ok(state.retainedResources.includes('http.server'));
-		assert.ok(state.retainedResources.includes('bootstrap.providers'));
-		assert.ok(state.retainedResources.includes('core.database.pool.main'));
-		const unknown = state.errors.find(
-			(diagnostic) =>
-				diagnostic.code === 'ACQUISITION_OUTCOME_UNKNOWN' && diagnostic.resource === 'http.server',
-		);
-
-		assert.ok(unknown);
-		assert.equal(
-			unknown.error,
-			originalStartupError,
-			'The exact original native exception remains inspectable',
-		);
-		assert.equal(
-			first.events.some((event) => event.endsWith('.close') || event.endsWith('.flush')),
-			false,
-		);
-		assert.equal(leaves(error).includes(first.cleanupError), false);
-		await assertClosedAdmission(first);
-		await released(first, false);
-		report.inputClassification = spec.classification;
-		report.classification = 'expected-unknown-retention';
-		report.disposition = 'expected-unknown-retention';
-		report.retryDisposition =
-			'Not attempted: native acquisition outcome and dependent resources remain retained by the failed owner.';
-	} else if (spec.mode === 'native-bind-close-failure') {
-		assert.equal(first.owner.state.cleanup, 'failed');
-		assert.deepEqual(first.owner.state.retainedResources, ['owned-startup-B']);
-		assert.ok(leaves(error).includes(first.cleanupError));
-		assert.ok(
-			first.owner.state.errors.some(
-				(diagnostic) =>
-					diagnostic.kind === 'cleanup' && leaves(diagnostic.error).includes(first.cleanupError),
-			),
-		);
-		await released(first, true);
-		await assertClosedAdmission(first);
-		report.retryDisposition =
-			'Not attempted: a service close failed; the owner retains that service and released everything else.';
-	} else if (drainFailed) {
-		assert.ok(leaves(error).includes(first.drainError));
-		assert.equal(
-			first.events.some((v) => v.endsWith('.close') || v.endsWith('.flush')),
-			false,
-		);
-		await released(first, false);
-		report.retryDisposition =
-			'Not attempted after failed drain; infrastructure intentionally remains open.';
-		report.activeAfterFailedDrain = active(first);
-	} else {
-		if (!['success', 'late-handler-failure'].includes(spec.mode)) {
-			assert.ok(error);
-		} else {
-			assert.equal(error, undefined);
-		}
-
-		if (spec.mode === 'native-bind-failure') {
-			assert.equal(first.owner.state.cleanup, 'clean');
-			assert.deepEqual(first.owner.state.retainedResources, []);
-		}
-
-		await released(first, true);
-		assert.equal(active(first), false);
-		await assertClosedAdmission(first);
-		assert.deepEqual(
-			first.events.filter((v) => v.endsWith('.close')),
-			['B.close', 'A.close'],
-		);
-		const retry = begin('success');
-
-		const app = await start('http', options);
-
-		context = app.context;
-		assert.equal(retry.factoryCalls, 1);
-		assert.equal(retry.handlers, 0);
-		const registered = getRouteInventory(app.routes).filter((r) => r.path === '/startup-probe');
-
-		assert.equal(registered.length, 1);
-		assert.equal(registered[0]?.openApi?.summary, 'owned-startup-probe');
-		server = app.server;
-		assert.ok(server);
-		const response = await fetch(new URL('/startup-probe', server.url));
-
-		assert.equal(response.status, 200);
-		assert.equal(await response.text(), 'owned-app-handler');
-		assert.equal(retry.handlers, 1);
-		await Promise.all([context.dispose(), context.dispose()]);
-		context = undefined;
-		await released(retry, true);
-		assert.equal(active(retry), false);
-		await assertClosedAdmission(retry);
-		report.retryDisposition =
-			'Corrected retry succeeded with one factory call and one coherent metadata owner.';
-	}
-
-	if (occupier) {
-		assert.equal(await (await fetch(occupier.url)).text(), 'owned-occupier');
-	}
-
-	report.attempts = attempts.map(snapshot);
-} catch (error) {
-	failure = error;
+	assert.equal(await (await fetch(occupier.url)).text(), 'owned-occupier');
 } finally {
-	// Fixture-owned final recovery is reported separately, never as automatic framework cleanup.
-	report.attempts = attempts.map(snapshot);
-	report.readyBeforeHarnessRecovery = attempts.map((attempt) =>
-		attempt.owner ? active(attempt) : null,
-	);
-	const cleanupErrors: unknown[] = [];
-
-	for (const close of [
-		() => server?.stop(true),
-		() => occupier?.stop(true),
-		...attempts.flatMap((a) => a.resources.map((r) => () => r.server.stop(true))),
-	]) {
-		try {
-			await close();
-		} catch (error) {
-			cleanupErrors.push(error);
-		}
-	}
-
-	report.harnessCleanup = {
-		ownedListenersStopped: cleanupErrors.length === 0,
-		unknownResourcesRemoved: false,
-		applicationCleanupConfirmed: attempts.every(
-			(attempt) => attempt.owner?.state.cleanup === 'clean',
-		),
-		forcedOwnedListenerRecoveryAfterUnknownAcquisition: unknownNativeAcquisition,
-		forcedOwnedRecoveryAfterDrainFailure: ['drain-failure', 'startup-drain-failure'].includes(
-			spec.mode,
-		),
-		errors: cleanupErrors.map(String),
-	};
-
-	if (cleanupErrors.length) {
-		failure = new AggregateError(
-			[...(failure ? [failure] : []), ...cleanupErrors],
-			'Probe and fixture cleanup failed',
-		);
-	}
-
-	report.status = failure ? 'FAILED' : 'COMPLETE';
-
-	if (failure) {
-		report.failure = failure instanceof Error ? failure.stack : String(failure);
-	}
-
-	await writeFile(output, `${JSON.stringify(report, null, 2)}\n`, { flag: 'wx' });
-}
-
-if (failure) {
-	throw failure;
+	await occupier.stop(true);
+	await Promise.all(resources.map((resource) => resource.server.stop(true)));
 }

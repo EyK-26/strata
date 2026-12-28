@@ -1,4 +1,4 @@
-/** Compiled against source and packed exports; not executed. */
+/** Compiled by the type check; never executed. */
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import type { ReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import {

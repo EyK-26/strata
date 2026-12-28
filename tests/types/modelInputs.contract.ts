@@ -3,7 +3,7 @@ import { Model } from '#core/database/model';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { op } from '#core/database/queryExpression';
 import { defineTable } from '#core/database/table';
-/** Compiled against source and packed public declarations; never executed. */
+/** Compiled by the type check; never executed. */
 import type { TableQuery } from '#core/database/tableQuery';
 import type { ModelWhere, ModelWriteValues } from '#core/database/types';
 

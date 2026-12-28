@@ -1,4 +1,4 @@
-/** Compiled against source and packed exports; never executed. */
+/** Compiled by the type check; never executed. */
 import {
 	runDueScheduledTasks,
 	Schedule,

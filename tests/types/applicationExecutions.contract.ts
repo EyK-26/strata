@@ -1,4 +1,4 @@
-/** Compiled in source and installed consumers; never executed. */
+/** Compiled by the type check; never executed. */
 import {
 	CORE_EXECUTION_CONTEXT_TOKEN,
 	type ExecutionContext,

@@ -1,4 +1,4 @@
-/** Compiled against source and packed package exports; not executed. */
+/** Compiled by the type check; never executed. */
 import { createMetricsRoutes, type MetricsRoutesOptions } from '#bootstrap/metricsRoutes';
 import { readRedisQueueSnapshot, type RedisQueueSnapshot } from '#core/queue/queueMetrics';
 

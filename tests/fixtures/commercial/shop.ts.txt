@@ -1,25 +1,13 @@
-import type { BootstrappedApp } from '#bootstrap/application';
-import type { AppModule } from '#bootstrap/contracts';
-import { defineJob } from '#bootstrap/jobs';
-import {
-	type Context,
-	defineRoutes,
-	get,
-	type ModuleServices,
-	patch,
-	post,
-	view,
-} from '#bootstrap/routes';
-import { defineModel, field } from '#core/database/modelAuthoring';
-import { ConflictError, NotFoundError, ValidationError } from '#core/errors/http';
-import { FormRequest } from '#core/http/formRequest';
-import { parsePaginationQuery } from '#core/http/pagination';
-import { defineJsonResource } from '#core/http/resources';
-import { parsePositiveIntParam } from '#core/http/validation';
-import { transformImageContents } from '#core/media/imageTransform';
-import { Notification } from '#core/notifications/index';
-import { Schedule } from '#core/scheduler/schedule';
-import { rule } from '#core/validation/rules';
+import type { AppModule, ModuleServices } from '@getstrata/framework/application';
+import { ConflictError, NotFoundError, ValidationError } from '@getstrata/framework/errors';
+import { defineJsonResource } from '@getstrata/framework/http';
+import { Notification } from '@getstrata/framework/mail';
+import { defineModel, field } from '@getstrata/framework/model';
+import { defineJob } from '@getstrata/framework/queue';
+import { type Context, defineRoutes, get, patch, post, view } from '@getstrata/framework/routes';
+import { type ApplicationSchedule, every } from '@getstrata/framework/schedule';
+import { transformImageContents } from '@getstrata/framework/storage';
+import { FormRequest, QueryFormRequest, rule } from '@getstrata/framework/validation';
 
 import Catalog from '../../../resources/js/pages/shop/catalog.tsx';
 
@@ -72,21 +60,26 @@ export const toCatalogProduct = defineJsonResource<Product>()({
 	},
 });
 
+const CatalogQuery = QueryFormRequest.rules({
+	category: [rule.sometimes(), rule.integer({ minimum: 1 })],
+});
+
+const UploadQuery = QueryFormRequest.rules({
+	product: [rule.required(), rule.integer({ minimum: 1 })],
+});
+
+const CategoryQuery = QueryFormRequest.rules({
+	id: [rule.required(), rule.integer({ minimum: 1 })],
+});
+
 const toOrder = defineJsonResource<{ id: number }>()({
 	id: { schema: { type: 'integer', minimum: 1 }, read: ({ id }) => id },
 });
 
-async function catalogPage({ request }: Context) {
-	const category = new URL(request.url).searchParams.get('category');
-	const query = Product.query();
-	const products =
-		category === null
-			? query
-			: query.where({ category_id: parsePositiveIntParam(category, 'category') });
-	const { data, meta } = await products
-		.with('category')
-		.orderBy({ id: 'asc' })
-		.paginate(parsePaginationQuery(request));
+async function catalogPage({ query: { category }, page }: Context<{ query: typeof CatalogQuery }>) {
+	const all = Product.query();
+	const products = category === undefined ? all : all.where({ category_id: category });
+	const { data, meta } = await products.with('category').orderBy({ id: 'asc' }).paginate(page);
 
 	return { products: data.map(toCatalogProduct), meta };
 }
@@ -98,23 +91,19 @@ class ShopController {
 		this.outbox = outbox;
 	}
 
-	async catalog(context: Context) {
+	async catalog(context: Context<{ query: typeof CatalogQuery }>) {
 		const { products, meta } = await catalogPage(context);
 		return Response.json({ data: products, meta }, { headers: { 'cache-control': 'private, no-store' } });
 	}
 
-	async page(context: Context) {
+	async page(context: Context<{ query: typeof CatalogQuery }>) {
 		const { products } = await catalogPage(context);
 		return view(Catalog, { products });
 	}
 
-	async upload({ request, database }: Context) {
+	async upload({ request, database, query }: Context<{ query: typeof UploadQuery }>) {
 		const file = (await request.formData()).get('photo');
 		if (!(file instanceof File)) throw new ValidationError('A photo is required.');
-		const product = parsePositiveIntParam(
-			new URL(request.url).searchParams.get('product') ?? '',
-			'product',
-		);
 		const image = await transformImageContents(await file.bytes(), {
 			width: 128,
 			format: 'webp',
@@ -122,7 +111,7 @@ class ShopController {
 		});
 		const products = await database.execute({
 			text: 'UPDATE products SET thumbnail=$1 WHERE id=$2 RETURNING id',
-			params: [image.body, product],
+			params: [image.body, query.product],
 		});
 		return new Response(null, { status: products.length ? 204 : 404 });
 	}
@@ -137,11 +126,10 @@ class ShopController {
 	}
 
 	async renameCategory({
-		request,
 		database,
 		input,
-	}: Context<{ input: typeof RenameCategoryRequest }>) {
-		const id = parsePositiveIntParam(new URL(request.url).searchParams.get('id') ?? '');
+		query: { id },
+	}: Context<{ input: typeof RenameCategoryRequest; query: typeof CategoryQuery }>) {
 		const category = await database.model(Category).findOrFail(id, () => new NotFoundError());
 		await category.update({ name: input.name });
 		return Response.json({ id, name: input.name });
@@ -170,36 +158,6 @@ const manage = { auth: 'verified', ability: 'workspace:manage' } as const;
 
 const browse = { auth: 'required', ability: 'shop:catalog' } as const;
 
-export default {
-	name: 'shop',
-	models: [Category, Product],
-	abilities: { member: ['shop:catalog', 'shop:checkout'] },
-	routes: defineRoutes({
-		products: get('/products', [ShopController, 'catalog'], {
-			...browse,
-			openApi: { pagination: true, resource: toCatalogProduct },
-		}),
-		upload: post('/products', [ShopController, 'upload'], manage),
-		categories: get('/categories', [ShopController, 'categories'], {
-			...browse,
-			cache: { tags: ['categories'] },
-		}),
-		renameCategory: patch('/categories', [ShopController, 'renameCategory'], {
-			...manage,
-			input: RenameCategoryRequest,
-		}),
-		checkout: post('/orders', [ShopController, 'checkout'], {
-			auth: 'required',
-			ability: 'shop:checkout',
-			input: CheckoutRequest,
-			openApi: { body: CheckoutRequest, resource: toOrder, status: 201 },
-		}),
-	}),
-	webRoutes: defineRoutes({
-		catalog: get('/catalog', [ShopController, 'page'], browse),
-	}),
-} satisfies AppModule;
-
 type Receipt = { email: string; id: number; reference: string };
 class OrderReceipt extends Notification {
 	constructor(readonly reference: string) {
@@ -222,45 +180,60 @@ const SendReceipt = defineJob({
 		services.notifications.send(receipt, new OrderReceipt(receipt.reference)),
 });
 
-export function registerReceipts(app: BootstrappedApp) {
-	app.registry.register(SendReceipt.jobName, () => new SendReceipt());
-	return (payload: Receipt) =>
-		app.queue.dispatch(new SendReceipt(), payload, { immediate: true });
-}
-
 // Mark only accepted deliveries. A crash between enqueue and commit can
 // redeliver a receipt, so consumers should treat the reference as stable.
-export function receiptSchedule(
-	app: BootstrappedApp,
-	tenantId: number,
-	enqueue: ReturnType<typeof registerReceipts>,
-) {
-	return new Schedule().command(
-		'* * * * *',
-		'receipts-' + tenantId,
-		async ({ assertOwnership }) => {
-			await app.invoke(
-				{
-					kind: 'command',
-					actor: { kind: 'system', policy: 'shop.receipts' },
-					tenant: { id: tenantId },
-				},
-				({ database, policy }) =>
-					policy.run(database, { kind: 'tenant', tenantId }, async (tx) => {
-						const orders = await tx.execute<Receipt & { order_id: number }>({
-							text: 'SELECT u.email,u.id,o.reference,o.id AS order_id FROM orders o JOIN users u ON u.id=o.user_id WHERE o.placed_at IS NOT NULL AND o.queued_at IS NULL FOR UPDATE OF o SKIP LOCKED',
-							params: [],
-						});
-						for (const { order_id, ...receipt } of orders) {
-							await assertOwnership();
-							await enqueue(receipt);
-							await tx.execute({
-								text: 'UPDATE orders SET queued_at=now() WHERE id=$1',
-								params: [order_id],
-							});
-						}
-					}),
-			);
+function scheduleReceipts(schedule: ApplicationSchedule, { queue }: ModuleServices) {
+	schedule.forEachTenant(
+		every.minutes(1),
+		'shop.receipts',
+		async ({ database, assertOwnership }) => {
+			const orders = await database.execute<Receipt & { order_id: number }>({
+				text: 'SELECT u.email,u.id,o.reference,o.id AS order_id FROM orders o JOIN users u ON u.id=o.user_id WHERE o.placed_at IS NOT NULL AND o.queued_at IS NULL FOR UPDATE OF o SKIP LOCKED',
+				params: [],
+			});
+			for (const { order_id, ...receipt } of orders) {
+				await assertOwnership();
+				await queue.dispatch(new SendReceipt(), receipt, { immediate: true });
+				await database.execute({
+					text: 'UPDATE orders SET queued_at=now() WHERE id=$1',
+					params: [order_id],
+				});
+			}
 		},
 	);
 }
+
+export default {
+	name: 'shop',
+	models: [Category, Product],
+	jobs: [SendReceipt],
+	schedule: scheduleReceipts,
+	abilities: { member: ['shop:catalog', 'shop:checkout'] },
+	routes: defineRoutes({
+		products: get('/products', [ShopController, 'catalog'], {
+			...browse,
+			openApi: { pagination: true, resource: toCatalogProduct },
+			query: CatalogQuery,
+		}),
+		upload: post('/products', [ShopController, 'upload'], { ...manage, query: UploadQuery }),
+		categories: get('/categories', [ShopController, 'categories'], {
+			...browse,
+			cache: { tags: ['categories'] },
+		}),
+		renameCategory: patch('/categories', [ShopController, 'renameCategory'], {
+			...manage,
+			input: RenameCategoryRequest,
+			query: CategoryQuery,
+		}),
+		checkout: post('/orders', [ShopController, 'checkout'], {
+			auth: 'required',
+			ability: 'shop:checkout',
+			input: CheckoutRequest,
+			openApi: { body: CheckoutRequest, resource: toOrder, status: 201 },
+		}),
+	}),
+	webRoutes: defineRoutes({
+		catalog: get('/catalog', [ShopController, 'page'], { ...browse, query: CatalogQuery }),
+	}),
+} satisfies AppModule;
+

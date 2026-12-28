@@ -1,8 +1,8 @@
-import type { Migration } from '#core/database/migrations/types';
+import { defineMigration } from '@getstrata/framework/database';
 
-const migration: Migration = {
+export default defineMigration({
 	name: '0010_shop',
-	async up(db) {
+	async up(_schema, db) {
 		await db.unsafe(`
  CREATE TABLE categories(tenant_id int REFERENCES tenant, id int, name text NOT NULL, PRIMARY KEY (tenant_id,id));
  CREATE TABLE products(tenant_id int, id int, category_id int NOT NULL, stock int NOT NULL CHECK(stock>=0), thumbnail bytea,
@@ -17,8 +17,7 @@ const migration: Migration = {
  CREATE POLICY shop_scope ON ${table} USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id());`);
 		}
 	},
-	async down(db) {
+	async down(_schema, db) {
 		await db.unsafe('DROP TABLE orders, products, categories');
 	},
-};
-export default migration;
+});

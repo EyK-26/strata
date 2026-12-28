@@ -1,4 +1,4 @@
-/** Packed compiler contracts exercise this deliberately public policy adapter. */
+/** Compiled by the type check; never executed. */
 import {
 	type QueueConfig,
 	type QueueRetryPolicy,

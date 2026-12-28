@@ -1,4 +1,4 @@
-/** Compiled against source and packaged declarations; not executed. */
+/** Compiled by the type check; never executed. */
 import type {
 	BootstrapOptions,
 	BootstrappedApp,

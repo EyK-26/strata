@@ -1,52 +1,15 @@
-/** Fixture-owned resources and counters; not a startup validator or runtime adapter. */
+/** Fixture-owned resources and events; not a startup validator or runtime adapter. */
 import type { Server } from 'bun';
 
-import type { Application } from '#core/contracts/application';
+export const events: string[] = [];
 
-import type { Mode } from './types.ts';
+export const resources: { server: Server<unknown>; port: number; closed: number }[] = [];
 
-export interface Resource {
-	server: Server<unknown>;
-	port: number;
-	label: string;
-	closed: number;
-}
+export const cleanupError = new Error('owned cleanup');
 
-export interface Attempt {
-	owner?: Application;
-	mode: Mode;
-	number: number;
-	events: string[];
-	resources: Resource[];
-	factoryCalls: number;
-	handlers: number;
-	startupError: Error;
-	cleanupError: Error;
-	drainError: Error;
-}
+export const built = { controllers: 0 };
 
-export const attempts: Attempt[] = [];
-
-export let current: Attempt;
-
-export function begin(mode: Mode): Attempt {
-	current = {
-		mode,
-		number: attempts.length + 1,
-		events: [],
-		resources: [],
-		factoryCalls: 0,
-		handlers: 0,
-		startupError: new Error(`owned ${mode} startup`),
-		cleanupError: new Error(`owned ${mode} cleanup`),
-		drainError: new Error(`owned ${mode} drain`),
-	};
-	attempts.push(current);
-
-	return current;
-}
-
-export function acquire(attempt: Attempt, label: string): Resource {
+export function acquire(label: string): (typeof resources)[number] {
 	const server = Bun.serve({
 		hostname: '127.0.0.1',
 		port: 0,
@@ -57,21 +20,10 @@ export function acquire(attempt: Attempt, label: string): Resource {
 		throw new Error('Owned resource did not bind.');
 	}
 
-	const resource = { server, port: server.port, label, closed: 0 };
+	const resource = { server, port: server.port, closed: 0 };
 
-	attempt.resources.push(resource);
-	attempt.events.push(`${label}.acquire`);
+	resources.push(resource);
+	events.push(`${label}.acquire`);
 
 	return resource;
-}
-
-/** Transparent test-only observer of the original generated application's public handle. */
-export function captureOwner(application: Application): undefined {
-	if (current.owner) {
-		throw new Error('Startup attempt constructed more than one application');
-	}
-
-	current.owner = application;
-
-	return undefined;
 }

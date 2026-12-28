@@ -1,4 +1,4 @@
-/** Compiled against source and packed package exports; not executed. */
+/** Compiled by the type check; never executed. */
 import { createServiceToken } from '#core/contracts/token';
 import { defineModel, field } from '#core/database/modelAuthoring';
 

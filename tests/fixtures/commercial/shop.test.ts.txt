@@ -1,18 +1,13 @@
+import { SQL } from 'bun';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 
-import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
-import { hashPassword } from '#core/auth/password';
-import { passwordConfirmCookieName } from '#core/auth/passwordConfirmCookie';
-import { createBunSqlPool } from '#core/database/postgresNative';
-import { openScheduledRuns } from '#bootstrap/schedule';
-import { runDueScheduledTasks } from '#core/scheduler/schedule';
-import { generateTotp } from '#core/security/totp';
+import { bootApplication, type BootstrappedApp } from '@getstrata/framework/application';
 
 import { createClient } from '../sdk/typescript/client.ts';
 import application from '../src/app.ts';
 import { OrderPlaced, publishOrderPlaced } from '../src/events/OrderPlaced.ts';
-import { receiptSchedule, registerReceipts } from '../src/modules/shop/index.ts';
 
 const password = 'Commercial-test-2026!';
 const buyer = 'buyer@example.test';
@@ -21,6 +16,19 @@ const tenant = { 'x-tenant-id': '1' };
 const productsPath = '/api/v1/products';
 const ordersPath = '/api/v1/orders';
 const categoriesPath = '/api/v1/categories';
+
+// What an authenticator app shows for this secret now (RFC 6238).
+function totp(secret: string) {
+	const bits = [...secret]
+		.map((char) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(char).toString(2).padStart(5, '0'))
+		.join('');
+	const key = Buffer.from(bits.match(/.{8}/g)!.map((byte) => Number.parseInt(byte, 2)));
+	const counter = Buffer.alloc(8);
+	counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+	const digest = createHmac('sha1', key).update(counter).digest();
+	const code = digest.readUInt32BE(digest.at(-1)! & 15) & 0x7fffffff;
+	return String(code % 1_000_000).padStart(6, '0');
+}
 
 async function mail(subject: string, recipient = buyer, total = 1) {
 	const base = process.env.MAIL_API + '/api/v1/';
@@ -70,7 +78,7 @@ test('workspace storefront and account recovery', async () => {
 	const { SHOP_FIXTURE_SEED_URL: seedUrl, ...input } = process.env;
 	assert.ok(seedUrl);
 	const environment = { ...input, APP_URL: origin, PORT: String(port) };
-	const db = createBunSqlPool({ url: seedUrl });
+	const db = new SQL(seedUrl);
 	let app: BootstrappedApp | undefined;
 	let worker: BootstrappedApp | undefined;
 	let outboxWorker: BootstrappedApp | undefined;
@@ -82,19 +90,17 @@ test('workspace storefront and account recovery', async () => {
 		assert.ok(app.server);
 		upstream = app.server.url;
 		assert.equal(app.operations, undefined);
-		const hash = await hashPassword(password);
+		const hash = await Bun.password.hash(password);
 		const [workspace] = await db`INSERT INTO tenant(slug) VALUES('other') RETURNING id`;
 		assert.equal(workspace.id, 2);
-		// Write account emails through the account services, which set users.email_lookup.
-		const { storedEmailColumns: emailColumns } = accountsOf(application).accounts.bindEmails(environment);
 		for (const [id, name, address, tenantId] of [
 			[1, 'Administrator', administrator, 1],
 			[2, 'Buyer', buyer, 1],
 			[3, 'Other', 'other@example.test', 2],
 		] as const) {
-			const { email, email_lookup } = emailColumns(address);
+			// Sign-in finds an account by email_lookup, the address itself unless emails are encrypted.
 			await db`INSERT INTO users(id,name,email,email_lookup,password,tenant_id,email_verified_at)
- VALUES(${id},${name},${email},${email_lookup},${hash},${tenantId},now())`;
+ VALUES(${id},${name},${address},${address},${hash},${tenantId},now())`;
 		}
 		await db`INSERT INTO workspace_memberships(tenant_id,user_id,role,status)
  VALUES(1,1,'admin','active'),(1,2,'member','active'),(2,3,'member','active')`;
@@ -171,19 +177,19 @@ test('workspace storefront and account recovery', async () => {
 		const firstSession = browser('1');
 		const credentials = { email: administrator, password };
 		await firstSession.post('login', credentials);
+		const signedIn = new Set(firstSession.cookies.keys());
 		await firstSession.post('confirm-password', { password });
+		const proof = [...firstSession.cookies].filter(([name]) => !signedIn.has(name));
+		assert.equal(proof.length, 1, 'Confirming the password adds its proof cookie.');
 		const setup = await firstSession.get('mfa');
 		const { secret, setupToken } = (await setup.json()) as { secret: string; setupToken: string };
-		const proofName = passwordConfirmCookieName(environment);
-		const confirmation = firstSession.cookies.get(proofName);
-		assert.ok(confirmation);
 		const secondSession = browser('1');
 		await secondSession.post('login', credentials);
-		secondSession.cookies.set(proofName, confirmation);
-		await secondSession.post('mfa', { setupToken, code: generateTotp(secret) }, 423);
+		secondSession.cookies.set(...proof[0]!);
+		await secondSession.post('mfa', { setupToken, code: totp(secret) }, 423);
 		const enrollment = await firstSession.post('mfa', {
 			setupToken,
-			code: generateTotp(secret),
+			code: totp(secret),
 		});
 		const { recoveryCodes } = (await enrollment.json()) as { recoveryCodes: string[] };
 		const admin = await authenticate(administrator, '1', password, {
@@ -382,7 +388,6 @@ test('workspace storefront and account recovery', async () => {
 		}
 
 		worker = await bootApplication(application, { mode: 'worker', environment });
-		registerReceipts(worker);
 		const categories = async (headers: HeadersInit) =>
 			(await request(categoriesPath, 200, { headers })).json();
 		assert.deepEqual(await categories(member), [{ id: 1, name: 'Apparel' }]);
@@ -393,21 +398,22 @@ test('workspace storefront and account recovery', async () => {
 		await request(rename, 403, json('PATCH', member, { name: 'Member edit' }));
 		await request(rename, 422, json('PATCH', admin, { name: '' }));
 		await request(rename, 200, json('PATCH', admin, { name: 'Seasonal apparel' }));
-		const enqueue = registerReceipts(app);
-		const schedule = receiptSchedule(app, 1, enqueue);
-		const now = new Date();
-		// With workspaces the claims are the operations login's, as for `schedule:run`.
-		const runs = openScheduledRuns({ url: process.env.OPERATIONS_DATABASE_URL! });
-		try {
-			assert.equal(await runDueScheduledTasks(schedule, now, { runs }), 1);
-			assert.equal(await runDueScheduledTasks(schedule, now, { runs }), 0);
+		// The second run finds the minute taken or nothing left, so no receipt is queued twice.
+		for (let run = 0; run < 2; run++) {
+			const child = Bun.spawn(['bun', '--no-env-file', 'node_modules/.bin/strata', 'schedule:run'], {
+				env: environment,
+				stdout: 'pipe',
+				stderr: 'pipe',
+			});
+			const output = new Response(child.stdout).text();
+			const errors = new Response(child.stderr).text();
+			assert.equal(await child.exited, 0, (await output) + (await errors));
 			assert.deepEqual(
-				Array.from(await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL`),
-				[{ tenant_id: 1 }],
+				Array.from(
+					await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL ORDER BY tenant_id`,
+				),
+				[{ tenant_id: 1 }, { tenant_id: 2 }],
 			);
-			assert.equal(await runDueScheduledTasks(receiptSchedule(app, 2, enqueue), now, { runs }), 1);
-		} finally {
-			await runs.close();
 		}
 		assert.ok(worker.worker);
 		// Credential writes can enqueue cache invalidation ahead of the receipt.

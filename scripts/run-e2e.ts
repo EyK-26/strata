@@ -49,6 +49,8 @@ async function run(name: string, selected: string[], env: NodeJS.ProcessEnv, par
 		process.execPath,
 		'test',
 		'--no-orphans',
+		// Without --parallel, a limit set in a preload holds for the first file only.
+		'--timeout=120000',
 		'--reporter=junit',
 		`--reporter-outfile=${reportFile}`,
 		...(parallel ? [`--parallel=${workers}`] : []),

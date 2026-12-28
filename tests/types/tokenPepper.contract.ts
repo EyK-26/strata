@@ -1,4 +1,4 @@
-/** Compiled against source and packed package exports; not executed. */
+/** Compiled by the type check; never executed. */
 import { generateOneTimeToken, hashOneTimeToken } from '#core/auth/oneTimeToken';
 import { hashApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';

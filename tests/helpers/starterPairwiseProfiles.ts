@@ -1,4 +1,4 @@
-/** Planning inventory only: these compiler-valid profiles have not run generated apps. */
+/** The profiles of the matrix that `scripts/verify-starter-pairwise.ts` runs. */
 
 import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { FLAGS, type Flags } from '../../packages/create-strata/src/flags.ts';
@@ -44,7 +44,6 @@ export type InventoryProfile = Readonly<{
 export type UnsupportedPair = Readonly<{ pair: Pair; reasons: readonly string[] }>;
 
 export type StarterPairwiseInventory = Readonly<{
-	kind: 'compiler-valid-planning-inventory';
 	profiles: readonly InventoryProfile[];
 	dimensions: readonly Dimension[];
 	feasiblePairs: number;
@@ -128,7 +127,52 @@ export const starterHighRiskSeeds = Object.freeze([
 		name: 'cookie-rls-sso',
 		overrides: { tenancy: 'rls', github: true, oidc: true },
 	},
+	{
+		name: 'rls-cookie-token-all-extras',
+		overrides: {
+			tenancy: 'rls',
+			'api-tokens': true,
+			scim: true,
+			metrics: true,
+			github: true,
+			oidc: true,
+			billing: true,
+			webhooks: true,
+		},
+	},
+	{
+		name: 'react-token-redis-smtp',
+		overrides: {
+			'api-tokens': true,
+			cache: 'redis',
+			queue: 'redis',
+			mail: 'smtp',
+			registration: true,
+		},
+	},
+	{
+		name: 'api-redis',
+		overrides: { frontend: 'api', cache: 'redis', queue: 'redis', registration: true },
+	},
 ] as const);
+
+/** Applications that gain capabilities after generation, through `strata install`. */
+export const starterInstallProfiles: readonly Readonly<{
+	name: string;
+	flags: Flags;
+	installers: readonly string[];
+}>[] = [
+	{
+		name: 'installed-enterprise-sign-in',
+		flags: { tenancy: 'rls' },
+		installers: ['api-tokens', 'oidc', 'saml', 'scim'],
+	},
+	{
+		name: 'installed-passkeys',
+		flags: { tenancy: 'rls', 'api-tokens': true },
+		installers: ['passkeys'],
+	},
+];
 
 /**
  * The only constraints depend on the frontend, so each fixed pair has at most two completions.
@@ -277,7 +321,6 @@ export function createStarterPairwiseInventory(): StarterPairwiseInventory {
 	}
 
 	return {
-		kind: 'compiler-valid-planning-inventory',
 		profiles,
 		dimensions: starterPairwiseDimensions,
 		feasiblePairs: feasible.size,

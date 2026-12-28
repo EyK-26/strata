@@ -1,17 +1,13 @@
 import type { ExecutionContext } from '#core/contracts/application';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
-/** Positive installed model and table contracts. These functions are compiled without executing writes. */
-import type {
-	AfterCommitModelContext,
-	AfterCommitModelContext as RootAfterCommitContext,
-	AfterCommitModelListener,
-} from '#core/database/definitions';
+/** Positive model and table contracts. These functions are compiled without executing writes. */
+import type { AfterCommitModelContext, AfterCommitModelListener } from '#core/database/definitions';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import type { ModelAttributes } from '#core/database/modelQuery';
 import type { DatabaseSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 
-export class Lead extends defineModel({
+class Lead extends defineModel({
 	table: 'leads',
 	fields: { id: field.string(), email: field.string(), attempts: field.number() },
 }) {
@@ -22,21 +18,21 @@ export class Lead extends defineModel({
 
 class ChildLead extends Lead {}
 
-export class Stock extends defineModel({
+class Stock extends defineModel({
 	table: 'stock',
 	primaryKey: 'sku',
 	fields: { sku: field.string(), quantity: field.number() },
 }) {}
 
-export type LeadRecord = ModelAttributes<Lead>;
+type LeadRecord = ModelAttributes<Lead>;
 
-export const leads = defineTable<LeadRecord, 'id'>({
+const leads = defineTable<LeadRecord, 'id'>({
 	name: 'leads',
 	primaryKey: 'id',
 	columns: ['id', 'email', 'attempts'],
 });
 
-export const stock = defineTable<ModelAttributes<Stock>, 'sku'>({
+const stock = defineTable<ModelAttributes<Stock>, 'sku'>({
 	name: 'stock',
 	primaryKey: 'sku',
 	columns: ['sku', 'quantity'],
@@ -76,13 +72,9 @@ export async function persistenceContracts(database: DatabaseSession) {
 	void [result, domain, model];
 }
 
-/** This copied installed contract verifies root and definitions context exports. */
+/** What an after-commit listener gets is readonly and leaves ownership with the framework. */
 export function afterCommitContextContract(context: AfterCommitModelContext) {
-	const root: RootAfterCommitContext = context;
-
-	const definitions: AfterCommitModelContext = root;
-
-	const persistence: ExecutionPersistence = definitions;
+	const persistence: ExecutionPersistence = context;
 
 	const execution: ExecutionContext = context.execution;
 

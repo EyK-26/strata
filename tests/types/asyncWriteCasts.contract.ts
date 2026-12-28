@@ -1,4 +1,4 @@
-/** Compiled against source and packed declarations; not executed. */
+/** Compiled by the type check; never executed. */
 import { applyCasts, dehydrateValue } from '#core/database/modelAttributes';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';

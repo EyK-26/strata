@@ -95,7 +95,7 @@ jobs:
       - name: Built package surfaces and generated apps
         run: scripts/with-host-env.sh sh -c 'bun run verify:packages:built && bun run verify:generated-app:built'
 
-      - name: Commercial and pairwise consumer qualification
+      - name: Commercial consumer qualification
         if: github.event_name == 'push'
         run: bun run verify:consumers:built
 

@@ -16,7 +16,7 @@ export async function installStartupProbe(app: string) {
 	await mkdir(target, { recursive: true });
 	const source = join(import.meta.dir, '../../scripts/fixtures/m1-startup');
 
-	for (const name of ['consumer.ts', 'module.ts', 'state.ts', 'types.ts']) {
+	for (const name of ['consumer.ts', 'module.ts', 'state.ts']) {
 		await copyFile(join(source, name), join(target, name));
 	}
 

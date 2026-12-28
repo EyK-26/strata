@@ -1,4 +1,4 @@
-/** Compiled against source and packed package exports; not executed. */
+/** Compiled by the type check; never executed. */
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import type { ServiceToken } from '#core/contracts/token';
 import {

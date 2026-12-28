@@ -1,5 +1,5 @@
 import type { ApplicationDefinition } from '#bootstrap/application';
-/** Compiled against packed public declarations in every generated-app case. */
+/** Compiled by the type check; never executed. */
 import type { JobManifestEntry } from '#bootstrap/discovery';
 import { Job } from '#core/queue/index';
 

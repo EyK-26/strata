@@ -1,4 +1,4 @@
-/** Copied into installed package checks; no top-level database or event work. */
+/** Compiled by the type check; no top-level database or event work. */
 import type { EstablishedDatabasePolicy } from '#core/contracts/persistence';
 import type {
 	DatabaseSession,

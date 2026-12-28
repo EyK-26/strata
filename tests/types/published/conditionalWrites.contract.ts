@@ -1,5 +1,5 @@
-import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
+/** Compiled against source and packed declarations; not executed. */
+import { type Database, defineTable } from '@getstrata/framework/database';
 
 const tableDefinition = defineTable<{ id: number; stock: number; owner: string }, 'id'>({
 	name: 'stock',
@@ -7,7 +7,7 @@ const tableDefinition = defineTable<{ id: number; stock: number; owner: string }
 	columns: ['id', 'stock', 'owner'],
 });
 
-export async function writeContracts(database: DatabaseSession): Promise<void> {
+export async function writeContracts(database: Database): Promise<void> {
 	const tableQuery = database.table(tableDefinition);
 
 	const count: number = await tableQuery

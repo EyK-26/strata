@@ -103,18 +103,23 @@ function addWorkTrackerReference(targetDir: string, plan: Decisions): void {
 	);
 
 	// Only an application with pages has web routes.
-	const kinds = existsSync(join(src, 'routes/web.ts'))
-		? (['api', 'web'] as const)
-		: (['api'] as const);
+	const pages = existsSync(join(src, 'routes/web.ts'));
 
-	for (const kind of kinds) {
+	for (const [path, source] of pages ? Object.entries(http.pages) : []) {
+		mkdirSync(dirname(join(targetDir, path)), { recursive: true });
+		writeFileSync(join(targetDir, path), source);
+	}
+
+	for (const kind of pages ? (['api', 'web'] as const) : (['api'] as const)) {
 		const routes = join(src, `routes/${kind}.ts`);
+
+		const controller = kind === 'web' ? 'WorkPageController' : 'WorkTrackerController';
 
 		patch(
 			routes,
 			/import \{ ([^}]*) \} from "@getstrata\/framework\/routes";\n/,
 			(_line: string, names: string) =>
-				`import { ${[...new Set([...names.split(', '), 'get', 'post'])].join(', ')} } from "@getstrata/framework/routes";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\n`,
+				`import { ${[...new Set([...names.split(', '), 'get', 'post'])].join(', ')} } from "@getstrata/framework/routes";\nimport { ${controller} } from "../http/controllers/${controller}.ts";\n`,
 		);
 		patch(
 			routes,
@@ -146,9 +151,4 @@ function generateWorkTrackerProject(options: GenerateOptions): Decisions {
 	return plan;
 }
 
-export {
-	addWorkTrackerReference,
-	generateWorkTrackerProject,
-	WORK_TRACKER_ARTIFACTS,
-	workTrackerPlan,
-};
+export { generateWorkTrackerProject, WORK_TRACKER_ARTIFACTS };

@@ -1,7 +1,6 @@
-import { defineModel, field } from '#core/database/modelAuthoring';
 /** Compiled against source and packed declarations; not executed. */
-import type { DatabaseSession } from '#core/database/session';
-import { defineTable } from '#core/database/table';
+import { type Database, defineTable } from '@getstrata/framework/database';
+import { defineModel, field } from '@getstrata/framework/model';
 
 class Product extends defineModel({
 	table: 'products',
@@ -21,7 +20,7 @@ class FeaturedProduct extends Product {
 	}
 }
 
-export async function declarativeModelContracts(database: DatabaseSession) {
+export async function declarativeModelContracts(database: Database) {
 	const products = database.model(Product);
 
 	const featuredProducts = database.model(FeaturedProduct);

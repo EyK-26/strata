@@ -52,10 +52,7 @@ async function clearOwnedKeys() {
 
 // Reuse the installed-app harness solely for disposable database ownership and
 // candidate archive locations. Generate a separate consumer with the packed CLI.
-const fixture = await createGeneratedSecurityApp('rls', [], {
-	sources: true,
-	runtimeRole: 'dedicated',
-});
+const fixture = await createGeneratedSecurityApp('rls', [], { runtimeRole: 'dedicated' });
 
 try {
 	const root = await mkdtemp(join(dirname(fixture.app), 'commercial-'));
@@ -123,9 +120,6 @@ try {
 		assert.match(archive, /^file:.*\.tgz$/);
 		project.dependencies[name] = archive;
 	}
-
-	// The shop's fixtures reach past the public API, which the candidate's sources map.
-	project.imports = { ...project.imports, ...candidates.imports };
 
 	await Bun.write(manifest, JSON.stringify(project));
 	run(shop, ['bun', 'install', '--prefer-offline'], installEnv);

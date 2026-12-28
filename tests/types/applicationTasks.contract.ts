@@ -1,4 +1,4 @@
-/** Compiled in source and installed consumers; never executed. */
+/** Compiled by the type check; never executed. */
 import type { ExecutionTaskOutcome as RootOutcome } from '#core/contracts/application';
 import type { ExecutionTaskOutcome as ContextOutcome } from '#core/contracts/executionContext';
 import type {

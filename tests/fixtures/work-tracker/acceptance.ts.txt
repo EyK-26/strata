@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { accountsOf, bootApplication, buildApplication } from "#bootstrap/application";
+import { SQL } from "bun";
+import { bootApplication } from "@getstrata/framework/application";
 import definition from "./src/app.ts";
-import { hashPassword } from "#core/auth/password";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
-const { accounts } = accountsOf(definition);
-const { migrations } = await buildApplication(definition, { root: import.meta.dir });
 assert.equal(process.env.WORK_TRACKER_TENANCY,"rls","supported work tracker profiles use RLS");
 const cookieMode=process.env.WORK_TRACKER_TRANSPORT==="cookie";
 // Keep the public listener bound while the app chooses its own ephemeral port.
@@ -49,7 +47,7 @@ function merge(response:Response,previous=""){
   for(const cookie of response.headers.getSetCookie()){const [key,...value]=cookie.split(";")[0]!.split("=");jar.set(key!,value.join("="));}
   return [...jar].map(([key,value])=>key+"="+value).join("; ");
 }
-type Selected=import("#core/contracts/persistence").SelectedSession;
+type Selected=import("@getstrata/framework/database").TransactionSession;
 let maintenance:Awaited<ReturnType<typeof bootApplication<"command">>>|undefined;
 const invoke=<T>(work:(db:Selected)=>Promise<T>)=>{
   const run=maintenance?.operations;
@@ -59,20 +57,20 @@ const invoke=<T>(work:(db:Selected)=>Promise<T>)=>{
 const execute=<T>(db:Selected,text:string,params:readonly unknown[]=[])=>{let index=0;return db.execute<T>({text:text.replace(/\?/g,()=>'$'+(++index)),params});};
 const count=(table:string)=>invoke(async db=>Number((await db.execute<{n:number}>({text:`SELECT COUNT(*) AS n FROM ${table}`,params:[]}))[0]!.n));
 const failures:unknown[]=[];
+const schema=new SQL(process.env.MIGRATION_DATABASE_URL!);
 try {
   assert.equal(app.operations,undefined,"HTTP has no operations capability");
   maintenance=await bootApplication(definition,{mode:"command",migrate:false});
-  const password=await hashPassword("Reference-password-2026!");
+  const password=await Bun.password.hash("Reference-password-2026!");
   await invoke(async db=>{
     const [home]=await execute<{slug:string}>(db,"SELECT slug FROM tenant WHERE id=1");
     assert.equal(home?.slug,'default');
     const [second]=await execute<{id:number}>(db,"INSERT INTO tenant(slug) VALUES ('beta') RETURNING id");
     assert.equal(second?.id,2);
-    // Account emails are stored through the app's codec, beside the lookup sign-in matches.
-    const emails=accounts.bindEmails(process.env);
+    // Sign-in finds an account by email_lookup, the address itself unless emails are encrypted.
     for(const [id,tenant] of [[1,1],[2,1],[3,1],[4,2]]){
-      const stored=emails.storedEmailColumns(`actor${id}@example.test`);
-      await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,tenant_id,email_verified_at) VALUES(?,?,?,?,?,FALSE,?,NOW())",[id,"Actor "+id,stored.email,stored.email_lookup,password,tenant]);
+      const email=`actor${id}@example.test`;
+      await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,tenant_id,email_verified_at) VALUES(?,?,?,?,?,FALSE,?,NOW())",[id,"Actor "+id,email,email,password,tenant]);
       await execute(db,"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(?,?,'member','active')",[tenant,id]);
     }
   });
@@ -152,23 +150,19 @@ try {
     const formToken=html.match(/name="_token"\s+value="([^"]+)"/)?.[1]??"";
     assert.ok(formToken,"work page includes the CSRF token for form submissions");
     const cookie=merge(page,member.cookie);
-    const denied=await fetch(origin+"/work",{method:"POST",redirect:"manual",headers:{cookie,origin},body:new URLSearchParams({action:"complete",organization:organization.id,task:task.id})});
+    const denied=await fetch(origin+"/work",{method:"POST",redirect:"manual",headers:{cookie,origin},body:new URLSearchParams({intent:"complete",organization:organization.id,task:task.id})});
     assert.equal(denied.status,403,"cookie form requires CSRF");
-    const completed=await fetch(origin+"/work",{method:"POST",redirect:"manual",headers:{cookie,origin},body:new URLSearchParams({_token:formToken,action:"complete",organization:organization.id,task:task.id})});
+    const completed=await fetch(origin+"/work",{method:"POST",redirect:"manual",headers:{cookie,origin},body:new URLSearchParams({_token:formToken,intent:"complete",organization:organization.id,task:task.id})});
     assert.equal(completed.status,303,await completed.clone().text());
   }else await member.request({action:"complete",organization:organization.id,task:task.id});
   assert.equal((await(await owner.tasks(organization.id)).json() as {status:string}[])[0]!.status,"done");
   const before={tasks:await count("work_tasks"),audit:await count("work_audit"),events:await count("strata_outbox_event"),deliveries:await count("strata_outbox_delivery")};
   // A real SQL failure after the task and audit insert must roll back all three writes.
-  await migrations.withDatabase({...process.env},async db=>{
-    await db.unsafe("CREATE FUNCTION reject_reference_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reference outbox failure' USING ERRCODE='23514'; END; $$");
-    await db.unsafe("CREATE TRIGGER reject_reference_outbox BEFORE INSERT ON strata_outbox_event FOR EACH ROW EXECUTE FUNCTION reject_reference_outbox()");
-  });
+  await schema.unsafe("CREATE FUNCTION reject_reference_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reference outbox failure' USING ERRCODE='23514'; END; $$");
+  await schema.unsafe("CREATE TRIGGER reject_reference_outbox BEFORE INSERT ON strata_outbox_event FOR EACH ROW EXECUTE FUNCTION reject_reference_outbox()");
   await member.request({action:"task",organization:organization.id,project:project.id,title:"Must roll back"},400);
-  await migrations.withDatabase({...process.env},async db=>{
-    await db.unsafe("DROP TRIGGER reject_reference_outbox ON strata_outbox_event");
-    await db.unsafe("DROP FUNCTION reject_reference_outbox()");
-  });
+  await schema.unsafe("DROP TRIGGER reject_reference_outbox ON strata_outbox_event");
+  await schema.unsafe("DROP FUNCTION reject_reference_outbox()");
   assert.deepEqual({tasks:await count("work_tasks"),audit:await count("work_audit"),events:await count("strata_outbox_event"),deliveries:await count("strata_outbox_delivery")},before,"outbox failure rolls back task and durable audit");
   const workerApp=await bootApplication(definition,{mode:"outbox-worker",migrate:false});
   const polling=workerApp.outboxWorker.start();
@@ -217,7 +211,7 @@ try {
 } catch(error) {
   failures.push(error);
 } finally {
-  const results=await Promise.allSettled([listener.stop(true),app.application.stop(),maintenance?.application.stop()]);
+  const results=await Promise.allSettled([listener.stop(true),app.application.stop(),maintenance?.application.stop(),schema.close()]);
   for(const result of results){
     if(result.status==="rejected")failures.push(result.reason);
     else if(result.value&&!result.value.successful)failures.push(new Error("Acceptance application cleanup failed",{cause:result.value}));

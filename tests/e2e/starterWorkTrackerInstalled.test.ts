@@ -22,7 +22,6 @@ for (const [tenancy, transport, frontend] of [
 		`installed work tracker ${tenancy}/${transport} shares tenant-safe audited transactional workflow`,
 		async () => {
 			const fixture = await createGeneratedSecurityApp(tenancy, publicAuthFlags(transport), {
-				sources: true,
 				reference: 'work-tracker',
 			});
 
