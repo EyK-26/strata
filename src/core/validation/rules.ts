@@ -16,6 +16,7 @@ import {
 	requiredWith,
 	same,
 } from './conditions';
+import { ISO_DATE, ISO_DATE_TIME, trimmed } from './dates';
 import { fileRule } from './uploads';
 
 type RuleSchema = Exclude<OpenApiSchema, boolean>;
@@ -133,69 +134,58 @@ function present(): RequiredValidationRule {
 	return Object.assign(rule, { required: true as const });
 }
 
+/** Why PostgreSQL cannot store `text`, as the refusal of `field`. */
+function unstorableText(text: string, field: string): string | undefined {
+	if (text.includes('\0')) {
+		return frameworkText('":field" must not contain a NUL character.', { field });
+	}
+
+	return text.isWellFormed()
+		? undefined
+		: frameworkText('":field" must be well-formed Unicode.', { field });
+}
+
 /**
- * Any JSON value. A JSON body is taken as it is; a `WebFormRequest` reads the text of a form
- * field as JSON, refusing what is none.
+ * Any JSON value, taken as it is unless a string or a key in it is text the database cannot
+ * store. A `WebFormRequest` reads the text of a form field as JSON, refusing what is none.
  */
 function jsonRule(): ValidationRule & { readonly json: true } {
-	return Object.assign(() => undefined, { json: true as const });
-}
+	const rule: ValidationRule = (value, field) => {
+		// A stack of its own, as a body may nest deeper than calls can.
+		const pending: unknown[] = [value];
 
-/** `day` is the date `text` states, and in a year PostgreSQL accepts: it has no year zero. */
-function isCalendarDay(day: Date, text: string): boolean {
-	return day.toISOString().startsWith(text) && !text.startsWith('0000');
-}
+		const seen = new Set<object>();
 
-/** The instant falls in the years 0001 to 9999 UTC, which every reader of the column can take. */
-function isStorableInstant(text: string): boolean {
-	const year = new Date(text).getUTCFullYear();
+		while (pending.length > 0) {
+			const node = pending.pop();
 
-	return year >= 1 && year <= 9999;
-}
+			if (typeof node === 'string') {
+				const refusal = unstorableText(node, field);
 
-type DateForm = Readonly<{
-	description: string;
-	parse: (value: unknown) => string | undefined;
-}>;
+				if (refusal !== undefined) {
+					return refusal;
+				}
+			} else if (node !== null && typeof node === 'object' && !seen.has(node)) {
+				seen.add(node);
 
-/** What `date()` accepts. A model takes the same strings for its `date` fields. */
-const ISO_DATE: DateForm = {
-	description: 'a valid ISO date (YYYY-MM-DD)',
-	parse(value) {
-		const text = normalizedString(value);
-
-		if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-			return undefined;
+				// An index is no text to check, so an array gives only its elements.
+				if (Array.isArray(node)) {
+					for (const child of node) {
+						pending.push(child);
+					}
+				} else {
+					for (const [key, child] of Object.entries(node)) {
+						pending.push(key, child);
+					}
+				}
+			}
 		}
 
-		const date = new Date(`${text}T00:00:00Z`);
+		return undefined;
+	};
 
-		return Number.isFinite(date.getTime()) && isCalendarDay(date, text) ? text : undefined;
-	},
-};
-
-/** ISO 8601 with a time zone: without one, the instant depends on where it is read. */
-const ISO_DATE_TIME: DateForm = {
-	description: 'an ISO 8601 date and time with a time zone',
-	parse(value) {
-		const text = normalizedString(value);
-
-		const match =
-			text &&
-			/^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.exec(
-				text,
-			);
-
-		const day = match && new Date(`${match[1]}T00:00:00Z`);
-
-		return day &&
-			Number.isFinite(day.getTime()) &&
-			isCalendarDay(day, match[1] ?? '') &&
-			isStorableInstant(text)
-			? text
-			: undefined;
-	},
-};
+	return Object.assign(rule, { json: true as const });
+}
 
 function dateTimeRule(): ValueValidationRule<string, 'string'> {
 	return parsedRule(
@@ -289,10 +279,6 @@ function valueRule<TValue, TKind extends ValueKind>(
 	});
 }
 
-function normalizedString(value: unknown): string | undefined {
-	return typeof value === 'string' ? value.trim() : undefined;
-}
-
 function required(): RequiredValidationRule {
 	const rule: ValidationRule = (value, field) => {
 		if (
@@ -320,16 +306,9 @@ function stringRule(): ValueValidationRule<string, 'string'> {
 			return new RuleFailure(frameworkText('":field" must be a string.', { field }));
 		}
 
-		// PostgreSQL text cannot store U+0000.
-		if (value.includes('\0')) {
-			return new RuleFailure(
-				frameworkText('":field" must not contain a NUL character.', { field }),
-			);
-		}
+		const refusal = unstorableText(value, field);
 
-		return value.isWellFormed()
-			? value.trim()
-			: new RuleFailure(frameworkText('":field" must be well-formed Unicode.', { field }));
+		return refusal === undefined ? value.trim() : new RuleFailure(refusal);
 	});
 }
 
@@ -430,7 +409,7 @@ function enumRule<const TValue extends string>(
 				return undefined;
 			}
 
-			const normalized = normalizedString(value);
+			const normalized = trimmed(value);
 
 			return (
 				allowedValues.find((allowed) => allowed === normalized) ??
@@ -549,7 +528,7 @@ function urlRule(): ValueValidationRule<string, 'string'> {
 		'string',
 		['":field" must be an absolute HTTP(S) URL.'],
 		(value) => {
-			const text = normalizedString(value);
+			const text = trimmed(value);
 
 			if (!text || text.includes('\0') || !text.isWellFormed()) {
 				return undefined;
@@ -732,7 +711,7 @@ function emailRule(): ValueValidationRule<string, 'string'> {
 				return undefined;
 			}
 
-			const normalized = normalizedString(value);
+			const normalized = trimmed(value);
 
 			return normalized !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
 				? normalized
@@ -740,20 +719,6 @@ function emailRule(): ValueValidationRule<string, 'string'> {
 		},
 		{ type: 'string', format: 'email' },
 	);
-}
-
-function confirmed(fieldName: string): ValidationRule {
-	return (value, field, payload) => {
-		const confirmationKey = `${fieldName}_confirmation`;
-
-		const confirmation = payload[confirmationKey];
-
-		if (value !== confirmation) {
-			return frameworkText('":field" confirmation does not match.', { field });
-		}
-
-		return undefined;
-	};
 }
 
 /** Checks run after decoding and validating a request, using the caller's scoped query. */
@@ -1036,7 +1001,6 @@ const rule = Object.freeze({
 	maxLength,
 	pattern,
 	multipleOf,
-	confirmed,
 	same,
 	different,
 	distinct,
@@ -1056,7 +1020,6 @@ export type {
 	ValidationSchema,
 	ValueValidationRule,
 };
-export { ISO_DATE, ISO_DATE_TIME };
 export {
 	exists,
 	fieldLabel,

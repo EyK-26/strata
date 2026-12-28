@@ -32,6 +32,7 @@ const utf8Body = new TextDecoder('utf-8', { fatal: true });
 async function parseJsonBody<TValue>(
 	request: Request,
 	validator: (payload: unknown) => TValue,
+	unsupported = 'Content-Type must identify a JSON body.',
 ): Promise<TValue> {
 	const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
 
@@ -40,7 +41,7 @@ async function parseJsonBody<TValue>(
 		mediaType !== 'application/json' &&
 		!/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType)
 	) {
-		throw new HttpError(415, 'Content-Type must identify a JSON body.');
+		throw new HttpError(415, unsupported);
 	}
 
 	let payload: unknown;

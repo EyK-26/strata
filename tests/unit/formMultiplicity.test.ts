@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
-import {
-	formDataToRecord,
-	formDataToRepeatedRecord,
-	parseFormBody,
-} from '#core/http/parseFormBody';
+import { ForbiddenError, ValidationError } from '#core/errors/http';
+import { formDataToRecord, formDataToRepeatedRecord } from '#core/http/parseFormBody';
 import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule } from '#core/validation/rules';
 
 test('default conversion retains last text value and ignores files', () => {
 	const form = new FormData();
@@ -55,89 +52,35 @@ test('preserved conversion handles prototype names as ordinary own data keys', (
 	}
 });
 
-test('urlencoded public parsing exposes counts without imposing a rejection policy', async () => {
-	const request = new Request('http://example.test/form', {
-		method: 'POST',
-		body: 'email=first%40example.test&email=second%40example.test&tags%5B%5D=a&tags%5B%5D=b',
-		headers: { 'content-type': 'application/x-www-form-urlencoded' },
-	});
-
-	expect(await parseFormBody(request, { preserveRepeated: true })).toEqual({
-		email: ['first@example.test', 'second@example.test'],
-		'tags[]': ['a', 'b'],
-	});
-	expect(request.bodyUsed).toBe(true);
-});
-
-test('multipart public parsing retains file/text multiplicity and file bytes', async () => {
-	const form = new FormData();
-
-	form.append('email', 'one@example.test');
-	form.append('email', new File(['owned fixture'], 'email.txt', { type: 'text/plain' }));
-	form.append('attachment', new File(['A'], 'one.txt'));
-	form.append('attachment', new File(['B'], 'two.txt'));
-	const values = await parseFormBody(
-		new Request('http://example.test/form', { method: 'POST', body: form }),
-		{ preserveRepeated: true },
-	);
-
-	expect(values.email?.length).toBe(2);
-	expect(values.email?.[0]).toBe('one@example.test');
-	expect(values.email?.[1]).toBeInstanceOf(File);
-	const entry = values.email?.[1];
-
-	if (!(entry instanceof File)) {
-		throw new Error('Expected parsed file');
-	}
-
-	expect(await entry.text()).toBe('owned fixture');
-	expect(values.attachment?.length).toBe(2);
-});
-
-class SingleEmailRequest extends WebFormRequest<{ email: string }> {
-	protected parse(payload: unknown): { email: string } {
-		const values = (payload as Record<string, unknown>)?.email;
-
-		if (!Array.isArray(values) || values.length !== 1 || typeof values[0] !== 'string') {
-			throw new ValidationError('Ambiguous email submission', {
-				email: ['Supply exactly one text value.'],
-			});
+test('a custom parser is given the last text of each field, and rules see every value', async () => {
+	class Echo extends WebFormRequest<unknown> {
+		protected parse(payload: unknown) {
+			return payload;
 		}
-
-		return { email: values[0].trim().toLowerCase() };
 	}
-}
 
-test('WebFormRequest opt-in supports a single-value app rule without changing authorize', async () => {
-	const validator = new SingleEmailRequest({ preserveRepeated: true });
-
-	function request(body: string) {
-		return new Request('http://example.test/form', {
+	const request = () =>
+		new Request('http://example.test/form', {
 			method: 'POST',
-			body,
-			headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html' },
+			body: 'email=a%40example.test&email=b%40example.test',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		});
-	}
 
-	await expect(validator.validate(request('email=ONE%40example.test'))).resolves.toEqual({
-		email: 'one@example.test',
-	});
-	await expect(
-		validator.validate(request('email=one%40example.test&email=two%40example.test')),
-	).rejects.toThrow(ValidationError);
-	await expect(validator.validate(request(''))).rejects.toThrow(ValidationError);
-	const form = new FormData();
+	expect(await new Echo().validate(request())).toEqual({ email: 'b@example.test' });
 
-	form.append('email', new File(['file'], 'email.txt'));
-	await expect(
-		validator.validate(new Request('http://example.test/form', { method: 'POST', body: form })),
-	).rejects.toThrow(ValidationError);
+	const Single = WebFormRequest.rules({ email: [rule.string()] });
+
+	await expect(new Single().validate(request())).rejects.toThrow(ValidationError);
 });
 
-test('WebFormRequest retains authorization before any form read', async () => {
-	class Denied extends SingleEmailRequest {
+test('authorization refuses a form before it is read', async () => {
+	class Denied extends WebFormRequest<unknown> {
 		override authorize() {
 			return false;
+		}
+
+		protected parse(payload: unknown) {
+			return payload;
 		}
 	}
 
@@ -146,40 +89,8 @@ test('WebFormRequest retains authorization before any form read', async () => {
 		body: new URLSearchParams({ email: 'one@example.test' }),
 	});
 
-	await expect(new Denied({ preserveRepeated: true }).validate(request)).rejects.toThrow(
-		ForbiddenError,
-	);
+	await expect(new Denied().validate(request)).rejects.toThrow(ForbiddenError);
 	expect(request.bodyUsed).toBe(false);
-});
-
-test('preservation does not reinterpret JSON or bypass the existing content-type guard', async () => {
-	class Echo extends WebFormRequest<unknown> {
-		protected parse(payload: unknown) {
-			return payload;
-		}
-	}
-
-	const validator = new Echo({ preserveRepeated: true });
-
-	await expect(
-		validator.validate(
-			new Request('http://example.test/api/echo', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: '{"email":"one@example.test"}',
-			}),
-		),
-	).resolves.toEqual({ email: 'one@example.test' });
-	await expect(
-		parseFormBody(
-			new Request('http://example.test/form', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: '{}',
-			}),
-			{ preserveRepeated: true },
-		),
-	).rejects.toThrow(BadRequestError);
 });
 
 test('empty preserved forms and generic entries remain lossless', () => {

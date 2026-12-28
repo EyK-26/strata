@@ -27,12 +27,11 @@ function createTokenAbilityChecker(): AbilityChecker {
 				const withheld = withheldMessage(user, ability);
 
 				if (withheld) {
-					throw new ForbiddenError(withheld, undefined, 'ability_withheld');
+					throw new ForbiddenError(withheld, 'ability_withheld');
 				}
 
 				throw new ForbiddenError(
 					frameworkText('Missing ability: :ability', { ability }),
-					undefined,
 					'token_ability_missing',
 				);
 			}

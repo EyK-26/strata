@@ -58,7 +58,7 @@ class HttpError extends Error {
 	/** A stable machine-readable reason, in snake case. */
 	readonly code: string;
 
-	constructor(status: number, message: string, details?: unknown, code?: string) {
+	constructor(status: number, message: string, code?: string, details?: unknown) {
 		super(message);
 		this.name = new.target.name;
 		this.status = status;
@@ -68,39 +68,39 @@ class HttpError extends Error {
 }
 
 class BadRequestError extends HttpError {
-	constructor(message: string = defaultHttpMessage(400), details?: unknown, code?: string) {
-		super(400, message, details, code);
+	constructor(message: string = defaultHttpMessage(400), code?: string, details?: unknown) {
+		super(400, message, code, details);
 	}
 }
 
 class NotFoundError extends HttpError {
-	constructor(message: string = defaultHttpMessage(404), details?: unknown, code?: string) {
-		super(404, message, details, code);
+	constructor(message: string = defaultHttpMessage(404), code?: string, details?: unknown) {
+		super(404, message, code, details);
 	}
 }
 
 class ConflictError extends HttpError {
-	constructor(message: string = defaultHttpMessage(409), details?: unknown, code?: string) {
-		super(409, message, details, code);
+	constructor(message: string = defaultHttpMessage(409), code?: string, details?: unknown) {
+		super(409, message, code, details);
 	}
 }
 
 class UnprocessableEntityError extends HttpError {
-	constructor(message: string = defaultHttpMessage(422), details?: unknown, code?: string) {
-		super(422, message, details, code);
+	constructor(message: string = defaultHttpMessage(422), code?: string, details?: unknown) {
+		super(422, message, code, details);
 	}
 }
 
 class ValidationError extends HttpError {
 	constructor(message: string = 'The given data was invalid.', details?: unknown, code?: string) {
 		// Every field error passes here, so an author's own is translated too.
-		super(422, message, fieldTexts(details), code);
+		super(422, message, code, fieldTexts(details));
 	}
 }
 
 class ForbiddenError extends HttpError {
-	constructor(message: string = defaultHttpMessage(403), details?: unknown, code?: string) {
-		super(403, message, details, code);
+	constructor(message: string = defaultHttpMessage(403), code?: string, details?: unknown) {
+		super(403, message, code, details);
 	}
 }
 
@@ -109,8 +109,8 @@ const NOT_A_MEMBER =
 	'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.';
 
 class UnauthorizedError extends HttpError {
-	constructor(message: string = defaultHttpMessage(401), details?: unknown, code?: string) {
-		super(401, message, details, code);
+	constructor(message: string = defaultHttpMessage(401), code?: string, details?: unknown) {
+		super(401, message, code, details);
 	}
 }
 
@@ -118,14 +118,14 @@ class UnauthorizedError extends HttpError {
 class InvalidCredentialsError extends UnauthorizedError {}
 
 class PayloadTooLargeError extends HttpError {
-	constructor(message: string = defaultHttpMessage(413), details?: unknown, code?: string) {
-		super(413, message, details, code);
+	constructor(message: string = defaultHttpMessage(413), code?: string, details?: unknown) {
+		super(413, message, code, details);
 	}
 }
 
 class PreconditionFailedError extends HttpError {
-	constructor(message: string = defaultHttpMessage(412), details?: unknown, code?: string) {
-		super(412, message, details, code);
+	constructor(message: string = defaultHttpMessage(412), code?: string, details?: unknown) {
+		super(412, message, code, details);
 	}
 }
 
@@ -139,32 +139,9 @@ class ServiceUnavailableError extends HttpError {
 }
 
 class InternalServerError extends HttpError {
-	constructor(message: string = defaultHttpMessage(500), details?: unknown, code?: string) {
-		super(500, message, details, code);
+	constructor(message: string = defaultHttpMessage(500), code?: string, details?: unknown) {
+		super(500, message, code, details);
 	}
-}
-
-interface HttpErrorLike {
-	status: number;
-	message: string;
-	details?: unknown;
-}
-
-function isHttpErrorLike(error: unknown): error is HttpErrorLike {
-	if (typeof error !== 'object' || error === null) {
-		return false;
-	}
-
-	const status = 'status' in error ? error.status : undefined;
-
-	return (
-		typeof status === 'number' &&
-		Number.isInteger(status) &&
-		status >= 400 &&
-		status < 600 &&
-		'message' in error &&
-		typeof error.message === 'string'
-	);
 }
 
 /** The message of a missing record, naming it where the error does. */
@@ -180,7 +157,7 @@ function notFoundMessage({ message, record }: RecordNotFoundError): string {
 /** The response to a refusal by a policy. */
 function policyRefusal(denial: PolicyDeniedError): ForbiddenError {
 	return denial.withheld
-		? new ForbiddenError(denial.withheld, undefined, 'ability_withheld')
+		? new ForbiddenError(denial.withheld, 'ability_withheld')
 		: new ForbiddenError();
 }
 
@@ -205,17 +182,7 @@ function toHttpError(error: unknown): HttpError | null {
 		return policyRefusal(error);
 	}
 
-	if (error instanceof HttpError) {
-		return error;
-	}
-
-	if (!isHttpErrorLike(error)) {
-		return null;
-	}
-
-	// A foreign error (SDK or fetch client) keeps only its status: its message and
-	// details may carry upstream secrets or internals and never reach the client.
-	return new HttpError(error.status, defaultHttpMessage(error.status));
+	return error instanceof HttpError ? error : null;
 }
 
 export {

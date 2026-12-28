@@ -690,11 +690,7 @@ export async function acceptWorkspaceInvite(
 	workspaceId?: number,
 ) {
 	if (!user.emailVerifiedAt || user.isActive !== true) {
-		throw new ForbiddenError(
-			'Verify your account before joining a workspace.',
-			undefined,
-			'email_unverified',
-		);
+		throw new ForbiddenError('Verify your account before joining a workspace.', 'email_unverified');
 	}
 
 	if (!('afterCommit' in db)) {

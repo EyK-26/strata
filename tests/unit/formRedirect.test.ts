@@ -230,6 +230,7 @@ class ClashPolicy extends Policy {
 const web = defineRoutes({
 	clash: clashing(Clashes, '/clash'),
 	elsewhere: clashing(Elsewhere, '/elsewhere'),
+	signup: post('/signup', duplicate('accounts'), { input: Profile }),
 	form: get('/profile', () => view(ProfilePage, { title: 'Profile' })),
 	save: post('/profile', ({ input }: Context<{ input: typeof Profile }>) => redirect(input.name), {
 		input: Profile,
@@ -267,6 +268,7 @@ const web = defineRoutes({
 const api = defineRoutes({
 	clash: clashing(Clashes, '/clash'),
 	elsewhere: clashing(Elsewhere, '/elsewhere'),
+	signup: post('/signup', duplicate('accounts'), { input: Profile }),
 	move: post('/move', () => redirect('/elsewhere')),
 	save: post('/profile', () => ({}), { input: Profile }),
 });
@@ -399,6 +401,12 @@ test('a unique violation is a refusal of the field, for a form and for JSON', as
 
 	// The same column of another table is not the field that was sent.
 	expect((await post('/elsewhere')).status).toBe(409);
+
+	// A route with no model has the table of the violation to go by.
+	const unbound = await post('/signup');
+
+	expect(unbound.status).toBe(422);
+	expect((await parsed(unbound)).details).toEqual({ name: ['The value is already in use.'] });
 });
 
 test('the test client reads the errors of a form that was sent back', async () => {

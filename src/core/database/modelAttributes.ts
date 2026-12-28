@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { hashPassword } from '../auth/password.ts';
-import { ISO_DATE, ISO_DATE_TIME } from '../validation/rules.ts';
+import { ISO_DATE, ISO_DATE_TIME } from '../validation/dates.ts';
 
 type CastType =
 	'date' | 'datetime' | 'json' | 'json-text' | 'bool' | 'boolean' | 'integer' | 'int' | 'hashed';

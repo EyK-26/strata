@@ -6,22 +6,11 @@ import { openWebServer } from '#bootstrap/web/server';
 import { ValidationError } from '#core/errors/http';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule } from '#core/validation/rules';
 
 /** Application policy exercised over native HTTP. */
 export async function verifyFormMultiplicity() {
-	class SingleEmail extends WebFormRequest<{ email: string }> {
-		protected parse(payload: unknown) {
-			const email = (payload as Record<string, unknown>).email;
-
-			if (!Array.isArray(email) || email.length !== 1 || typeof email[0] !== 'string') {
-				throw new ValidationError('Exactly one text email is required.', { email: ['Ambiguous'] });
-			}
-
-			return { email: email[0] };
-		}
-	}
-
-	const validator = new SingleEmail({ preserveRepeated: true });
+	const validator = new (WebFormRequest.rules({ email: [rule.required(), rule.string()] }))();
 
 	let accepted = 0;
 

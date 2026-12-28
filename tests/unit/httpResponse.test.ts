@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { ConflictError, ForbiddenError, HttpError } from '#core/errors/http';
-import { createJsonErrorMiddleware, refusalResponse, withErrorHandling } from '#core/http/response';
+import {
+	createJsonErrorMiddleware,
+	errorResponse,
+	refusalResponse,
+	withErrorHandling,
+} from '#core/http/response';
 import { Logger, runWithLogger } from '#core/logging/logger';
 
 const previousFrontendMode = process.env.FRONTEND_MODE;
@@ -93,6 +98,19 @@ describe('withErrorHandling', () => {
 		} finally {
 			errorLog.mockRestore();
 		}
+	});
+
+	test('an error takes its code second and its details third', async () => {
+		const error = new ConflictError('Already archived.', 'already_archived', { id: 9 });
+
+		expect(await errorResponse(error).json()).toEqual({
+			code: 'already_archived',
+			error: 'Already archived.',
+			details: { id: 9 },
+		});
+
+		// @ts-expect-error details are not accepted where the code goes
+		new ConflictError('Already archived.', { id: 9 });
 	});
 
 	test('driver constraint errors map to 4xx without echoing SQL details', async () => {

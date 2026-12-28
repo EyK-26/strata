@@ -14,6 +14,9 @@ export default class SaveProductRequest extends FormRequest.rules({
 }) {}
 ```
 
+`FormRequest` reads JSON. A class for HTML forms extends `WebFormRequest`: same rules, forms and
+JSON.
+
 ```ts
 // src/routes/api.ts
 import { type Context, defineRoutes, post } from '@getstrata/framework/routes';
@@ -50,8 +53,6 @@ A message names its field. To give it a label, write the field as `{ label, rule
 due_on: { label: 'Delivery day', rules: [rule.required(), rule.date()] },
 ```
 
-`FormRequest` reads JSON. `WebFormRequest` reads HTML forms and JSON with the same rules.
-
 Without a route, call it yourself: `await new SaveProductRequest().validate(request)`.
 
 Only a `ValidationError` has translated `details`: messages by field. Put a value a program reads in `code`.
@@ -73,14 +74,15 @@ Every rule is a member of `rule`.
 | `date()`, `timestamp()`                                        | ISO 8601; a timestamp needs a time zone.               |
 | `array(rule)`, `object({ ... })`, `json()`                     | Structures.                                            |
 | `minLength`, `maxLength`, `pattern`, `multipleOf`              | Limits.                                                |
-| `same`, `different`, `confirmed`, `before`, `after`            | Compare with another field.                            |
+| `same`, `different`, `before`, `after`                         | Compare fields; a date is its midnight in UTC.         |
 | `requiredIf`, `requiredUnless`, `requiredWith`, `prohibitedIf` | Depend on another field.                               |
 | `distinct('sku')`                                              | No repeated value across an array of objects.          |
 | `file({ types, maxBytes })`                                    | An [upload](storage.md#uploads).                       |
 | `message(rule, text)`                                          | The same rule with your message.                       |
 
-`requiredIf` and friends compare the values as sent. Trim in `prepareForValidation` when a
-condition must see the trimmed value.
+A confirmation field is `[rule.required(), rule.same('password')]`.
+
+Compared fields are read as sent, without defaults. Trim in `prepareForValidation` if needed.
 
 A function also is a rule: it gets the value, then the field's name and the whole input, and
 returns an error message or `undefined`. It also runs for a field that was not sent:
@@ -177,7 +179,7 @@ export default defineRoutes({
 
 ## When something fails
 
-| Symptom                         | What to do                                                      |
-| ------------------------------- | --------------------------------------------------------------- |
-| `415` on a JSON request         | Send `Content-Type: application/json`, or use `WebFormRequest`. |
-| A type error on `context.input` | Put `input: MyRequest` on the route.                            |
+| Symptom                         | What to do                                                  |
+| ------------------------------- | ----------------------------------------------------------- |
+| `415`                           | Send `Content-Type: application/json`; for forms see above. |
+| A type error on `context.input` | Put `input: MyRequest` on the route.                        |

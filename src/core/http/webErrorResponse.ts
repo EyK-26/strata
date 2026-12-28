@@ -1,4 +1,4 @@
-import { PersistenceError } from '../database/errors';
+import { classifyPostgresFailure, PersistenceError } from '../database/errors';
 import {
 	ForbiddenError,
 	type HttpError,
@@ -60,7 +60,11 @@ function publicErrorMessage(status: number, message: string, production: boolean
 }
 
 function logServerError(error: unknown, mappedError: HttpError): void {
-	if (mappedError.status < 500 || currentRequestMeta().transport?.status !== undefined) {
+	// A required column left empty is the application's fault, though the answer refuses the request.
+	const fault =
+		mappedError.status >= 500 || classifyPostgresFailure(mappedError.cause)?.kind === 'not-null';
+
+	if (!fault || currentRequestMeta().transport?.status !== undefined) {
 		return;
 	}
 

@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
 import { ValidationError } from '#core/errors/http';
-import { rule, validateObject, validationObjectSchema } from '#core/validation/rules';
+import {
+	rule,
+	validateObject,
+	validationObjectSchema,
+	type ValidationRule,
+	type ValidationSchema,
+} from '#core/validation/rules';
 
 describe('validateObject', () => {
 	test('returns validated values for a matching payload', () => {
@@ -72,26 +78,6 @@ describe('validateObject', () => {
 			priority: 3,
 			email: 'ops@example.com',
 		});
-	});
-
-	test('validates confirmed fields', () => {
-		expect(() =>
-			validateObject(
-				{ password: 'secret', password_confirmation: 'different' },
-				{
-					password: [rule.required(), rule.string(), rule.confirmed('password')],
-				},
-			),
-		).toThrow(ValidationError);
-
-		const result = validateObject(
-			{ password: 'secret', password_confirmation: 'secret' },
-			{
-				password: [rule.required(), rule.string(), rule.confirmed('password')],
-			},
-		);
-
-		expect(result.password).toBe('secret');
 	});
 
 	test('counts trimmed Unicode code points for JSON Schema string lengths', () => {
@@ -639,4 +625,124 @@ test('a rule of your own that takes one argument receives the value', () => {
 	expect(validateObject({ name: 'taken2' }, { name: [check] })).toEqual({ name: 'taken2' });
 	expect(() => validateObject({ name: 'taken' }, { name: [check] })).toThrow();
 	expect(seen).toEqual(['taken2', 'taken']);
+});
+
+describe('before and after compare moments', () => {
+	const event = (start: ValidationRule, end: ValidationRule) => ({
+		start: [rule.optional(), start],
+		end: [end, rule.after('start')],
+	});
+
+	const errors = (payload: unknown, schema: ValidationSchema) => {
+		try {
+			validateObject(payload, schema);
+
+			return {};
+		} catch (error) {
+			return (error as ValidationError).details;
+		}
+	};
+
+	const late = { end: ['"end" must be after "start".'] };
+
+	const timestamps = event(rule.timestamp(), rule.timestamp());
+
+	const dates = event(rule.date(), rule.date());
+
+	const mixed = event(rule.date(), rule.timestamp());
+
+	test.each([
+		['two timestamps', timestamps, '2026-03-01T10:00:00Z', '2026-03-01T11:00:00Z', {}],
+		['two offsets', timestamps, '2026-03-01T10:00:00+02:00', '2026-03-01T09:00:00Z', {}],
+		['one instant', timestamps, '2026-03-01T10:00:00Z', '2026-03-01T12:00:00+02:00', late],
+		['two dates', dates, '2026-03-01', ' 2026-03-02 ', {}],
+		['one date', dates, '2026-03-01', '2026-03-01', late],
+		['after midnight UTC', mixed, '2026-03-01', '2026-03-01T00:00:01Z', {}],
+		['at midnight UTC', mixed, '2026-03-01', '2026-03-01T00:00:00Z', late],
+	])('%s', (_name, schema, start, end, expected) => {
+		expect(errors({ start, end }, schema)).toEqual(expected);
+	});
+
+	test('a literal bound may be a timestamp', () => {
+		const schema = { day: [rule.date(), rule.before('2026-03-01T12:00:00Z')] };
+
+		expect(errors({ day: '2026-03-01' }, schema)).toEqual({});
+		expect(errors({ day: '2026-03-02' }, schema)).toEqual({
+			day: ['"day" must be before "2026-03-01T12:00:00Z".'],
+		});
+	});
+
+	test.each(['2026-02-30', '2026-3-1', '2026-03-01T12:00:00', '2026-03-01 12:00:00Z'])(
+		'a literal bound that states no moment is refused with the rule: %s',
+		(bound) => {
+			expect(() => rule.before(bound)).toThrow(RangeError);
+			expect(() => rule.after(bound)).toThrow(RangeError);
+		},
+	);
+
+	test('a compared field is read as it was sent, without its default', () => {
+		const schema = {
+			start: [rule.optional().default('2026-01-01'), rule.date()],
+			end: [rule.date(), rule.after('start')],
+		};
+
+		expect(validateObject({ end: '2020-01-01' }, schema)).toEqual({
+			start: '2026-01-01',
+			end: '2020-01-01',
+		});
+	});
+
+	test.each([{}, { start: null }])('an end with no start to compare passes: %o', (start) => {
+		expect(errors({ ...start, end: '2026-03-01' }, dates)).toEqual({});
+	});
+
+	test('a malformed value is the one refusal, about its own field', () => {
+		expect(errors({ start: 'soon', end: '2026-03-01' }, dates)).toEqual({
+			start: ['"start" must be a date such as 2026-01-31.'],
+		});
+		expect(errors({ start: '2026-03-01', end: 'soon' }, dates)).toEqual({
+			end: ['"end" must be a date such as 2026-01-31.'],
+		});
+		expect(errors({ end: 'soon' }, { end: [rule.after('2026-01-01')] })).toEqual({
+			end: ['"end" must be after "2026-01-01".'],
+		});
+	});
+});
+
+describe('json() refuses the text the database cannot store, as string() does', () => {
+	const schema = { data: [rule.json()] };
+
+	const nul = '"data" must not contain a NUL character.';
+
+	const surrogate = '"data" must be well-formed Unicode.';
+
+	test.each([
+		['text', 'a\u0000b', nul],
+		['text in an array', [1, ['a\u0000']], nul],
+		['a value', { a: { b: '\ud800' } }, surrogate],
+		['a key', { a: [{ 'k\u0000': 1 }] }, nul],
+		['a lone surrogate in a key', { '\udc00': null }, surrogate],
+	])('in %s', (_name, data, message) => {
+		expect(() => validateObject({ data }, schema)).toThrow(
+			expect.objectContaining({ details: { data: [message] } }),
+		);
+	});
+
+	test('and takes every other value as it is, however deep', () => {
+		let data: unknown = { '📦': ['Žluťoučký', 1, true, null, ' padded '] };
+
+		for (let depth = 0; depth < 50_000; depth++) {
+			data = [data];
+		}
+
+		expect(validateObject({ data }, schema).data).toBe(data);
+	});
+
+	test('and ends on a value that holds itself', () => {
+		const data: { self?: unknown } = {};
+
+		data.self = data;
+
+		expect(rule.json()(data, 'data', {})).toBeUndefined();
+	});
 });

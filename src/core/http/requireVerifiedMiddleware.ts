@@ -31,7 +31,7 @@ function createRequireVerifiedMiddleware(
 		}
 
 		if (requestPrefersJson(request)) {
-			return errorResponse(new ForbiddenError(UNVERIFIED_MESSAGE, undefined, UNVERIFIED_CODE));
+			return errorResponse(new ForbiddenError(UNVERIFIED_MESSAGE, UNVERIFIED_CODE));
 		}
 
 		const headers = new Headers({ Location: VERIFY_NOTICE_PATH });

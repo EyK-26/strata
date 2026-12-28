@@ -1,5 +1,6 @@
 import { frameworkText, visitorText } from '../language/language';
 
+import { instant } from './dates';
 import type { ValidationRule } from './rules';
 
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -101,34 +102,36 @@ export function distinct(key?: string): ValidationRule {
 	};
 }
 
-function isoDay(value: unknown): value is string {
-	return (
-		typeof value === 'string' &&
-		/^\d{4}-\d{2}-\d{2}$/.test(value) &&
-		Number.isFinite(Date.parse(value)) &&
-		new Date(value).toISOString().startsWith(value)
-	);
-}
-
 function compareDate(direction: 'before' | 'after', other: string): ValidationRule {
+	const bound = instant(other);
+
+	// Text that starts with a year is a bound, not the name of a field.
+	if (bound === undefined && /^\s*\d{4}-/.test(other)) {
+		throw new RangeError('Expected a date, or a date and time with a time zone.');
+	}
+
 	return (value, field, payload) => {
 		if (value === undefined) {
 			return;
 		}
 
-		const date = isoDay(other) ? other : sibling(payload, other);
+		const moment = instant(value);
 
+		const limit = bound ?? instant(sibling(payload, other));
+
+		// Another field that states no moment has nothing to compare with; its own rules speak.
 		if (
-			!isoDay(date) ||
-			!isoDay(value) ||
-			!(direction === 'before' ? value < date : value > date)
+			moment !== undefined &&
+			(limit === undefined || (direction === 'before' ? moment < limit : moment > limit))
 		) {
-			const values = { field, other: visitorText(other) };
-
-			return direction === 'before'
-				? frameworkText('":field" must be before ":other".', values)
-				: frameworkText('":field" must be after ":other".', values);
+			return;
 		}
+
+		const values = { field, other: visitorText(other) };
+
+		return direction === 'before'
+			? frameworkText('":field" must be before ":other".', values)
+			: frameworkText('":field" must be after ":other".', values);
 	};
 }
 

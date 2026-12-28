@@ -112,7 +112,6 @@ export function createWorkspaceService({
 			if (emailVerification && !user.emailVerifiedAt) {
 				throw new ForbiddenError(
 					'Verify your email before creating a workspace.',
-					undefined,
 					'email_unverified',
 				);
 			}
@@ -149,7 +148,6 @@ export function createWorkspaceService({
 					frameworkText('An account can own :count workspaces.', {
 						count: WORKSPACES_PER_ACCOUNT,
 					}),
-					undefined,
 					'workspace_limit',
 				);
 			}

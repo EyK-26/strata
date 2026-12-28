@@ -15,7 +15,10 @@ export class ApplicationUnavailableError extends ServiceUnavailableError {}
 
 /** By code: an application's own state error is the runtime's, not a class transports share. */
 function isApplicationNotReady(error: unknown): boolean {
-	return Error.isError(error) && 'code' in error && error.code === 'APPLICATION_NOT_READY';
+	return (
+		Error.isError(error) &&
+		Object.getOwnPropertyDescriptor(error, 'code')?.value === 'APPLICATION_NOT_READY'
+	);
 }
 
 /** Resolve delivery-specific responses before the generic database error mapping. */

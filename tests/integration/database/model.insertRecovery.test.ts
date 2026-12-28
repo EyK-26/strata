@@ -171,6 +171,7 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 					expect(await Item.where({ code: 'missing' }).first()).toBeNull();
 					await expect(Item[method]({ code: 'no-title' })).rejects.toMatchObject({
 						code: 'DATABASE_NOT_NULL_CONSTRAINT',
+						message: 'Required field is missing: insert_entries.title.',
 					});
 					const next = await Item.create({ code: 'next', title: 'next' });
 

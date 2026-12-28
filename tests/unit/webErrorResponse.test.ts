@@ -152,34 +152,6 @@ describe('webErrorResponse', () => {
 		expect(html).toContain('Invalid widget');
 	});
 
-	test('renders a foreign Forbidden-shaped error as HTTP 403', async () => {
-		viewsEnabled = true;
-
-		class ForeignForbidden extends Error {
-			readonly status = 403;
-
-			constructor() {
-				super('Forbidden');
-				this.name = 'ForbiddenError';
-			}
-		}
-
-		const request = new Request('http://example.test/users', {
-			headers: { accept: 'text/html' },
-		});
-
-		const foreign = new ForeignForbidden();
-
-		expect(foreign instanceof HttpError).toBe(false);
-
-		const response = await webErrorResponse(foreign, request);
-
-		const html = await response?.text();
-
-		expect(response?.status).toBe(403);
-		expect(html).toContain('Forbidden');
-	});
-
 	test('renders ForbiddenError as HTTP 403', async () => {
 		viewsEnabled = true;
 

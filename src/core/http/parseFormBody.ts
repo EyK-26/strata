@@ -6,29 +6,10 @@ interface FormDataLike<T = unknown> {
 	entries(): Iterable<[string, T]>;
 }
 
-interface FormBodyOptions {
-	/** Preserve every entry as an array, including single text fields and File entries. */
-	preserveRepeated?: boolean;
-}
-
 type PreservedFormValues = Record<string, (string | File)[]>;
 
-function parseFormBody(
-	request: Request,
-	options: { preserveRepeated: true },
-): Promise<PreservedFormValues>;
-function parseFormBody(
-	request: Request,
-	options?: { preserveRepeated?: false },
-): Promise<Record<string, string>>;
-function parseFormBody(
-	request: Request,
-	options: FormBodyOptions,
-): Promise<Record<string, string> | PreservedFormValues>;
-async function parseFormBody(
-	request: Request,
-	options: FormBodyOptions = {},
-): Promise<Record<string, string> | PreservedFormValues> {
+/** The submitted form, kept so that a refusal of it can be rendered with what was sent. */
+async function readFormBody(request: Request): ReturnType<Request['formData']> {
 	const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
 
 	if (
@@ -43,9 +24,7 @@ async function parseFormBody(
 
 		recordSubmittedForm(request, form.entries());
 
-		return options.preserveRepeated === true
-			? formDataToRepeatedRecord(form)
-			: formDataToRecord(form);
+		return form;
 	} catch (error) {
 		if (error instanceof HttpError) {
 			throw error;
@@ -53,6 +32,11 @@ async function parseFormBody(
 
 		throw new BadRequestError('Request body must be valid form data.');
 	}
+}
+
+/** The last text value of each submitted field. */
+async function parseFormBody(request: Request): Promise<Record<string, string>> {
+	return formDataToRecord(await readFormBody(request));
 }
 
 /** The last text value of each field; files are left out. */
@@ -87,5 +71,5 @@ function formDataToRepeatedRecord<T>(formData: FormDataLike<T>): Record<string, 
 	return Object.fromEntries(values);
 }
 
-export type { FormBodyOptions, PreservedFormValues };
-export { formDataToRecord, formDataToRepeatedRecord, parseFormBody };
+export type { PreservedFormValues };
+export { formDataToRecord, formDataToRepeatedRecord, parseFormBody, readFormBody };

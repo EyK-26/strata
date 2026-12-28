@@ -18,7 +18,6 @@ export const FRAMEWORK_TEXTS = [
 	'":field" is prohibited.',
 	'":field" must match ":other".',
 	'":field" must differ from ":other".',
-	'":field" confirmation does not match.',
 	'":field" must be before ":other".',
 	'":field" must be after ":other".',
 	'":field" must be a string.',

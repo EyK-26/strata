@@ -245,6 +245,7 @@ const ENGLISH_ON_PURPOSE: readonly string[] = [
 	'Truncated multipart body.',
 	'Unexpected data after multipart closing boundary.',
 	'Content-Type must identify a JSON body.',
+	'Content-Type must identify a JSON body. To read a form, extend WebFormRequest.',
 	'Request body must be valid JSON.',
 	// `If-Match` and `ETag` refusals, and a route declared without its parameter.
 	'If-Match header is required.',

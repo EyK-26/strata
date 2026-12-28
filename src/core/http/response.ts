@@ -111,7 +111,7 @@ function refusalResponse(
 	details?: unknown,
 ): Response {
 	const response = errorResponse(
-		new HttpError(status, message, details, code),
+		new HttpError(status, message, code, details),
 		request ?? currentRequestMeta().request,
 		false,
 	);

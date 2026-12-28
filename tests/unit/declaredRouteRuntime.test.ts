@@ -1523,6 +1523,14 @@ describe('declared routes at runtime', () => {
 					['/tasks/1', 1, { method: 'DELETE' }, 412, 'precondition_failed'],
 					['/tasks', 1, json('{'), 400, 'bad_request'],
 					['/tasks', 1, json('title', 'text/plain'), 415, 'unsupported_media_type'],
+					// An API route reads no form unless its request class is a `WebFormRequest`.
+					[
+						'/tasks',
+						1,
+						json('title=a', 'application/x-www-form-urlencoded'),
+						415,
+						'unsupported_media_type',
+					],
 					['/tasks', 1, json('{}'), 422, 'validation_failed'],
 					['/fails/409', 1, {}, 409, 'conflict'],
 					['/fails/423', 1, {}, 423, 'password_confirmation_required'],

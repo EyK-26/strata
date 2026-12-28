@@ -128,7 +128,6 @@ const rows: Record<keyof typeof rule, readonly Row[]> = {
 	],
 	pattern: [[[rule.pattern(/^a$/)], 'b', '"field" has an invalid format.']],
 	multipleOf: [[[rule.multipleOf(5)], 7, '"field" must be a multiple of 5.']],
-	confirmed: [[[rule.confirmed('field')], 'a', '"field" confirmation does not match.']],
 	same: [[[rule.same('other')], 'a', '"field" must match "other".']],
 	different: [[[rule.different('other')], undefined, '']],
 	distinct: [
@@ -183,7 +182,7 @@ describe('a full language', () => {
 					code: [rule.before('name')],
 					'items.0': [rule.required()],
 				},
-				{ password: 'a', code: '2020-01-01' },
+				{ password: 'a', code: '2020-01-01', name: '2019-01-01' },
 			),
 		).toEqual({
 			address: ['[["<<email>>" is required.]]'],

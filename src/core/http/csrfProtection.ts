@@ -148,7 +148,7 @@ function createCsrfCheck(options: CsrfOptions) {
 		const submitted = await readSubmittedCsrfTokenFromBody(request);
 
 		if (!verifyCsrfToken(request, submitted, capturedToken())) {
-			throw new ForbiddenError('Invalid or missing CSRF token.', undefined, CSRF_MISMATCH_CODE);
+			throw new ForbiddenError('Invalid or missing CSRF token.', CSRF_MISMATCH_CODE);
 		}
 
 		if (!acceptsSource(request, request.headers.get('origin'))) {

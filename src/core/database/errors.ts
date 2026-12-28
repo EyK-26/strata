@@ -58,6 +58,19 @@ interface PersistenceErrorOptions {
 	readonly result?: PersistenceResult;
 }
 
+/** A column left empty is named for the author, from the schema names PostgreSQL sends. */
+function persistenceMessage(code: PersistenceErrorCode, cause: unknown): string {
+	if (code === 'DATABASE_NOT_NULL_CONSTRAINT' && isPostgresError(cause)) {
+		const { table, column } = cause;
+
+		if (table && column) {
+			return `Required field is missing: ${table}.${column}.`;
+		}
+	}
+
+	return PERSISTENCE_MESSAGES[code];
+}
+
 class PersistenceError extends Error {
 	readonly code: PersistenceErrorCode;
 	declare readonly data?: TransactionDataDisposition;
@@ -71,7 +84,7 @@ class PersistenceError extends Error {
 		}
 
 		super(
-			PERSISTENCE_MESSAGES[code],
+			persistenceMessage(code, options.cause),
 			Object.hasOwn(options, 'cause') ? { cause: options.cause } : undefined,
 		);
 		this.name = 'PersistenceError';
@@ -126,6 +139,8 @@ interface PostgresErrorLike {
 	constraint?: string;
 	detail?: string;
 	message?: string;
+	table?: string;
+	column?: string;
 }
 
 type PostgresFailureKind =

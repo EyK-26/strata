@@ -1,48 +1,21 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
-import { PersistenceError, QueryInputError } from '#core/database/errors';
+import { mapDatabaseError, PersistenceError, QueryInputError } from '#core/database/errors';
 import {
 	BadRequestError,
 	ConflictError,
-	ForbiddenError,
-	HttpError,
 	ServiceUnavailableError,
 	UnprocessableEntityError,
 } from '#core/errors/http';
 import { mapDatabaseHttpError, uniqueFieldError } from '#core/http/databaseError';
 import { errorResponse } from '#core/http/response';
+import { appLogger } from '#core/logging/logger';
 
 describe('mapDatabaseHttpError', () => {
 	test('returns existing http errors unchanged', () => {
 		const original = new BadRequestError('already mapped');
 
 		expect(mapDatabaseHttpError(original)).toBe(original);
-	});
-
-	test('keeps ForbiddenError as 403 even when instanceof HttpError fails', () => {
-		const fromPublicEntry = new ForbiddenError();
-
-		const mappedFromPublic = mapDatabaseHttpError(fromPublicEntry);
-
-		expect(mappedFromPublic).toBe(fromPublicEntry);
-		expect(mappedFromPublic.status).toBe(403);
-
-		class ForeignForbidden extends Error {
-			readonly status = 403;
-
-			constructor() {
-				super('Forbidden');
-				this.name = 'ForbiddenError';
-			}
-		}
-
-		const foreign = new ForeignForbidden();
-
-		const mappedForeign = mapDatabaseHttpError(foreign);
-
-		expect(foreign instanceof HttpError).toBe(false);
-		expect(mappedForeign.status).toBe(403);
-		expect(mappedForeign.message).toBe('Forbidden');
 	});
 
 	test('maps unknown errors to a generic 500 without leaking the message', () => {
@@ -502,10 +475,12 @@ describe('uniqueFieldError', () => {
 		},
 	);
 
-	test('names no field where the route has no model', () => {
-		const own = violation({ detail: 'Key (slug)=(a) already exists.' });
+	test('goes by the table of the violation where the route has no model', () => {
+		const own = violation({ constraint: 'products_slug_key' });
 
-		expect(uniqueFieldError(own, fields, undefined)).toBeUndefined();
+		expect(Object.keys(Object(uniqueFieldError(own, fields, undefined)?.details))).toEqual([
+			'slug',
+		]);
 	});
 
 	test('names no field for a conflict without the violation itself', () => {
@@ -545,4 +520,42 @@ test('a unique violation answers an uncached 409 that carries nothing from its c
 		error: 'A record with these values already exists.',
 		code: 'conflict',
 	});
+});
+
+test('a missing required column is named in the log and not to the client', async () => {
+	const logged = spyOn(appLogger, 'error').mockImplementation(() => {});
+
+	try {
+		const failure = mapDatabaseError(
+			Object.assign(new Error('null value in column'), {
+				code: 'ERR_POSTGRES_SERVER_ERROR',
+				errno: '23502',
+				table: 'products',
+				column: 'sku',
+			}),
+		);
+
+		expect(failure.message).toBe('Required field is missing: products.sku.');
+
+		for (const error of [
+			failure,
+			new PersistenceError('DATABASE_TRANSACTION_FAILED', {
+				cause: failure,
+				data: 'rolled-back',
+			}),
+		]) {
+			const response = errorResponse(error);
+
+			expect(response.status).toBe(400);
+			expect(await response.json()).toEqual({
+				error: 'Required field is missing.',
+				code: 'bad_request',
+			});
+			expect(logged).toHaveBeenLastCalledWith('Unhandled request error', { status: 400, error });
+		}
+
+		expect(logged).toHaveBeenCalledTimes(2);
+	} finally {
+		logged.mockRestore();
+	}
 });

@@ -57,7 +57,7 @@ describe('createRequireAbilityMiddleware', () => {
 		const middleware = createRequireAbilityMiddleware({
 			...abilityChecker,
 			requireAbility() {
-				throw new ForbiddenError('Denied.', { auditOnly: 'fixture-private-detail' });
+				throw new ForbiddenError('Denied.', undefined, { auditOnly: 'fixture-private-detail' });
 			},
 		})('fixture');
 

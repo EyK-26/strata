@@ -74,7 +74,11 @@ abstract class FormRequest<TOutput> {
 	}
 
 	private static readJsonPayload(request: Request): Promise<unknown> {
-		return parseJsonBody(request, (payload) => payload);
+		return parseJsonBody(
+			request,
+			(payload) => payload,
+			'Content-Type must identify a JSON body. To read a form, extend WebFormRequest.',
+		);
 	}
 
 	protected readPayload(request: Request): Promise<unknown> {

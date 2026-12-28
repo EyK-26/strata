@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
+import { FormRequest } from '#core/http/formRequest';
 import {
 	buildRequestCacheKey,
 	getQueryParams,
 	parseJsonBody,
 	parsePositiveIntParam,
 } from '#core/http/validation';
+import { rule } from '#core/validation/rules';
 
 describe('getQueryParams', () => {
 	test('returns empty params when request is omitted', () => {
@@ -59,6 +61,21 @@ describe('parseJsonBody', () => {
 
 		await expect(parseJsonBody(request, (payload) => payload)).rejects.toMatchObject({
 			status: 415,
+			message: 'Content-Type must identify a JSON body.',
+		});
+	});
+
+	test('a form request that reads JSON names the class that reads a form', async () => {
+		class Title extends FormRequest.rules({ title: [rule.string()] }) {}
+
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			body: new URLSearchParams({ title: 'a' }),
+		});
+
+		await expect(new Title().validate(request)).rejects.toMatchObject({
+			status: 415,
+			message: 'Content-Type must identify a JSON body. To read a form, extend WebFormRequest.',
 		});
 	});
 });

@@ -119,11 +119,10 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 			if (failure.data === 'committed') {
 				return preserveCause(
 					// The write is stored: a client must not send it again.
-					new InternalServerError(
-						failure.message,
-						{ data: 'committed', retryable: false },
-						'write_committed',
-					),
+					new InternalServerError(failure.message, 'write_committed', {
+						data: 'committed',
+						retryable: false,
+					}),
 					error,
 				);
 			}
@@ -135,6 +134,8 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 		case 'DATABASE_RELATED_RECORD_CONSTRAINT':
 			return preserveCause(new UnprocessableEntityError(failure.message), error);
 		case 'DATABASE_NOT_NULL_CONSTRAINT':
+			// The column the message names is for the author, not for the client.
+			return preserveCause(new BadRequestError(new PersistenceError(failure.code).message), error);
 		case 'DATABASE_CHECK_CONSTRAINT':
 		case 'DATABASE_INVALID_CHARACTER':
 		case 'DATABASE_INVALID_DATA':
@@ -154,17 +155,19 @@ function textProperty(value: object, name: string): string | undefined {
 }
 
 /**
- * The one field among `fields` that the violated constraint of `table` covers. PostgreSQL names the
+ * The one field among `fields` that the violated constraint covers. PostgreSQL names the
  * columns in `detail`, except under row-level security, where only the constraint's name is
  * left: the default name of a unique constraint or index over that column.
  */
 function violatedField(
 	failure: object,
 	fields: Iterable<string>,
-	table: string,
+	table: string | undefined,
 ): string | undefined {
-	// A column of the same name in another table is not the field that was sent.
-	if (textProperty(failure, 'table') !== table) {
+	const violated = textProperty(failure, 'table');
+
+	// A column of the same name in another table than the route's model is not the field that was sent.
+	if (violated === undefined || (table !== undefined && violated !== table)) {
 		return undefined;
 	}
 
@@ -186,8 +189,8 @@ function violatedField(
 	const matches = candidates.filter((field) =>
 		[[field], [WORKSPACE_COLUMN, field]].some(
 			(covered) =>
-				constraint === `${table}_${covered.join('_')}_key` ||
-				constraint === indexIdentifier(defaultIndexBaseName(table, covered, 'unique')),
+				constraint === `${violated}_${covered.join('_')}_key` ||
+				constraint === indexIdentifier(defaultIndexBaseName(violated, covered, 'unique')),
 		),
 	);
 
@@ -195,15 +198,16 @@ function violatedField(
 }
 
 /**
- * A unique violation of `table` that no validation rule caught, as the refusal of the input
- * field it belongs to. Anything else, a write that did commit included, is left to the caller.
+ * A unique violation that no validation rule caught, as the refusal of the input field it
+ * belongs to. `table` is that of the route's model. Anything else, a write that did commit
+ * included, is left to the caller.
  */
 function uniqueFieldError(
 	error: unknown,
 	fields: Iterable<string>,
 	table: string | undefined,
 ): ValidationError | undefined {
-	if (table === undefined || (!(error instanceof PersistenceError) && !isPostgresError(error))) {
+	if (!(error instanceof PersistenceError) && !isPostgresError(error)) {
 		return undefined;
 	}
 

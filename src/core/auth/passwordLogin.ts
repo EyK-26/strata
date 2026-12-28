@@ -94,11 +94,7 @@ function completePasswordLogin(
 
 /** The second factor was spent or replaced by the time it was to be consumed. */
 function invalidSecondFactor() {
-	return new UnprocessableEntityError(
-		'That authentication code is not valid.',
-		undefined,
-		'mfa_invalid',
-	);
+	return new UnprocessableEntityError('That authentication code is not valid.', 'mfa_invalid');
 }
 
 async function persistConsumedRecoveryHash(

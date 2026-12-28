@@ -383,7 +383,6 @@ async function identify<T extends Request>(
 		if (tokens === 'refuse') {
 			throw new ForbiddenError(
 				'This route does not accept API tokens.',
-				undefined,
 				'credential_not_supported',
 			);
 		}
