@@ -3,12 +3,22 @@ import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { installCommand } from '#cli/commands/install';
+import { run as install } from '#cli/commands/install';
 
 import { createProjectEnvironment } from '../../../packages/create-strata/src/createEnvironment';
 import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../../packages/create-strata/src/generate';
+import { commandInput } from '../../helpers/commandLine';
 import { sourceTsconfig, stubReact } from '../../helpers/generatedRouteInventory';
+
+/** `bun strata install` in the application at `root`. */
+function installCommand(
+	root: string,
+	args: readonly string[],
+	ports?: Parameters<typeof install>[2],
+): Promise<void> {
+	return install({ root }, commandInput('install', args), ports);
+}
 
 const repository = resolve(import.meta.dir, '../../..');
 

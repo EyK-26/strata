@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveApp } from '#cli/resolveApp';
 import { runCli } from '#cli/runCli';
 
-import { writeFakeApplication } from '../unit/cli/fakeApplication';
+import { writeFakeApplication } from '../helpers/fakeApplication';
 
 const tempDirectories: string[] = [];
 
@@ -57,7 +57,6 @@ describe('published strata CLI', () => {
 
 			expect(app.root).toBe(await realpath(workspace));
 			expect(app.application).toBe(join(app.root, 'src/app.ts'));
-			expect(app.server).toEndWith('packages/strata-framework/cli/serveEntry.ts');
 			expect(app.seed).toBe(join(app.root, 'src/db/seed.ts'));
 		}
 	});

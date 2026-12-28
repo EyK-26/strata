@@ -5,14 +5,14 @@ import { PassThrough } from 'node:stream';
 
 import { SQL } from 'bun';
 
-import { runTinker } from '#cli/commands/tinker';
-import { runTool } from '#cli/commands/tools';
+import { run as runTinker } from '#cli/commands/tinker';
 import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+import { commandInput } from '../../helpers/commandLine';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { createGeneratedCliApp } from '../../helpers/generatedCliApp';
-import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
 class Widget extends defineModel({
 	table: 'widgets',
@@ -65,7 +65,15 @@ export const boot = async (options) => {
 		session.disposed++;
 		await booted.context.dispose();
 	};
-	return { ...booted, context: { container: booted.context.container, dispose } };
+	const application = {
+		stop: async () => {
+			await dispose();
+
+			return { successful: true, snapshot: { errors: [] } };
+		},
+	};
+
+	return { ...booted, application, context: { container: booted.context.container, dispose } };
 };
 `,
 		);
@@ -102,12 +110,9 @@ export const boot = async (options) => {
 		try {
 			process.exitCode = 0;
 			input.end(stdin);
-			await runTool(
-				'tinker',
+			await runTinker(
 				{ root: defined.root, application: entry },
-				args,
-				{ APP_ENV: 'test' },
-				undefined,
+				commandInput('tinker', args, { APP_ENV: 'test' }),
 				{ input, output },
 			);
 
@@ -356,7 +361,10 @@ new Proxy({}, { getPrototypeOf() { throw new Error("trap") } })
 				}
 			}
 		});
-		await runTinker({ root: defined.root, application: entry }, [], { input, output });
+		await runTinker({ root: defined.root, application: entry }, commandInput('tinker'), {
+			input,
+			output,
+		});
 		expect(lines).toEqual([]);
 		expect(transcript).toContain('Strata tinker. help() lists what is in scope; .exit quits.');
 		expect(transcript).toContain('Error: outer');
@@ -400,7 +408,7 @@ new Proxy({}, { getPrototypeOf() { throw new Error("trap") } })
 		});
 		Reflect.set(globalThis, 'running', () => setImmediate(type));
 		try {
-			await runTinker({ root: defined.root, application: entry }, [], {
+			await runTinker({ root: defined.root, application: entry }, commandInput('tinker'), {
 				input,
 				output,
 				exit: () => exits++,

@@ -17,7 +17,7 @@ import {
 export function createTracingServices(options: TracingOptions): readonly ServiceDeclaration[] {
 	const captured = captureTracingOptions(options);
 
-	if (resolveEnv(tracingEnvSchema, captured.env ?? {}).OTEL_SDK_DISABLED) {
+	if (resolveEnv(tracingEnvSchema, captured.env).OTEL_SDK_DISABLED) {
 		return [];
 	}
 

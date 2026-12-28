@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { spawnBun, startBunChild } from '#cli/spawnBun';
 
-import { writeFakeApplication } from './fakeApplication';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
 const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 

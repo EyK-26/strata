@@ -1,13 +1,13 @@
 import { dirname, join, relative, sep } from 'node:path';
 
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { toPascalCase } from './utils';
 
 /** An observer of an existing model, in src/observers where the application reads it. */
-async function makeObserverCommand(...args: string[]): Promise<void> {
-	const [input] = scaffoldArguments('make:observer', args);
-
-	const parts = input.split('/').map(toPascalCase);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const parts = scaffoldNameParts(args.Name, 'make:observer').map(toPascalCase);
 
 	const name = parts.pop() ?? '';
 
@@ -48,4 +48,4 @@ export default defineObserver(${modelName}, {
 	console.log(`Application startup discovers it in src/observers and runs it for ${modelName}.`);
 }
 
-export { makeObserverCommand };
+export { run };

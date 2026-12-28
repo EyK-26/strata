@@ -2,7 +2,7 @@ import { describe, expect, jest, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
 import { type QueueCommandApplication, queueRetryCommand } from '#cli/queueFailed';
-import { createQueueQuarantineCommands } from '#cli/queueQuarantine';
+import { queueRecoverQuarantinedCommand } from '#cli/queueQuarantine';
 import { Job, type JobContext } from '#core/queue/index';
 import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
@@ -443,9 +443,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				const log = spyOn(console, 'log').mockImplementation(() => undefined);
 
 				try {
-					await createQueueQuarantineCommands(openQuarantine, boot).queueRecoverQuarantinedCommand(
-						'--force',
-					);
+					await queueRecoverQuarantinedCommand(openQuarantine, boot);
 					expect(log).toHaveBeenCalledWith('Recorded 1 quarantined message(s) as failed jobs.');
 				} finally {
 					log.mockRestore();

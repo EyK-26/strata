@@ -3,8 +3,8 @@
  * its own database, its packages installed and the steps a developer takes in it.
  */
 import { afterAll, beforeAll, describe, expect } from 'bun:test';
-import { readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { createGeneratedCliApp } from './generatedCliApp';
 import { createIsolatedPostgres } from './isolatedPostgres';
@@ -40,7 +40,7 @@ function scaffoldedApp(profile: (typeof PROFILES)[number]) {
 	let testEnvironment: Record<string, string>;
 
 	beforeAll(async () => {
-		app = await createGeneratedCliApp(profile);
+		app = await createGeneratedCliApp({ ...profile, packages: true });
 		testDatabase = await createIsolatedPostgres('model_scaffold');
 
 		// The application's own logins, on the test database.
@@ -64,39 +64,7 @@ function scaffoldedApp(profile: (typeof PROFILES)[number]) {
 				? { TEST_OPERATIONS_DATABASE_URL: login(app.env.OPERATIONS_DATABASE_URL) }
 				: {}),
 		};
-		await installDependencies();
 	}, 120_000);
-
-	/**
-	 * The application's third-party packages, beside it where its own imports resolve them;
-	 * `@getstrata/*` stays mapped to this repository's sources.
-	 */
-	const installDependencies = async () => {
-		const manifest = JSON.parse(await readFile(join(app.directory, 'package.json'), 'utf8'));
-
-		const dependencies = Object.entries({
-			...manifest.dependencies,
-			...manifest.devDependencies,
-		}).filter(([name]) => !name.startsWith('@getstrata/'));
-
-		const parent = dirname(app.directory);
-
-		await writeFile(
-			join(parent, 'package.json'),
-			JSON.stringify({ private: true, dependencies: Object.fromEntries(dependencies) }),
-		);
-		expect(await spawn([process.execPath, 'install', '--prefer-offline'], parent)).toMatchObject({
-			code: 0,
-		});
-
-		// The framework sources bring the repository's React; a page renders with one copy only.
-		for (const name of profile.frontend === 'react' ? ['react', 'react-dom'] : []) {
-			const installed = join(parent, 'node_modules', name);
-
-			await rm(installed, { recursive: true, force: true });
-			await symlink(resolve(import.meta.dir, '../../node_modules', name), installed);
-		}
-	};
 
 	afterAll(async () => {
 		// Drop the test database first: the application's logins hold grants in it.

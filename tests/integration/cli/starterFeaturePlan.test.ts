@@ -22,6 +22,7 @@ import { renderEnvExample } from '../../../packages/create-strata/src/renderEnvi
 import { renderHttpFiles } from '../../../packages/create-strata/src/renderHttp.ts';
 import { exampleAppFlags } from '../../../scripts/exampleApps.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
+import { installApplicationPackages } from '../../helpers/applicationPackages';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 
@@ -171,6 +172,7 @@ test.each([false, true])(
 
 		options.flags = { frontend: views ? 'react' : 'api' };
 		generateProject(options);
+		await installApplicationPackages(options.targetDir);
 		writeFileSync(
 			join(options.targetDir, '.env'),
 			readFileSync(join(options.targetDir, '.env.example')),

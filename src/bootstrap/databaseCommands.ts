@@ -214,14 +214,13 @@ export async function withMigrationDatabase<T>(
 	options: DatabaseConnectionOptions,
 	operation: (database: MigrationDatabase) => Promise<T>,
 	controls: {
-		readonly environment?: Environment;
-		readonly grantRuntimePrivileges?: boolean;
+		readonly environment: Environment;
 		readonly runtimeGrants?: PostgresRuntimeGrants;
 		/** False leaves the local operations role as it is. */
 		readonly provision?: boolean;
-	} = {},
+	},
 ): Promise<T> {
-	const environment = Object.freeze({ ...(controls.environment ?? process.env) });
+	const environment = Object.freeze({ ...controls.environment });
 
 	const connection = await openPostgresAdminConnection({
 		runtimeUrl: options.url,
@@ -232,12 +231,10 @@ export async function withMigrationDatabase<T>(
 	try {
 		const result = await operation(connection);
 
-		if (controls.grantRuntimePrivileges !== false) {
-			await grantMigrationDatabaseRoles(connection, options.url, environment, {
-				runtimeGrants: controls.runtimeGrants,
-				provision: controls.provision,
-			});
-		}
+		await grantMigrationDatabaseRoles(connection, options.url, environment, {
+			runtimeGrants: controls.runtimeGrants,
+			provision: controls.provision,
+		});
 
 		return result;
 	} finally {

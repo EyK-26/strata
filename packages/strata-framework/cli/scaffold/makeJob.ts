@@ -1,12 +1,10 @@
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
-async function makeJobCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:job', args);
-
-	const [name] = parsed;
-
-	const parts = name.split('/').map(toPascalCase);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const parts = scaffoldNameParts(args.Name, 'make:job').map(toPascalCase);
 
 	const baseName = parts.pop()?.replace(/Job$/, '');
 
@@ -53,4 +51,4 @@ export type { ${payloadType} };
 	console.log(`Application startup discovers it from src/jobs/ as "${jobSlug}".`);
 }
 
-export { makeJobCommand };
+export { run };

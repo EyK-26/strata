@@ -68,20 +68,24 @@ function printed(work: () => void): string {
 }
 
 test('route:list shows name, action and access in columns, filtered by path and name', () => {
-	const table = printed(() => printRoutes(routes, ['--name=tasks']));
+	const table = printed(() => printRoutes(routes, { name: 'tasks' }));
 
 	expect(table.split('\n')[0]).toMatch(/method\s+path\s+name\s+action\s+access/);
 	expect(table).toContain('tasks.update  TaskController.update');
-	expect(table).toContain(
-		'verified email, token ability tasks:update, throttle writes, record policy update',
-	);
-	expect(table).not.toContain('signed in');
+	expect(table).toContain('member, policy update, throttle writes');
+	expect(table).not.toContain('token ability');
 	expect(table).not.toContain('/health');
-	expect(printed(() => printRoutes(routes, ['--path', 'health']))).toMatch(
-		/HEAD\s+\/health\s+-\s+-\s+public/,
-	);
-	expect(printed(() => printRoutes(routes, ['--name', 'absent']))).toBe('No routes registered.');
-	expect(JSON.parse(printed(() => printRoutes(routes, ['--name=health', '--json'])))).toEqual([
+	// One row for the GET and the HEAD that answers for it; JSON keeps both.
+	const health = printed(() => printRoutes(routes, { path: 'health' })).split('\n');
+
+	expect(health).toHaveLength(2);
+	expect(health[1]).toMatch(/GET\|HEAD\s+\/health\s+health\s+function\s+public/);
+	expect(JSON.parse(printed(() => printRoutes(routes, { path: 'health', json: true })))).toEqual([
+		expect.objectContaining({ method: 'GET' }),
+		expect.objectContaining({ method: 'HEAD', implicitHead: true }),
+	]);
+	expect(printed(() => printRoutes(routes, { name: 'absent' }))).toBe('No routes registered.');
+	expect(JSON.parse(printed(() => printRoutes(routes, { name: 'health', json: true })))).toEqual([
 		{
 			method: 'GET',
 			path: '/health',
@@ -93,7 +97,7 @@ test('route:list shows name, action and access in columns, filtered by path and 
 });
 
 test('route:show prints one route with its access rules, input, output and source', () => {
-	const shown = printed(() => showRoute(routes, ['tasks.update']));
+	const shown = printed(() => showRoute(routes, 'tasks.update'));
 
 	for (const line of [
 		'tasks.update',
@@ -117,7 +121,7 @@ test('route:show prints one route with its access rules, input, output and sourc
 	expect(shown).toMatch(/note\s+string or null/);
 	expect(shown).toMatch(/extra\s+any/);
 
-	const health = printed(() => showRoute(routes, ['health']));
+	const health = printed(() => showRoute(routes, 'health'));
 
 	expect(health).toContain('Access: public');
 	expect(health).toContain('OpenAPI operation: health');
@@ -126,8 +130,8 @@ test('route:show prints one route with its access rules, input, output and sourc
 });
 
 test('route:show refuses a missing or unknown name', () => {
-	expect(() => showRoute(routes, [])).toThrow('No route has that name');
-	expect(() => showRoute(routes, ['nope'])).toThrow('No route has that name');
+	expect(() => showRoute(routes, '')).toThrow('No route has that name');
+	expect(() => showRoute(routes, 'nope')).toThrow('No route has that name');
 });
 
 test('a route that any visitor reads a record from says so in every listing', () => {
@@ -143,26 +147,38 @@ test('a route that any visitor reads a record from says so in every listing', ()
 	];
 
 	for (const output of [
-		printed(() => printRoutes(open, [])),
-		printed(() => showRoute(open, ['open.show'])),
+		printed(() => printRoutes(open)),
+		printed(() => showRoute(open, 'open.show')),
 	]) {
 		expect(output).toContain('any row, no policy');
 		expect(output).not.toContain('record policy');
 	}
 
-	expect(JSON.parse(printed(() => printRoutes(open, ['--json'])))).toMatchObject([{ open: true }]);
+	expect(JSON.parse(printed(() => printRoutes(open, { json: true })))).toMatchObject([
+		{ open: true },
+	]);
 });
 
-test('a route that admits any account is not described as one that asks to be a member', () => {
-	const table = printed(() =>
-		printRoutes(
-			[{ method: 'GET', path: '/a', record: record({ auth: 'account', audience: 'account' }) }],
-			[],
-		),
-	);
+test.each<[string, Parameters<typeof record>[0], string]>([
+	['anyone', { csrf: true }, 'public'],
+	['a guest route', { auth: 'guest' }, 'public'],
+	['any account', { auth: 'account', audience: 'account' }, 'account'],
+	['a member', { auth: 'required' }, 'member'],
+	['administrators', { auth: 'required', admin: true }, 'administrators'],
+	['SCIM', { audience: 'scim' }, 'SCIM token'],
+	['an open account route', { audience: 'identity' }, 'public'],
+	['a signed-in account route', { audience: 'identity', auth: 'verified' }, 'account'],
+	['a signed URL', { signed: [] }, 'signed URL'],
+	[
+		'an ability and a policy',
+		{ auth: 'verified', ability: 'a', policy: { resource: 'tasks', action: 'viewAny' } },
+		'member, ability a, policy tasks.viewAny',
+	],
+	['registration', { auth: 'guest', throttle: 'register' }, 'public, register'],
+])('route:list says who may call: %s', (_case, rules, words) => {
+	const table = printed(() => printRoutes([{ method: 'GET', path: '/a', record: record(rules) }]));
 
-	expect(table).toContain('any account');
-	expect(table).not.toContain('signed in');
+	expect(table.split('\n')[1]).toBe(`  GET     /a    -     -       ${words}`);
 });
 
 test.each<[string, Parameters<typeof record>[0], string]>([
@@ -202,5 +218,5 @@ test.each<[string, Parameters<typeof record>[0], string]>([
 		},
 	];
 
-	expect(printed(() => showRoute(listed, ['a']))).toContain(`Access: ${words}\n`);
+	expect(printed(() => showRoute(listed, 'a'))).toContain(`Access: ${words}\n`);
 });

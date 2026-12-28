@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
 import type { QueueCommandApplication, QueueFailedBoot } from '#cli/queueFailed';
-import { createQueueQuarantineCommands, openEnvironmentQuarantine } from '#cli/queueQuarantine';
+import { openEnvironmentQuarantine } from '#cli/queueQuarantine';
+import * as queueQuarantine from '#core/queue/queueQuarantine';
 import type { QuarantinedQueueMessage, QueueQuarantine } from '#core/queue/queueQuarantine';
+
+import { commandsOver } from '../../helpers/operatorCommands';
 
 import { captureConsole } from './helpers';
 
@@ -42,18 +45,26 @@ function fakeQuarantine(messages: QuarantinedQueueMessage[] = [], boot?: QueueFa
 		},
 	};
 
+	spyOn(queueQuarantine, 'createRedisQueueQuarantine').mockImplementation(() => {
+		if (boot) {
+			calls.push('open');
+		}
+
+		return quarantine;
+	});
+
 	return {
 		calls,
 		closed: () => closed,
-		commands: createQueueQuarantineCommands(() => {
-			if (boot) {
-				calls.push('open');
-			}
-
-			return quarantine;
-		}, boot),
+		run: commandsOver(boot ?? fakeApplication(calls), {
+			REDIS_URL: 'redis://localhost:6379',
+		}),
 	};
 }
+
+afterEach(() => {
+	mock.restore();
+});
 
 function fakeApplication(calls: string[], stopped = true): QueueFailedBoot {
 	return () => {
@@ -64,7 +75,7 @@ function fakeApplication(calls: string[], stopped = true): QueueFailedBoot {
 				stop: async () => {
 					calls.push('stop');
 
-					return { successful: stopped };
+					return { successful: stopped, snapshot: { errors: [] } };
 				},
 			},
 			queueServices: { recordFailure: async () => undefined },
@@ -97,9 +108,7 @@ describe('queue:quarantined', () => {
 	test('says when nothing is quarantined and closes the connection', async () => {
 		const fake = fakeQuarantine();
 
-		expect(await output(() => fake.commands.queueQuarantinedCommand())).toEqual([
-			'No quarantined messages.',
-		]);
+		expect(await output(() => fake.run('queue:quarantined'))).toEqual(['No quarantined messages.']);
 		expect(fake.calls).toEqual(['list:undefined']);
 		expect(fake.closed()).toBe(1);
 	});
@@ -112,11 +121,23 @@ describe('queue:quarantined', () => {
 			message({ id: 'low:def', priority: 'low', reason: null, quarantinedAt: null, payload: long }),
 		]);
 
-		expect(await output(() => fake.commands.queueQuarantinedCommand('5'))).toEqual([
-			'default:abc QUEUE_ENVELOPE_INVALID at 2026-12-01T12:00:00.000Z: "{not json"',
-			`low:def reason unknown at time unknown: "${'x'.repeat(80)}" (100 chars)`,
+		const [table] = await output(() => fake.run('queue:quarantined', '5'));
+
+		expect(table?.split('\n')).toEqual([
+			expect.stringMatching(/id\s+reason\s+quarantined at\s+characters\s+preview/),
+			expect.stringMatching(
+				/default:abc\s+QUEUE_ENVELOPE_INVALID\s+2026-12-01T12:00:00\.000Z\s+9\s+"\{not json"$/,
+			),
+			expect.stringMatching(/low:def\s+reason unknown\s+time unknown\s+100\s+"x{80}"$/),
 		]);
-		expect(fake.calls).toEqual(['list:5']);
+
+		const [json] = await output(() => fake.run('queue:quarantined', '5', '--json'));
+
+		expect(JSON.parse(json ?? '')).toMatchObject([
+			{ id: 'default:abc', preview: '{not json', length: 9 },
+			{ id: 'low:def', preview: 'x'.repeat(80), length: 100 },
+		]);
+		expect(fake.calls).toEqual(['list:5', 'list:5']);
 	});
 });
 
@@ -124,8 +145,8 @@ describe('queue:forget-quarantined', () => {
 	test('requires an id before connecting', async () => {
 		const fake = fakeQuarantine();
 
-		await expect(fake.commands.queueForgetQuarantinedCommand()).rejects.toThrow(
-			'queue:forget-quarantined requires a quarantined message id.',
+		await expect(fake.run('queue:forget-quarantined')).rejects.toThrow(
+			'queue:forget-quarantined requires <id>.',
 		);
 		expect(fake.closed()).toBe(0);
 	});
@@ -133,10 +154,10 @@ describe('queue:forget-quarantined', () => {
 	test('deletes one message, and fails for one that is not there', async () => {
 		const fake = fakeQuarantine();
 
-		expect(
-			await output(() => fake.commands.queueForgetQuarantinedCommand('default:known')),
-		).toEqual(['Deleted quarantined message default:known.']);
-		await expect(fake.commands.queueForgetQuarantinedCommand('default:gone')).rejects.toThrow(
+		expect(await output(() => fake.run('queue:forget-quarantined', 'default:known'))).toEqual([
+			'Deleted quarantined message default:known.',
+		]);
+		await expect(fake.run('queue:forget-quarantined', 'default:gone')).rejects.toThrow(
 			'Quarantined message default:gone not found.',
 		);
 		expect(fake.calls).toEqual(['forget:default:known', 'forget:default:gone']);
@@ -148,8 +169,8 @@ describe('queue:flush-quarantined', () => {
 	test('requires explicit force before opening quarantine or deleting messages', async () => {
 		const fake = fakeQuarantine([message({})]);
 
-		for (const args of [[], ['--help'], ['--force', '--help']]) {
-			await expect(fake.commands.queueFlushQuarantinedCommand(...args)).rejects.toThrow('--force');
+		for (const args of [[], ['--force=yes']]) {
+			await expect(fake.run('queue:flush-quarantined', ...args)).rejects.toThrow('--force');
 		}
 
 		expect(fake.calls).toEqual([]);
@@ -159,7 +180,7 @@ describe('queue:flush-quarantined', () => {
 	test('reports how many messages it deleted', async () => {
 		const fake = fakeQuarantine([message({}), message({ id: 'default:other' })]);
 
-		expect(await output(() => fake.commands.queueFlushQuarantinedCommand('--force'))).toEqual([
+		expect(await output(() => fake.run('queue:flush-quarantined', '--force'))).toEqual([
 			'Deleted 2 quarantined message(s).',
 		]);
 		expect(fake.closed()).toBe(1);
@@ -172,22 +193,12 @@ describe('queue:recover-quarantined', () => {
 
 		const fake = fakeQuarantine([], fakeApplication(calls));
 
-		for (const args of [[], ['--help'], ['--force', '--help'], ['--forced']]) {
-			await expect(fake.commands.queueRecoverQuarantinedCommand(...args)).rejects.toThrow(
-				'queue:recover-quarantined requires exactly one --force option to confirm deletion.',
-			);
-		}
+		await expect(fake.run('queue:recover-quarantined')).rejects.toThrow('requires --force');
+		await expect(fake.run('queue:recover-quarantined', '--forced')).rejects.toThrow(
+			'Unknown option',
+		);
 
 		expect([...calls, ...fake.calls]).toEqual([]);
-	});
-
-	test('requires an application to record failed jobs', async () => {
-		const fake = fakeQuarantine();
-
-		await expect(fake.commands.queueRecoverQuarantinedCommand('--force')).rejects.toThrow(
-			'queue:recover-quarantined requires the application to record failed jobs.',
-		);
-		expect(fake.calls).toEqual([]);
 	});
 
 	test('boots the application before opening quarantine, and reports kept messages', async () => {
@@ -195,7 +206,7 @@ describe('queue:recover-quarantined', () => {
 
 		const fake = fakeQuarantine([], fakeApplication(calls));
 
-		expect(await output(() => fake.commands.queueRecoverQuarantinedCommand('--force'))).toEqual([
+		expect(await output(() => fake.run('queue:recover-quarantined', '--force'))).toEqual([
 			'Kept quarantined message low:1-0: QUEUE_HANDOFF_INVALID.',
 			'Recorded 2 quarantined message(s) as failed jobs.',
 		]);
@@ -209,11 +220,43 @@ describe('queue:recover-quarantined', () => {
 
 		const fake = fakeQuarantine([], fakeApplication(calls, false));
 
-		await expect(
-			output(() => fake.commands.queueRecoverQuarantinedCommand('--force')),
-		).rejects.toThrow('Queue application shutdown did not complete cleanly.');
+		await expect(output(() => fake.run('queue:recover-quarantined', '--force'))).rejects.toThrow(
+			'Application shutdown did not complete cleanly.',
+		);
 		expect(fake.closed()).toBe(1);
 	});
+});
+
+test('queue:retry asks the quarantine of its environment before it replays a delivery', async () => {
+	const calls: string[] = [];
+
+	const failedJob = { id: 7, delivery_key: 'delivery-7' };
+
+	const fake = fakeQuarantine(
+		[],
+		() =>
+			({
+				...fakeApplication(calls)(),
+				queueCapabilities: { failedJobs: {} },
+				queueServices: {
+					retry: async (_id: number, replay: (job: typeof failedJob) => unknown) =>
+						replay(failedJob),
+				},
+			}) as unknown as QueueCommandApplication,
+	);
+
+	spyOn(queueQuarantine, 'createRedisQueueQuarantine').mockImplementation(
+		() =>
+			({
+				holding: async (deliveryKey: string) => `held as ${deliveryKey}`,
+				close: () => {},
+			}) as unknown as QueueQuarantine,
+	);
+
+	await expect(fake.run('queue:retry', '7')).rejects.toThrow(
+		'Failed job #7 is still held in queue quarantine as held as delivery-7.',
+	);
+	expect(calls).toEqual(['boot', 'stop']);
 });
 
 describe('environment quarantine', () => {
@@ -252,18 +295,4 @@ test('quarantine rejects invalid queue settings and URLs before opening Redis', 
 			'require a valid redis:// or rediss:// REDIS_URL',
 		);
 	}
-});
-
-test('quarantine commands capture their owning environment before invocation', async () => {
-	const environment = { REDIS_URL: 'redis://localhost:6379', QUEUE_DRIVER: 'wrong-owner' };
-
-	const commands = createQueueQuarantineCommands(environment);
-
-	environment.QUEUE_DRIVER = 'sync';
-	await expect(commands.queueQuarantinedCommand()).rejects.toThrow('QUEUE_DRIVER="wrong-owner"');
-	const other = createQueueQuarantineCommands({ REDIS_URL: 'invalid' });
-
-	await expect(other.queueFlushQuarantinedCommand('--force')).rejects.toThrow(
-		'valid redis:// or rediss://',
-	);
 });

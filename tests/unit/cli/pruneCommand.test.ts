@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applicationCommands } from '#cli/applicationCommands';
+import { runCommandLine } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 test('prune counts what it deleted by table and stops the application', async () => {
@@ -27,14 +27,9 @@ export function boot({ mode }) {
 `,
 		);
 
-		const commands = applicationCommands({
-			root,
-			application: await writeFakeApplication(root, 'application.mjs'),
-		});
+		const application = await writeFakeApplication(root, 'application.mjs');
 
-		await (
-			await commands.prune?.()
-		)?.();
+		await runCommandLine({ root, application }, 'prune');
 
 		expect(output.logs).toEqual([
 			'Deleted 3 from sessions.',

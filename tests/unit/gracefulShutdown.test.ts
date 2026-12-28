@@ -783,21 +783,11 @@ test('unexpected coordinator rejection on a signal exits with failure status', a
 	}
 });
 
-test('invalid environment timeout and runtime phase fail before registering resources', async () => {
-	const before = process.env.SHUTDOWN_TIMEOUT_MS;
-
-	try {
-		for (const value of ['0', 'NaN', '2147483648']) {
-			process.env.SHUTDOWN_TIMEOUT_MS = value;
-			expect(() => new LifecycleCoordinator()).toThrow('SHUTDOWN_TIMEOUT_MS');
-		}
-	} finally {
-		if (before === undefined) {
-			delete process.env.SHUTDOWN_TIMEOUT_MS;
-		} else {
-			process.env.SHUTDOWN_TIMEOUT_MS = before;
-		}
+test('an invalid timeout and runtime phase fail before registering resources', async () => {
+	for (const timeoutMs of [0, Number.NaN, 2_147_483_648]) {
+		expect(() => new LifecycleCoordinator({ timeoutMs })).toThrow('Shutdown timeout must be');
 	}
+
 	const coordinator = new LifecycleCoordinator({ timeoutMs: 1000 });
 
 	let called = false;

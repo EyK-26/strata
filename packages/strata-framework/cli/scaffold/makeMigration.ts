@@ -3,12 +3,13 @@ import { join, relative, sep } from 'node:path';
 import { modelColumns, modelTable } from '#core/database/modelAuthoring';
 
 import { findModelSources } from '../modelFiles.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
 
-import { declaredFields, takeOption } from './declaredFields.ts';
+import { declaredFields } from './declaredFields.ts';
 import type { FieldSpec } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { renderAlterMigration, renderTableMigration } from './renderTableMigration.ts';
-import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile.ts';
+import { scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile.ts';
 import { tableDeclaration } from './tableDeclarations.ts';
 import {
 	migrationDirectory,
@@ -85,12 +86,10 @@ async function tenantTable(table: string): Promise<boolean> {
 	);
 }
 
-async function makeMigrationCommand(...input: string[]): Promise<void> {
-	const { value: fieldList, rest: args } = takeOption(input, '--fields');
+async function run(_app: StrataAppConfig, { args, options }: CommandInput): Promise<void> {
+	const fieldList = options.fields === undefined ? undefined : String(options.fields);
 
-	const parsed = scaffoldArguments('make:migration', args);
-
-	const [name] = parsed;
+	const name = scaffoldNameParts(args.name, 'make:migration').join('/');
 
 	const normalizedName = toKebabCase(name).replace(/-/g, '_');
 
@@ -179,4 +178,4 @@ export default defineMigration({
 	}
 }
 
-export { makeMigrationCommand };
+export { run };

@@ -220,11 +220,7 @@ export function environmentAddition(example: string, current: string, only?: Rea
 }
 
 /** `bun strata env:init`: a working local .env for a fresh clone, without touching existing keys. */
-function envInitCommand(root: string, args: readonly string[]): void {
-	if (args.length > 0) {
-		throw new Error('env:init takes no arguments.');
-	}
-
+function run({ root }: { readonly root: string }): void {
 	const { created, added } = initEnvironmentFile(root);
 
 	console.log(
@@ -236,4 +232,4 @@ function envInitCommand(root: string, args: readonly string[]): void {
 	);
 }
 
-export { envInitCommand, initEnvironmentFile, withFreshSecrets };
+export { initEnvironmentFile, run, withFreshSecrets };

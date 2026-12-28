@@ -2,11 +2,14 @@ import type { Server } from 'bun';
 
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { resolveEnv } from '#core/config/envSchema';
+import { resolveShutdownTimeoutMs, resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
 import { queueEnvSchema, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
 import { isProductionEnv } from '#core/runtime/appEnv';
 
+import { loadApplication } from './loadApplication.ts';
 import { type LongCommandProcess, runLongCommand, stopApplication } from './longCommand';
 import type { QueueCommandApplication } from './queueFailed';
+import type { CommandInput, StrataAppConfig } from './types.ts';
 
 type QueueWorkerBoot = () => QueueCommandApplication | Promise<QueueCommandApplication>;
 
@@ -163,4 +166,12 @@ function runQueueWorkerCommand(
 	});
 }
 
-export { resolveQueueMetricsListener, runQueueWorkerCommand };
+const run = (app: StrataAppConfig, { environment }: CommandInput): Promise<void> =>
+	runQueueWorkerCommand({
+		timeoutMs: resolveShutdownTimeoutMs(environment),
+		environment,
+		supervisorPid: resolveSupervisorPid(environment, process.ppid),
+		boot: async () => (await loadApplication(app)).boot({ mode: 'worker', environment }),
+	});
+
+export { resolveQueueMetricsListener, run, runQueueWorkerCommand };

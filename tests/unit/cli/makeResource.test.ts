@@ -3,8 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeResourceCommand } from '#cli/scaffold/makeResource';
-
+import { makeResourceCommand } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -557,14 +556,14 @@ test('--web is refused beside --parent, and in an application without pages', ()
 test('repeated CRUD flags fail before creating files', () =>
 	workspace(async () => {
 		await expect(makeResourceCommand('Product', '--crud', '--crud')).rejects.toThrow(
-			'Specify --crud and --web only once',
+			'given more than once',
 		);
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(['routes', 'routes/api.ts']);
 	}));
 
 test('model -a and resource --crud register the complete feature by discovery alone', () =>
 	workspace(async () => {
-		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
+		const { makeModelCommand } = await import('../../helpers/scaffoldCommands');
 
 		await makeModelCommand('-a', 'Product');
 		await makeResourceCommand('Shop/Order', '--crud');
@@ -596,7 +595,7 @@ test('model -a and resource --crud register the complete feature by discovery al
 
 test('invalid combinations and a second generation leave no partial output', () =>
 	workspace(async () => {
-		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
+		const { makeModelCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeModelCommand('Product', '-a', '--table=other')).rejects.toThrow('alone');
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(['routes', 'routes/api.ts']);

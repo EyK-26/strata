@@ -1,8 +1,6 @@
-import { parseArgs } from 'node:util';
-
-import { withCommandCleanup } from './commandCleanup.ts';
 import { loadApplication } from './loadApplication.ts';
-import type { ApplicationCommand, CommandContract, StrataAppConfig } from './types.ts';
+import type { ApplicationCommand, CommandInput, StrataAppConfig } from './types.ts';
+import { withApplication } from './withApplication.ts';
 
 const COMMAND_NAME = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*$/;
 
@@ -86,94 +84,39 @@ function validateProjectCommand(name: string, command: ApplicationCommand): void
 	}
 }
 
-/** What `help` and the argument parser read from an application command. */
-function applicationCommandContract(command: ApplicationCommand): CommandContract {
-	const { description, arguments: declared, options, examples } = command;
-
-	return { description, arguments: declared, options, examples, literalPositionals: true };
+/** The application booted for a command, in the environment the command was started in. */
+async function bootCommand(app: StrataAppConfig, environment: CommandInput['environment']) {
+	return (await loadApplication(app)).boot({ mode: 'command', environment });
 }
 
-/**
- * `-l=5` as `--limit=5`: `parseArgs` would read the `=` as part of the value, and built-in
- * commands do not.
- */
-function longForms(command: ApplicationCommand, args: string[]): string[] {
-	const options = Object.entries(command.options ?? {});
-
-	const end = args.indexOf('--');
-
-	return args.map((arg, index) => {
-		const match = /^-([A-Za-z])=(.*)$/s.exec(arg);
-
-		const named = options.find(
-			([, option]) => option.type === 'string' && option.short === match?.[1],
-		);
-
-		return match && named && (end < 0 || index < end) ? `--${named[0]}=${match[2]}` : arg;
-	});
-}
-
-/** The values of a command line the definition accepts, keyed by argument and option name. */
-function parseApplicationCommand(command: ApplicationCommand, args: string[]) {
-	const { values, positionals } = parseArgs({
-		args: longForms(command, args),
-		options: command.options,
-		allowPositionals: true,
-	});
-
-	const argumentsByName = Object.fromEntries(
-		(command.arguments ?? []).map(({ name }, index) => [name, positionals[index]]),
-	);
-
-	return { args: argumentsByName, options: values };
-}
-
-/**
- * Boot the application in command mode, with what a command or the tinker prompt works with.
- * `signal` gives what cancels the workspace invocation being started.
- */
-async function bootCommandContext(
-	app: StrataAppConfig,
+/** What of a booted application a command or a tinker session reaches. */
+function commandContext(
+	booted: Awaited<ReturnType<typeof bootCommand>>,
 	signal?: () => AbortSignal | undefined,
-	environment?: Readonly<Record<string, string | undefined>>,
-) {
-	const application = await (await loadApplication(app)).boot({ mode: 'command', environment });
+): Pick<
+	Parameters<ApplicationCommand['run']>[0],
+	'app' | 'services' | 'withDatabase' | 'withWorkspace' | 'forEachWorkspace'
+> {
+	const { commandScope, config, invoke, operations, outbox, queue, services, url } = booted;
 
-	const { commandScope, config, invoke, operations, outbox, queue, services, url } = application;
-
-	const context: Pick<
-		Parameters<ApplicationCommand['run']>[0],
-		'app' | 'services' | 'withDatabase' | 'withWorkspace' | 'forEachWorkspace'
-	> = {
+	return {
 		app: { config, invoke, operations, outbox, queue, url },
 		services,
 		withDatabase: (work) => commandScope.withDatabase(work, signal?.()),
 		withWorkspace: (workspaceId, work) => commandScope.withWorkspace(workspaceId, work, signal?.()),
 		forEachWorkspace: (work) => commandScope.forEachWorkspace(work, signal?.()),
 	};
-
-	return { application, context };
 }
 
 async function runApplicationCommand(
 	app: StrataAppConfig,
 	command: ApplicationCommand,
-	input: ReturnType<typeof parseApplicationCommand>,
+	{ args, options, environment }: Omit<CommandInput, 'rest'>,
 ): Promise<void> {
-	const { application, context } = await bootCommandContext(app);
-
-	await withCommandCleanup(
-		async () => {
-			await command.run({ ...input, ...context });
-		},
-		() => application.context.dispose(),
+	await withApplication(
+		() => bootCommand(app, environment),
+		(booted) => command.run({ args, options, ...commandContext(booted) }),
 	);
 }
 
-export {
-	applicationCommandContract,
-	bootCommandContext,
-	parseApplicationCommand,
-	runApplicationCommand,
-	validateProjectCommand,
-};
+export { bootCommand, commandContext, runApplicationCommand, validateProjectCommand };

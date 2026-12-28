@@ -16,6 +16,7 @@ import {
 import type { ColumnDescription } from '../databaseInspection.ts';
 import { findModelSources } from '../modelFiles.ts';
 import { columnSpec, compareColumns, modelShape } from '../modelSchema.ts';
+import type { CommandInput } from '../types.ts';
 
 import type { FieldSpec, ParsedField } from './fields.ts';
 import { readTable } from './makeModelFromTable.ts';
@@ -101,7 +102,7 @@ async function referencing(column: ColumnDescription, references: string): Promi
 async function existingModel(
 	className: string,
 	segments: readonly string[],
-	{ rls }: { readonly rls: boolean },
+	{ rls, environment }: Pick<CommandInput, 'environment'> & { readonly rls: boolean },
 ): Promise<ExistingModel> {
 	const model = await modelClass(className, segments);
 
@@ -117,7 +118,7 @@ async function existingModel(
 		throw new Error(`make:resource --crud needs ${className} to have a numeric key named id.`);
 	}
 
-	const description = await readTable(table);
+	const description = await readTable(table, environment);
 
 	const columns = new Map((description.columns ?? []).map((column) => [column.name, column]));
 

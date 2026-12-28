@@ -4,6 +4,7 @@ import { readRedisQueueSnapshot, type RedisQueueSnapshot } from '#core/queue/que
 
 export async function queueMetricsContract(): Promise<void> {
 	const options: MetricsRoutesOptions = {
+		authorization: { production: false },
 		queue: {
 			redisUrl: 'redis://localhost',
 			queueKeys: ['app:queue:high', 'app:queue:default', 'app:queue:low'],
@@ -20,7 +21,7 @@ export async function queueMetricsContract(): Promise<void> {
 	const ready: number | null | undefined = snapshot.priorities[0]?.ready;
 
 	// @ts-expect-error Redis URL is mandatory for an opt-in collector.
-	createMetricsRoutes({ queue: { timeoutMs: 1000 } });
+	createMetricsRoutes({ authorization: { production: false }, queue: { timeoutMs: 1000 } });
 	const lateness: number | undefined = snapshot.priorities[0]?.retryActionableLatenessSeconds;
 
 	void lateness;

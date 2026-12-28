@@ -5,6 +5,9 @@ import type { StrataAppConfig } from './types.ts';
 /** How often a command checks that the package runner that started it is still its parent. */
 const PARENT_POLL_MS = 250;
 
+/** The script `start` and `dev` run to serve the application. */
+const SERVER_ENTRY = Bun.resolveSync('#cli/serveEntry', import.meta.dir);
+
 type StopSignal = 'SIGINT' | 'SIGTERM';
 
 function bunExecutable(): string {
@@ -132,4 +135,4 @@ async function spawnBun(app: Pick<StrataAppConfig, 'root'>, bunArgs: string[]): 
 }
 
 export type { BunChild };
-export { bunExecutable, onStopRequest, spawnBun, startBunChild };
+export { bunExecutable, onStopRequest, SERVER_ENTRY, spawnBun, startBunChild };

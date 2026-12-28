@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ApplicationCommand } from '#bootstrap/contracts';
-import { parseApplicationCommand, validateProjectCommand } from '#cli/projectCommands';
+import { parseCommandLine } from '#cli/commandArguments';
+import { validateProjectCommand } from '#cli/projectCommands';
 import { discoverCommands, loadAppCommands, resolveApp } from '#cli/resolveApp';
 import { runCli } from '#cli/runCli';
 
-import { writeFakeApplication } from './fakeApplication';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+
 import { captureConsole, repoRoot } from './helpers.ts';
 
 async function withinApp(run: (root: string) => Promise<void>): Promise<void> {
@@ -39,8 +41,8 @@ import { appendFileSync } from 'node:fs';
 
 const note = (message) => appendFileSync(${JSON.stringify(marker)}, message + '\\n');
 
-export async function boot(options) {
-  note(JSON.stringify(options));
+export async function boot({ environment, ...options }) {
+  note(JSON.stringify({ ...options, environment: environment.NODE_ENV }));
   return { context: { async dispose() { note('disposed'); } }, queue: 'the app queue' };
 }
 `,
@@ -95,7 +97,7 @@ export default {
 			expect(await invoke(root, 'report:daily', 'fail')).toBe(1);
 			expect(console.errors.at(-1)).toBe('Report failed.');
 			expect(await Bun.file(marker).text()).toBe(
-				'{"migrate":false,"mode":"command"}\ndisposed\n'.repeat(2),
+				'{"migrate":false,"mode":"command","environment":"test"}\ndisposed\n'.repeat(2),
 			);
 		} finally {
 			console.restore();
@@ -499,7 +501,7 @@ test.each([
 		run() {},
 	};
 
-	expect(parseApplicationCommand(command, args).options).toEqual(
+	expect(parseCommandLine('sync', command, args).options).toEqual(
 		limit === undefined ? {} : { limit },
 	);
 });

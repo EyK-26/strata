@@ -1,14 +1,15 @@
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { inspect, parseArgs } from 'node:util';
+import { inspect } from 'node:util';
 
 import { DB } from '#core/database/model';
 import { isModelClass, modelTable } from '#core/database/modelAuthoring';
 
-import { withCommandCleanup } from '../commandCleanup.ts';
-import { bootCommandContext } from '../projectCommands.ts';
-import type { StrataAppConfig } from '../types.ts';
+import { bootCommand, commandContext } from '../projectCommands.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+import { withApplication } from '../withApplication.ts';
 
+import { assertDevelopment } from './development.ts';
 import {
 	evaluate,
 	isIncomplete,
@@ -339,18 +340,18 @@ async function readAll(input: NodeJS.ReadableStream): Promise<string> {
 }
 
 /** `bun strata tinker`: a prompt, a piped program or `--execute <code>` in the booted application. */
-async function runTinker(
+async function run(
 	app: StrataAppConfig,
-	args: string[],
+	{ options, environment }: CommandInput,
 	{ input = process.stdin, output = process.stdout, exit = process.exit }: TinkerStreams = {},
 ): Promise<void> {
-	const { values } = parseArgs({ args, options: { execute: { type: 'string' } } });
+	assertDevelopment('tinker', environment);
 
-	const interactive = values.execute === undefined && input.isTTY === true;
+	const execute = options.execute === undefined ? undefined : String(options.execute);
+
+	const interactive = execute === undefined && input.isTTY === true;
 
 	let current: { controller: AbortController; aborted: Promise<never> } | undefined;
-
-	const { application, context } = await bootCommandContext(app, () => current?.controller.signal);
 
 	let abandoned = false;
 
@@ -369,8 +370,11 @@ async function runTinker(
 		return true;
 	};
 
-	await withCommandCleanup(
-		async () => {
+	await withApplication(
+		() => bootCommand(app, environment),
+		async (application) => {
+			const context = commandContext(application, () => current?.controller.signal);
+
 			let failed = false;
 
 			const report = (error: unknown) => {
@@ -398,7 +402,7 @@ async function runTinker(
 				sessionScope(application.models, { app: context.app, withDatabase, withWorkspace }, output),
 			);
 
-			const run: Run = async ({ source, expression }) => {
+			const evaluateStatement: Run = async ({ source, expression }) => {
 				const controller = new AbortController();
 
 				const aborted = new Promise<never>((_resolve, reject) => {
@@ -436,9 +440,9 @@ async function runTinker(
 
 			try {
 				if (interactive) {
-					await runPrompt({ input, output }, { run, report, interrupt });
+					await runPrompt({ input, output }, { run: evaluateStatement, report, interrupt });
 				} else {
-					await runScript(values.execute ?? (await readAll(input)), run, () => failed);
+					await runScript(execute ?? (await readAll(input)), evaluateStatement, () => failed);
 				}
 			} catch (error) {
 				report(error);
@@ -447,7 +451,6 @@ async function runTinker(
 				process.off('uncaughtException', report);
 			}
 		},
-		() => application.context.dispose(),
 	);
 
 	if (abandoned) {
@@ -456,4 +459,4 @@ async function runTinker(
 }
 
 export type { TinkerStreams };
-export { runTinker };
+export { run };

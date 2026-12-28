@@ -13,11 +13,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeResourceCommand } from '#cli/scaffold/makeResource';
-
 import {
 	makeControllerCommand,
 	makeMigrationCommand,
+	makeResourceCommand,
 	scaffoldCommands,
 } from '../../helpers/scaffoldCommands';
 
@@ -252,8 +251,8 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 test('make:model rejects duplicate flags before writing files', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await expect(command('Product', '-f', '--factory')).rejects.toThrow('duplicate');
-		await expect(command('Product', 'Other')).rejects.toThrow('one model name');
+		await expect(command('Product', '-f', '--factory')).rejects.toThrow('given more than once');
+		await expect(command('Product', 'Other')).rejects.toThrow('too many arguments');
 		expect(await readdir(join(root, 'src'))).toEqual(['config']);
 	}));
 

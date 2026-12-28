@@ -16,6 +16,7 @@ test('SDK queue self-observations report occupancy, overflow and draining withou
 	let acknowledge: Parameters<SpanExporter['export']>[1] = () => {};
 
 	const runtime = createTracingRuntime({
+		env: {},
 		exporter: {
 			export(_spans, callback) {
 				acknowledge = callback;
@@ -101,6 +102,7 @@ test('export failures, synchronous throws and shutdown rejection are bounded and
 	let attempt = 0;
 
 	const runtime = createTracingRuntime({
+		env: {},
 		exporter: {
 			export(_spans, callback) {
 				if (++attempt === 1) {
@@ -133,14 +135,14 @@ test('export failures, synchronous throws and shutdown rejection are bounded and
 });
 
 test('authenticated opt-in scrapes observe existing runtime without exporting or flushing', async () => {
-	const previous = process.env.METRICS_TOKEN;
-
-	process.env.METRICS_TOKEN = 'test-token';
 	const exporter = new InMemorySpanExporter();
 
-	const runtime = createTracingRuntime({ exporter, scheduledDelayMillis: 60_000 });
+	const runtime = createTracingRuntime({ env: {}, exporter, scheduledDelayMillis: 60_000 });
 
-	const { routes } = createMetricsRoutes({ tracing: runtime });
+	const { routes } = createMetricsRoutes({
+		authorization: { token: 'test-token', production: false },
+		tracing: runtime,
+	});
 
 	try {
 		span(runtime);
@@ -153,6 +155,7 @@ test('authenticated opt-in scrapes observe existing runtime without exporting or
 		expect(await response.text()).toContain('strata_tracing_queue_size 1\n');
 		expect(exporter.getFinishedSpans()).toHaveLength(0);
 		const { routes: broken } = createMetricsRoutes({
+			authorization: { token: 'test-token', production: false },
 			tracing: {
 				metrics() {
 					throw new Error('secret');
@@ -172,12 +175,6 @@ test('authenticated opt-in scrapes observe existing runtime without exporting or
 		expect(text).not.toContain('strata_tracing_queue_size');
 	} finally {
 		await runtime.shutdown();
-
-		if (previous === undefined) {
-			delete process.env.METRICS_TOKEN;
-		} else {
-			process.env.METRICS_TOKEN = previous;
-		}
 	}
 });
 
@@ -191,14 +188,17 @@ test('missing exporter and SDK-disabled configurations omit unavailable queue me
 	try {
 		delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 		delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
-		const runtime = createTracingRuntime();
+		const runtime = createTracingRuntime({ env: process.env });
 
 		expect(runtime.metrics().exporterConfigured).toBe(false);
 		expect(runtime.metrics().enabled).toBe(true);
 		expect(renderTracingMetrics(runtime.metrics())).not.toContain('strata_tracing_queue_size');
 		await runtime.shutdown();
 		process.env.OTEL_SDK_DISABLED = 'true';
-		const disabled = createTracingRuntime({ exporter: new InMemorySpanExporter() });
+		const disabled = createTracingRuntime({
+			env: process.env,
+			exporter: new InMemorySpanExporter(),
+		});
 
 		expect(disabled.metrics().enabled).toBe(false);
 		expect(disabled.metrics().exporterConfigured).toBe(false);
@@ -273,6 +273,7 @@ test('custom exporter error names cannot impersonate SDK queue overflow', async 
 
 	error.name = 'queue_full';
 	const runtime = createTracingRuntime({
+		env: {},
 		exporter: {
 			export(_spans, callback) {
 				callback({ code: ExportResultCode.FAILED, error });

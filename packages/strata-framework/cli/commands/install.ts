@@ -2,11 +2,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CAPABILITIES, type Capability, renderCapabilityMigration } from '../capabilities.ts';
+import { UsageError } from '../commandArguments.ts';
 import { addProperty, readFlag, switchOn } from '../configProperty.ts';
 import { environmentAddition, exampleAddition, settingValues } from '../environmentFile.ts';
 import { definitionChoices } from '../resolveApp.ts';
 import { withoutComments } from '../sourceText.ts';
 import { closest } from '../suggest.ts';
+import { printListing } from '../textTable.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
 
 const AUTH_CONFIG = 'src/config/auth.ts';
 
@@ -110,18 +113,37 @@ function switchOf(root: string, { application }: Capability) {
 	return { file, call, config };
 }
 
-async function listCapabilities(root: string, print: InstallPorts['print']): Promise<void> {
+async function listCapabilities(
+	root: string,
+	print: InstallPorts['print'],
+	json: boolean,
+): Promise<void> {
 	const choices = await accountChoices(root, 'bun strata install');
 
-	for (const entry of CAPABILITIES) {
+	const rows = CAPABILITIES.map((entry) => {
 		const { call, config } = switchOf(root, entry);
 
 		const state = readFlag(config, call, entry.flag.property, entry.flag.item);
 
-		const label = `${isOn(choices, entry) ? 'on' : 'off'}${state === 'code' ? ' (in code)' : ''}`;
+		return {
+			name: entry.name,
+			on: isOn(choices, entry),
+			setInCode: state === 'code',
+			summary: entry.summary,
+		};
+	});
 
-		print(`${entry.name.padEnd(12)}${label.padEnd(15)}${entry.summary}`);
-	}
+	printListing(rows, {
+		json,
+		headers: ['capability', 'state', 'adds'],
+		cells: ({ name, on, setInCode, summary }) => [
+			name,
+			`${on ? 'on' : 'off'}${setInCode ? ' (in code)' : ''}`,
+			summary,
+		],
+		empty: 'No capabilities.',
+		print,
+	});
 }
 
 /** Refused before anything changes: the application could not boot with the capability on. */
@@ -349,19 +371,23 @@ async function installCapability(
 }
 
 /** `bun strata install [capability]`: switch a capability on in an existing application. */
-export async function installCommand(
-	root: string,
-	args: readonly string[],
+export async function run(
+	{ root }: StrataAppConfig,
+	{ args, options }: CommandInput,
 	overrides: Partial<InstallPorts> = {},
 ): Promise<void> {
 	const effects = { ...ports, ...overrides };
 
-	const [requested] = args;
+	const requested = args.capability;
 
 	if (requested === undefined) {
-		await listCapabilities(root, effects.print);
+		await listCapabilities(root, effects.print, options.json === true);
 
 		return;
+	}
+
+	if (options.json) {
+		throw new UsageError('install takes --json only without a capability.');
 	}
 
 	const names = CAPABILITIES.map(({ name }) => name);

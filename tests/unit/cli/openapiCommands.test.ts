@@ -3,18 +3,19 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applicationCommands } from '#cli/applicationCommands';
 import { createOpenApiCheckCommand, registerAppOpenApiRoutes } from '#cli/openapi';
 import { runCli } from '#cli/runCli';
 import {
 	generateOpenApiSpec,
 	renderOpenApiDocument,
 	renderTypeScriptSdk,
+	resolveOpenApiConfig,
 } from '#core/openapi/generator';
 
 import { compileRoutes } from '../../../src/bootstrap/routeCompiler';
+import { loadedCommands } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
 
 const tempDirectories: string[] = [];
@@ -29,15 +30,9 @@ const bootstrap = async () => ({
 	]),
 });
 
-let cleanupRuns = 0;
-
-const close = () => {
-	cleanupRuns++;
-};
-
 const registerOpenApiRoutes = () => registerAppOpenApiRoutes(bootstrap);
 
-const openapiCheckCommand = createOpenApiCheckCommand(bootstrap, close);
+const openapiCheckCommand = createOpenApiCheckCommand(bootstrap, resolveOpenApiConfig({}));
 
 /** The exit code a command handler leaves for the command line to return. */
 async function exitCodeOf(run: () => void | Promise<void>): Promise<typeof process.exitCode> {
@@ -53,7 +48,6 @@ async function exitCodeOf(run: () => void | Promise<void>): Promise<typeof proce
 }
 
 afterEach(async () => {
-	cleanupRuns = 0;
 	process.chdir(repoRoot);
 
 	while (tempDirectories.length > 0) {
@@ -101,7 +95,7 @@ export async function inspectRoutes(environment) {
 `,
 			);
 
-			const commands = applicationCommands({
+			const commands = loadedCommands({
 				root,
 				application: await writeFakeApplication(root, 'application.ts'),
 			});
@@ -144,7 +138,7 @@ describe('openapiCheckCommand', () => {
 
 		const output = captureConsole();
 
-		const checkSdk = createOpenApiCheckCommand(bootstrap, close, undefined, true);
+		const checkSdk = createOpenApiCheckCommand(bootstrap, resolveOpenApiConfig({}), true);
 
 		try {
 			await withOpenApiWorkspace(renderOpenApiDocument(spec), async () => {
@@ -180,7 +174,6 @@ describe('openapiCheckCommand', () => {
 
 		output.restore();
 
-		expect(cleanupRuns).toBe(1);
 		expect(output.errors).toHaveLength(0);
 		expect(output.logs).toHaveLength(1);
 		expect(output.logs[0]).toMatch(
@@ -218,7 +211,6 @@ describe('openapiCheckCommand', () => {
 			output.restore();
 		}
 
-		expect(cleanupRuns).toBe(1);
 		expect(output.errors).toEqual([
 			'docs/openapi.json is not valid JSON.',
 			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
@@ -238,7 +230,6 @@ describe('openapiCheckCommand', () => {
 			output.restore();
 		}
 
-		expect(cleanupRuns).toBe(1);
 		expect(output.errors).toEqual([]);
 		expect(output.logs).toEqual([]);
 	});
@@ -254,7 +245,6 @@ describe('openapiCheckCommand', () => {
 			output.restore();
 		}
 
-		expect(cleanupRuns).toBe(1);
 		expect(output.errors.some((line) => line.includes('OpenAPI spec drift detected.'))).toBe(true);
 		expect(output.errors).toContain(
 			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
@@ -272,7 +262,10 @@ describe('openapi CLI validation failures', () => {
 
 		const commands = await import('#cli/openapi');
 
-		invalidOpenapiCheckCommand = commands.createOpenApiCheckCommand(bootstrap, close);
+		invalidOpenapiCheckCommand = commands.createOpenApiCheckCommand(
+			bootstrap,
+			resolveOpenApiConfig({}),
+		);
 	});
 
 	afterAll(() => {
@@ -294,7 +287,6 @@ describe('openapi CLI validation failures', () => {
 			output.restore();
 		}
 
-		expect(cleanupRuns).toBe(1);
 		expect(output.errors.some((line) => line.includes('OpenAPI validation failed:'))).toBe(true);
 		expect(output.errors.some((line) => line.includes('Missing bearerAuth security scheme.'))).toBe(
 			true,

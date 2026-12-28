@@ -260,15 +260,12 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 	const database = await createIsolatedPostgres('service_tokens');
 
 	databases.push(database);
-
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+	const { withAdminConnection } = await import('../helpers/adminConnection');
 
 	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
-	await withMigrationDatabase(
-		isolatedConnection(database),
-		(db) => createOutboxMigration('test', { rls: false }).up(db),
-		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
+	await withAdminConnection(isolatedConnection(database), database.url, (db) =>
+		createOutboxMigration('test', { rls: false }).up(db),
 	);
 	const root = await mkdtemp(join(tmpdir(), 'strata-service-tokens-'));
 

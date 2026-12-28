@@ -1,16 +1,10 @@
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
 import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
-async function makeViewCommand(...args: string[]): Promise<void> {
-	if (args.some((arg) => arg.startsWith('-'))) {
-		throw new Error('Unsupported make:view option. Overwrite is not supported.');
-	}
-
-	if (args.length > 1) {
-		throw new Error('make:view accepts one view name.');
-	}
-
-	const raw = args[0]?.endsWith('.tsx') ? args[0].slice(0, -4) : args[0];
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const raw = args.name?.replace(/\.tsx$/, '');
 
 	const parts = scaffoldNameParts(raw, 'make:view', { filename: true }).map(toPascalCase);
 
@@ -49,4 +43,4 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { makeViewCommand };
+export { run };

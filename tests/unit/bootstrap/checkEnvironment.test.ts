@@ -3,8 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applicationCommands } from '#cli/applicationCommands';
-import { secretsCheckCommand } from '#cli/commands/secretsCheck';
+import { run as secretsCheck } from '#cli/commands/secretsCheck';
 import * as loader from '#cli/loadApplication';
 import { EnvValidationError } from '#core/config/envSchema';
 import { defineModel, encrypted, field } from '#core/database/modelAuthoring';
@@ -17,6 +16,7 @@ import { loadApplicationConfig } from '../../../src/bootstrap/application/config
 import type { ApplicationInput } from '../../../src/bootstrap/application/definition';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { redacted } from '../../../src/bootstrap/bootRefusal';
+import { loadedCommands } from '../../helpers/commandLine';
 import { User, WorkspaceUser } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
@@ -367,11 +367,9 @@ test('resolved runtime credentials fail before factories, provisioning, migratio
 
 				expect(() => app.checkEnvironment(environment)).toThrow(message);
 				await expect(app.boot({ environment, migrate: true })).rejects.toThrow(message);
-				await expect(secretsCheckCommand(environment, { root, application })).rejects.toThrow(
-					message,
-				);
+				await expect(secretsCheck({ root, application }, { environment })).rejects.toThrow(message);
 
-				const failed = await applicationCommands({ root, application })['outbox:failed']?.();
+				const failed = await loadedCommands({ root, application })['outbox:failed']?.();
 
 				if (!failed) {
 					throw new Error('Missing outbox:failed command.');

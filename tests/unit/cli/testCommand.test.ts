@@ -3,11 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { failedFiles, runTests } from '#cli/commands/test';
+import { failedFiles, run } from '#cli/commands/test';
 import { runCli } from '#cli/runCli';
 import type { StrataAppConfig } from '#cli/types';
 
-import { writeFakeApplication } from './fakeApplication';
+import { commandInput } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+
 import { captureConsole, replaceHandlers, repoRoot } from './helpers';
 
 const RECORD = 'node_modules/.cache/strata/test-report.xml';
@@ -37,6 +39,24 @@ function launcher(calls: string[][], report?: string, code = 0) {
 
 		return code;
 	};
+}
+
+/** `bun strata test` with `argv`, returning the exit status it leaves. */
+async function runTests(
+	app: StrataAppConfig,
+	argv: readonly string[],
+	launch: Parameters<typeof run>[2],
+): Promise<number> {
+	const before = process.exitCode;
+
+	process.exitCode = 0;
+	try {
+		await run(app, commandInput('test', argv), launch);
+
+		return Number(process.exitCode);
+	} finally {
+		process.exitCode = before ?? 0;
+	}
 }
 
 const reporterFlags = (root: string) => [
@@ -134,6 +154,34 @@ describe('strata test', () => {
 			}
 		}));
 
+	test.each([
+		[
+			['--', '--preload', './setup.ts'],
+			['--preload', './setup.ts'],
+		],
+		[
+			['--preload', './setup.ts'],
+			['--preload', './setup.ts'],
+		],
+		[
+			['--rerun-each', '2'],
+			['--rerun-each', '2'],
+		],
+	])('--failed passes on a bun flag with its value: %p', (argv, passed) =>
+		withRoot(async (app) => {
+			await mkdir(join(app.root, 'tests'));
+			await writeFile(join(app.root, 'tests/bad.test.ts'), '');
+			await runTests(app, [], launcher([], suite('tests/bad.test.ts', 1), 1));
+			const calls: string[][] = [];
+
+			await runTests(app, ['--failed', ...argv], launcher(calls));
+
+			expect(calls).toEqual([
+				['test', ...reporterFlags(app.root), ...passed, './tests/bad.test.ts'],
+			]);
+		}),
+	);
+
 	test('--failed refuses to answer from before a run that wrote no report', () =>
 		withRoot(async (app) => {
 			await runTests(app, [], launcher([], suite('tests/ok.test.ts', 0)));
@@ -195,11 +243,9 @@ describe('strata test', () => {
 			const output = captureConsole();
 
 			const replaced = replaceHandlers({
-				test:
-					async () =>
-					(...args: string[]) => {
-						calls.push(args);
-					},
+				test: (_app, { rest }) => {
+					calls.push([...rest]);
+				},
 			});
 
 			try {
@@ -207,18 +253,16 @@ describe('strata test', () => {
 
 				expect(await run('test', 'a', 'b', '-t', '-x', '--', '--help', '--verbose')).toBe(0);
 				expect(await run('test', '--timeout=1', '--bail=2', '-u')).toBe(0);
-				expect(await run('test', '--bial')).toBe(1);
-				expect(output.errors.at(-1)).toStartWith(
-					'Unknown option for test: --bial. Did you mean --bail?',
-				);
+				expect(await run('test', '--rerun-each=2', '--only')).toBe(0);
 			} finally {
 				replaced.mockRestore();
 				output.restore();
 			}
 
 			expect(calls).toEqual([
-				['a', 'b', '-t', '-x', '--', '--help', '--verbose'],
+				['a', 'b', '-t', '-x', '--help', '--verbose'],
 				['--timeout=1', '--bail=2', '-u'],
+				['--rerun-each=2', '--only'],
 			]);
 		}));
 
@@ -237,11 +281,13 @@ describe('strata test', () => {
 
 			await writeFile(
 				join(app.root, 'run.ts'),
-				`import { runTests } from ${JSON.stringify(cli)};
-process.exit(await runTests({ root: process.cwd() }, process.argv.slice(2), async (app, argv) => {
+				`import { run } from ${JSON.stringify(cli)};
+import { commandInput } from ${JSON.stringify(join(repoRoot, 'tests/helpers/commandLine.ts'))};
+const input = commandInput('test', process.argv.slice(2));
+await run({ root: process.cwd() }, input, async (app, argv) => {
 	const child = Bun.spawn([process.execPath, ...argv], { cwd: app.root, stdout: 'inherit', stderr: 'inherit' });
 	return await child.exited;
-}));`,
+});`,
 			);
 			const run = async (...args: string[]) => {
 				const child = Bun.spawn([process.execPath, 'run.ts', ...args], {

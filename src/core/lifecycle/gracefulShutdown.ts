@@ -133,13 +133,13 @@ class LifecycleCoordinator {
 		} = {},
 	) {
 		this.ownerTimeoutMs = options.ownerTimeoutMs;
-		// During worker startup the owner may not be published yet. Use a configured
-		// fallback or the schema default until then. Only unowned coordinators read the process.
+		// During worker startup the owner may not be published yet. Use the caller's
+		// fallback or the schema default until then.
 		this.timeoutMs = validatedTimeout(
 			options.timeoutMs ??
 				(typeof options.ownerTimeoutMs === 'number'
 					? options.ownerTimeoutMs
-					: resolveShutdownTimeoutMs(options.ownerTimeoutMs ? {} : process.env)),
+					: resolveShutdownTimeoutMs({})),
 		);
 	}
 

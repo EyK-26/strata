@@ -2,6 +2,8 @@ import { join, relative, sep } from 'node:path';
 
 import { singularize } from '#core/database/inflection';
 
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
 import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile.ts';
 import { toKebabCase, toPascalCase } from './utils.ts';
 
@@ -89,34 +91,16 @@ export default defineDurableListener({
 `;
 }
 
-async function makeListenerCommand(...args: string[]): Promise<void> {
-	const eventFlag = args.findIndex((arg) => arg === '--event' || arg.startsWith('--event='));
+async function run(_app: StrataAppConfig, { args, options }: CommandInput): Promise<void> {
+	const optionValue = String(options.event);
 
-	const flag = args[eventFlag];
+	const durable = options.durable === true;
 
-	const separate = flag === '--event';
-
-	const optionValue = separate ? args[eventFlag + 1] : flag?.slice('--event='.length);
-
-	const durable = args.includes('--durable');
-
-	const positionals = args.filter(
-		(arg, index) =>
-			arg !== '--durable' && index !== eventFlag && (!separate || index !== eventFlag + 1),
-	);
-
-	if (
-		positionals.length !== 1 ||
-		!optionValue ||
-		!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(optionValue) ||
-		args.filter((arg) => arg === '--durable').length > 1
-	) {
-		throw new Error(
-			'make:listener takes one name, --event with a dotted name such as invoice.paid, and at most one --durable.',
-		);
+	if (!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(optionValue)) {
+		throw new Error('make:listener takes --event with a dotted name such as invoice.paid.');
 	}
 
-	const parts = scaffoldNameParts(positionals[0], 'make:listener').map(toPascalCase);
+	const parts = scaffoldNameParts(args.Name, 'make:listener').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';
 
@@ -193,4 +177,4 @@ export default defineEventListener(${JSON.stringify(optionValue)}, async (payloa
 	);
 }
 
-export { makeListenerCommand };
+export { run };

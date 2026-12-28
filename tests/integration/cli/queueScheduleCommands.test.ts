@@ -162,7 +162,7 @@ describe('queue:failed commands', () => {
 		const listed = await db.strata('queue:failed');
 
 		expect(listed.logs).toHaveLength(1);
-		expect(listed.logs[0]).toMatch(/^#1 missing\.job failed at /);
+		expect(listed.logs[0]).toMatch(/\n {2}1 +missing\.job +2026-01-02T03:04:05\.000Z /);
 
 		const retried = await db.strata('queue:retry', '1');
 
@@ -188,16 +188,26 @@ describe('queue:failed commands', () => {
 		const status =
 			'#9223372036854775807 orders.confirm failed at 2026-01-02T03:04:05.000Z [confirm-id] Job handler failed';
 
-		expect((await db.strata('queue:failed')).logs).toEqual([status]);
-		const detail = await db.strata('queue:failed', '9223372036854775807', '--show-reason');
+		expect(JSON.parse((await db.strata('queue:failed', '--json')).logs.join(''))).toEqual([
+			{
+				id: '9223372036854775807',
+				job: 'orders.confirm',
+				failedAt: '2026-01-02T03:04:05.000Z',
+				jobId: 'confirm-id',
+				reason: 'Job handler failed',
+			},
+		]);
+		const detail = await db.strata('queue:failed', '9223372036854775807');
 
 		const prefix = 'Error: Local failure  ';
 
 		expect(detail.code).toBe(0);
-		expect(detail.logs).toEqual([status, `${prefix}${'x'.repeat(240 - prefix.length)}…`]);
-		expect((await db.strata('queue:failed', '42', '--show-reason')).errors).toContain(
-			'Failed job 42 not found.',
-		);
+		expect(detail.logs).toEqual([
+			status,
+			'The failure message can hold personal data:',
+			`${prefix}${'x'.repeat(240 - prefix.length)}…`,
+		]);
+		expect((await db.strata('queue:failed', '42')).errors).toContain('Failed job 42 not found.');
 		expect(await db.all('SELECT id::text AS id FROM failed_job')).toEqual([
 			{ id: '9223372036854775807' },
 		]);
@@ -282,13 +292,13 @@ describe('schedule commands', () => {
 	test('schedule:list reports each schedule without running any', async () => {
 		const { db, delivered } = await auditWorkspace('none');
 
-		const output = await db.strata('schedule:list');
+		const output = await db.strata('schedule:list', '--json');
 
 		expect(output.code).toBe(0);
-		expect(output.logs).toEqual([
-			expect.stringMatching(/^audit-export .* next \d{4}-/),
-			expect.stringMatching(/^prune .* next \d{4}-/),
-			expect.stringMatching(/^record-run .* next \d{4}-/),
+		expect(JSON.parse(output.logs.join(''))).toEqual([
+			{ name: 'audit-export', expression: '* * * * *', next: expect.stringMatching(/^\d{4}-/) },
+			{ name: 'prune', expression: '17 3 * * *', next: expect.stringMatching(/^\d{4}-/) },
+			{ name: 'record-run', expression: '* * * * *', next: expect.stringMatching(/^\d{4}-/) },
 		]);
 		expect(output.errors).toBe('');
 		expect(delivered).not.toHaveBeenCalled();

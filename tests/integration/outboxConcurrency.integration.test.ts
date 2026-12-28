@@ -3,9 +3,9 @@ import { expect, test } from 'bun:test';
 import { defineDurableListener } from '#bootstrap/listeners';
 import type { DurableListener, SqlOutbox } from '#core/events/outbox/index';
 
-import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { defineTestApplication } from '../helpers/definedApplication';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
@@ -359,13 +359,8 @@ test('OUTBOX_CONCURRENCY is how many events the worker of an application deliver
 	});
 
 	try {
-		await withMigrationDatabase(
-			isolatedConnection(fixture.database),
-			(db) => createOutboxMigration('outbox').up(db),
-			{
-				environment: { MIGRATION_DATABASE_URL: fixture.database.url },
-				grantRuntimePrivileges: false,
-			},
+		await withAdminConnection(isolatedConnection(fixture.database), fixture.database.url, (db) =>
+			createOutboxMigration('outbox').up(db),
 		);
 		const worker = await fixture.app.boot({
 			mode: 'outbox-worker',

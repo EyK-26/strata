@@ -7,7 +7,6 @@ import { Model } from '#core/database/model';
 import { modelTable } from '#core/database/modelAuthoring';
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '#core/runtime/appEnv';
 
-import { withCommandCleanup } from '../commandCleanup.ts';
 import {
 	describeTables,
 	type TableDescription,
@@ -28,11 +27,13 @@ import {
 	syncable,
 } from '../modelSchema.ts';
 import { diagnoseFailure } from '../presentError.ts';
+import { bootCommand } from '../projectCommands.ts';
 import { escapeTerminal } from '../scaffold/literals.ts';
 import { formatScaffoldContent } from '../scaffold/scaffoldFile.ts';
 import { addedChecklist, removedReferences } from '../syncChecklist.ts';
 import { textTable } from '../textTable.ts';
-import type { StrataAppConfig } from '../types.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+import { withApplication } from '../withApplication.ts';
 
 /** Boot the application in command mode, without migrating, and dispose it afterwards. */
 async function withModelApp(
@@ -40,17 +41,7 @@ async function withModelApp(
 	environment: EnvRecord,
 	work: (app: CommandBootstrappedApp) => Promise<void>,
 ): Promise<void> {
-	const app = await (
-		await loadApplication(project)
-	).boot({
-		mode: 'command',
-		environment: Object.freeze({ ...environment }),
-	});
-
-	await withCommandCleanup(
-		() => work(app),
-		() => app.context.dispose(),
-	);
+	await withApplication(() => bootCommand(project, environment), work);
 }
 
 /** The source of each registered class model, by its registered name. */
@@ -441,29 +432,28 @@ function describeModel(shown: Awaited<ReturnType<typeof inspectModel>>): string 
 	return [summary, fields, ...(shown.relations.length ? [relations] : [])].join('\n\n');
 }
 
-type ModelCommand = 'model:show' | 'model:check' | 'model:sync';
+type WithModels = Parameters<typeof withModelApp>[2];
 
-function runModelCommand(
-	command: ModelCommand,
-	project: StrataAppConfig,
-	args: string[],
-	environment: EnvRecord,
-): Promise<void> {
-	const name = args.find((arg) => !arg.startsWith('-'));
+/** Runs `work` in the application booted in the environment of the command. */
+const inApplication = (project: StrataAppConfig, { environment }: CommandInput, work: WithModels) =>
+	withModelApp(project, environment, work);
 
-	if (command === 'model:show' && !name) {
-		throw new Error('model:show requires a name.');
-	}
+function show(project: StrataAppConfig, input: CommandInput): Promise<void> {
+	return inApplication(project, input, (app) =>
+		showModel(app, input.args.Model ?? '', input.options.json === true),
+	);
+}
 
-	return withModelApp(project, environment, (app) => {
-		if (command === 'model:show') {
-			return showModel(app, name ?? '', args.includes('--json'));
-		}
+function check(project: StrataAppConfig, input: CommandInput): Promise<void> {
+	return inApplication(project, input, (app) =>
+		checkModels(project, app, input.args.Model, input.options.json === true),
+	);
+}
 
-		return command === 'model:check'
-			? checkModels(project, app, name, args.includes('--json'))
-			: syncModels(project, app, name, args.includes('--dry-run'));
-	});
+function sync(project: StrataAppConfig, input: CommandInput): Promise<void> {
+	return inApplication(project, input, (app) =>
+		syncModels(project, app, input.args.Model, input.options['dry-run'] === true),
+	);
 }
 
 /** Why the comparison did not run, in the words of the failure and never its class name. */
@@ -533,5 +523,4 @@ async function reportModelDrift(project: StrataAppConfig, environment: EnvRecord
 	}
 }
 
-export type { ModelCommand };
-export { reportModelDrift, runModelCommand };
+export { check, reportModelDrift, show, sync };

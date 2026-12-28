@@ -8,7 +8,10 @@ import type { QueueInvocation, QueueServices } from '#core/queue/queueServices';
 import type { QueueWorkerConnectionMetrics } from '#core/queue/queueWorkerTransport';
 import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
 
-import type { StrataCommand } from './types.ts';
+import { bootCommand } from './projectCommands.ts';
+import { printListing } from './textTable.ts';
+import type { CommandInput, StrataAppConfig } from './types.ts';
+import { withApplication } from './withApplication.ts';
 
 interface QueueCommandApplication {
 	readonly application: Application;
@@ -37,44 +40,6 @@ type QueueFailedBoot = () => QueueCommandApplication | Promise<QueueCommandAppli
 /** Opens the Redis queue quarantine that `queue:recover-quarantined` reads. */
 type QueueRetryQuarantine = () => QueueQuarantine;
 
-async function withQueueApplication<T, App extends QueueCommandApplication>(
-	boot: () => App | Promise<App>,
-	work: (app: App) => Promise<T>,
-): Promise<T> {
-	const app = await boot();
-
-	let value: T | undefined;
-
-	const errors: unknown[] = [];
-
-	try {
-		value = await work(app);
-	} catch (error) {
-		errors.push(error);
-	}
-	try {
-		const result = await app.application.stop();
-
-		if (!result.successful) {
-			errors.push(new Error('Queue application shutdown did not complete cleanly.'));
-		}
-	} catch (error) {
-		errors.push(error);
-	}
-
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length) {
-		throw new AggregateError(errors, 'Queue command or shutdown failed.');
-	}
-
-	return value as T;
-}
-
-const SHOW_REASON = '--show-reason';
-
 /** Limit what reaches a terminal and neutralize control characters, including direction changes. */
 function displayLine(text: string): string {
 	const line = /^[^\r\n\u0085\u2028\u2029]{0,240}/u.exec(text)?.[0] ?? '';
@@ -88,63 +53,64 @@ function displayLine(text: string): string {
 
 type FailedJobDiagnostic = Awaited<ReturnType<QueueServices['findFailure']>>;
 
-function printFailedJob(job: FailedJobDiagnostic, reason = failedJobReason(job.exception)): void {
-	const id =
-		typeof job.job_id === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(job.job_id)
-			? job.job_id
-			: 'custom';
-
-	const name = displayLine(job.job_name) || '[unnamed]';
-
-	console.log(`#${job.id} ${name} failed at ${job.failed_at.toISOString()} [${id}] ${reason}`);
+/** One row, fit for a terminal. */
+function failedJobRow(job: FailedJobDiagnostic) {
+	return {
+		id: String(job.id),
+		job: displayLine(job.job_name) || '[unnamed]',
+		failedAt: job.failed_at.toISOString(),
+		jobId: displayLine(job.job_id),
+		reason: failedJobReason(job.exception),
+	};
 }
 
 async function queueFailedCommand(
 	boot: QueueFailedBoot,
-	args: readonly string[] = [],
+	id?: string,
+	{ json = false } = {},
 ): Promise<void> {
-	const id = args[0] === SHOW_REASON ? args[1] : args[0];
-
-	if (args.length > 0) {
-		if (args.length !== 2 || !args.includes(SHOW_REASON)) {
-			throw new Error('Use queue:failed or queue:failed <id> --show-reason.');
-		}
-
+	if (id !== undefined) {
 		try {
 			assertFailedJobId(id);
 		} catch {
-			throw new Error('queue:failed --show-reason requires a positive integer failed job id.');
+			throw new Error('queue:failed takes a positive integer failed job id.');
 		}
 
-		await withQueueApplication(boot, async ({ queueServices }) => {
+		await withApplication(boot, async ({ queueServices }) => {
 			const job = await queueServices.findFailure(id);
 
-			const reason = failedJobReason(job.exception);
+			const row = failedJobRow(job);
 
-			const prefix = `${reason}\n`;
+			const prefix = `${row.reason}\n`;
 
 			const text = job.exception.startsWith(prefix)
 				? job.exception.slice(prefix.length)
 				: job.exception;
 
-			printFailedJob(job, reason);
 			// An exception may carry credentials: one bounded line of it, masked as a log line is.
-			console.log(displayLine(maskSensitiveText(text)) || 'No exception message recorded.');
+			const message = displayLine(maskSensitiveText(text)) || 'No exception message recorded.';
+
+			if (json) {
+				console.log(JSON.stringify({ ...row, message }, null, 2));
+
+				return;
+			}
+
+			console.log(`#${row.id} ${row.job} failed at ${row.failedAt} [${row.jobId}] ${row.reason}`);
+			console.log('The failure message can hold personal data:');
+			console.log(message);
 		});
 
 		return;
 	}
 
-	await withQueueApplication(boot, async ({ queueServices }) => {
-		const jobs = await queueServices.listRecent();
-
-		if (!jobs.length) {
-			console.log('No failed jobs.');
-		}
-
-		for (const job of jobs) {
-			printFailedJob(job);
-		}
+	await withApplication(boot, async ({ queueServices }) => {
+		printListing((await queueServices.listRecent()).map(failedJobRow), {
+			json,
+			headers: ['id', 'job', 'failed at', 'job id', 'reason'],
+			cells: (row) => [row.id, row.job, row.failedAt, row.jobId, row.reason],
+			empty: 'No failed jobs.',
+		});
 	});
 }
 
@@ -296,10 +262,10 @@ async function retryAll(
 async function queueRetryCommand(
 	id: string | undefined,
 	boot: QueueFailedBoot,
-	quarantine?: QueueRetryQuarantine,
+	quarantine: QueueRetryQuarantine | undefined,
 ): Promise<void> {
 	if (id === 'all') {
-		await withQueueApplication(boot, (app) => retryAll(app, quarantine));
+		await withApplication(boot, (app) => retryAll(app, quarantine));
 
 		return;
 	}
@@ -312,7 +278,7 @@ async function queueRetryCommand(
 
 	const jobId = BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : id;
 
-	await withQueueApplication(boot, async (app) => {
+	await withApplication(boot, async (app) => {
 		console.log(
 			(await replayFailedJob(app, jobId, quarantine))
 				? `Enqueued failed job #${jobId}.`
@@ -321,36 +287,29 @@ async function queueRetryCommand(
 	});
 }
 
-async function queueFlushFailedCommand(boot: QueueFailedBoot, ...args: string[]): Promise<void> {
-	if (args.length !== 1 || args[0] !== '--force') {
-		throw new Error('queue:flush-failed requires exactly one --force option to confirm deletion.');
-	}
-
-	await withQueueApplication(boot, async ({ queueServices }) => {
+async function queueFlushFailedCommand(boot: QueueFailedBoot): Promise<void> {
+	await withApplication(boot, async ({ queueServices }) => {
 		console.log(`Removed ${await queueServices.flush()} failed job(s).`);
 	});
 }
 
-function createQueueFailedCommands(
-	boot: QueueFailedBoot,
-	quarantine: QueueRetryQuarantine,
-): {
-	queueFailedCommand: StrataCommand;
-	queueRetryCommand: StrataCommand;
-	queueFlushFailedCommand: StrataCommand;
-} {
-	return {
-		queueFailedCommand: (...args) => queueFailedCommand(boot, args),
-		queueRetryCommand: (id?: string) => queueRetryCommand(id, boot, quarantine),
-		queueFlushFailedCommand: (...args) => queueFlushFailedCommand(boot, ...args),
-	};
-}
+const failed = (app: StrataAppConfig, { args, options, environment }: CommandInput) =>
+	queueFailedCommand(() => bootCommand(app, environment), args.id, {
+		json: options.json === true,
+	});
+
+const retry = async (app: StrataAppConfig, input: CommandInput) => {
+	const { quarantineOpener } = await import('./queueQuarantine.ts');
+
+	await queueRetryCommand(
+		input.args['id|all'],
+		() => bootCommand(app, input.environment),
+		quarantineOpener(input),
+	);
+};
+
+const flush = (app: StrataAppConfig, { environment }: CommandInput) =>
+	queueFlushFailedCommand(() => bootCommand(app, environment));
 
 export type { QueueCommandApplication, QueueFailedBoot };
-export {
-	createQueueFailedCommands,
-	queueFailedCommand,
-	queueFlushFailedCommand,
-	queueRetryCommand,
-	withQueueApplication,
-};
+export { failed, flush, queueFailedCommand, queueFlushFailedCommand, queueRetryCommand, retry };

@@ -1,8 +1,12 @@
 import type { OwnedScheduledRuns } from '#bootstrap/schedule';
+import { resolveShutdownTimeoutMs, resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
 import { nextScheduleRun } from '#core/scheduler/osCron';
 import { runDueScheduledTasks, type Schedule, schedulerFailures } from '#core/scheduler/schedule';
 
-import { type LongCommandProcess, runLongCommand } from './longCommand';
+import { type LongCommandProcess, runLongCommand, stopApplication } from './longCommand';
+import { bootCommand } from './projectCommands.ts';
+import { printListing } from './textTable.ts';
+import type { CommandInput, StrataAppConfig } from './types.ts';
 
 /** What the command needs of a booted application. */
 interface ScheduledApp {
@@ -24,6 +28,7 @@ function createScheduleRunCommand(
 	close?: CloseScheduledApp,
 	options: LongCommandProcess & {
 		listOnly?: boolean;
+		json?: boolean;
 		ownerTimeoutMs?: () => number | undefined;
 	} = {},
 ) {
@@ -40,11 +45,18 @@ function createScheduleRunCommand(
 		const now = new Date();
 
 		if (options.listOnly) {
-			for (const task of schedule.tasksList()) {
-				const next = nextScheduleRun(task.expression, now);
+			const tasks = schedule.tasksList().map(({ name, expression }) => ({
+				name,
+				expression,
+				next: nextScheduleRun(expression, now)?.toISOString() ?? 'unknown',
+			}));
 
-				console.log(`${task.name}  ${task.expression}  next ${next?.toISOString() ?? 'unknown'}`);
-			}
+			printListing(tasks, {
+				json: options.json === true,
+				headers: ['name', 'expression', 'next'],
+				cells: ({ name, expression, next }) => [name, expression, next],
+				empty: 'No scheduled tasks.',
+			});
 
 			return;
 		}
@@ -112,4 +124,36 @@ function createScheduleRunCommand(
 	};
 }
 
-export { createScheduleRunCommand };
+/** `schedule:run`, or `schedule:list` with `listOnly`, in the application booted for commands. */
+function scheduleCommand(listOnly: boolean) {
+	return async (
+		project: StrataAppConfig,
+		{ options, environment }: CommandInput,
+	): Promise<void> => {
+		let app: Awaited<ReturnType<typeof bootCommand>> | undefined;
+
+		const boot = () => bootCommand(project, environment);
+
+		await createScheduleRunCommand(
+			async () => (app = await boot()),
+			async () => {
+				if (app) {
+					await stopApplication(app.application);
+				}
+			},
+			{
+				listOnly,
+				json: options.json === true,
+				timeoutMs: resolveShutdownTimeoutMs(environment),
+				ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
+				supervisorPid: resolveSupervisorPid(environment, process.ppid),
+			},
+		)();
+	};
+}
+
+const run = scheduleCommand(false);
+
+const list = scheduleCommand(true);
+
+export { createScheduleRunCommand, list, run };

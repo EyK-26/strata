@@ -5,8 +5,19 @@ import { dirname, join } from 'node:path';
 
 import { CAPABILITIES, capability } from '#cli/capabilities';
 import { COMMAND_DEFINITIONS } from '#cli/commandDefinitions';
-import { installCommand } from '#cli/commands/install';
+import { run as install } from '#cli/commands/install';
 import { addProperty, readFlag, switchOn } from '#cli/configProperty';
+
+import { commandInput } from '../../helpers/commandLine';
+
+/** `bun strata install` in the application at `root`. */
+function installCommand(
+	root: string,
+	args: readonly string[],
+	ports?: Parameters<typeof install>[2],
+): Promise<void> {
+	return install({ root }, commandInput('install', args), ports);
+}
 
 // The definitions are imported for real, so they stand in for the framework functions.
 const AUTH = `const defineAuth = (input) => input;
@@ -286,7 +297,9 @@ describe('strata install', () => {
 
 		await app.run();
 
-		expect(app.lines.map((line) => line.split(/ {2,}/).slice(0, 2))).toEqual([
+		const rows = app.lines.join('\n').split('\n').slice(1);
+
+		expect(rows.map((line) => line.trim().split(/ {2,}/).slice(0, 2))).toEqual([
 			['api-tokens', 'off'],
 			['passkeys', 'off'],
 			['github', 'on'],
@@ -296,6 +309,18 @@ describe('strata install', () => {
 			['billing', 'off'],
 			['webhooks', 'off'],
 		]);
+	});
+
+	test('lists the capabilities as JSON, and takes --json only for the listing', async () => {
+		const app = application();
+
+		await app.run('--json');
+		expect(JSON.parse(app.lines.join(''))[0]).toMatchObject({
+			name: 'api-tokens',
+			on: false,
+			setInCode: false,
+		});
+		await expect(app.run('billing', '--json')).rejects.toThrow('only without a capability');
 	});
 
 	test('refuses an unknown capability and a directory without an auth config', async () => {
@@ -420,17 +445,13 @@ describe('strata install as the CLI runs it', () => {
 		const log = spyOn(console, 'log').mockImplementation(() => undefined);
 
 		try {
-			if (!definition || !('handler' in definition)) {
-				throw new Error('The install command has no handler.');
+			const run = await definition?.load?.();
+
+			if (!run) {
+				throw new Error('The install command does not run.');
 			}
 
-			const load = definition.handler({ root: app.root } as never, 'cli') as () => Promise<
-				() => Promise<void>
-			>;
-
-			await (
-				await load()
-			)();
+			await run({ root: app.root }, commandInput('install'));
 			expect(log.mock.calls.flat().join('\n')).toContain('passkeys');
 		} finally {
 			log.mockRestore();
@@ -524,9 +545,12 @@ describe('strata install reads the loaded definition', () => {
 
 		await app.run();
 
-		expect(app.lines.filter((line) => / on /.test(line)).map((line) => line.split(' ')[0])).toEqual(
-			['github', 'billing'],
-		);
+		const on = app.lines
+			.join('\n')
+			.split('\n')
+			.filter((line) => / on /.test(line));
+
+		expect(on.map((line) => line.trim().split(' ')[0])).toEqual(['github', 'billing']);
 		app.lines.length = 0;
 		await app.run('billing');
 		expect(app.lines).toContain('Installed billing.');

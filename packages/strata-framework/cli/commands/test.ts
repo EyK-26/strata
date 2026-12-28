@@ -5,8 +5,11 @@
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { scaffoldChoices } from '../scaffold/utils.ts';
 import { spawnBun } from '../spawnBun.ts';
-import type { StrataAppConfig } from '../types.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { assertDevelopment } from './development.ts';
 
 /** The JUnit report of the last recorded run; empty until that run has written one. */
 const REPORT = 'node_modules/.cache/strata/test-report.xml';
@@ -67,36 +70,40 @@ async function filesToRerun(root: string): Promise<string[] | undefined> {
 	return files;
 }
 
-/** Run Bun tests for the arguments of `bun strata test`, and return the exit code. */
-async function runTests(
+async function assertTestDatabases(root: string, environment: CommandInput['environment']) {
+	const { testEnvironment } = await import('#bootstrap/testDatabase');
+
+	const choices = await scaffoldChoices(root);
+
+	if (!testEnvironment(environment, { tenancy: choices?.tenancy === 'rls' ? 'rls' : undefined })) {
+		throw new Error('Configure TEST_DATABASE_URL and, for RLS, TEST_OPERATIONS_DATABASE_URL.');
+	}
+}
+
+/** Run Bun tests with the arguments `bun strata test` passes on, keeping Bun's exit status. */
+async function run(
 	app: StrataAppConfig,
-	args: readonly string[],
+	{ options, rest, environment }: CommandInput,
 	launch = spawnBun,
-): Promise<number> {
-	const separator = args.indexOf('--');
+): Promise<void> {
+	assertDevelopment('test', environment);
 
-	const own = separator < 0 ? args : args.slice(0, separator);
+	if (options.database) {
+		await assertTestDatabases(app.root, environment);
+	}
 
-	const forwarded = separator < 0 ? [] : args.slice(separator + 1);
+	const passed = [...rest];
 
-	const passed = own.filter((arg) => arg !== '--database' && arg !== '--failed');
-
-	if (own.includes('--failed')) {
-		// A positional would widen the rerun; the value of -t or --timeout is not one.
-		const filtered = passed.some(
-			(arg, index) =>
-				!arg.startsWith('-') &&
-				!['-t', '--test-name-pattern', '--timeout'].includes(passed[index - 1] ?? ''),
-		);
-
-		if (filtered) {
+	if (options.failed) {
+		// A filter would widen the rerun. After a flag, a word may be that flag's value.
+		if (passed[0] !== undefined && !passed[0].startsWith('-')) {
 			throw new Error('--failed chooses the test files itself; leave out the filters.');
 		}
 
 		const files = await filesToRerun(app.root);
 
 		if (!files) {
-			return 0;
+			return;
 		}
 
 		// ./ makes Bun read the argument as a path instead of a filter.
@@ -105,9 +112,8 @@ async function runTests(
 
 	// A watcher never ends a run, and a reporter of the caller's replaces ours.
 	const records =
-		!own.includes('--watch') &&
-		![...passed, ...forwarded].some((arg) => NAME_FILTER.test(arg)) &&
-		!forwarded.some((arg) => REPORTER.test(arg));
+		!passed.includes('--watch') &&
+		!passed.some((arg) => NAME_FILTER.test(arg) || REPORTER.test(arg));
 
 	const next = join(app.root, `${REPORT}.next`);
 
@@ -120,13 +126,15 @@ async function runTests(
 
 	const reporter = records ? ['--reporter=junit', `--reporter-outfile=${next}`] : [];
 
-	const code = await launch(app, ['test', ...reporter, ...passed, ...forwarded]);
+	const code = await launch(app, ['test', ...reporter, ...passed]);
 
 	if (records && existsSync(next)) {
 		renameSync(next, join(app.root, REPORT));
 	}
 
-	return code;
+	if (code !== 0) {
+		process.exitCode = code;
+	}
 }
 
-export { failedFiles, runTests };
+export { failedFiles, run };

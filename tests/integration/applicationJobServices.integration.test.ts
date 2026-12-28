@@ -112,21 +112,17 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 	const root = await mkdtemp(join(tmpdir(), 'strata-job-services-'));
 
 	roots.push(root);
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+	const { withAdminConnection } = await import('../helpers/adminConnection');
 
 	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
-	await withMigrationDatabase(
-		isolatedConnection(database),
-		async (db) => {
-			await createOutboxMigration('test', { rls: false }).up(db);
-			// The shape of the failed_job migrations; the Redis worker checks it before polling.
-			await db.unsafe(
-				'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
-			);
-		},
-		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
-	);
+	await withAdminConnection(isolatedConnection(database), database.url, async (db) => {
+		await createOutboxMigration('test', { rls: false }).up(db);
+		// The shape of the failed_job migrations; the Redis worker checks it before polling.
+		await db.unsafe(
+			'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
+		);
+	});
 	const sent: string[] = [];
 
 	const { app, WelcomeJob, DigestJob } = definition(root);

@@ -10,7 +10,6 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
-import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a failing collector and recovers', () =>
 	withIsolatedPostgres(async (database) => {
@@ -22,9 +21,6 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 			main: configured,
 		});
 
-		const token = process.env.METRICS_TOKEN;
-
-		process.env.METRICS_TOKEN = 'postgres-metrics-fixture';
 		let runtime: ReturnType<typeof createMetricsRoutes> | undefined;
 
 		try {
@@ -42,6 +38,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 			});
 			await createOutboxMigration('fixture').up(admin);
 			runtime = createMetricsRoutes({
+				authorization: { token: 'postgres-metrics-fixture', production: false },
 				failedJobs: { observeReadOnly },
 				outbox: { observeReadOnly },
 			});
@@ -76,6 +73,5 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 			await runtime?.close();
 			await native.close();
 			await admin.close();
-			restoreEnvVar('METRICS_TOKEN', token);
 		}
 	}, 'b2_metrics_rt'));

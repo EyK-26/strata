@@ -486,36 +486,6 @@ function parseFields(value: string, primaryKey = 'id'): ParsedField[] {
 	return fields;
 }
 
-/** Split `--fields <value>` or `--fields=<value>` from the other arguments. */
-function takeOption(args: readonly string[], option: string) {
-	const rest: string[] = [];
-
-	let value: string | undefined;
-
-	for (let index = 0; index < args.length; index++) {
-		const arg = args[index] ?? '';
-
-		const inline = arg.startsWith(`${option}=`);
-
-		if (arg !== option && !inline) {
-			rest.push(arg);
-			continue;
-		}
-
-		if (value !== undefined) {
-			throw new Error(`Specify ${option} only once.`);
-		}
-
-		value = inline ? arg.slice(option.length + 1) : args[++index];
-
-		if (!value || value.startsWith('--')) {
-			throw new Error(`${option} needs a value.`);
-		}
-	}
-
-	return { value, rest };
-}
-
 export type { ColumnType, FieldSpec, ParsedField, RelatedModel };
 export {
 	COLUMN_TYPES,
@@ -526,5 +496,4 @@ export {
 	lookupColumn,
 	NAME_FIELD,
 	parseFields,
-	takeOption,
 };

@@ -9,9 +9,9 @@ import { runCli } from '#cli/runCli';
 import { closest } from '#cli/suggest';
 import type { CommandContracts } from '#cli/types';
 
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
 
 const definitions: CommandContracts = Object.fromEntries(
@@ -139,7 +139,7 @@ describe('list', () => {
 				expect(model).toMatchObject({
 					namespace: 'make',
 					usage: 'bun strata make:model <Name> [options]',
-					arguments: [{ name: 'Name', required: true, variadic: false }],
+					arguments: [{ name: 'Name', required: true }],
 					guide: 'https://github.com/EyK-26/strata/blob/main/docs/commands.md',
 				});
 				expect(model.options).toContainEqual({
@@ -152,7 +152,7 @@ describe('list', () => {
 			}),
 		));
 
-	test('--json marks required options and variadic arguments, and carries the notes', () => {
+	test('--json marks required options and carries the notes', () => {
 		const data = listData(definitions, { application: 'acme' });
 
 		const named = (name: string) => data.commands.find((command) => command.name === name);
@@ -161,17 +161,6 @@ describe('list', () => {
 			expect.objectContaining({ name: 'event', required: true }),
 		);
 		expect(named('outbox:retry')?.notes).toBe(definitions['outbox:retry']?.notes);
-		expect(
-			listData(
-				{
-					sync: {
-						description: 'Sync.',
-						arguments: [{ name: 'files', description: 'Files.', variadic: true }],
-					},
-				},
-				{ application: 'acme' },
-			).commands[0]?.arguments,
-		).toEqual([{ name: 'files', description: 'Files.', required: true, variadic: true }]);
 	});
 
 	test('names the application strata-less without a package name', () =>
@@ -243,14 +232,14 @@ describe('help', () => {
 			{
 				description: 'Bad \u001b[31m text\nsecond',
 				arguments: [{ name: 'a', description: 'word '.repeat(30).trim() }],
-				options: { limit: { type: 'boolean', optionalValue: true, description: 'n' } },
+				options: { limit: { type: 'string', description: 'n' } },
 			},
 			50,
 		);
 
 		expect(text).not.toContain('\u001b');
 		expect(text).toContain('\\u001b[31m');
-		expect(text).toContain('--limit[=<value>]');
+		expect(text).toContain('--limit <value>');
 
 		for (const line of text
 			.split('\n')
@@ -331,6 +320,14 @@ test('a command the directory cannot run says so, and is still described', async
 			expect(await run(command)).toBe(1);
 			expect(output.errors.at(-1)).toBe(
 				`bun strata ${command} runs inside an application: there is no src/app.ts here.`,
+			);
+		}
+
+		// Where it runs comes before what its line lacks.
+		for (const argv of [['model:show'], ['route:list', '--bogus']]) {
+			expect(await run(...argv)).toBe(1);
+			expect(output.errors.at(-1)).toBe(
+				`bun strata ${argv[0]} runs inside an application: there is no src/app.ts here.`,
 			);
 		}
 

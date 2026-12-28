@@ -3,20 +3,19 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createOutboxFailedCommands } from '#cli/outboxFailed';
-
 import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap';
 import type { BootstrappedApp } from '../../../src/bootstrap/application/boot';
 import { composeApplication } from '../../../src/bootstrap/application/compose';
-import { withMigrationDatabase } from '../../../src/bootstrap/databaseCommands';
 import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
+import { withAdminConnection } from '../../helpers/adminConnection';
 import {
 	cleanupIsolatedPostgres,
 	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	type IsolatedPostgres,
 } from '../../helpers/isolatedPostgres';
+import { commandsOver } from '../../helpers/operatorCommands';
 
 for (const tenancy of ['none', 'rls'] as const) {
 	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy`, () => {
@@ -74,13 +73,8 @@ test('packaged outbox keeps its original application transaction and worker shut
 			}
 
 			// The ambient database settings are cleared above: name the administrator explicitly.
-			await withMigrationDatabase(
-				isolatedConnection(database),
-				(db) => createOutboxMigration('outbox').up(db),
-				{
-					environment: { MIGRATION_DATABASE_URL: database.url },
-					grantRuntimePrivileges: false,
-				},
+			await withAdminConnection(isolatedConnection(database), database.url, (db) =>
+				createOutboxMigration('outbox').up(db),
 			);
 
 			const factory = composeApplication(
@@ -182,7 +176,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 
 		const openCommandApp = bootCommand;
 
-		const cli = createOutboxFailedCommands(async () => {
+		const run = commandsOver(async () => {
 			const owned = await openCommandApp();
 
 			commandApps.push(owned);
@@ -193,23 +187,25 @@ test('packaged outbox keeps its original application transaction and worker shut
 		const output = spyOn(console, 'log').mockImplementation(() => {});
 
 		try {
-			await expect(cli.outboxFailedCommand('0')).rejects.toThrow(
+			await expect(run('outbox:failed', '0')).rejects.toThrow(
 				'outbox:failed takes at most one limit',
 			);
-			await expect(cli.outboxRetryCommand('late-failure')).rejects.toThrow(
-				'outbox:retry takes one event id and one listener name',
+			await expect(run('outbox:retry', 'late-failure')).rejects.toThrow(
+				'outbox:retry requires <listener>.',
 			);
 			expect(commandApps).toHaveLength(0);
-			await cli.outboxFailedCommand();
+			await run('outbox:failed');
 
 			expect(output).toHaveBeenCalledWith(
-				'late-failure example-listener (2/5 attempts) listener_failed',
+				expect.stringMatching(/late-failure +example-listener +2\/5 +listener_failed/),
 			);
-			expect(output).toHaveBeenCalledWith('early-failure example-listener (2/5 attempts) unknown');
+			expect(output).toHaveBeenCalledWith(
+				expect.stringMatching(/early-failure +example-listener +2\/5 +unknown/),
+			);
 			expect(output.mock.calls.flat().join('\n')).not.toContain('private-');
-			await cli.outboxRetryCommand('late-failure', 'example-listener');
+			await run('outbox:retry', 'late-failure', 'example-listener');
 			expect(output).toHaveBeenCalledWith('Requeued late-failure for example-listener.');
-			await expect(cli.outboxRetryCommand('late-failure', 'example-listener')).rejects.toThrow(
+			await expect(run('outbox:retry', 'late-failure', 'example-listener')).rejects.toThrow(
 				'Failed outbox delivery not found.',
 			);
 			expect((await operations.listFailed()).map(({ eventId }) => eventId)).toEqual([

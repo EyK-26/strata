@@ -28,9 +28,18 @@ export async function buildApplication(application: FakeDefinition, { root }: { 
 
 			const seed = (run: (context: object) => unknown) => run({ environment: options.environment });
 
-			const booted = await start({ migrate: false, ...options });
+			const booted = Object(await start({ migrate: false, ...options }));
 
-			return { seed, ...Object(booted) };
+			// As a real boot: its context's dispose is a stop of its application.
+			const stopped = {
+				stop: async () => {
+					await booted.context?.dispose?.();
+
+					return { successful: true, snapshot: { errors: [] } };
+				},
+			};
+
+			return { seed, application: stopped, ...booted };
 		},
 		loadModules: application.loadAppModules ?? (() => []),
 	};

@@ -169,7 +169,7 @@ try {
 			const result = await status();
 
 			assert.equal(result.exit, 0, result.stderr);
-			assert.match(result.stdout, /\[up\]/);
+			assert.match(result.stdout, /^ {2}up {2}/m);
 			assert.deepEqual(await snapshot(), before);
 			assert.deepEqual(
 				plain(
@@ -190,7 +190,7 @@ try {
 			const result = await status({ MIGRATION_DATABASE_URL: readerUrl.href });
 
 			assert.equal(result.exit, 0, result.stderr);
-			assert.match(result.stdout, /\[up\]/);
+			assert.match(result.stdout, /^ {2}up {2}/m);
 			assert.deepEqual(await snapshot(), before);
 		},
 	);

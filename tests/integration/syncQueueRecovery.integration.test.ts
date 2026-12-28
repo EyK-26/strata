@@ -273,7 +273,7 @@ describe('inline application queue admission and recovery', () => {
 			};
 
 			try {
-				await queueRetryCommand(String(original.id), async () => app);
+				await queueRetryCommand(String(original.id), async () => app, undefined);
 				expect(output).toHaveBeenCalledWith(
 					`Failed job #${original.id} failed again; recovery record retained.`,
 				);

@@ -9,7 +9,7 @@ import { createTracingHealth, type TracingMetricsSnapshot } from './health';
 import { requireTelemetry } from './packages';
 
 type TracingOptions = {
-	env?: Readonly<Record<string, string | undefined>>;
+	env: Readonly<Record<string, string | undefined>>;
 	exporter?: SpanExporter;
 	endpoint?: string;
 	serviceName?: string;
@@ -134,17 +134,12 @@ function createHttpExporter(endpoint: string, timeout: number): SpanExporter {
 	return new OTLPTraceExporter({ url: endpoint, timeoutMillis: timeout, concurrencyLimit: 1 });
 }
 
-/** The environment the caller selected, or the process's. */
-function tracingEnvironment(options: TracingOptions) {
-	return options.env ?? process.env;
-}
-
 /**
  * Check the settings and keep them, with the transport to their collector, for one runtime. The
  * exporter is that runtime's own.
  */
-function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
-	const env = Object.freeze({ ...tracingEnvironment(options) });
+function captureTracingOptions(options: TracingOptions): TracingOptions {
+	const env = Object.freeze({ ...options.env });
 
 	const { disabled, timeout } = tracingRuntimeOptions({ ...options, env });
 
@@ -158,7 +153,7 @@ function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 }
 
 function tracingRuntimeOptions(options: TracingOptions) {
-	const env = tracingEnvironment(options);
+	const { env } = options;
 
 	const values = resolveEnv(tracingEnvSchema, env);
 
@@ -191,7 +186,7 @@ function tracingRuntimeOptions(options: TracingOptions) {
 	return { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay };
 }
 
-function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
+function createTracingRuntime(options: TracingOptions): TracingRuntime {
 	const { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay } =
 		tracingRuntimeOptions(options);
 

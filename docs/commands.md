@@ -7,8 +7,8 @@ bun strata list
 bun strata help make:resource
 ```
 
-`list make` shows one group, `--json` prints for tools, and `--verbose` shows the full error of a
-failed command.
+`list make` shows one group. Listings print tables, `--json` prints for tools, and `--verbose`
+shows full errors.
 
 ## Make files
 

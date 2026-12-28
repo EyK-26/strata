@@ -2,36 +2,21 @@ import { join } from 'node:path';
 
 import packageJson from '../package.json' with { type: 'json' };
 
-import { parseCommandArguments, UsageError, validateCommandArguments } from './commandArguments.ts';
-import {
-	cliCommands,
-	type CommandDefinition,
-	commandDefinition,
-	scaffoldHandlers,
-} from './commandDefinitions.ts';
+import { parseCommandLine, UsageError } from './commandArguments.ts';
+import { commandDefinition, commandRegistry } from './commandDefinitions.ts';
 import { listData, renderHelp, renderList } from './commands/help.ts';
 import { presentError, presentVerbose } from './presentError.ts';
-import {
-	applicationCommandContract,
-	parseApplicationCommand,
-	runApplicationCommand,
-	validateProjectCommand,
-} from './projectCommands.ts';
+import { validateProjectCommand } from './projectCommands.ts';
 import { loadAppCommands, resolveApp } from './resolveApp.ts';
 import { escapeTerminal } from './scaffold/literals.ts';
 import { closest } from './suggest.ts';
-import type {
-	ApplicationCommandMap,
-	CommandContract,
-	StrataAppConfig,
-	StrataCommandMap,
-} from './types.ts';
+import type { ApplicationCommandMap, CommandDefinition, StrataAppConfig } from './types.ts';
 
 const HELP_FLAGS = new Set(['--help', '-h']);
 
 /** `help` and `list` describe commands; they never run one. */
 function describesCommands(command: string): boolean {
-	return commandDefinition(command)?.mode === 'help';
+	return command === 'help' || command === 'list';
 }
 
 // Built-ins are independent of project commands. Only listing commands, naming an
@@ -40,16 +25,10 @@ async function commandsFor(
 	app: StrataAppConfig,
 	command: string,
 	helpTarget: string | undefined,
-	argv: readonly string[],
 ): Promise<ApplicationCommandMap> {
 	const named = describesCommands(command) ? helpTarget : command;
 
-	if (
-		named !== undefined &&
-		commandDefinition(named) &&
-		!describesCommands(named) &&
-		(named !== 'make:command' || argv.some((arg) => HELP_FLAGS.has(arg)) || named !== command)
-	) {
+	if (named !== undefined && commandDefinition(named) && !describesCommands(named)) {
 		return {};
 	}
 
@@ -88,7 +67,7 @@ async function applicationName(root: string): Promise<string> {
 function unavailable(command: CommandDefinition, app: StrataAppConfig): string {
 	const name = `bun strata ${command.name}`;
 
-	if (command.mode !== 'help' && command.capability) {
+	if (command.capability) {
 		if (app.capabilities?.[command.capability] === false) {
 			return `${name} is not available here: the application does not use ${command.capability}.`;
 		}
@@ -144,29 +123,9 @@ async function executeCli(argv: readonly string[], cwd: string): Promise<number>
 
 	const app = await resolveApp(cwd);
 
-	const appCommands = await commandsFor(app, command, helpTarget, argv);
+	const registry = commandRegistry(app, await commandsFor(app, command, helpTarget));
 
-	const registry: StrataCommandMap = {
-		...cliCommands(app),
-		...(app.application ? (await import('./applicationCommands')).applicationCommands(app) : {}),
-		...scaffoldHandlers(app, appCommands),
-	};
-
-	const commandNames = [
-		...new Set(['list', 'help', ...Object.keys(registry), ...Object.keys(appCommands)]),
-	];
-
-	const contracts: Record<string, CommandContract> = Object.fromEntries(
-		commandNames.flatMap((name): [string, CommandContract][] => {
-			const application = Object.hasOwn(appCommands, name) ? appCommands[name] : undefined;
-
-			const contract = application
-				? applicationCommandContract(application)
-				: commandDefinition(name);
-
-			return contract ? [[name, contract]] : [];
-		}),
-	);
+	const commandNames = Object.keys(registry);
 
 	const list = async (namespace?: string, json = false) => {
 		const listing = { application: await applicationName(app.root), namespace };
@@ -183,87 +142,55 @@ async function executeCli(argv: readonly string[], cwd: string): Promise<number>
 		}
 
 		console.log(
-			json ? JSON.stringify(listData(contracts, listing), null, 2) : renderList(contracts, listing),
+			json ? JSON.stringify(listData(registry, listing), null, 2) : renderList(registry, listing),
 		);
 	};
 
-	const contractFor = (name: string) =>
-		Object.hasOwn(contracts, name) ? contracts[name] : undefined;
+	const find = (name: string) => (Object.hasOwn(registry, name) ? registry[name] : undefined);
 
-	const contract = contractFor(command);
+	const definition = find(command);
 
-	const helped = helpTarget === undefined ? undefined : contractFor(helpTarget);
+	const helped = helpTarget === undefined ? undefined : find(helpTarget);
 
-	if (!contract || (helpTarget && !helped)) {
-		const missing = contract && helpTarget ? helpTarget : command;
+	if (!definition || (helpTarget && !helped)) {
+		const missing = definition && helpTarget ? helpTarget : command;
 
-		const definition = commandDefinition(missing);
+		const builtin = commandDefinition(missing);
 
-		// The CLI's own commands are described anywhere, also where they cannot run.
-		if (definition && (missing === helpTarget || parseCommandArguments(rest, definition).help)) {
-			console.log(renderHelp(missing, definition));
+		// The CLI's own commands are described anywhere, also where they cannot run. The line of
+		// one that cannot run is not read: where it runs is the thing to put right first.
+		if (builtin && (missing === helpTarget || rest.some((arg) => HELP_FLAGS.has(arg)))) {
+			console.log(renderHelp(missing, builtin));
 
 			return 0;
 		}
 
-		console.error(
-			definition ? unavailable(definition, app) : unknownCommand(missing, commandNames),
-		);
+		console.error(builtin ? unavailable(builtin, app) : unknownCommand(missing, commandNames));
 
 		return 1;
 	}
 
+	const environment = Object.freeze({ ...process.env });
+
 	let verbose = argv[0] === '--verbose';
 
 	try {
-		const parsed = parseCommandArguments(rest, contract);
+		const line = parseCommandLine(command, definition, rest);
 
-		const { args, literalArgs, scriptArgs, help } = parsed;
+		verbose ||= line.verbose;
 
-		verbose ||= parsed.verbose;
-
-		if (help) {
-			console.log(renderHelp(command, contract));
-
-			return 0;
-		}
-
-		validateCommandArguments(command, contract, args, literalArgs.length, process.env);
-
-		if (command === 'help' && helpTarget !== undefined && helped) {
+		if (line.help) {
+			console.log(renderHelp(command, definition));
+		} else if (helpTarget !== undefined && helped) {
 			console.log(renderHelp(helpTarget, helped));
+		} else if (definition.load) {
+			const run = await definition.load();
 
-			return 0;
-		}
+			const { args, rest: unread, options } = line;
 
-		if (describesCommands(command)) {
-			await list(
-				args.find((arg) => !arg.startsWith('-') && command === 'list'),
-				args.includes('--json'),
-			);
-
-			return 0;
-		}
-
-		const applicationCommand = Object.hasOwn(appCommands, command)
-			? appCommands[command]
-			: undefined;
-
-		const input = applicationCommand
-			? parseApplicationCommand(
-					applicationCommand,
-					literalArgs.length ? [...args, '--', ...literalArgs] : args,
-				)
-			: undefined;
-
-		const loadHandler = Object.hasOwn(registry, command) ? registry[command] : undefined;
-
-		if (loadHandler) {
-			const handler = await loadHandler();
-
-			await handler(...args, ...literalArgs, ...scriptArgs);
-		} else if (applicationCommand && input) {
-			await runApplicationCommand(app, applicationCommand, input);
+			await run(app, { args, rest: unread, options, environment });
+		} else {
+			await list(line.args.namespace, line.options.json === true);
 		}
 
 		return typeof process.exitCode === 'number' ? process.exitCode : 0;

@@ -262,10 +262,10 @@ describe('bounded Redis queue observations', () => {
 
 	test('authenticated scrapes recover after a collection failure without retaining stale values', async () => {
 		await fixture(async (client, key, queueKeys) => {
-			const oldToken = process.env.METRICS_TOKEN;
-
-			process.env.METRICS_TOKEN = 'fixture-token';
-			const { routes } = createMetricsRoutes({ queue: { redisUrl, queueKeys } });
+			const { routes } = createMetricsRoutes({
+				authorization: { token: 'fixture-token', production: false },
+				queue: { redisUrl, queueKeys },
+			});
 
 			const scrape = async () =>
 				(
@@ -276,23 +276,19 @@ describe('bounded Redis queue observations', () => {
 					)
 				).text();
 
-			try {
-				await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'private']);
-				const success = await scrape();
+			await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'private']);
+			const success = await scrape();
 
-				expect(success).toContain('strata_queue_collector_success 1');
-				expect(success).toContain('priority="default",state="ready"} 1');
-				await client.del(streamQueueKey(key));
-				await client.set(streamQueueKey(key), 'wrong-type');
-				const failed = await scrape();
+			expect(success).toContain('strata_queue_collector_success 1');
+			expect(success).toContain('priority="default",state="ready"} 1');
+			await client.del(streamQueueKey(key));
+			await client.set(streamQueueKey(key), 'wrong-type');
+			const failed = await scrape();
 
-				expect(failed).toContain('strata_queue_collector_success 0');
-				expect(failed).not.toContain('strata_queue_jobs');
-				await client.del(streamQueueKey(key));
-				expect(await scrape()).toContain('priority="default",state="ready"} 0');
-			} finally {
-				restoreEnvVar('METRICS_TOKEN', oldToken);
-			}
+			expect(failed).toContain('strata_queue_collector_success 0');
+			expect(failed).not.toContain('strata_queue_jobs');
+			await client.del(streamQueueKey(key));
+			expect(await scrape()).toContain('priority="default",state="ready"} 0');
 		});
 	});
 
@@ -300,29 +296,25 @@ describe('bounded Redis queue observations', () => {
 		await fixture(async (client, key, queueKeys) => {
 			await client.set(streamQueueKey(key), 'invalid');
 			await expect(readRedisQueueSnapshot(redisUrl, { queueKeys })).rejects.toThrow();
-			const oldToken = process.env.METRICS_TOKEN;
+			const { routes } = createMetricsRoutes({
+				authorization: { token: 'fixture-token', production: false },
+				queue: { redisUrl, queueKeys },
+			});
 
-			process.env.METRICS_TOKEN = 'fixture-token';
-			try {
-				const { routes } = createMetricsRoutes({ queue: { redisUrl, queueKeys } });
+			const response = await routes['/metrics'](
+				new Request('http://localhost/metrics', {
+					headers: { authorization: 'Bearer fixture-token' },
+				}),
+			);
 
-				const response = await routes['/metrics'](
-					new Request('http://localhost/metrics', {
-						headers: { authorization: 'Bearer fixture-token' },
-					}),
-				);
+			const body = await response.text();
 
-				const body = await response.text();
-
-				expect(response.status).toBe(200);
-				expect(response.headers.get('cache-control')).toBe('no-store');
-				expect(body).toContain('http_requests_total');
-				expect(body).toContain('strata_queue_collector_success 0');
-				expect(body).not.toContain('strata_queue_jobs');
-				expect(body).not.toContain(redisUrl);
-			} finally {
-				restoreEnvVar('METRICS_TOKEN', oldToken);
-			}
+			expect(response.status).toBe(200);
+			expect(response.headers.get('cache-control')).toBe('no-store');
+			expect(body).toContain('http_requests_total');
+			expect(body).toContain('strata_queue_collector_success 0');
+			expect(body).not.toContain('strata_queue_jobs');
+			expect(body).not.toContain(redisUrl);
 		});
 	});
 
@@ -345,13 +337,13 @@ describe('bounded Redis queue observations', () => {
 			},
 		});
 
-		const oldToken = process.env.METRICS_TOKEN;
-
-		process.env.METRICS_TOKEN = 'fixture-token';
 		try {
 			const url = `redis://127.0.0.1:${server.port}`;
 
-			const { routes } = createMetricsRoutes({ queue: { redisUrl: url, timeoutMs: 50 } });
+			const { routes } = createMetricsRoutes({
+				authorization: { token: 'fixture-token', production: false },
+				queue: { redisUrl: url, timeoutMs: 50 },
+			});
 
 			const start = performance.now();
 
@@ -373,7 +365,6 @@ describe('bounded Redis queue observations', () => {
 			expect(performance.now() - start).toBeLessThan(1000);
 			expect(bodies.every((body) => body.includes('strata_queue_collector_success 0'))).toBe(true);
 		} finally {
-			restoreEnvVar('METRICS_TOKEN', oldToken);
 			server.stop(true);
 		}
 	});

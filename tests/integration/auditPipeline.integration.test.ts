@@ -2,7 +2,6 @@ import { expect } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { withMigrationDatabase } from '#bootstrap/databaseCommands';
 import {
 	type AuditExportSql,
 	createAuditExporter,
@@ -25,6 +24,7 @@ import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import { whileTablesEmptySql } from '../../src/core/database/migrations/rollbackGuard';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
@@ -74,11 +74,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 				runtime.password = credentials.password;
 				const connection = { url: runtime.href, max: 1 };
 
-				const controls = {
-					environment: { APP_ENV: 'test', MIGRATION_DATABASE_URL: database.url },
-					grantRuntimePrivileges: false,
-				};
-
 				const plan = decide({ frontend: 'api', tenancy });
 
 				const generated = createFrameworkSchemaMigration('0001_framework', {
@@ -86,40 +81,36 @@ for (const tenancy of ['none', 'rls'] as const) {
 				});
 
 				operations = await createOperationsRole(database.url);
-				await withMigrationDatabase(
-					connection,
-					async (selected) => {
-						await generated.up(selected);
-						await createAccountSchemaMigration('0002_account_schema', {
-							rls: plan.rls,
-						}).up(selected);
-						// The starter creates 64-bit audit identifiers.
-						expect(
-							Array.from(
-								await selected.unsafe(
-									`SELECT column_name, data_type FROM information_schema.columns
+				await withAdminConnection(connection, database.url, async (selected) => {
+					await generated.up(selected);
+					await createAccountSchemaMigration('0002_account_schema', {
+						rls: plan.rls,
+					}).up(selected);
+					// The starter creates 64-bit audit identifiers.
+					expect(
+						Array.from(
+							await selected.unsafe(
+								`SELECT column_name, data_type FROM information_schema.columns
 										WHERE table_name = 'audit_log' AND column_name IN ('id', 'user_id', 'subject_id')
 										ORDER BY column_name`,
-								),
 							),
-						).toEqual(
-							['id', 'subject_id', 'user_id'].map((column_name) => ({
-								column_name,
-								data_type: 'bigint',
-							})),
-						);
-						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
-						await grantPostgresAppRolePrivileges(selected, {
-							database: database.name,
-							role: decodeURIComponent(runtime.username),
-						});
+						),
+					).toEqual(
+						['id', 'subject_id', 'user_id'].map((column_name) => ({
+							column_name,
+							data_type: 'bigint',
+						})),
+					);
+					await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
+					await grantPostgresAppRolePrivileges(selected, {
+						database: database.name,
+						role: decodeURIComponent(runtime.username),
+					});
 
-						if (tenancy === 'rls') {
-							await selected.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second')");
-						}
-					},
-					controls,
-				);
+					if (tenancy === 'rls') {
+						await selected.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second')");
+					}
+				});
 
 				const statements: SqlStatement[] = [];
 
@@ -338,18 +329,14 @@ for (const tenancy of ['none', 'rls'] as const) {
 						),
 					),
 				).rejects.toBeInstanceOf(TypeError);
-				await withMigrationDatabase(
-					connection,
-					async (selected) => {
-						await selected.unsafe(
-							'CREATE FUNCTION skip_audit_fixture() RETURNS trigger LANGUAGE plpgsql AS $audit_skip$ BEGIN RETURN NULL; END; $audit_skip$;',
-						);
-						await selected.unsafe(
-							'CREATE TRIGGER skip_audit_fixture BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION skip_audit_fixture()',
-						);
-					},
-					controls,
-				);
+				await withAdminConnection(connection, database.url, async (selected) => {
+					await selected.unsafe(
+						'CREATE FUNCTION skip_audit_fixture() RETURNS trigger LANGUAGE plpgsql AS $audit_skip$ BEGIN RETURN NULL; END; $audit_skip$;',
+					);
+					await selected.unsafe(
+						'CREATE TRIGGER skip_audit_fixture BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION skip_audit_fixture()',
+					);
+				});
 				try {
 					await expect(
 						native.tenant(1, (selected) =>
@@ -361,23 +348,15 @@ for (const tenancy of ['none', 'rls'] as const) {
 						),
 					).rejects.toThrow('Audit event insertion returned no receipt.');
 				} finally {
-					await withMigrationDatabase(
-						connection,
-						async (selected) => {
-							await selected.unsafe('DROP TRIGGER skip_audit_fixture ON audit_log');
-							await selected.unsafe('DROP FUNCTION skip_audit_fixture()');
-						},
-						controls,
-					);
+					await withAdminConnection(connection, database.url, async (selected) => {
+						await selected.unsafe('DROP TRIGGER skip_audit_fixture ON audit_log');
+						await selected.unsafe('DROP FUNCTION skip_audit_fixture()');
+					});
 				}
 
-				await withMigrationDatabase(
-					connection,
-					async (selected) => {
-						await selected.unsafe("SELECT setval('audit_log_id_seq',9007199254740991,true)");
-					},
-					controls,
-				);
+				await withAdminConnection(connection, database.url, async (selected) => {
+					await selected.unsafe("SELECT setval('audit_log_id_seq',9007199254740991,true)");
+				});
 				try {
 					await expect(
 						native.tenant(1, (selected) =>
@@ -390,13 +369,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 					).rejects.toThrow('Audit event identifier cannot be represented as a safe integer.');
 					expect(await pending()).toBe(8);
 				} finally {
-					await withMigrationDatabase(
-						connection,
-						async (selected) => {
-							await selected.unsafe("SELECT setval('audit_log_id_seq',2147483748,true)");
-						},
-						controls,
-					);
+					await withAdminConnection(connection, database.url, async (selected) => {
+						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483748,true)");
+					});
 				}
 
 				if (tenancy === 'rls') {
@@ -443,13 +418,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 						'""',
 					);
 
-					await withMigrationDatabase(
-						connection,
-						async (selected) => {
-							await selected.unsafe(`ALTER TABLE audit_log OWNER TO "${runtimeRole}"`);
-						},
-						controls,
-					);
+					await withAdminConnection(connection, database.url, async (selected) => {
+						await selected.unsafe(`ALTER TABLE audit_log OWNER TO "${runtimeRole}"`);
+					});
 					try {
 						// FORCE RLS hides rows even from a non-bypass owner; rollback must fail closed.
 						await expect(
@@ -457,28 +428,20 @@ for (const tenancy of ['none', 'rls'] as const) {
 						).rejects.toThrow();
 						expect(await pending()).toBe(8);
 					} finally {
-						await withMigrationDatabase(
-							connection,
-							async (selected) => {
-								await selected.unsafe(`ALTER TABLE audit_log OWNER TO "${migrationRole}"`);
-								await grantPostgresAppRolePrivileges(selected, {
-									database: database.name,
-									role: decodeURIComponent(runtime.username),
-								});
-							},
-							controls,
-						);
+						await withAdminConnection(connection, database.url, async (selected) => {
+							await selected.unsafe(`ALTER TABLE audit_log OWNER TO "${migrationRole}"`);
+							await grantPostgresAppRolePrivileges(selected, {
+								database: database.name,
+								role: decodeURIComponent(runtime.username),
+							});
+						});
 					}
 				}
 
 				await expect(
-					withMigrationDatabase(
-						connection,
-						async (selected) => {
-							await selected.unsafe(refusingDrop);
-						},
-						controls,
-					),
+					withAdminConnection(connection, database.url, async (selected) => {
+						await selected.unsafe(refusingDrop);
+					}),
 				).rejects.toThrow('Cannot roll back audit_log while it contains data.');
 
 				observer = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
@@ -637,35 +600,31 @@ for (const tenancy of ['none', 'rls'] as const) {
 				expect(batches.length - calls).toBeLessThanOrEqual(1);
 				expect(await pending()).toBe(4);
 				expect(activeSql).toBe(0);
-				await withMigrationDatabase(
-					connection,
-					async (selected) => {
-						await selected.unsafe('DELETE FROM audit_log');
+				await withAdminConnection(connection, database.url, async (selected) => {
+					await selected.unsafe('DELETE FROM audit_log');
 
-						if (!selected.begin) {
-							throw new Error('Native migration transaction support is required.');
+					if (!selected.begin) {
+						throw new Error('Native migration transaction support is required.');
+					}
+
+					await selected.begin(async (transaction) => {
+						const [before] = await transaction.unsafe<{ value: string }>(
+							"SELECT current_setting('row_security') AS value",
+						);
+
+						await transaction.unsafe(refusingDrop);
+						const [after] = await transaction.unsafe<{ value: string }>(
+							"SELECT current_setting('row_security') AS value",
+						);
+
+						expect(after?.value).toBe(before?.value);
+						for (const statement of auditLogStatements(tenancy === 'rls')) {
+							await transaction.unsafe(statement);
 						}
 
-						await selected.begin(async (transaction) => {
-							const [before] = await transaction.unsafe<{ value: string }>(
-								"SELECT current_setting('row_security') AS value",
-							);
-
-							await transaction.unsafe(refusingDrop);
-							const [after] = await transaction.unsafe<{ value: string }>(
-								"SELECT current_setting('row_security') AS value",
-							);
-
-							expect(after?.value).toBe(before?.value);
-							for (const statement of auditLogStatements(tenancy === 'rls')) {
-								await transaction.unsafe(statement);
-							}
-
-							await transaction.unsafe('DROP TABLE audit_log');
-						});
-					},
-					controls,
-				);
+						await transaction.unsafe('DROP TABLE audit_log');
+					});
+				});
 			} catch (error) {
 				failed = true;
 				primary = error;

@@ -1,20 +1,6 @@
-import type { ScaffoldDefinition } from '../commandDefinitions.ts';
+import type { CommandDefinition } from '../types.ts';
 
-import { type TemplateCommand, templateMaker } from './makeApplication.ts';
-import { makeControllerCommand } from './makeController.ts';
-import { makeFactoryCommand } from './makeFactory.ts';
-import { makeJobCommand } from './makeJob.ts';
-import { makeLanguageCommand } from './makeLanguage.ts';
-import { makeListenerCommand } from './makeListener.ts';
-import { makeMigrationCommand } from './makeMigration.ts';
-import { makeModelCommand } from './makeModel.ts';
-import { makeModuleCommand } from './makeModule.ts';
-import { makeObserverCommand } from './makeObserver.ts';
-import { makePolicyCommand } from './makePolicy.ts';
-import { makeRequestCommand } from './makeRequest.ts';
-import { makeResourceCommand } from './makeResource.ts';
-import { makeTaskCommand } from './makeTask.ts';
-import { makeViewCommand } from './makeView.ts';
+import type { TemplateCommand } from './makeApplication.ts';
 
 const GUIDE = 'commands.md';
 
@@ -33,37 +19,35 @@ const FIELDS = {
 const ALLOW = {
 	type: 'string',
 	value: '<admins|users|owner>',
+	choices: ['admins', 'users', 'owner'],
 	description: 'Who the policy lets act: admins (default), every signed-in user, or the owner.',
 } as const;
 
-type TemplateDetails = Partial<Pick<ScaffoldDefinition, 'options' | 'examples'>>;
+type TemplateDetails = Partial<Pick<CommandDefinition, 'options' | 'examples'>>;
 
 function fromTemplate(
 	name: TemplateCommand,
 	description: string,
 	example: string,
 	details: TemplateDetails = {},
-): ScaffoldDefinition {
+): CommandDefinition {
 	return {
 		name,
 		description,
 		arguments: [GROUPED],
 		examples: [`bun strata ${name} ${example}`],
 		guide: GUIDE,
-		mode: 'scaffold',
-		handler: templateMaker(name),
+		load: async () => (await import('./makeApplication.ts')).templateCommand(name),
 		...details,
 	};
 }
 
-type Generator = Omit<ScaffoldDefinition, 'guide' | 'mode'>;
-
-function generator(definition: Generator): ScaffoldDefinition {
-	return { guide: GUIDE, mode: 'scaffold', ...definition };
+function generator(definition: Omit<CommandDefinition, 'guide'>): CommandDefinition {
+	return { guide: GUIDE, ...definition };
 }
 
 /** The generators: each writes application files and is registered in every application. */
-const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
+const SCAFFOLD_DEFINITIONS: readonly CommandDefinition[] = [
 	fromTemplate('make:seeder', 'Create a database seed function', 'ProductSeeder'),
 	fromTemplate('make:middleware', 'Create an HTTP middleware', 'RequestTimer'),
 	fromTemplate('make:event', 'Create a domain event', 'OrderPlaced'),
@@ -93,7 +77,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			'bun strata make:resource Product --crud --fields name:string,price:decimal',
 			'bun strata make:resource Project --web',
 		],
-		handler: async () => makeResourceCommand,
+		load: async () => (await import('./makeResource.ts')).run,
 	}),
 	fromTemplate('make:test', 'Create a feature or unit test', 'ProductTest', {
 		options: { unit: { type: 'boolean', description: 'Write a unit test to tests/unit.' } },
@@ -108,7 +92,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			resource: { type: 'boolean', description: 'Add the resource actions.' },
 		},
 		examples: ['bun strata make:controller Report'],
-		handler: async () => makeControllerCommand,
+		load: async () => (await import('./makeController.ts')).run,
 	}),
 	generator({
 		name: 'make:model',
@@ -133,14 +117,13 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			'primary-key': {
 				type: 'string',
 				value: '<column>',
-				default: 'id',
-				description: 'The primary key column.',
+				description: 'The primary key column (default: id).',
 			},
 			'key-type': {
 				type: 'string',
 				value: '<number|string>',
-				default: 'number',
-				description: 'The primary key type; UUID keys use string.',
+				choices: ['number', 'string'],
+				description: 'The primary key type; UUID keys use string (default: number).',
 			},
 		},
 		examples: [
@@ -149,21 +132,21 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			'bun strata make:model Invoice --from-table invoices',
 		],
 		notes: 'Short flags combine, as in -mfs. Omit -m when reusing an existing migration.',
-		handler: async () => makeModelCommand,
+		load: async () => (await import('./makeModel.ts')).run,
 	}),
 	generator({
 		name: 'make:task',
 		description: 'Create a scheduled task',
 		arguments: [GROUPED],
 		examples: ['bun strata make:task PruneReports'],
-		handler: async () => makeTaskCommand,
+		load: async () => (await import('./makeTask.ts')).run,
 	}),
 	generator({
 		name: 'make:language',
 		description: 'Create a language file in src/lang',
 		arguments: [{ name: 'tag', description: 'Language tag, such as de or pt-BR' }],
 		examples: ['bun strata make:language de'],
-		handler: async () => makeLanguageCommand,
+		load: async () => (await import('./makeLanguage.ts')).run,
 	}),
 	generator({
 		name: 'make:view',
@@ -172,35 +155,35 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 		arguments: [{ name: 'name', description: 'Page name; group/name[.tsx] nests it' }],
 		examples: ['bun strata make:view reports/summary'],
 		notes: 'Writes only the page, in resources/js/pages. Add the route yourself.',
-		handler: async () => makeViewCommand,
+		load: async () => (await import('./makeView.ts')).run,
 	}),
 	generator({
 		name: 'make:module',
 		description: 'Create a module to declare routes and services in',
 		arguments: [named('Module name')],
 		examples: ['bun strata make:module Billing'],
-		handler: async () => makeModuleCommand,
+		load: async () => (await import('./makeModule.ts')).run,
 	}),
 	generator({
 		name: 'make:observer',
 		description: 'Create a lifecycle observer of an existing model',
 		arguments: [named('Model name; Group/Name for a nested model')],
 		examples: ['bun strata make:observer Product'],
-		handler: async () => makeObserverCommand,
+		load: async () => (await import('./makeObserver.ts')).run,
 	}),
 	generator({
 		name: 'make:policy',
 		description: 'Create a policy class',
 		arguments: [GROUPED],
 		examples: ['bun strata make:policy Product'],
-		handler: async () => makePolicyCommand,
+		load: async () => (await import('./makePolicy.ts')).run,
 	}),
 	generator({
 		name: 'make:job',
 		description: 'Create a queue job',
 		arguments: [GROUPED],
 		examples: ['bun strata make:job SendInvoice'],
-		handler: async () => makeJobCommand,
+		load: async () => (await import('./makeJob.ts')).run,
 	}),
 	generator({
 		name: 'make:listener',
@@ -216,21 +199,21 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			durable: { type: 'boolean', description: 'Deliver through the outbox.' },
 		},
 		examples: ['bun strata make:listener SendReceipt --event order.placed --durable'],
-		handler: async () => makeListenerCommand,
+		load: async () => (await import('./makeListener.ts')).run,
 	}),
 	generator({
 		name: 'make:request',
 		description: 'Create a FormRequest class',
 		arguments: [GROUPED],
 		examples: ['bun strata make:request StoreProductRequest'],
-		handler: async () => makeRequestCommand,
+		load: async () => (await import('./makeRequest.ts')).run,
 	}),
 	generator({
 		name: 'make:factory',
 		description: 'Create a typed model factory',
 		arguments: [named('Model name')],
 		examples: ['bun strata make:factory Product'],
-		handler: async () => makeFactoryCommand,
+		load: async () => (await import('./makeFactory.ts')).run,
 	}),
 	generator({
 		name: 'make:migration',
@@ -238,7 +221,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 		arguments: [{ name: 'name', description: 'Such as create_products_table' }],
 		options: { fields: FIELDS },
 		examples: ['bun strata make:migration create_products_table --fields name:string'],
-		handler: async () => makeMigrationCommand,
+		load: async () => (await import('./makeMigration.ts')).run,
 	}),
 ];
 

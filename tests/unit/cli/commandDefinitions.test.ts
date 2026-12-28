@@ -4,28 +4,22 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parseCommandArguments, validateCommandArguments } from '#cli/commandArguments';
-import { cliCommands, COMMAND_DEFINITIONS, commandDefinition } from '#cli/commandDefinitions';
-import { provisionAdminCommand } from '#cli/commands/accounts';
+import { parseCommandLine } from '#cli/commandArguments';
+import { COMMAND_DEFINITIONS, commandDefinition, commandRegistry } from '#cli/commandDefinitions';
+import { provisionAdmin } from '#cli/commands/accounts';
+import type { StrataAppConfig } from '#cli/types';
 
-import { writeFakeApplication } from './fakeApplication';
+import { commandInput, runCommandLine } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+
 import { captureConsole, repoRoot } from './helpers';
 
-async function run(
-	commands: ReturnType<typeof cliCommands>,
-	name: string,
-	...args: string[]
-): Promise<void> {
-	const load = commands[name];
-
-	if (!load) {
-		throw new Error(`${name} is not registered`);
-	}
-
-	await (
-		await load()
-	)(...args);
-}
+/** The names of the commands that run in `app`. */
+const runnable = (app: StrataAppConfig): string[] =>
+	Object.entries(commandRegistry(app))
+		.filter(([name, definition]) => definition.load && !name.startsWith('make:'))
+		.map(([name]) => name)
+		.sort();
 
 test('each command name is defined once, so no definition hides another', () => {
 	const names = COMMAND_DEFINITIONS.map(({ name }) => name);
@@ -59,13 +53,7 @@ test('every command, argument and option is described, and every example is acce
 			const words = (example.match(/"[^"]*"|\S+/g) ?? []).map((word) => word.replaceAll('"', ''));
 
 			expect(words.slice(0, 3), example).toEqual(['bun', 'strata', name]);
-			const parsed = parseCommandArguments(words.slice(3), definition);
-
-			expect(() =>
-				validateCommandArguments(name, definition, parsed.args, parsed.literalArgs.length, {
-					APP_ENV: 'local',
-				}),
-			).not.toThrow();
+			expect(() => parseCommandLine(name, definition, words.slice(3))).not.toThrow();
 		}
 	}
 });
@@ -75,11 +63,9 @@ test('strata.config.ts entries register the commands that need them', () => {
 
 	const withoutApplication = ['build', 'env:init', 'install', 'run'];
 
-	expect(Object.keys(cliCommands({ root })).sort()).toEqual(withoutApplication);
-	expect(Object.keys(cliCommands({ root, application: '' })).sort()).toEqual(withoutApplication);
-	expect(
-		Object.keys(cliCommands({ root, application: '/app/commands.ts', server: 's.ts' })).sort(),
-	).toEqual([
+	expect(runnable({ root })).toEqual(withoutApplication);
+	expect(runnable({ root, application: '' })).toEqual(withoutApplication);
+	expect(runnable({ root, application: '/app/commands.ts' })).toEqual([
 		'about',
 		'auth:provision-admin',
 		'auth:reset-mfa',
@@ -102,11 +88,28 @@ test('strata.config.ts entries register the commands that need them', () => {
 		'model:check',
 		'model:show',
 		'model:sync',
+		'openapi:check',
+		'openapi:generate',
+		'outbox:failed',
+		'outbox:forget',
+		'outbox:retry',
+		'outbox:work',
 		'policy:list',
+		'prune',
+		'queue:failed',
+		'queue:flush-failed',
+		'queue:flush-quarantined',
+		'queue:forget-quarantined',
 		'queue:monitor',
+		'queue:quarantined',
+		'queue:recover-quarantined',
+		'queue:retry',
+		'queue:work',
 		'route:list',
 		'route:show',
 		'run',
+		'schedule:list',
+		'schedule:run',
 		'secrets:check',
 		'start',
 		'test',
@@ -114,30 +117,6 @@ test('strata.config.ts entries register the commands that need them', () => {
 		'up',
 		'workspace:create',
 	]);
-});
-
-test('the CLI handlers pass their arguments to the commands they wrap', async () => {
-	const commands = cliCommands({
-		root: '/app',
-		application: '/app/commands.ts',
-		server: '/app/server.ts',
-	});
-
-	await expect(run(commands, 'dev', '--seed')).rejects.toThrow(
-		'dev supports only --migrate and --no-typecheck.',
-	);
-	await expect(run(commands, 'start', '--seed')).rejects.toThrow('start supports only --migrate.');
-	await expect(run(commands, 'run')).rejects.toThrow('run requires a file path.');
-	await expect(run(commands, 'migrate:fresh', '--force')).rejects.toThrow(
-		'migrate:fresh supports only --seed and --test.',
-	);
-	await expect(run(commands, 'migrate:status', 'extra')).rejects.toThrow(
-		'migrate:status supports --json, --check and --test.',
-	);
-	await expect(run(commands, 'migrate:rollback', '--seed')).rejects.toThrow(
-		'migrate:rollback supports --force, --test and --step <count>.',
-	);
-	await expect(run(commands, 'env:init', 'extra')).rejects.toThrow('env:init takes no arguments.');
 });
 
 test('the migration and account commands need what defineApplication returns', async () => {
@@ -149,17 +128,15 @@ test('the migration and account commands need what defineApplication returns', a
 		await mkdir(join(root, 'src'), { recursive: true });
 		await writeFile(application, 'export default { unrelated: 1 };');
 
-		const commands = cliCommands({ root, application });
-
 		for (const [name, args] of [
 			['migrate', []],
 			['migrate:status', []],
 			['migrate:rollback', ['--force']],
 			['migrate:fresh', []],
-			['auth:provision-admin', []],
+			['auth:provision-admin', ['--password-stdin', '--email=a@b.test', '--name=A']],
 			['encryption:rotate', []],
 		] as const) {
-			await expect(run(commands, name, ...args)).rejects.toThrow(
+			await expect(runCommandLine({ root, application }, name, ...args)).rejects.toThrow(
 				'Expected the value of defineApplication(). Export it by default from src/app.ts.',
 			);
 		}
@@ -198,11 +175,15 @@ export { calls };
 			yield new TextEncoder().encode('Provision!Password123\n');
 		})();
 
-		await provisionAdminCommand(
-			app,
-			['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin'],
-			input,
-		);
+		const provision = commandInput('auth:provision-admin', [
+			'--email',
+			'admin@example.test',
+			'--name',
+			'Admin',
+			'--password-stdin',
+		]);
+
+		await provisionAdmin(app, provision, input);
 		const { calls } = await import(application);
 
 		expect(calls).toEqual([
@@ -211,10 +192,8 @@ export { calls };
 				frozen: true,
 			},
 		]);
-		const commands = cliCommands(app);
-
-		await run(commands, 'encryption:rotate');
-		await run(commands, 'encryption:rotate');
+		await runCommandLine(app, 'encryption:rotate');
+		await runCommandLine(app, 'encryption:rotate');
 		expect(output.logs).toEqual([
 			'Initial admin provisioned. Complete email verification and MFA through the application.',
 			'Nothing to rotate: nothing is encrypted.',
@@ -237,9 +216,9 @@ export { calls };
 		};
 
 		await expect(
-			provisionAdminCommand(
+			provisionAdmin(
 				{ root: other, application: await writeFakeApplication(other, 'rotationOnly.ts') },
-				['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin'],
+				provision,
 				unread,
 			),
 		).rejects.toThrow(

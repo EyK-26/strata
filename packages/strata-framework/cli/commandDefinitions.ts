@@ -1,69 +1,6 @@
-import type { ApplicationRuntime } from './applicationCommands.ts';
-import {
-	createWorkspaceCommand,
-	encryptionRotateCommand,
-	provisionAdminCommand,
-	resetMfaCommand,
-} from './commands/accounts.ts';
-import { devCommand } from './commands/dev.ts';
-import { installCommand } from './commands/install.ts';
-import {
-	migrateCommand,
-	migrateFreshCommand,
-	migrateRollbackCommand,
-	migrateStatusCommand,
-} from './commands/migrate.ts';
-import { runCommand } from './commands/run.ts';
-import { secretsCheckCommand } from './commands/secretsCheck.ts';
-import { startCommand } from './commands/start.ts';
-import type { Tool } from './commands/tools.ts';
-import { envInitCommand } from './environmentFile.ts';
+import { runApplicationCommand } from './projectCommands.ts';
 import { SCAFFOLD_DEFINITIONS } from './scaffold/definitions.ts';
-import { templateMaker } from './scaffold/makeApplication.ts';
-import type {
-	ApplicationCommandMap,
-	CommandContract,
-	StrataAppConfig,
-	StrataCommandLoader,
-	StrataCommandMap,
-} from './types.ts';
-
-/** An application file whose presence registers a command; the handler receives its path. */
-type CommandEntry = 'application' | 'server';
-
-/**
- * One command of the published CLI: its name, help text and argument contract, how it runs and
- * where its handler comes from. Dispatch, argument parsing and help all read these records.
- */
-type CommandDefinition = CommandContract & {
-	readonly name: string;
-	readonly capability?: 'redisQueue' | 'views';
-} & (
-		| {
-				/** Describes this invocation's commands; applications cannot replace it. */
-				readonly mode: 'help';
-		  }
-		| {
-				/** The CLI's own command. */
-				readonly mode: 'cli';
-				readonly entry?: CommandEntry;
-				readonly handler: (app: StrataAppConfig, entry: string) => StrataCommandLoader;
-		  }
-		| ScaffoldDefinition
-		| {
-				/** Boots the application of src/app.ts. */
-				readonly mode: 'application';
-				readonly handler: (runtime: ApplicationRuntime) => StrataCommandLoader;
-		  }
-	);
-
-/** Writes application files from a template; registered in every application. */
-type ScaffoldDefinition = CommandContract & {
-	readonly name: string;
-	readonly mode: 'scaffold';
-	readonly capability?: 'views';
-	readonly handler: StrataCommandLoader;
-};
+import type { ApplicationCommandMap, CommandDefinition, StrataAppConfig } from './types.ts';
 
 const TEST_DATABASES = {
 	type: 'boolean',
@@ -77,20 +14,6 @@ const FORCE = { type: 'boolean', description: 'Confirm the deletion.', required:
 const WORKER_NOTES =
 	'Background workers are explicit: dev and start do not start them. Run this command in its own terminal with the same application configuration as HTTP. Idle polling is normal; startup output is not a dependency health check.';
 
-function tool(name: Tool, contract: CommandContract): CommandDefinition {
-	return {
-		name,
-		...contract,
-		mode: 'cli',
-		entry: 'application',
-		handler: (app) => async () => {
-			const { runTool } = await import('./commands/tools.ts');
-
-			return (...args) => runTool(name, app, args, process.env);
-		},
-	};
-}
-
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{
 		name: 'list',
@@ -100,56 +23,80 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		],
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata list', 'bun strata list make', 'bun strata list --json'],
-		mode: 'help',
 	},
 	{
 		name: 'help',
 		description: 'Show how to use one command',
 		arguments: [{ name: 'command', description: 'The command to describe', optional: true }],
 		examples: ['bun strata help make:model'],
-		mode: 'help',
 	},
-	tool('about', {
+	{
+		name: 'about',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).about,
 		description: 'Show application, Strata and Bun details',
 		examples: ['bun strata about'],
 		guide: 'commands.md',
-	}),
-	tool('config:show', {
+	},
+	{
+		name: 'config:show',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).configShow,
 		description: 'Show non-sensitive settings and resolved drivers',
 		examples: ['bun strata config:show'],
 		guide: 'application.md',
-	}),
-	tool('doctor', {
+	},
+	{
+		name: 'doctor',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).doctor,
 		description: 'Check configuration, registrations and dependencies',
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata doctor', 'bun strata doctor --json'],
 		guide: 'deployment.md',
-	}),
-	tool('event:list', {
+	},
+	{
+		name: 'event:list',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).eventList,
 		description: 'List registered listeners and durable events',
+		options: { json: JSON_OUTPUT },
 		examples: ['bun strata event:list'],
 		guide: 'events.md',
-	}),
-	tool('policy:list', {
+	},
+	{
+		name: 'policy:list',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).policyList,
 		description: 'List registered policy resources',
+		options: { json: JSON_OUTPUT },
 		examples: ['bun strata policy:list'],
 		guide: 'authorization.md',
-	}),
-	tool('model:show', {
+	},
+	{
+		name: 'model:show',
+		inApplication: true,
+		load: async () => (await import('./commands/models.ts')).show,
 		description: 'Show a model’s table, fields, relations and tenancy',
 		arguments: [{ name: 'Model', description: 'A registered model' }],
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata model:show Product'],
 		guide: 'models.md',
-	}),
-	tool('model:check', {
+	},
+	{
+		name: 'model:check',
+		inApplication: true,
+		load: async () => (await import('./commands/models.ts')).check,
 		description: 'Compare registered models with their database tables',
 		arguments: [{ name: 'Model', description: 'Check this model only', optional: true }],
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata model:check', 'bun strata model:check Product'],
 		guide: 'models.md',
-	}),
-	tool('model:sync', {
+	},
+	{
+		name: 'model:sync',
+		inApplication: true,
+		load: async () => (await import('./commands/models.ts')).sync,
 		description: 'Rewrite a model’s fields block to match its table',
 		arguments: [{ name: 'Model', description: 'Rewrite this model only', optional: true }],
 		options: {
@@ -157,8 +104,11 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata model:sync Product --dry-run'],
 		guide: 'models.md',
-	}),
-	tool('route:list', {
+	},
+	{
+		name: 'route:list',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).routeList,
 		description: 'List registered HTTP routes',
 		options: {
 			path: {
@@ -175,27 +125,39 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata route:list', 'bun strata route:list --path /api --json'],
 		guide: 'routing.md',
-	}),
-	tool('route:show', {
+	},
+	{
+		name: 'route:show',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).routeShow,
 		description: 'Show one route: its access rules, input, output and source',
 		arguments: [{ name: 'name', description: 'A route name, as route:list shows it' }],
 		examples: ['bun strata route:show api.projects.show'],
 		guide: 'routing.md',
-	}),
-	tool('db:show', {
+	},
+	{
+		name: 'db:show',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).dbShow,
 		description: 'List public tables readable by the runtime role',
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata db:show'],
 		guide: 'migrations.md',
-	}),
-	tool('db:table', {
+	},
+	{
+		name: 'db:table',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).dbTable,
 		description: 'Inspect a table’s columns, indexes and constraints',
 		arguments: [{ name: 'table', description: 'A table in the public schema' }],
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata db:table users'],
 		guide: 'migrations.md',
-	}),
-	tool('queue:monitor', {
+	},
+	{
+		name: 'queue:monitor',
+		inApplication: true,
+		load: async () => (await import('./commands/diagnostics.ts')).queueMonitor,
 		description: 'Inspect shared queue depth and failures',
 		options: {
 			max: {
@@ -206,8 +168,11 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata queue:monitor --max 100'],
 		guide: 'jobs.md',
-	}),
-	tool('down', {
+	},
+	{
+		name: 'down',
+		inApplication: true,
+		load: async () => (await import('./commands/maintenance.ts')).down,
 		description: 'Enable maintenance mode on this application host',
 		options: {
 			retry: {
@@ -219,13 +184,19 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata down --retry 120'],
 		guide: 'deployment.md',
-	}),
-	tool('up', {
+	},
+	{
+		name: 'up',
+		inApplication: true,
+		load: async () => (await import('./commands/maintenance.ts')).up,
 		description: 'Disable maintenance mode on this application host',
 		examples: ['bun strata up'],
 		guide: 'deployment.md',
-	}),
-	tool('db:seed', {
+	},
+	{
+		name: 'db:seed',
+		inApplication: true,
+		load: async () => (await import('./commands/seed.ts')).run,
 		description: 'Run the development seed or a named seeder',
 		arguments: [{ name: 'Group/Name', description: 'A seeder in src/db/seeders', optional: true }],
 		options: {
@@ -237,39 +208,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata db:seed', 'bun strata db:seed ProductSeeder --tenant 1'],
 		guide: 'migrations.md',
-	}),
-	tool('test', {
+	},
+	{
+		name: 'test',
+		inApplication: true,
+		load: async () => (await import('./commands/test.ts')).run,
 		description: 'Run Bun tests',
-		arguments: [
-			{
-				name: 'filter',
-				description: 'Run the test files whose path contains one of these',
-				optional: true,
-				variadic: true,
-			},
-		],
 		options: {
-			watch: { type: 'boolean', description: 'Rerun when a file the tests import changes.' },
-			bail: {
-				type: 'boolean',
-				optionalValue: true,
-				value: '<n>',
-				description: 'Stop after n failures; one without a number.',
-			},
-			'test-name-pattern': {
-				type: 'string',
-				short: 't',
-				value: '<pattern>',
-				description: 'Run only the tests whose name matches the regular expression.',
-			},
-			timeout: {
-				type: 'string',
-				value: '<ms>',
-				default: '5000',
-				description: 'The time limit of one test.',
-			},
-			'update-snapshots': { type: 'boolean', short: 'u', description: 'Rewrite snapshot files.' },
-			coverage: { type: 'boolean', description: 'Report test coverage.' },
 			failed: {
 				type: 'boolean',
 				description: 'Run only the test files that failed in the previous run.',
@@ -285,10 +230,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'bun strata test -t "creates a product" --bail',
 			'bun strata test --failed',
 		],
-		notes: 'Arguments after -- go to bun test unchanged.',
+		notes: 'Every other argument, and all after --, goes to bun test unchanged.',
 		guide: 'testing.md',
-	}),
-	tool('tinker', {
+	},
+	{
+		name: 'tinker',
+		inApplication: true,
+		load: async () => (await import('./commands/tinker.ts')).run,
 		description: 'Run code in the booted application',
 		options: {
 			execute: {
@@ -299,7 +247,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata tinker', 'bun strata tinker --execute "await Product.query().count()"'],
 		guide: 'commands.md',
-	}),
+	},
 	{
 		name: 'dev',
 		description: 'Run the development server, restarting on changes',
@@ -311,14 +259,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		notes:
 			'Adding, editing or removing application files restarts the server. Workers run separately. With typescript and a tsconfig.json, type errors are printed as you edit; they never stop the server.',
 		guide: 'commands.md',
-		mode: 'cli',
-		entry: 'server',
-		handler:
-			(app, server) =>
-			async () =>
-			async (...args) => {
-				await devCommand(app, server, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/dev.ts')).run,
 	},
 	{
 		name: 'start',
@@ -329,14 +271,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata start', 'bun strata start --migrate'],
 		notes: 'Workers run separately.',
 		guide: 'deployment.md',
-		mode: 'cli',
-		entry: 'server',
-		handler:
-			(app, server) =>
-			async () =>
-			async (...args) => {
-				await startCommand(app, server, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/start.ts')).run,
 	},
 	{
 		name: 'run',
@@ -345,13 +281,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		passThrough: true,
 		examples: ['bun strata run scripts/backfill.ts --limit 10'],
 		guide: 'commands.md',
-		mode: 'cli',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await runCommand(app, args);
-			},
+		load: async () => (await import('./commands/run.ts')).run,
 	},
 	{
 		name: 'migrate',
@@ -366,14 +296,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata migrate', 'bun strata migrate --seed', 'bun strata migrate --test'],
 		guide: 'migrations.md',
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await migrateCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/migrate.ts')).migrate,
 	},
 	{
 		name: 'migrate:status',
@@ -385,14 +309,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata migrate:status', 'bun strata migrate:status --check'],
 		guide: 'migrations.md',
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await migrateStatusCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/migrate.ts')).status,
 	},
 	{
 		name: 'migrate:rollback',
@@ -411,15 +329,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata migrate:rollback', 'bun strata migrate:rollback --step 1'],
 		guide: 'migrations.md',
-		confirmOutsideLocal: true,
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await migrateRollbackCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/migrate.ts')).rollback,
 	},
 	{
 		name: 'migrate:fresh',
@@ -430,14 +341,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		},
 		examples: ['bun strata migrate:fresh --seed'],
 		guide: 'migrations.md',
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await migrateFreshCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/migrate.ts')).fresh,
 	},
 	...SCAFFOLD_DEFINITIONS,
 	{
@@ -447,8 +352,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata queue:work'],
 		notes: WORKER_NOTES,
 		guide: 'jobs.md',
-		mode: 'application',
-		handler: (runtime) => runtime.queueWork,
+		inApplication: true,
+		load: async () => (await import('./queueWorker.ts')).run,
 	},
 	{
 		name: 'outbox:failed',
@@ -456,10 +361,11 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		arguments: [
 			{ name: 'limit', description: 'How many failed deliveries to list', optional: true },
 		],
+		options: { json: JSON_OUTPUT },
 		examples: ['bun strata outbox:failed', 'bun strata outbox:failed 20'],
 		guide: 'events.md',
-		mode: 'application',
-		handler: (runtime) => runtime.outboxFailed,
+		inApplication: true,
+		load: async () => (await import('./outboxFailed.ts')).failed,
 	},
 	{
 		name: 'outbox:retry',
@@ -468,15 +374,14 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			{ name: 'event-id', description: 'The event of the delivery' },
 			{ name: 'listener', description: 'The listener that failed' },
 		],
-		literalPositionals: true,
 		examples: [
 			'bun strata outbox:retry 41 invoice.send',
 			'bun strata outbox:retry -- -41 -listener',
 		],
 		notes: 'Arguments after -- are taken literally, even when they start with a dash.',
 		guide: 'events.md',
-		mode: 'application',
-		handler: (runtime) => runtime.outboxRetry,
+		inApplication: true,
+		load: async () => (await import('./outboxFailed.ts')).retry,
 	},
 	{
 		name: 'outbox:forget',
@@ -499,8 +404,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		notes:
 			'It keeps a delivery that a worker is running, and one of a registered listener unless it has failed. An event without a delivery is deleted too.',
 		guide: 'events.md',
-		mode: 'application',
-		handler: (runtime) => runtime.outboxForget,
+		inApplication: true,
+		load: async () => (await import('./outboxFailed.ts')).forget,
 	},
 	{
 		name: 'outbox:work',
@@ -508,41 +413,37 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata outbox:work'],
 		notes: `${WORKER_NOTES} It needs applied migrations and registered listeners.`,
 		guide: 'events.md',
-		mode: 'application',
-		handler: (runtime) => runtime.outboxWork,
+		inApplication: true,
+		load: async () => (await import('./outboxWorker.ts')).run,
 	},
 	{
 		name: 'prune',
 		description: 'Delete expired credentials and records past retention',
 		examples: ['bun strata prune'],
 		guide: 'schedule.md',
-		mode: 'application',
-		handler: (runtime) => runtime.prune,
+		inApplication: true,
+		load: async () => (await import('./commands/prune.ts')).run,
 	},
 	{
 		name: 'queue:failed',
 		description: 'List failed jobs, or show one failure’s message',
 		arguments: [{ name: 'id', description: 'A failed job', optional: true }],
-		options: {
-			'show-reason': {
-				type: 'boolean',
-				description:
-					'Print the first line of the job’s exception, with known credential forms masked.',
-			},
-		},
-		examples: ['bun strata queue:failed', 'bun strata queue:failed 12 --show-reason'],
+		options: { json: JSON_OUTPUT },
+		examples: ['bun strata queue:failed', 'bun strata queue:failed 12'],
+		notes:
+			'With an id it prints the first line of the failure message, with known credential forms masked. That line can hold personal data.',
 		guide: 'jobs.md',
-		mode: 'application',
-		handler: (runtime) => runtime.queueFailed,
+		inApplication: true,
+		load: async () => (await import('./queueFailed.ts')).failed,
 	},
 	{
 		name: 'queue:retry',
 		description: 'Retry a failed job by id, or all of them',
-		arguments: [{ name: 'id', description: 'A failed job, or all' }],
+		arguments: [{ name: 'id|all', description: 'A failed job, or every one' }],
 		examples: ['bun strata queue:retry 12', 'bun strata queue:retry all'],
 		guide: 'jobs.md',
-		mode: 'application',
-		handler: (runtime) => runtime.queueRetry,
+		inApplication: true,
+		load: async () => (await import('./queueFailed.ts')).retry,
 	},
 	{
 		name: 'queue:flush-failed',
@@ -550,9 +451,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		options: { force: FORCE },
 		examples: ['bun strata queue:flush-failed --force'],
 		guide: 'jobs.md',
-		confirmDeletion: true,
-		mode: 'application',
-		handler: (runtime) => runtime.queueFlushFailed,
+		inApplication: true,
+		load: async () => (await import('./queueFailed.ts')).flush,
 	},
 	{
 		name: 'queue:quarantined',
@@ -561,10 +461,12 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		arguments: [
 			{ name: 'limit', description: 'How many to list from each priority', optional: true },
 		],
+		options: { json: JSON_OUTPUT },
 		examples: ['bun strata queue:quarantined 20'],
+		notes: 'The preview is the start of each message. It can hold personal data.',
 		guide: 'jobs.md',
-		mode: 'application',
-		handler: (runtime) => runtime.queueQuarantined,
+		inApplication: true,
+		load: async () => (await import('./queueQuarantine.ts')).list,
 	},
 	{
 		name: 'queue:forget-quarantined',
@@ -573,8 +475,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		arguments: [{ name: 'id', description: 'A quarantined message' }],
 		examples: ['bun strata queue:forget-quarantined 0b1c2d3e'],
 		guide: 'jobs.md',
-		mode: 'application',
-		handler: (runtime) => runtime.queueForgetQuarantined,
+		inApplication: true,
+		load: async () => (await import('./queueQuarantine.ts')).forget,
 	},
 	{
 		name: 'queue:flush-quarantined',
@@ -583,9 +485,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		options: { force: FORCE },
 		examples: ['bun strata queue:flush-quarantined --force'],
 		guide: 'jobs.md',
-		confirmDeletion: true,
-		mode: 'application',
-		handler: (runtime) => runtime.queueFlushQuarantined,
+		inApplication: true,
+		load: async () => (await import('./queueQuarantine.ts')).flush,
 	},
 	{
 		name: 'queue:recover-quarantined',
@@ -594,27 +495,16 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		options: { force: { ...FORCE, description: 'Confirm the recovery.' } },
 		examples: ['bun strata queue:recover-quarantined --force'],
 		guide: 'jobs.md',
-		confirmDeletion: true,
-		mode: 'application',
-		handler: (runtime) => runtime.queueRecoverQuarantined,
+		inApplication: true,
+		load: async () => (await import('./queueQuarantine.ts')).recover,
 	},
 	{
 		name: 'build',
-		capability: 'views',
 		description: 'Build the browser scripts of the pages that hydrate into dist/pages',
 		examples: ['bun strata build'],
 		notes: 'Run it in the production build step. It needs no environment or database.',
 		guide: 'pages.md',
-		mode: 'cli',
-		handler: (app) => async () => {
-			const { writePageBuild } = await import('#bootstrap/react/build');
-
-			return async () => {
-				const { files } = await writePageBuild(app.root);
-
-				console.log(`Wrote ${files.size} files to dist/pages.`);
-			};
-		},
+		load: async () => (await import('./commands/build.ts')).run,
 	},
 	{
 		name: 'openapi:generate',
@@ -622,8 +512,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		options: { sdk: { type: 'boolean', description: 'Also write the TypeScript SDK.' } },
 		examples: ['bun strata openapi:generate --sdk'],
 		guide: 'commands.md',
-		mode: 'application',
-		handler: (runtime) => runtime.openapiGenerate,
+		inApplication: true,
+		load: async () => (await import('./openapi.ts')).generate,
 	},
 	{
 		name: 'openapi:check',
@@ -631,24 +521,25 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		options: { sdk: { type: 'boolean', description: 'Also check the TypeScript SDK.' } },
 		examples: ['bun strata openapi:check --sdk'],
 		guide: 'commands.md',
-		mode: 'application',
-		handler: (runtime) => runtime.openapiCheck,
+		inApplication: true,
+		load: async () => (await import('./openapi.ts')).check,
 	},
 	{
 		name: 'schedule:list',
 		description: 'List registered tasks and next scheduled runs',
+		options: { json: JSON_OUTPUT },
 		examples: ['bun strata schedule:list'],
 		guide: 'schedule.md',
-		mode: 'application',
-		handler: (runtime) => runtime.scheduleRun(true),
+		inApplication: true,
+		load: async () => (await import('./schedule.ts')).list,
 	},
 	{
 		name: 'schedule:run',
 		description: 'Run due scheduled tasks once',
 		examples: ['bun strata schedule:run'],
 		guide: 'schedule.md',
-		mode: 'application',
-		handler: (runtime) => runtime.scheduleRun(),
+		inApplication: true,
+		load: async () => (await import('./schedule.ts')).run,
 	},
 	{
 		name: 'secrets:check',
@@ -657,11 +548,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		notes:
 			'Uses this environment with the application’s defaults and does not boot the application.',
 		guide: 'deployment.md',
-		mode: 'cli',
-		entry: 'application',
-		handler: (app) => async () => async () => {
-			await secretsCheckCommand(Object.freeze({ ...process.env }), app);
-		},
+		inApplication: true,
+		load: async () => (await import('./commands/secretsCheck.ts')).run,
 	},
 	{
 		name: 'env:init',
@@ -669,13 +557,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata env:init'],
 		notes: 'Reads .env.example. Keys .env already has are never changed.',
 		guide: 'application.md',
-		mode: 'cli',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				envInitCommand(app.root, args);
-			},
+		load: async () => (await import('./environmentFile.ts')).run,
 	},
 	{
 		name: 'install',
@@ -687,15 +569,10 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 				optional: true,
 			},
 		],
+		options: { json: JSON_OUTPUT },
 		examples: ['bun strata install', 'bun strata install billing'],
 		guide: 'commands.md',
-		mode: 'cli',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await installCommand(app.root, args);
-			},
+		load: async () => (await import('./commands/install.ts')).run,
 	},
 	{
 		name: 'workspace:create',
@@ -713,14 +590,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'bun strata workspace:create acme --owner you@acme.test',
 		],
 		guide: 'workspace-members.md',
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await createWorkspaceCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/accounts.ts')).createWorkspace,
 	},
 	{
 		name: 'auth:provision-admin',
@@ -757,14 +628,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'bun strata auth:provision-admin --email ada@example.test --name Ada --password-stdin',
 		],
 		guide: 'auth.md',
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await provisionAdminCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/accounts.ts')).provisionAdmin,
 	},
 	{
 		name: 'auth:reset-mfa',
@@ -772,14 +637,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		arguments: [{ name: 'account-email', description: 'The recovered account' }],
 		examples: ['bun strata auth:reset-mfa ada@example.test'],
 		guide: 'auth.md',
-		mode: 'cli',
-		entry: 'application',
-		handler:
-			(app) =>
-			async () =>
-			async (...args) => {
-				await resetMfaCommand(app, args);
-			},
+		inApplication: true,
+		load: async () => (await import('./commands/accounts.ts')).resetMfa,
 	},
 	{
 		name: 'encryption:rotate',
@@ -787,77 +646,54 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata encryption:rotate'],
 		notes: 'Reruns skip rows that already use the active key.',
 		guide: 'encryption.md',
-		mode: 'cli',
-		entry: 'application',
-		handler: (app) => async () => async () => {
-			await encryptionRotateCommand(app);
-		},
+		inApplication: true,
+		load: async () => (await import('./commands/accounts.ts')).rotateEncryption,
 	},
 ];
 
-const byName = new Map(COMMAND_DEFINITIONS.map((definition) => [definition.name, definition]));
+/** Whether the directory of `app` offers the command. */
+function offered(command: CommandDefinition, app: StrataAppConfig): boolean {
+	const { inApplication, capability } = command;
 
-function commandDefinition(name: string): CommandDefinition | undefined {
-	return byName.get(name);
-}
-
-/** The path of a command's entry; undefined outside an application. */
-function entryPath(entry: CommandEntry | undefined, app: StrataAppConfig): string | undefined {
-	return entry ? app[entry] || undefined : '';
-}
-
-/** The CLI's own commands that `app` enables. */
-function cliCommands(app: StrataAppConfig): StrataCommandMap {
-	const commands: StrataCommandMap = {};
-
-	for (const definition of COMMAND_DEFINITIONS) {
-		if (definition.mode === 'cli') {
-			const path = entryPath(definition.entry, app);
-
-			if (path !== undefined) {
-				commands[definition.name] = definition.handler(app, path);
-			}
-		}
-	}
-
-	return commands;
-}
-
-/** The commands that boot the application, with handlers from its runtime. */
-function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime): StrataCommandMap {
-	const commands: StrataCommandMap = {};
-
-	for (const definition of COMMAND_DEFINITIONS) {
-		if (
-			definition.mode === 'application' &&
-			(!definition.capability || app.capabilities?.[definition.capability] !== false)
-		) {
-			commands[definition.name] = definition.handler(runtime);
-		}
-	}
-
-	return commands;
-}
-
-function scaffoldHandlers(
-	app: StrataAppConfig,
-	registered: ApplicationCommandMap = {},
-): StrataCommandMap {
-	return Object.fromEntries(
-		SCAFFOLD_DEFINITIONS.filter(
-			({ capability }) => !capability || app.capabilities?.[capability] !== false,
-		).map(({ name, handler }) => [
-			name,
-			name === 'make:command' ? templateMaker(name, registered) : handler,
-		]),
+	return (
+		(!inApplication || Boolean(app.application)) &&
+		(capability === undefined || app.capabilities?.[capability] !== false)
 	);
 }
 
-export type { CommandDefinition, ScaffoldDefinition };
-export {
-	applicationHandlers,
-	cliCommands,
-	COMMAND_DEFINITIONS,
-	commandDefinition,
-	scaffoldHandlers,
-};
+/** A command the application declares, in the shape of the CLI's own. */
+function declaredDefinition(
+	name: string,
+	command: ApplicationCommandMap[string],
+): CommandDefinition {
+	const { description, arguments: expected, options, examples } = command;
+
+	return {
+		name,
+		description,
+		arguments: expected,
+		options,
+		examples,
+		load: async () => (app, input) => runApplicationCommand(app, command, input),
+	};
+}
+
+/** The commands of this directory: the CLI's own and those the application declares. */
+function commandRegistry(
+	app: StrataAppConfig,
+	declared: ApplicationCommandMap = {},
+): Readonly<Record<string, CommandDefinition>> {
+	return Object.fromEntries(
+		[
+			...COMMAND_DEFINITIONS.filter((definition) => offered(definition, app)),
+			...Object.entries(declared).map(([name, command]) => declaredDefinition(name, command)),
+		].map((definition) => [definition.name, definition]),
+	);
+}
+
+/** The definition of a command of the CLI, available in this directory or not. */
+function commandDefinition(name: string): CommandDefinition | undefined {
+	return COMMAND_DEFINITIONS.find((definition) => definition.name === name);
+}
+
+export { COMMAND_DEFINITIONS, commandDefinition, commandRegistry };

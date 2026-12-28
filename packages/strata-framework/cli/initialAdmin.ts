@@ -19,44 +19,18 @@ type InitialAdminOptions = {
 	input?: AsyncIterable<Uint8Array>;
 };
 
-async function runInitialAdminCommand(args: string[], options: InitialAdminOptions) {
-	const flags = new Map<string, string>();
+/** The options of `auth:provision-admin`; the password is read from standard input alone. */
+type InitialAdminArguments = {
+	readonly email: string;
+	readonly name: string;
+	readonly tenant?: string | undefined;
+	readonly localMfa?: boolean;
+};
 
-	let passwordStdin = false;
+async function runInitialAdminCommand(args: InitialAdminArguments, options: InitialAdminOptions) {
+	const email = args.email.trim().toLowerCase();
 
-	let localMfa = false;
-
-	const tokens = args.flatMap((arg) => {
-		const separated = /^(--(?:email|name|tenant))=(.*)$/s.exec(arg);
-
-		return separated ? [separated[1] ?? '', separated[2] ?? ''] : [arg];
-	});
-
-	for (let index = 0; index < tokens.length; index++) {
-		const flag = tokens[index];
-
-		if (flag === '--password-stdin' && !passwordStdin) {
-			passwordStdin = true;
-		} else if (flag === '--local-mfa' && !localMfa) {
-			localMfa = true;
-		} else if (flag === '--email' || flag === '--name' || flag === '--tenant') {
-			const value = tokens[++index];
-
-			if (!value || value.startsWith('--') || flags.has(flag)) {
-				throw new Error('Initial-admin options must have one explicit value each.');
-			}
-
-			flags.set(flag, value);
-		} else {
-			throw new Error(
-				'Use --email, --name, --password-stdin and, for tenant apps, --tenant. Local and test environments may use --local-mfa.',
-			);
-		}
-	}
-
-	const email = (flags.get('--email') ?? '').trim().toLowerCase();
-
-	const name = (flags.get('--name') ?? '').trim();
+	const name = args.name.trim();
 
 	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || /[\p{C}]/u.test(email)) {
 		throw new Error('A valid initial-admin email is required.');
@@ -66,19 +40,17 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 		throw new Error('A nonempty initial-admin name without control characters is required.');
 	}
 
-	const tenantRaw = flags.get('--tenant');
-
-	const tenantId = tenantRaw === undefined ? undefined : Number(tenantRaw);
+	const tenantId = args.tenant === undefined ? undefined : Number(args.tenant);
 
 	if (options.tenantRequired) {
-		if (!tenantRaw || !/^[1-9]\d*$/.test(tenantRaw) || !Number.isSafeInteger(tenantId)) {
+		if (!args.tenant || !/^[1-9]\d*$/.test(args.tenant) || !Number.isSafeInteger(tenantId)) {
 			throw new Error('An existing positive safe-integer tenant ID is required.');
 		}
-	} else if (tenantRaw !== undefined) {
+	} else if (args.tenant !== undefined) {
 		throw new Error('This application does not accept a tenant option.');
 	}
 
-	if (!passwordStdin || (!options.input && stdin.isTTY)) {
+	if (!options.input && stdin.isTTY) {
 		throw new Error(
 			'Provide --password-stdin through a pipe; interactive terminal input is refused.',
 		);
@@ -136,7 +108,7 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 			name,
 			password,
 			tenantId,
-			...(localMfa ? { localMfa } : {}),
+			...(args.localMfa ? { localMfa: true } : {}),
 		});
 	} catch (error) {
 		const { initialAdminRefusalMessage } = await import('#bootstrap/application');
@@ -155,5 +127,5 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 	}
 }
 
-export type { InitialAdminInput };
+export type { InitialAdminArguments, InitialAdminInput };
 export { runInitialAdminCommand };

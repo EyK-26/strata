@@ -1,4 +1,6 @@
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { toPascalCase } from './utils';
 
 function requestScaffold(groups: string[], className: string) {
@@ -18,12 +20,8 @@ export default ${className};
 	};
 }
 
-async function makeRequestCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:request', args);
-
-	const [input] = parsed;
-
-	const parts = input.split('/').map(toPascalCase);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const parts = scaffoldNameParts(args.Name, 'make:request').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';
 
@@ -43,4 +41,4 @@ async function makeRequestCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { makeRequestCommand };
+export { run };

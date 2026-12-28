@@ -4,18 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ApplicationCommand } from '#bootstrap/contracts';
-import { createWorkspaceCommand, resetMfaCommand } from '#cli/commands/accounts';
 import * as loader from '#cli/loadApplication';
 import { validateProjectCommand } from '#cli/projectCommands';
 import { definitionChoices, discoverCommands } from '#cli/resolveApp';
-import { scaffoldArguments } from '#cli/scaffold/scaffoldFile';
 
-import { makePolicyCommand, makeViewCommand } from '../../helpers/scaffoldCommands';
-
-/**
- * Handlers check their own arguments: programs call them without the command line that refuses
- * the same mistakes first.
- */
+import { runCommandLine } from '../../helpers/commandLine';
+import { makePolicyCommand } from '../../helpers/scaffoldCommands';
 
 const original = process.cwd();
 
@@ -31,25 +25,8 @@ afterEach(async () => {
 	await rm(workspace, { force: true, recursive: true });
 });
 
-test('account commands take exactly one value', async () => {
-	const app = { root: workspace };
-
-	await expect(createWorkspaceCommand(app, [])).rejects.toThrow(
-		'workspace:create takes one workspace slug.',
-	);
-	await expect(resetMfaCommand(app, [])).rejects.toThrow('auth:reset-mfa takes one account email.');
-});
-
-test('generators refuse what they cannot name a file after', async () => {
-	await expect(makeViewCommand('tasks', 'index')).rejects.toThrow(
-		'make:view accepts one view name.',
-	);
+test('a policy is refused a name that is only the suffix', async () => {
 	await expect(makePolicyCommand('Policy')).rejects.toThrow('requires a resource policy name');
-	expect(() => scaffoldArguments('make:job', [])).toThrow('make:job requires a job name.');
-	expect(() => scaffoldArguments('make:job', ['--force'])).toThrow('Unsupported make:job option.');
-	expect(() => scaffoldArguments('make:job', ['a', 'b'])).toThrow(
-		'make:job received too many arguments.',
-	);
 });
 
 test.each([
@@ -96,7 +73,7 @@ test('account commands of an application without auth say what it lacks', async 
 	const spy = spyOn(loader, 'loadApplication').mockResolvedValue({} as never);
 
 	try {
-		await expect(createWorkspaceCommand({ root: workspace }, ['acme'])).rejects.toThrow(
+		await expect(runCommandLine({ root: workspace }, 'workspace:create', 'acme')).rejects.toThrow(
 			'This application has no accounts: defineApplication has no auth.',
 		);
 	} finally {

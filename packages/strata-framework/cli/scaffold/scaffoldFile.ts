@@ -45,11 +45,7 @@ function scaffoldNameParts(
 	command: string,
 	options: { filename?: boolean } = {},
 ): string[] {
-	if (!value) {
-		throw new Error(`${command} requires a name.`);
-	}
-
-	const parts = value.split('/');
+	const parts = (value ?? '').split('/');
 
 	const pattern = options.filename ? /^_?[A-Za-z0-9][A-Za-z0-9 _-]*$/ : /^[A-Za-z][A-Za-z0-9 _-]*$/;
 
@@ -216,41 +212,3 @@ export {
 	writeScaffoldFiles,
 	formatScaffoldContent,
 };
-
-function scaffoldArguments(
-	command: string,
-	args: string[],
-	flags: string[] = [],
-): [string, ...string[]] {
-	const names = args.filter((arg) => !flags.includes(arg));
-
-	if (names.some((arg) => arg.startsWith('-'))) {
-		throw new Error(`Unsupported ${command} option.`);
-	}
-
-	if (names.length > (command === 'make:listener' ? 2 : 1)) {
-		throw new Error(`${command} received too many arguments.`);
-	}
-
-	const namesByCommand: Readonly<Record<string, string>> = {
-		'make:factory': 'model name',
-		'make:job': 'job name',
-		'make:language': 'language tag',
-		'make:listener': 'listener name',
-		'make:policy': 'policy name',
-		'make:request': 'request name',
-		'make:controller': 'controller name',
-	};
-
-	const noun = namesByCommand[command] ?? 'name';
-
-	if (!names[0]) {
-		throw new Error(`${command} requires a ${noun}.`);
-	}
-
-	scaffoldNameParts(names[0], command);
-
-	return [names[0], ...names.slice(1)];
-}
-
-export { scaffoldArguments };

@@ -650,7 +650,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			const unconfirmed = await run([cli, 'queue:flush-failed'], { success: false });
 
 			assert.equal(unconfirmed.code, 1);
-			assert.match(unconfirmed.output, /requires exactly one --force/);
+			assert.match(unconfirmed.output, /requires --force\./);
 			const flushed = await run([cli, 'queue:flush-failed', '--force']);
 
 			assert.match(flushed.output, /Removed 0 failed job/);

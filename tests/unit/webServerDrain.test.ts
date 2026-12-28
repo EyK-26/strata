@@ -17,7 +17,7 @@ for (const dispatch of ['route', 'fallback'] as const) {
 
 		const exporter = new InMemorySpanExporter();
 
-		const runtime = createTracingRuntime({ exporter, scheduledDelayMillis: 60_000 });
+		const runtime = createTracingRuntime({ env: {}, exporter, scheduledDelayMillis: 60_000 });
 
 		const tracing = createTracingMiddleware(runtime);
 

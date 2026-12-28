@@ -4,9 +4,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeModelCommand } from '#cli/scaffold/makeModel';
 import { writeScaffoldFiles } from '#cli/scaffold/scaffoldFile';
 import { tableCreationGuard } from '#cli/scaffold/utils';
+
+import { makeModelCommand } from '../../helpers/scaffoldCommands';
 
 import { captureConsole } from './helpers';
 

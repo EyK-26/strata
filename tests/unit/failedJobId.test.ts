@@ -78,9 +78,13 @@ test('invalid queue identities fail before lookup, deletion, admission or CLI bo
 	await expect(service.flush()).rejects.toThrow();
 	for (const id of ['01', '1e2', '9223372036854775808']) {
 		await expect(
-			queueRetryCommand(id, async () => {
-				throw new Error('must not boot');
-			}),
+			queueRetryCommand(
+				id,
+				async () => {
+					throw new Error('must not boot');
+				},
+				undefined,
+			),
 		).rejects.toThrow('positive integer');
 	}
 

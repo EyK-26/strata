@@ -14,6 +14,7 @@ import {
 	ensurePostgresDatabaseAndAppRole,
 	openPostgresAdminConnection,
 } from '../../src/core/tenant/postgresAppRole';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { inspectCurrentPostgresRole } from '../helpers/postgresAppRole';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -58,16 +59,12 @@ test('administrative changes stay in the target database despite conflicting amb
 						(db: MigrationDatabase, migrations: readonly Migration[]) =>
 							freshDatabase(db, migrations, { environment: { APP_ENV: 'test' } }),
 					]) {
-						await withMigrationDatabase(
-							{ url: target.url },
-							async (db) => {
-								expect((await db.unsafe('SELECT current_database() AS name'))[0]).toEqual({
-									name: target.name,
-								});
-								await operation(db, [migration]);
-							},
-							{ environment: { MIGRATION_DATABASE_URL: other.url }, grantRuntimePrivileges: false },
-						);
+						await withAdminConnection({ url: target.url }, other.url, async (db) => {
+							expect((await db.unsafe('SELECT current_database() AS name'))[0]).toEqual({
+								name: target.name,
+							});
+							await operation(db, [migration]);
+						});
 						expect(
 							(await observer.unsafe("SELECT to_regclass('framework_migrations') AS name"))[0],
 						).toEqual({ name: null });

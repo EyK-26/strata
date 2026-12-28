@@ -218,9 +218,11 @@ describe('the commands of a generated app', () => {
 		await writeFile(
 			join(app, 'queue-probe.ts'),
 			`import assert from "node:assert/strict";
-import { applicationCommands } from ${JSON.stringify(join(repoRoot, 'packages/strata-framework/cli/applicationCommands.ts'))};
+import { commandDefinition } from ${JSON.stringify(join(repoRoot, 'packages/strata-framework/cli/commandDefinitions.ts'))};
 import { resolveApp } from ${JSON.stringify(join(repoRoot, 'packages/strata-framework/cli/resolveApp.ts'))};
-const queueWorkCommand = await applicationCommands(await resolveApp())["queue:work"]!();
+const project = await resolveApp();
+const work = await commandDefinition("queue:work")!.load!();
+const queueWorkCommand = async () => work(project, { args: {}, rest: [], options: {}, environment: Object.freeze({ ...process.env }) });
 import { bootApplication } from "#bootstrap/application";
 import app from "./src/app.ts";
 await assert.rejects(queueWorkCommand(), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});

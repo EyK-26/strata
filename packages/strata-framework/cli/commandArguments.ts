@@ -1,7 +1,7 @@
-import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '#core/runtime/appEnv';
+import { parseArgs } from 'node:util';
 
 import { closest } from './suggest.ts';
-import type { CommandArgument, CommandContract, CommandOption } from './types.ts';
+import type { CommandArgument, CommandContract, CommandLine, CommandOption } from './types.ts';
 
 /** A command line the definition refuses. Its message is all an operator needs: no stack. */
 class UsageError extends Error {}
@@ -9,9 +9,7 @@ class UsageError extends Error {}
 /** What follows `bun strata` in the usage line: `name <required> [optional] --needed [options]`. */
 function usageLine(command: string, contract: CommandContract): string {
 	const named = (argument: CommandArgument) => {
-		const name = `${argument.name}${argument.variadic ? '...' : ''}`;
-
-		return argument.optional ? `[${name}]` : `<${name}>`;
+		return argument.optional ? `[${argument.name}]` : `<${argument.name}>`;
 	};
 
 	const options = Object.entries(contract.options ?? {});
@@ -22,13 +20,13 @@ function usageLine(command: string, contract: CommandContract): string {
 		...options.flatMap(([name, option]) => (option.required ? [optionSyntax(name, option)] : [])),
 		...(options.some(([, option]) => !option.required) ? ['[options]'] : []),
 		...(contract.passThrough ? ['[arguments...]'] : []),
-		...(contract.forwardsRest ? ['[-- <bun options>]'] : []),
+		...(contract.forwardsRest ? ['[bun arguments]'] : []),
 	];
 
 	return parts.join(' ');
 }
 
-/** `--name <value>` or `--name[=<value>]`, as help and the usage line print it. */
+/** `--name` or `--name <value>`, as help and the usage line print it. */
 function optionSyntax(name: string, option: CommandOption): string {
 	const value = option.value ?? '<value>';
 
@@ -36,176 +34,223 @@ function optionSyntax(name: string, option: CommandOption): string {
 		return `--${name} ${value}`;
 	}
 
-	return option.optionalValue ? `--${name}[=${value}]` : `--${name}`;
+	return `--${name}`;
 }
 
-/** The option `token` names, by its long name or its single letter. */
-function findOption(contract: CommandContract, token: string) {
-	const options = contract.options ?? {};
+/**
+ * `-al=5` as `--alpha --limit=5`, where every letter is a declared flag: `parseArgs` would read the
+ * `=` and what follows as part of the value, or as more flags. In `-la=5` the value of `-l` is
+ * `a=5`, as `parseArgs` has it.
+ */
+function longForms(
+	declared: ReadonlyMap<string, CommandOption>,
+	long: ReadonlyMap<string, string>,
+	argv: readonly string[],
+): string[] {
+	const end = argv.indexOf('--');
 
-	const long = token.startsWith('--') ? token.slice(2).split('=', 1)[0] : undefined;
+	return argv.flatMap((arg, index) => {
+		const [, flags = '', value] = /^-([A-Za-z]+)=(.*)$/s.exec(arg) ?? [];
 
-	const name =
-		long === undefined
-			? Object.keys(options).find((key) => `-${options[key]?.short}` === token)
-			: Object.hasOwn(options, long)
-				? long
-				: undefined;
+		const names = Array.from(flags, (flag) => long.get(flag) ?? '');
 
-	const option = name === undefined ? undefined : options[name];
+		const last = names.pop();
 
-	return option && name !== undefined ? { name, option } : undefined;
-}
-
-/** Whether `token` is one dash followed only by short flags, as in -mfs. */
-function isShortFlagGroup(contract: CommandContract, token: string): boolean {
-	const letters = token.slice(1);
-
-	return (
-		/^-[a-z]{2,}$/i.test(token) &&
-		[...letters].every((letter) => findOption(contract, `-${letter}`)?.option.type === 'boolean')
-	);
-}
-
-function parseCommandArguments(raw: string[], contract: CommandContract) {
-	const separator = contract.literalPositionals || contract.forwardsRest ? raw.indexOf('--') : -1;
-
-	const literalArgs = separator < 0 ? [] : raw.slice(separator + (contract.forwardsRest ? 0 : 1));
-
-	const tokens = separator < 0 ? raw : raw.slice(0, separator);
-
-	// The script owns everything after its path, including flags named --help and --verbose.
-	const scriptIndex = contract.passThrough ? tokens.findIndex((arg) => !arg.startsWith('-')) : -1;
-
-	const own = scriptIndex < 0 ? tokens : tokens.slice(0, scriptIndex + 1);
-
-	const scriptArgs = scriptIndex < 0 ? [] : tokens.slice(scriptIndex + 1);
-
-	const args: string[] = [];
-
-	let help = false;
-
-	let verbose = false;
-
-	for (let index = 0; index < own.length; index++) {
-		const arg = own[index] ?? '';
-
-		if (arg === '--help' || arg === '-h') {
-			help = true;
-		} else if (arg === '--verbose') {
-			verbose = true;
-		} else {
-			args.push(arg);
-			const value = own[index + 1];
-
-			if (
-				!arg.includes('=') &&
-				findOption(contract, arg)?.option.type === 'string' &&
-				value !== undefined &&
-				!value.startsWith('--')
-			) {
-				args.push(value);
-				index++;
-			}
+		if (
+			!last ||
+			names.some((name) => !name || declared.get(name)?.type === 'string') ||
+			(end >= 0 && index > end)
+		) {
+			return [arg];
 		}
+
+		return [...names.map((name) => `--${name}`), `--${last}=${value}`];
+	});
+}
+
+/** The arguments the parser reads, and those it passes on unread. */
+function splitUnread(contract: CommandContract, argv: readonly string[]) {
+	if (contract.passThrough) {
+		// The script owns everything after its path, including flags named --help and --verbose.
+		const script = argv.findIndex((arg) => !arg.startsWith('-'));
+
+		return script < 0
+			? { own: argv, rest: [] }
+			: { own: argv.slice(0, script + 1), rest: argv.slice(script + 1) };
 	}
 
-	return { args, literalArgs, scriptArgs, help, verbose };
+	if (!contract.forwardsRest) {
+		return { own: argv, rest: [] };
+	}
+
+	const end = argv.indexOf('--');
+
+	const flags = new Set(['-h', ...[...Object.keys(contract.options ?? {}), 'help', 'verbose']]);
+
+	const own: string[] = [];
+
+	const rest: string[] = [];
+
+	for (const arg of end < 0 ? argv : argv.slice(0, end)) {
+		const flag = arg === '-h' ? arg : /^--([^=]+)/.exec(arg)?.[1];
+
+		(flag !== undefined && flags.has(flag) ? own : rest).push(arg);
+	}
+
+	return { own, rest: end < 0 ? rest : [...rest, ...argv.slice(end + 1)] };
 }
 
-function validateCommandArguments(
+/**
+ * Reads one command line by the command's definition, converting each value and refusing what the
+ * definition does not allow. `help` is answered whatever else the line says.
+ */
+function parseCommandLine(
 	command: string,
 	contract: CommandContract,
-	args: string[],
-	literalPositionals: number,
-	environment: EnvRecord,
-): void {
+	argv: readonly string[],
+): CommandLine {
 	const refuse = (message: string): never => {
 		throw new UsageError(
 			`${message}\nUsage: bun strata ${usageLine(command, contract)}\nRun bun strata help ${command} for details.`,
 		);
 	};
 
-	let positional = contract.forwardsRest ? 0 : literalPositionals;
+	const declared = new Map(Object.entries(contract.options ?? {}));
 
-	const given = new Set<string>();
+	const split = splitUnread(contract, argv);
 
-	for (let index = 0; index < args.length; index++) {
-		const arg = args[index] ?? '';
+	/** The long name of each short flag. */
+	const long = new Map([['h', 'help']]);
 
-		if (!arg.startsWith('-')) {
-			positional++;
+	for (const [name, { short }] of declared) {
+		if (short !== undefined) {
+			long.set(short, name);
+		}
+	}
+
+	const own = longForms(declared, long, split.own);
+
+	const { tokens } = parseArgs({
+		args: own,
+		strict: false,
+		allowPositionals: true,
+		tokens: true,
+		options: {
+			...Object.fromEntries(
+				[...declared].map(([name, { type, short }]) => [
+					name,
+					short === undefined ? { type } : { type, short },
+				]),
+			),
+			help: { type: 'boolean', short: 'h' },
+			verbose: { type: 'boolean' },
+		},
+	});
+
+	const named = tokens.filter((token) => token.kind === 'option');
+
+	// A string option does not take the next argument when that is another option.
+	const isOption = (value: string) =>
+		value.startsWith('--') ||
+		(/^-./.test(value) && Array.from(value.slice(1)).every((flag) => long.has(flag)));
+
+	const given = (name: string, short?: string) =>
+		named.some(
+			(token) =>
+				(token.name === name && token.value === undefined) ||
+				(token.inlineValue === false && (token.value === `--${name}` || token.value === short)),
+		);
+
+	const help = given('help', '-h');
+
+	const verbose = given('verbose');
+
+	const positionals = tokens.flatMap((token) => (token.kind === 'positional' ? [token.value] : []));
+
+	const options: Record<string, string | boolean> = Object.fromEntries(
+		[...declared].flatMap(([name, option]) =>
+			option.default === undefined ? [] : [[name, option.default]],
+		),
+	);
+
+	const args = Object.fromEntries(
+		(contract.arguments ?? []).map(({ name }, index) => [name, positionals[index]]),
+	);
+
+	const line = { args, rest: split.rest, options, help, verbose };
+
+	if (help) {
+		return line;
+	}
+
+	const seen = new Set<string>();
+
+	for (const { index, name, rawName, value, inlineValue } of named) {
+		const option = declared.get(name);
+
+		if (name === 'verbose' && value === undefined) {
 			continue;
 		}
 
-		const flag = arg.split('=', 1)[0] ?? arg;
+		if (!option) {
+			const names = [...declared.keys()].map((known) => `--${known}`);
 
-		const found = findOption(contract, flag);
+			// The argument as written, so that -41 is not reported as -4.
+			const written = own[index]?.split('=', 1)[0] ?? rawName;
 
-		if (!found) {
-			if (isShortFlagGroup(contract, arg)) {
-				continue;
-			}
-
-			const names = Object.keys(contract.options ?? {}).map((name) => `--${name}`);
-
-			const [suggestion] = closest(flag, names);
+			const [suggestion] = closest(written, names);
 
 			refuse(
-				`Unknown option for ${command}: ${flag}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
+				name === 'help' || name === 'verbose'
+					? `${command} option ${rawName} does not take a value; pass ${rawName} on its own.`
+					: `Unknown option for ${command}: ${written}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
 			);
 			continue;
 		}
 
-		given.add(found.name);
+		if (seen.has(name)) {
+			refuse(`${command} option ${rawName} was given more than once.`);
+		}
 
-		if (found.option.type === 'string') {
-			const value = arg === flag ? args[++index] : arg.slice(flag.length + 1);
+		seen.add(name);
 
-			if (!value || value.startsWith('--')) {
-				refuse(`Missing value for ${command} option ${flag}.`);
+		if (option.type === 'boolean') {
+			if (value !== undefined) {
+				refuse(`${command} option ${rawName} does not take a value; pass ${rawName} on its own.`);
 			}
-		} else if (arg !== flag && !found.option.optionalValue) {
-			refuse(`${command} option ${flag} does not take a value; pass ${flag} on its own.`);
+
+			options[name] = true;
+		} else if (!value || (inlineValue === false && isOption(value))) {
+			refuse(`Missing value for ${command} option ${rawName}.`);
+		} else if (option.choices && !option.choices.includes(value)) {
+			refuse(`${command} option ${rawName} takes ${option.choices.join(', ')}.`);
+		} else {
+			options[name] = value;
 		}
 	}
 
-	const declared = contract.arguments ?? [];
+	const expected = contract.arguments ?? [];
 
-	if (positional > declared.length && !declared.at(-1)?.variadic) {
+	if (positionals.length > expected.length) {
 		refuse(`${command} received too many arguments.`);
 	}
 
-	const missing = declared.filter((argument) => !argument.optional).slice(positional);
+	// An empty word, as an unset shell variable leaves it, names nothing.
+	const missing = expected.filter((argument, index) => !argument.optional && !positionals[index]);
 
-	// A script runner words its own missing file.
-	if (missing.length && !contract.passThrough) {
+	if (missing.length) {
 		refuse(`${command} requires ${missing.map(({ name }) => `<${name}>`).join(' and ')}.`);
 	}
 
-	if (contract.confirmDeletion && (args.length !== 1 || args[0] !== '--force')) {
-		refuse(`${command} requires exactly one --force option to confirm deletion.`);
-	}
-
-	const needed = Object.entries(contract.options ?? {}).flatMap(([name, option]) =>
-		option.required && !given.has(name) ? [optionSyntax(name, option)] : [],
+	const needed = [...declared].flatMap(([name, option]) =>
+		option.required && !seen.has(name) ? [optionSyntax(name, option)] : [],
 	);
 
 	if (needed.length) {
 		refuse(`${command} requires ${needed.join(' and ')}.`);
 	}
 
-	if (
-		contract.confirmOutsideLocal &&
-		isProductionEnv(environment) &&
-		// --test never needs confirmation: it is refused wherever this would ask for it.
-		!args.includes('--force') &&
-		!args.includes('--test')
-	) {
-		throw new UsageError(
-			`${command} changes the database schema in the ${effectiveAppEnv(environment)} environment; pass --force to confirm.`,
-		);
-	}
+	return line;
 }
 
-export { optionSyntax, parseCommandArguments, UsageError, usageLine, validateCommandArguments };
+export { optionSyntax, parseCommandLine, UsageError, usageLine };

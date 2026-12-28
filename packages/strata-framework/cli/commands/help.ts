@@ -136,7 +136,6 @@ function listData(commands: CommandContracts, { application, namespace }: ListOp
 							name: clean(argument.name),
 							description: clean(argument.description),
 							required: !argument.optional,
-							variadic: argument.variadic === true,
 						})),
 						options: Object.entries(contract.options ?? {}).map(([option, details]) => ({
 							name: clean(option),

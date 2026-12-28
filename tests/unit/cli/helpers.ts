@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import * as commandDefinitions from '#cli/commandDefinitions';
-import type { StrataCommandMap } from '#cli/types';
+import type { RunCommand } from '#cli/types';
 
 import { candidatePackage, useStrataPackage } from '../../../scripts/candidate-packages';
 
@@ -39,14 +39,19 @@ function captureConsole(): {
 	};
 }
 
-/** Puts `handlers` in place of the named commands' own, so that nothing boots or generates. */
-function replaceHandlers(handlers: StrataCommandMap) {
-	const { scaffoldHandlers } = commandDefinitions;
+/** Puts `handlers` in place of what the named commands run, so that nothing boots or generates. */
+function replaceHandlers(handlers: Readonly<Record<string, RunCommand>>) {
+	const { commandRegistry } = commandDefinitions;
 
-	// The last handlers the command line collects, so these names win over every other.
-	return spyOn(commandDefinitions, 'scaffoldHandlers').mockImplementation((...args) => ({
-		...scaffoldHandlers(...args),
-		...handlers,
+	const replaced = Object.entries(handlers).map(([name, handler]) => [
+		name,
+		{ ...commandDefinitions.commandDefinition(name), name, load: async () => handler },
+	]);
+
+	// Offered whether or not the root has the application a command needs.
+	return spyOn(commandDefinitions, 'commandRegistry').mockImplementation((...args) => ({
+		...commandRegistry(...args),
+		...Object.fromEntries(replaced),
 	}));
 }
 

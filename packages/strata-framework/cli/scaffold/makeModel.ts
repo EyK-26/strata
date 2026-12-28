@@ -1,7 +1,9 @@
 import { pluralize } from '#core/database/inflection';
 
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
 import { declaredFields } from './declaredFields.ts';
-import { type FieldSpec, NAME_FIELD, takeOption } from './fields.ts';
+import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { seederScaffold } from './makeApplication';
 import { factoryScaffold } from './makeFactory';
@@ -29,54 +31,6 @@ function modelIdentifier(value: string, option: string): string {
 	}
 
 	return value;
-}
-
-const shortFlags = new Map([
-	['m', 'migration'],
-	['f', 'factory'],
-	['s', 'seeder'],
-]);
-
-/** The boolean options of `flags`, with combined short flags spelled out. */
-function modelOptions(flags: string[]) {
-	const options = new Map<string, string>();
-
-	for (const arg of flags) {
-		const names = /^-[mfs]+$/.test(arg)
-			? [...arg.slice(1)].map((flag) => `--${shortFlags.get(flag)}`)
-			: [arg];
-
-		for (const flag of names) {
-			const name = /^--(migration|factory|seeder)$/.exec(flag)?.[1];
-
-			if (!name || options.has(name)) {
-				throw new Error(`Unsupported or duplicate make:model option: ${arg}. Use --help.`);
-			}
-
-			options.set(name, '');
-		}
-	}
-
-	return options;
-}
-
-/** `args` without the value options, which are keyed by their name without the dashes. */
-function takeValues(args: readonly string[], names: readonly string[]) {
-	const values = new Map<string, string>();
-
-	let rest = [...args];
-
-	for (const name of names) {
-		const taken = takeOption(rest, `--${name}`);
-
-		rest = taken.rest;
-
-		if (taken.value !== undefined) {
-			values.set(name, taken.value);
-		}
-	}
-
-	return { values, rest };
 }
 
 function migrationScaffold(
@@ -327,23 +281,21 @@ function modelFactory(
 	});
 }
 
-async function makeModelCommand(...input: string[]): Promise<void> {
-	const { value: fieldList, rest: withoutFields } = takeOption(input, '--fields');
+async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
+	const { options } = input;
 
-	const { value: fromTable, rest: withoutTable } = takeOption(withoutFields, '--from-table');
+	const value = (name: string) => (options[name] === undefined ? undefined : String(options[name]));
 
-	const { values, rest: args } = takeValues(withoutTable, ['table', 'primary-key', 'key-type']);
+	const fieldList = value('fields');
 
-	const names = args.filter((value) => !value.startsWith('-'));
+	const fromTable = value('from-table');
 
-	if (names.length > 1) {
-		throw new Error('make:model accepts one model name.');
-	}
+	const parts = scaffoldNameParts(input.args.Name, 'make:model');
 
-	const parts = scaffoldNameParts(names[0], 'make:model');
+	const others = Object.keys(options).filter((name) => name !== 'fields');
 
 	if (fromTable !== undefined) {
-		if (args.length !== 1 || values.size || fieldList !== undefined) {
+		if (others.length > 1 || fieldList !== undefined) {
 			throw new Error('--from-table takes the model name only; the table supplies the rest.');
 		}
 
@@ -351,29 +303,20 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 
 		const { makeModelFromTable } = await import('./makeModelFromTable.ts');
 
-		return makeModelFromTable(parts.map(toPascalCase), fromTable);
+		return makeModelFromTable(parts.map(toPascalCase), fromTable, input.environment);
 	}
 
-	if (args.includes('-a') || args.includes('--all')) {
-		if (args.length !== 2 || values.size) {
+	if (options.all) {
+		if (others.length > 1) {
 			throw new Error(
 				'Use -a or --all alone with the model name; --fields is the one option it takes.',
 			);
 		}
 
-		const { makeResourceCommand } = await import('./makeResource');
+		const { run: makeResource } = await import('./makeResource.ts');
 
-		return makeResourceCommand(
-			parts.join('/'),
-			'--crud',
-			...(fieldList === undefined ? [] : [`--fields=${fieldList}`]),
-		);
+		return makeResource(app, { ...input, options: { crud: true, fields: fieldList } });
 	}
-
-	const options = new Map([
-		...modelOptions(args.filter((value) => value.startsWith('-'))),
-		...values,
-	]);
 
 	assertModelName(parts, 'make:model');
 
@@ -381,17 +324,14 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 
 	const className = classParts.join('');
 
-	const key = modelIdentifier(options.get('primary-key') ?? 'id', '--primary-key');
+	const key = modelIdentifier(value('primary-key') ?? 'id', '--primary-key');
 
-	const table = modelIdentifier(options.get('table') ?? defaultModelTable(parts), '--table');
+	const table = modelIdentifier(value('table') ?? defaultModelTable(parts), '--table');
 
-	const keyType = options.get('key-type') ?? 'number';
+	// The definition offers these two alone.
+	const keyType = options['key-type'] === 'string' ? 'string' : 'number';
 
-	if (keyType !== 'number' && keyType !== 'string') {
-		throw new Error('--key-type must be number or string; UUID model keys use string.');
-	}
-
-	const migration = options.has('migration');
+	const migration = options.migration === true;
 
 	const choices = await scaffoldChoices();
 
@@ -429,13 +369,13 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 		files.push(pairedMigration);
 	}
 
-	if (options.has('factory')) {
+	if (options.factory) {
 		files.push(modelFactory(classParts, key, keyType, rls, migration, fields));
 	}
 
 	const name = parts.join('/');
 
-	if (options.has('seeder')) {
+	if (options.seeder) {
 		const seeder =
 			migration && (fields || key !== 'name')
 				? modelSeeder(name, className, segments, keyType === 'string' ? key : undefined, fields)
@@ -450,7 +390,7 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
 	}
 
-	if (options.has('seeder')) {
+	if (options.seeder) {
 		console.log('Import the seeder in src/db/seed.ts and call it with the seed context.');
 	}
 
@@ -467,7 +407,7 @@ export {
 	modelSeeder,
 	assertModelName,
 	defaultModelTable,
-	makeModelCommand,
+	run,
 	migrationScaffold,
 	modelScaffold,
 	modelSegments,

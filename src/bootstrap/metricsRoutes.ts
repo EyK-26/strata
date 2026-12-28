@@ -24,7 +24,6 @@ import {
 	type QueueWorkerTransport,
 	renderQueueWorkerMetrics,
 } from '#core/queue/queueWorkerTransport';
-import { isProductionEnv } from '#core/runtime/appEnv';
 import { renderTracingMetrics, type TracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import type {
@@ -71,7 +70,7 @@ interface MetricsRoutesOptions {
 	/** The same application-owned registry used by its HTTP middleware. */
 	readonly registry?: PrometheusRegistry;
 	/** App configuration copied once when routes are assembled. */
-	readonly authorization?: Readonly<{ token?: string; production: boolean }>;
+	readonly authorization: Readonly<{ token?: string; production: boolean }>;
 	/** Opt in to shared Redis Streams queue observations; no database or failed-job scan. */
 	queue?: RedisQueueSnapshotOptions & { redisUrl: string };
 	/** Delivery counts, read through the read-only session given here. */
@@ -107,10 +106,6 @@ function renderAccountMailMetrics({
 	].join('\n');
 }
 
-function metricsAuthorization(environment: Readonly<Record<string, string | undefined>>) {
-	return { token: environment.METRICS_TOKEN, production: isProductionEnv(environment) };
-}
-
 /** A source that cannot be read says so about itself and hides no other. */
 function guarded(name: string, collect: () => string | Promise<string>): () => Promise<string> {
 	return () =>
@@ -126,10 +121,10 @@ function guarded(name: string, collect: () => string | Promise<string>): () => P
  * The `/metrics` route. `close` waits for the SQL observations it started, after requests have
  * drained and before the database pool closes.
  */
-function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
+function createMetricsRoutes(options: MetricsRoutesOptions) {
 	const registry = options.registry ?? new PrometheusRegistry();
 
-	const { token, production } = options.authorization ?? metricsAuthorization(process.env);
+	const { token, production } = options.authorization;
 
 	const authorization = Object.freeze({ token: token?.trim(), production });
 

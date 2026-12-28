@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createOpenApiGenerateCommand, registerAppOpenApiRoutes } from '#cli/openapi';
-import { generateOpenApiSpec } from '#core/openapi/generator';
+import { generateOpenApiSpec, resolveOpenApiConfig } from '#core/openapi/generator';
 
 import { ServiceContainer } from '../../../src/core/contracts/container';
 import { compileMap, compileMaps } from '../../helpers/compileRoutes';
@@ -46,13 +46,9 @@ describe('createOpenApiGenerateCommand', () => {
 		await withTempWorkspace(async (workspace) => {
 			expect(existsSync(join(workspace, 'docs'))).toBe(false);
 
-			let cleanupRuns = 0;
-
 			const command = createOpenApiGenerateCommand(
 				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				() => {
-					cleanupRuns++;
-				},
+				resolveOpenApiConfig({}),
 			);
 
 			const output = captureConsole();
@@ -68,25 +64,20 @@ describe('createOpenApiGenerateCommand', () => {
 			const contents = await readFile(jsonPath, 'utf8');
 
 			expect(contents).toContain('"openapi"');
-			expect(cleanupRuns).toBe(1);
 			expect(output.logs[0]).toMatch(
 				/^OpenAPI spec written to .*docs\/openapi\.json \(\d+ operations, \d+ paths\)\.$/,
 			);
 		});
 	});
 
-	test('a failed formatter preserves the committed document and releases the application', () =>
+	test('a failed formatter preserves the committed document', () =>
 		withTempWorkspace(async (workspace) => {
 			await mkdir('docs');
 			await writeFile('docs/openapi.json', '{"openapi":"fixture"}');
 
-			let cleanupRuns = 0;
-
 			const command = createOpenApiGenerateCommand(
 				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				() => {
-					cleanupRuns++;
-				},
+				resolveOpenApiConfig({}),
 			);
 
 			const spawn = Bun.spawn;
@@ -109,7 +100,6 @@ describe('createOpenApiGenerateCommand', () => {
 				output.restore();
 			}
 
-			expect(cleanupRuns).toBe(1);
 			expect(output.logs).toEqual([]);
 			expect(await readFile(join(workspace, 'docs/openapi.json'), 'utf8')).toBe(
 				'{"openapi":"fixture"}',
@@ -120,9 +110,10 @@ describe('createOpenApiGenerateCommand', () => {
 		await withTempWorkspace(async (workspace) => {
 			await mkdir(join(workspace, 'docs'), { recursive: true });
 
-			const command = createOpenApiGenerateCommand(async () => ({
-				routes: compileMap({ '/items': () => Response.json([]) }),
-			}));
+			const command = createOpenApiGenerateCommand(
+				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
+				resolveOpenApiConfig({}),
+			);
 
 			const output = captureConsole();
 
@@ -149,12 +140,11 @@ describe('createOpenApiGenerateCommand', () => {
 			try {
 				await mkdir(join(workspace, 'sdk/typescript'), { recursive: true });
 				await writeFile(sdkPath, 'owned content');
-				await createOpenApiGenerateCommand(bootstrap)();
+				await createOpenApiGenerateCommand(bootstrap, resolveOpenApiConfig({}))();
 				expect(await readFile(sdkPath, 'utf8')).toBe('owned content');
 
 				await createOpenApiGenerateCommand(
 					bootstrap,
-					undefined,
 					{
 						appName: 'Inventory',
 					},
@@ -251,41 +241,21 @@ describe('registerAppOpenApiRoutes', () => {
 	});
 });
 
-test('OpenAPI closes after bootstrap or output failure and propagates cleanup failure', async () => {
-	let closes = 0;
-
-	const close = () => {
-		closes++;
-	};
-
+test('OpenAPI generation propagates a boot failure and a failed write', async () => {
 	const bootFailure = new Error('bootstrap failed');
 
 	await expect(
 		createOpenApiGenerateCommand(async () => {
 			throw bootFailure;
-		}, close)(),
+		}, resolveOpenApiConfig({}))(),
 	).rejects.toBe(bootFailure);
-	expect(closes).toBe(1);
 	await withTempWorkspace(async (workspace) => {
 		await Bun.write(join(workspace, 'docs'), 'not a directory');
 		await expect(
 			createOpenApiGenerateCommand(
 				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				close,
+				resolveOpenApiConfig({}),
 			)(),
 		).rejects.toThrow();
-		expect(closes).toBe(2);
-	});
-	await withTempWorkspace(async () => {
-		const failure = new Error('cleanup failed');
-
-		await expect(
-			createOpenApiGenerateCommand(
-				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				() => {
-					throw failure;
-				},
-			)(),
-		).rejects.toBe(failure);
 	});
 });

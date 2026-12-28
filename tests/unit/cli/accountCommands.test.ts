@@ -3,10 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { provisionAdminCommand } from '#cli/commands/accounts';
+import { provisionAdmin } from '#cli/commands/accounts';
 import { runCli } from '#cli/runCli';
 
-import { writeFakeApplication } from './fakeApplication';
+import { commandInput } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+
 import { captureConsole } from './helpers';
 
 async function withinApplication(
@@ -137,8 +139,15 @@ export const accountCommands = {
 			try {
 				const { calls } = await import(application);
 
+				const provision = () =>
+					provisionAdmin(
+						{ root, application },
+						commandInput('auth:provision-admin', args),
+						input(),
+					);
+
 				process.env.APP_ENV = 'production';
-				await expect(provisionAdminCommand({ root, application }, args, input())).rejects.toThrow(
+				await expect(provision()).rejects.toThrow(
 					'--local-mfa is available only in a local or test environment.',
 				);
 				expect(reads).toBe(0);
@@ -146,7 +155,7 @@ export const accountCommands = {
 				expect(output.logs).toEqual([]);
 
 				process.env.APP_ENV = 'test';
-				await provisionAdminCommand({ root, application }, args, input());
+				await provision();
 				expect(reads).toBe(1);
 				expect(calls).toEqual([
 					{

@@ -44,7 +44,7 @@ test('a base OTLP endpoint gets the traces path appended once', async () => {
 });
 
 test('an unparseable collector endpoint is rejected', () => {
-	expect(() => createTracingRuntime({ endpoint: 'not a url' })).toThrow(
+	expect(() => createTracingRuntime({ env: {}, endpoint: 'not a url' })).toThrow(
 		new TypeError('Invalid tracing collector endpoint.'),
 	);
 	expect(() =>

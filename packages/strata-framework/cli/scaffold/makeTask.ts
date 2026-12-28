@@ -1,12 +1,10 @@
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile.ts';
 import { scaffoldChoices, toKebabCase, toPascalCase } from './utils.ts';
 
-async function makeTaskCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:task', args);
-
-	const [input] = parsed;
-
-	const parts = input.split('/').map(toPascalCase);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const parts = scaffoldNameParts(args.Name, 'make:task').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';
 
@@ -38,4 +36,4 @@ export function register${name}(schedule: ApplicationSchedule): void {
 	);
 }
 
-export { makeTaskCommand };
+export { run };

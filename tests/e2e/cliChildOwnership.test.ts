@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
+import { writeFakeApplication } from '../helpers/fakeApplication';
 import { unusedPort } from '../helpers/freePort';
-import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 async function ready(path: string) {
 	const deadline = Date.now() + 5000;

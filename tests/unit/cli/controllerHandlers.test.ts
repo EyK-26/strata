@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeControllerCommand } from '#cli/scaffold/makeController';
+import { makeControllerCommand } from '../../helpers/scaffoldCommands';
 
 const directories: string[] = [];
 

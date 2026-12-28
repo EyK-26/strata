@@ -36,10 +36,15 @@ const runtimes: TracingRuntime[] = [];
 afterEach(async () => {
 	await Promise.allSettled(runtimes.splice(0).map((runtime) => runtime.shutdown()));
 });
-function memory(options: Parameters<typeof createTracingRuntime>[0] = {}) {
+function memory(options: Partial<Parameters<typeof createTracingRuntime>[0]> = {}) {
 	const exporter = new InMemorySpanExporter();
 
-	const runtime = createTracingRuntime({ exporter, scheduledDelayMillis: 60_000, ...options });
+	const runtime = createTracingRuntime({
+		env: process.env,
+		exporter,
+		scheduledDelayMillis: 60_000,
+		...options,
+	});
 
 	runtimes.push(runtime);
 
@@ -88,6 +93,7 @@ test('Bun collector receives consistent W3C identities, epoch timestamps and ser
 	});
 
 	const runtime = createTracingRuntime({
+		env: {},
 		endpoint: new URL('/v1/traces', collector.url).href,
 		serviceName: 'test-shop',
 		scheduledDelayMillis: 60_000,
@@ -314,6 +320,7 @@ test('bounded SDK queue drops excess work and flush times out during exporter ou
 	};
 
 	const runtime = createTracingRuntime({
+		env: {},
 		exporter,
 		maxQueueSize: 4,
 		maxExportBatchSize: 4,
@@ -553,7 +560,7 @@ test('invalid operational tracing configuration fails visibly', () => {
 		{ endpoint: 'file:///tmp/trace' },
 		{ endpoint: 'http://user:password@collector' },
 	]) {
-		expect(() => createTracingRuntime(options)).toThrow();
+		expect(() => createTracingRuntime({ env: {}, ...options })).toThrow();
 		expect(() => createTracingServices({ env: {}, ...options })).toThrow();
 	}
 });
@@ -628,6 +635,7 @@ test('real HTTP collector outage times out, preserves request availability and c
 	});
 
 	const runtime = createTracingRuntime({
+		env: {},
 		endpoint: new URL('/v1/traces', collector.url).href,
 		// Leave transport startup room under coverage; the external deadline remains bounded.
 		exportTimeoutMillis: 500,
@@ -736,7 +744,7 @@ test('standard sampler and SDK-disabled settings are honored', async () => {
 		expect(disabled.exporter.getFinishedSpans()).toHaveLength(0);
 		delete process.env.OTEL_SDK_DISABLED;
 		process.env.OTEL_TRACES_SAMPLER = 'unsupported';
-		expect(() => createTracingRuntime()).toThrow(
+		expect(() => createTracingRuntime({ env: process.env })).toThrow(
 			'OTEL_TRACES_SAMPLER="unsupported": expected one of always_on, always_off, traceidratio',
 		);
 	} finally {

@@ -1,7 +1,7 @@
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { toPascalCase } from './utils';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
 
-const RESOURCE = '--resource';
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
+import { toPascalCase } from './utils';
 
 /** A class for `resource(...)` whose actions are yet to be written. */
 function renderResourceSkeleton(className: string) {
@@ -14,12 +14,10 @@ ${actions.map((action) => `  ${action}() {\n    return new Response(null, { stat
 `;
 }
 
-async function makeControllerCommand(...args: string[]): Promise<void> {
-	const resource = args.includes(RESOURCE);
+async function run(_app: StrataAppConfig, { args, options }: CommandInput): Promise<void> {
+	const resource = options.resource === true;
 
-	const [input] = scaffoldArguments('make:controller', args, [RESOURCE]);
-
-	const parts = input.split('/').map(toPascalCase);
+	const parts = scaffoldNameParts(args.Name, 'make:controller').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';
 
@@ -37,4 +35,4 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { makeControllerCommand };
+export { run };

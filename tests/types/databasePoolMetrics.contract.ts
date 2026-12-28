@@ -14,7 +14,7 @@ export function databasePoolMetricsContract(
 ): void {
 	const token: ServiceToken<DatabasePoolMetrics> = DATABASE_POOL_METRICS_TOKEN;
 
-	createMetricsRoutes({ databasePools: metrics });
+	createMetricsRoutes({ authorization: { production: false }, databasePools: metrics });
 	renderDatabasePoolMetrics(metrics.snapshot());
 	const waiting: number = snapshot.waiting;
 

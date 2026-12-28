@@ -1,17 +1,12 @@
-import type { ApplicationCommandMap, StrataCommandLoader } from '../types';
+import type { CommandInput, RunCommand, StrataAppConfig } from '../types.ts';
 
-import {
-	appRelativePath,
-	scaffoldArguments,
-	scaffoldNameParts,
-	writeScaffoldFile,
-} from './scaffoldFile';
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 function template(
 	label: string,
 	directory: string,
-	render: (name: string, key: string, depth: number, unit: boolean, rls: boolean) => string,
+	render: (name: string, key: string, unit: boolean, rls: boolean) => string,
 	suffix = label,
 ) {
 	return (input: string, unit = false, rls = false) => {
@@ -31,7 +26,7 @@ function template(
 			key,
 			label,
 			segments: [...folder.split('/'), ...parts, filename],
-			content: render(name, key, parts.length, unit, rls),
+			content: render(name, key, unit, rls),
 		};
 	};
 }
@@ -146,7 +141,7 @@ export default service(${name}Token, {
 	'make:command': template(
 		'Command',
 		'src/commands',
-		(_name, key, _depth, _unit, rls) =>
+		(_name, key, _unit, rls) =>
 			`import type { NamedCommand } from "@getstrata/framework/application";
 
 export default {
@@ -181,7 +176,7 @@ export const ${name} = defineJsonResource<{ id: number }>()({
 	'make:test': template(
 		'Test',
 		'tests/feature',
-		(name, _key, _depth, unit) =>
+		(name, _key, unit) =>
 			unit
 				? `import { expect, test } from "bun:test";
 
@@ -230,63 +225,56 @@ export class ${name} extends HttpError {
 	),
 };
 
-function loader(
-	command: string,
-	scaffold: typeof seederScaffold,
-	registered: ApplicationCommandMap,
-): StrataCommandLoader {
-	return async () =>
-		async (...args) => {
-			const parsed = scaffoldArguments(command, args, command === 'make:test' ? ['--unit'] : []);
+/** Refuses a command name the application or the CLI has already. */
+async function assertUnusedCommandName(app: StrataAppConfig, key: string): Promise<void> {
+	// The command registry itself loads the scaffold definitions.
+	const { commandDefinition } = await import('../commandDefinitions.ts');
 
-			if (args.length > 2) {
-				throw new Error('Specify --unit only once.');
-			}
+	const { loadAppCommands } = await import('../resolveApp.ts');
 
-			const rls = command === 'make:command' && (await scaffoldChoices())?.tenancy === 'rls';
+	const declared = await loadAppCommands(app, (name) => commandDefinition(name) !== undefined);
 
-			const { segments, content, label, key } = scaffold(parsed[0], args.includes('--unit'), rls);
+	if (Object.hasOwn(declared, key)) {
+		throw new Error(`Application command "${key}" already exists. Choose a unique command name.`);
+	}
 
-			if (command === 'make:command') {
-				// The command registry itself loads the scaffold definitions.
-				const { commandDefinition } = await import('../commandDefinitions.ts');
-
-				if (Object.hasOwn(registered, key)) {
-					throw new Error(
-						`Application command "${key}" already exists. Choose a unique command name.`,
-					);
-				}
-
-				if (commandDefinition(key)) {
-					throw new Error(
-						`"${key}" conflicts with a built-in Strata command. Choose a different command name.`,
-					);
-				}
-			}
-
-			const target = await writeScaffoldFile(segments, content, label);
-
-			console.log(`Created ${label} in: ${appRelativePath(target)}`);
-
-			if (command === 'make:command') {
-				console.log(`Strata runs the commands of src/commands. See bun strata help ${key}.`);
-			} else if (command === 'make:seeder') {
-				console.log(
-					'Run it with bun strata db:seed <name>, or call it from src/db/seed.ts with the same context.',
-				);
-			}
-		};
+	if (commandDefinition(key)) {
+		throw new Error(
+			`"${key}" conflicts with a built-in Strata command. Choose a different command name.`,
+		);
+	}
 }
 
 type TemplateCommand = keyof typeof templates;
 
 /** The command that writes one file from the template registered under `command`. */
-function templateMaker(
-	command: TemplateCommand,
-	registered: ApplicationCommandMap = {},
-): StrataCommandLoader {
-	return loader(command, templates[command], registered);
+function templateCommand(command: TemplateCommand): RunCommand {
+	return async (app, { args, options }: CommandInput) => {
+		const rls = command === 'make:command' && (await scaffoldChoices())?.tenancy === 'rls';
+
+		const { segments, content, label, key } = templates[command](
+			args.Name ?? '',
+			options.unit === true,
+			rls,
+		);
+
+		if (command === 'make:command') {
+			await assertUnusedCommandName(app, key);
+		}
+
+		const target = await writeScaffoldFile(segments, content, label);
+
+		console.log(`Created ${label} in: ${appRelativePath(target)}`);
+
+		if (command === 'make:command') {
+			console.log(`Strata runs the commands of src/commands. See bun strata help ${key}.`);
+		} else if (command === 'make:seeder') {
+			console.log(
+				'Run it with bun strata db:seed <name>, or call it from src/db/seed.ts with the same context.',
+			);
+		}
+	};
 }
 
 export type { TemplateCommand };
-export { seederScaffold, templateMaker };
+export { seederScaffold, templateCommand };

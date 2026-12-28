@@ -10,6 +10,7 @@ import {
 
 export async function tracingContracts(): Promise<void> {
 	const options: TracingOptions = {
+		env: {},
 		sampleRatio: 0.1,
 		maxQueueSize: 1024,
 		exportTimeoutMillis: 3000,
@@ -17,7 +18,7 @@ export async function tracingContracts(): Promise<void> {
 
 	const runtime: TracingRuntime = createTracingRuntime(options);
 
-	createMetricsRoutes({ tracing: runtime });
+	createMetricsRoutes({ authorization: { production: false }, tracing: runtime });
 	// @ts-expect-error Middleware requires an application-owned runtime.
 	createTracingMiddleware();
 	const response: Response = await createTracingMiddleware(runtime)(
@@ -38,8 +39,8 @@ export async function tracingContracts(): Promise<void> {
 	await runtime.forceFlush();
 	await runtime.shutdown();
 	// @ts-expect-error Sampling ratios are numeric, never implicit string flags.
-	createTracingRuntime({ sampleRatio: '0.1' });
+	createTracingRuntime({ env: {}, sampleRatio: '0.1' });
 	// @ts-expect-error Exporter implementations must satisfy the SDK ownership contract.
-	createTracingRuntime({ exporter: {} });
+	createTracingRuntime({ env: {}, exporter: {} });
 	void [response, identity];
 }

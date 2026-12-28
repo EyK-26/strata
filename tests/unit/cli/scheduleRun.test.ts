@@ -225,15 +225,20 @@ test('schedule:list names the minute that schedule:run takes next, also across a
 			const output = captureConsole();
 
 			try {
-				await createScheduleRunCommand(() => booted(schedule), undefined, { listOnly: true })();
+				await createScheduleRunCommand(() => booted(schedule), undefined, {
+					listOnly: true,
+					json: true,
+				})();
 			} finally {
 				output.restore();
 			}
 
-			expect(output.logs).toHaveLength(expressions.length);
+			const listing: { next: string }[] = JSON.parse(output.logs.join(''));
+
+			expect(listing).toHaveLength(expressions.length);
 
 			for (const [index, expression] of expressions.entries()) {
-				const listed = Date.parse(output.logs[index]?.split(' next ')[1] ?? '');
+				const listed = Date.parse(listing[index]?.next ?? '');
 
 				const alone = new Schedule().command(expression, expression, () => {});
 
@@ -354,7 +359,7 @@ test('scheduler listing never claims jobs and an unreachable claim table is not 
 		output.restore();
 	}
 	expect(output.logs).toHaveLength(1);
-	expect(output.logs[0]).toMatch(/probe .* next \d{4}-/);
+	expect(output.logs[0]).toMatch(/probe\s+\* \* \* \* \*\s+\d{4}-/);
 	const diagnostics = output.errors.join('');
 
 	expect(diagnostics).toContain('lease coordination');

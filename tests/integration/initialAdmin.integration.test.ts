@@ -80,11 +80,19 @@ async function exercise(
 	await Bun.write(
 		join(app, 'observe.ts'),
 		`import { runInitialAdminCommand } from ${JSON.stringify(join(import.meta.dir, '../../packages/strata-framework/cli/initialAdmin.ts'))};
+import { commandInput } from ${JSON.stringify(join(import.meta.dir, '../helpers/commandLine.ts'))};
 import { buildApplication } from "#bootstrap/application";
 import definition from "./src/app.ts";
 const { accountCommands } = await buildApplication(definition, { root: import.meta.dir });
 const environment = Object.freeze({ ...process.env });
-await runInitialAdminCommand(process.argv.slice(2), {
+const { options } = commandInput("auth:provision-admin", process.argv.slice(2));
+const given = {
+  email: String(options.email),
+  name: String(options.name),
+  tenant: options.tenant === undefined ? undefined : String(options.tenant),
+  localMfa: options["local-mfa"] === true,
+};
+await runInitialAdminCommand(given, {
   tenantRequired: accountCommands.tenantRequired,
   provision: async (input) => {
     try { await accountCommands.provisionInitialAdmin(input, environment); }

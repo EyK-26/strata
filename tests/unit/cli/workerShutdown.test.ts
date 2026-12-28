@@ -5,9 +5,9 @@ import { join } from 'node:path';
 
 import { runCli } from '#cli/runCli';
 
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 const environment = {
@@ -31,7 +31,6 @@ beforeAll(async () => {
 
 	root = await mkdtemp(join(tmpdir(), 'strata-unclean-stop-'));
 
-	// `context.dispose()` rejects when the application's stop is unsuccessful, as a boot's does.
 	await writeFile(
 		join(root, 'application.ts'),
 		`
@@ -51,7 +50,7 @@ export async function boot() {
 		context: {
 			dispose: async () => {
 				if (!(await application.stop()).successful) {
-					throw new Error('Application shutdown is incomplete.');
+					throw new Error('Application shutdown did not complete cleanly.');
 				}
 			},
 		},
@@ -87,7 +86,7 @@ test.each(['queue:work', 'outbox:work', 'schedule:run'])(
 		expect(output.logs.filter((line) => line === 'application stopped')).toHaveLength(1);
 		expect(output.errors.join('\n')).toContain(
 			command === 'schedule:run'
-				? 'Application shutdown is incomplete.'
+				? 'Application shutdown did not complete cleanly.'
 				: 'Application shutdown did not complete cleanly.',
 		);
 	},

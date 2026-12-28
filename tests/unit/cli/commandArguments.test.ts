@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applicationCommands } from '#cli/applicationCommands';
-import { parseCommandArguments, validateCommandArguments } from '#cli/commandArguments';
+import { commandRegistry } from '#cli/commandDefinitions';
 import { runCli } from '#cli/runCli';
+import type { RunCommand } from '#cli/types';
 
 import { decide } from '../../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
@@ -58,7 +58,9 @@ test('all shipped commands show help and reject unknown options before boot or d
 			'migrate:rollback',
 			'secrets:check',
 			...Object.keys(scaffoldCommands),
-			...Object.keys(applicationCommands({ root, application: 'sentinel.ts' })),
+			...Object.entries(commandRegistry({ root, application: 'sentinel.ts' }))
+				.filter(([, definition]) => definition.load && !definition.forwardsRest)
+				.map(([name]) => name),
 			'auth:provision-admin',
 		]);
 
@@ -80,7 +82,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 			'queue:recover-quarantined',
 		]) {
 			expect(await runCli([command], { cwd: root })).toBe(1);
-			expect(captured.errors.at(-1)).toContain('--force option to confirm deletion');
+			expect(captured.errors.at(-1)).toContain(`${command} requires --force.`);
 			expect(await runCli([command, '--force', '--help'], { cwd: root })).toBe(0);
 			expect(captured.logs.at(-1)).toContain(`bun strata ${command} --force`);
 		}
@@ -171,16 +173,14 @@ test('--version prints the framework package version without loading the applica
 	}
 });
 
-test('recognized options and arguments owned by the command reach its handler', async () => {
+test('recognized options and arguments reach the command by their names', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-valid-options-'));
 
-	const calls: string[][] = [];
+	const calls: unknown[] = [];
 
-	const handler =
-		async () =>
-		(...args: string[]) => {
-			calls.push(args);
-		};
+	const handler: RunCommand = (_app, { args, rest, options }) => {
+		calls.push({ args, rest, options });
+	};
 
 	const replaced = replaceHandlers({
 		run: handler,
@@ -196,60 +196,28 @@ test('recognized options and arguments owned by the command reach its handler', 
 			['migrate:rollback', '--force'],
 			['make:model', 'Item', '-mfs', '--table=custom_items'],
 			['outbox:retry', '--', '--old-event', '-listener'],
-			['auth:provision-admin', '--password-stdin', '--email=a@b.test', '--name', '-h'],
+			['auth:provision-admin', '--password-stdin', '--email=a@b.test', '--name=-h'],
 		]) {
 			expect(await runCli(argv, { cwd: root }), argv.join(' ')).toBe(0);
 		}
 
 		expect(calls).toEqual([
-			['script.ts', '--help', '--verbose'],
-			['--force'],
-			['Item', '-mfs', '--table=custom_items'],
-			['--old-event', '-listener'],
-			['--password-stdin', '--email=a@b.test', '--name', '-h'],
+			{ args: { file: 'script.ts' }, rest: ['--help', '--verbose'], options: {} },
+			{ args: {}, rest: [], options: { force: true } },
+			{
+				args: { Name: 'Item' },
+				rest: [],
+				options: { migration: true, factory: true, seeder: true, table: 'custom_items' },
+			},
+			{ args: { 'event-id': '--old-event', listener: '-listener' }, rest: [], options: {} },
+			{
+				args: {},
+				rest: [],
+				options: { 'password-stdin': true, email: 'a@b.test', name: '-h' },
+			},
 		]);
 	} finally {
 		replaced.mockRestore();
 		await rm(root, { force: true, recursive: true });
 	}
-});
-
-test('a contract can declare short flags and a pass-through script', () => {
-	const flag = (short: string) => ({ type: 'boolean' as const, short, description: short });
-
-	const build = {
-		description: 'Build with short flags',
-		options: { alpha: flag('a'), beta: flag('b') },
-	};
-
-	const exec = {
-		description: 'Run a script',
-		arguments: [{ name: 'file', description: 'The script' }],
-		passThrough: true,
-	};
-
-	const parse = (command: string, contract: typeof build | typeof exec, argv: string[]) => {
-		const parsed = parseCommandArguments(argv, contract);
-
-		validateCommandArguments(command, contract, parsed.args, parsed.literalArgs.length, {});
-
-		return [...parsed.args, ...parsed.scriptArgs];
-	};
-
-	expect(parse('custom:build', build, ['-ab', '-b'])).toEqual(['-ab', '-b']);
-	expect(parse('custom:exec', exec, ['task.ts', '--flag', '--help'])).toEqual([
-		'task.ts',
-		'--flag',
-		'--help',
-	]);
-
-	for (const option of ['-abc', '-', '--a']) {
-		expect(() => parse('custom:build', build, [option]), option).toThrow(
-			`Unknown option for custom:build: ${option}.`,
-		);
-	}
-
-	expect(() => parse('custom:exec', exec, ['--flag', 'task.ts'])).toThrow(
-		'Unknown option for custom:exec: --flag.',
-	);
 });

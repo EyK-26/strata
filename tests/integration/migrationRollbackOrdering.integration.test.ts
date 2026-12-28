@@ -9,10 +9,10 @@ import { rollbackDatabase, runPendingMigrations } from '#core/database/migration
 import type { Migration } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { writeFakeApplication } from '../helpers/fakeApplication';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
-import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 test('rollback steps use application history across backfilled batches', () =>
 	withIsolatedPostgres(async ({ url }) => {
@@ -179,7 +179,7 @@ test(
 				await file('002_early');
 				expect(cli('migrate:status', '--json')).toMatchObject({
 					exit: 0,
-					out: expect.stringContaining('"name":"002_early","status":"pending"'),
+					out: expect.stringMatching(/"name": "002_early",\s+"status": "pending"/),
 				});
 				expect(cli('migrate', '--pretend')).toMatchObject({ exit: 0, out: '002_early\n' });
 				expect(cli('migrate').exit).toBe(0);

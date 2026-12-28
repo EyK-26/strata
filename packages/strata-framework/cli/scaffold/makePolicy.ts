@@ -1,7 +1,9 @@
 import { pluralize } from '#core/database/inflection';
 
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
 import type { FieldSpec } from './fields.ts';
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { importedAs, scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 /** What makes someone an administrator of the place a record lives in. */
@@ -15,12 +17,8 @@ const AUDIENCES = ['admins', 'users', 'owner'] as const;
 type Audience = (typeof AUDIENCES)[number];
 
 /** `--allow`, where `owner` needs the field that names one. */
-function audience(value: string | undefined, fields: readonly FieldSpec[] = []): Audience {
-	const allow = AUDIENCES.find((name) => name === (value ?? 'admins'));
-
-	if (!allow) {
-		throw new Error(`--allow takes ${AUDIENCES.join(', ')}.`);
-	}
+function audience(value: unknown, fields: readonly FieldSpec[] = []): Audience {
+	const allow = AUDIENCES.find((name) => name === value) ?? 'admins';
 
 	if (allow === 'owner' && !fields.some((spec) => spec.owner)) {
 		throw new Error(
@@ -125,12 +123,8 @@ export default ${className};
 	};
 }
 
-async function makePolicyCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:policy', args);
-
-	const [input] = parsed;
-
-	const parts = input.split('/').map(toPascalCase);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const parts = scaffoldNameParts(args.Name, 'make:policy').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';
 
@@ -156,4 +150,4 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 }
 
 export type { Audience };
-export { audience, makePolicyCommand, policyScaffold, policySummary };
+export { audience, run, policyScaffold, policySummary };

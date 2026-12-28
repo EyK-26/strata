@@ -33,7 +33,6 @@ import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupp
 import { type IsolatedPostgres, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
@@ -363,34 +362,30 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			expect(
 				snapshot.states.find((row) => row.state === 'processing_active')?.actionableLatenessSeconds,
 			).toBe(null);
-			const previousMetricsToken = process.env.METRICS_TOKEN;
 
-			process.env.METRICS_TOKEN = 'outbox-metrics-fixture';
-			try {
-				const { routes } = createMetricsRoutes({
-					outbox: { observeReadOnly, sampleLimit: 2 },
-					queue: { redisUrl: 'invalid-url', timeoutMs: 50 },
-				});
+			const { routes } = createMetricsRoutes({
+				authorization: { token: 'outbox-metrics-fixture', production: false },
+				outbox: { observeReadOnly, sampleLimit: 2 },
+				queue: { redisUrl: 'invalid-url', timeoutMs: 50 },
+			});
 
-				const response = await routes['/metrics'](
-					new Request('http://localhost/metrics', {
-						headers: { authorization: 'Bearer outbox-metrics-fixture' },
-					}),
-				);
+			const response = await routes['/metrics'](
+				new Request('http://localhost/metrics', {
+					headers: { authorization: 'Bearer outbox-metrics-fixture' },
+				}),
+			);
 
-				const body = await response.text();
+			const body = await response.text();
 
-				expect(response.status).toBe(200);
-				expect(body).toContain('strata_outbox_deliveries_sample{state="pending_due"} 2');
-				expect(body).toContain('strata_outbox_sample_capped{state="pending_due"} 1');
-				expect(body).toContain('strata_outbox_collector_success 1');
-				expect(body).toContain('strata_queue_collector_success 0');
-				for (const privateValue of ['private-payload', 'private-token', 'private-name']) {
-					expect(body).not.toContain(privateValue);
-				}
-			} finally {
-				restoreEnvVar('METRICS_TOKEN', previousMetricsToken);
+			expect(response.status).toBe(200);
+			expect(body).toContain('strata_outbox_deliveries_sample{state="pending_due"} 2');
+			expect(body).toContain('strata_outbox_sample_capped{state="pending_due"} 1');
+			expect(body).toContain('strata_outbox_collector_success 1');
+			expect(body).toContain('strata_queue_collector_success 0');
+			for (const privateValue of ['private-payload', 'private-token', 'private-name']) {
+				expect(body).not.toContain(privateValue);
 			}
+
 			const base = new URL('../../src/core/', import.meta.url);
 
 			const processSnapshots = await Promise.all(

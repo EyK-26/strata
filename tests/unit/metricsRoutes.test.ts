@@ -4,8 +4,6 @@ import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
 
-import { restoreEnvVar } from '../helpers/restoreEnv';
-
 function metricsRequest(headers?: Record<string, string>): Request {
 	return new Request('http://localhost/metrics', { headers });
 }
@@ -24,7 +22,10 @@ describe('createMetricsRoutes', () => {
 			1,
 		);
 
-		const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
+		const { routes } = createMetricsRoutes({
+			registry: prometheusRegistry,
+			authorization: { production: false },
+		});
 
 		const response = await routes['/metrics'](metricsRequest());
 
@@ -33,70 +34,32 @@ describe('createMetricsRoutes', () => {
 		expect(await response.text()).toContain('http_requests_total');
 	});
 
-	test('hides metrics in staging unless METRICS_TOKEN is presented', async () => {
-		const previousEnv = process.env.APP_ENV;
+	test('hides metrics in production unless a token is presented', async () => {
+		const { routes } = createMetricsRoutes({
+			registry: prometheusRegistry,
+			authorization: { production: true },
+		});
 
-		const previousToken = process.env.METRICS_TOKEN;
-
-		process.env.APP_ENV = 'staging';
-		delete process.env.METRICS_TOKEN;
-
-		try {
-			const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
-
-			expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
-		} finally {
-			restoreEnvVar('APP_ENV', previousEnv);
-			restoreEnvVar('METRICS_TOKEN', previousToken);
-		}
+		expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
 	});
 
-	test('hides metrics in production unless METRICS_TOKEN is presented', async () => {
-		const previousEnv = process.env.APP_ENV;
+	test('requires a matching bearer token when one is set', async () => {
+		const { routes } = createMetricsRoutes({
+			registry: prometheusRegistry,
+			authorization: { token: 'metrics-secret', production: false },
+		});
 
-		const previousToken = process.env.METRICS_TOKEN;
-
-		process.env.APP_ENV = 'production';
-		delete process.env.METRICS_TOKEN;
-
-		try {
-			const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
-
-			const response = await routes['/metrics'](metricsRequest());
-
-			expect(response.status).toBe(404);
-		} finally {
-			restoreEnvVar('APP_ENV', previousEnv);
-			restoreEnvVar('METRICS_TOKEN', previousToken);
-		}
-	});
-
-	test('requires a matching bearer token when METRICS_TOKEN is set', async () => {
-		const previousToken = process.env.METRICS_TOKEN;
-
-		process.env.METRICS_TOKEN = 'metrics-secret';
-
-		try {
-			const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
-
-			expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
-			expect(
-				(await routes['/metrics'](metricsRequest({ authorization: 'Bearer wrong-secret' }))).status,
-			).toBe(404);
-			expect(
-				(await routes['/metrics'](metricsRequest({ authorization: 'Bearer metrics-secret' })))
-					.status,
-			).toBe(200);
-		} finally {
-			restoreEnvVar('METRICS_TOKEN', previousToken);
-		}
+		expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
+		expect(
+			(await routes['/metrics'](metricsRequest({ authorization: 'Bearer wrong-secret' }))).status,
+		).toBe(404);
+		expect(
+			(await routes['/metrics'](metricsRequest({ authorization: 'Bearer metrics-secret' }))).status,
+		).toBe(200);
 	});
 });
 
 test('unauthorized scrapes never start an opted-in Redis collection', async () => {
-	const previousToken = process.env.METRICS_TOKEN;
-
-	process.env.METRICS_TOKEN = 'fixture-token';
 	let connections = 0;
 
 	const server = Bun.listen({
@@ -112,6 +75,7 @@ test('unauthorized scrapes never start an opted-in Redis collection', async () =
 
 	try {
 		const { routes } = createMetricsRoutes({
+			authorization: { token: 'fixture-token', production: false },
 			queue: { redisUrl: `redis://127.0.0.1:${server.port}`, timeoutMs: 50 },
 		});
 
@@ -119,42 +83,35 @@ test('unauthorized scrapes never start an opted-in Redis collection', async () =
 		expect(connections).toBe(0);
 	} finally {
 		server.stop(true);
-		restoreEnvVar('METRICS_TOKEN', previousToken);
 	}
 });
 
 test('outbox failure preserves HTTP metrics and exposes failure rather than empty delivery counts', async () => {
-	const previousToken = process.env.METRICS_TOKEN;
-
-	process.env.METRICS_TOKEN = 'fixture-token';
 	let calls = 0;
 
-	try {
-		const { routes } = createMetricsRoutes({
-			outbox: {
-				async observeReadOnly() {
-					calls++;
-					throw new Error('secret database detail');
-				},
+	const { routes } = createMetricsRoutes({
+		authorization: { token: 'fixture-token', production: false },
+		outbox: {
+			async observeReadOnly() {
+				calls++;
+				throw new Error('secret database detail');
 			},
-		});
+		},
+	});
 
-		expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
-		expect(calls).toBe(0);
-		const response = await routes['/metrics'](
-			metricsRequest({ authorization: 'Bearer fixture-token' }),
-		);
+	expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
+	expect(calls).toBe(0);
+	const response = await routes['/metrics'](
+		metricsRequest({ authorization: 'Bearer fixture-token' }),
+	);
 
-		const body = await response.text();
+	const body = await response.text();
 
-		expect(body).toContain('http_requests_total');
-		expect(body).toContain('strata_outbox_collector_success 0');
-		expect(body).not.toContain('strata_outbox_deliveries_sample');
-		expect(body).not.toContain('secret database detail');
-		expect(calls).toBe(1);
-	} finally {
-		restoreEnvVar('METRICS_TOKEN', previousToken);
-	}
+	expect(body).toContain('http_requests_total');
+	expect(body).toContain('strata_outbox_collector_success 0');
+	expect(body).not.toContain('strata_outbox_deliveries_sample');
+	expect(body).not.toContain('secret database detail');
+	expect(calls).toBe(1);
 });
 
 test('a queue worker reports its Redis outages, nothing before it is acquired, and a failed read', async () => {
@@ -216,8 +173,14 @@ test('invalid SQL options fail before I/O', () => {
 		throw Error('Unused.');
 	};
 
-	expect(() => createMetricsRoutes({ outbox: { sampleLimit: 0, observeReadOnly } })).toThrow();
-	expect(() => createMetricsRoutes({ failedJobs: { observeReadOnly, timeoutMs: 0 } })).toThrow();
+	const authorization = { production: false };
+
+	expect(() =>
+		createMetricsRoutes({ authorization, outbox: { sampleLimit: 0, observeReadOnly } }),
+	).toThrow();
+	expect(() =>
+		createMetricsRoutes({ authorization, failedJobs: { observeReadOnly, timeoutMs: 0 } }),
+	).toThrow();
 });
 
 test('a hanging source reports 0, hides no other and starts once for concurrent scrapes', async () => {

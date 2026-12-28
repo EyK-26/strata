@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { writeFakeApplication } from '../../unit/cli/fakeApplication';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
 /**
  * Long-running commands as a generated app runs them: through a package runner (`bun run start`,

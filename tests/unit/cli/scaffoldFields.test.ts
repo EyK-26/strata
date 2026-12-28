@@ -3,12 +3,14 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parseFields, takeOption } from '#cli/scaffold/fields';
-import { makeMigrationCommand } from '#cli/scaffold/makeMigration';
-import { makeModelCommand } from '#cli/scaffold/makeModel';
-import { makeResourceCommand } from '#cli/scaffold/makeResource';
+import { parseFields } from '#cli/scaffold/fields';
 import { migrationColumns, requestRules } from '#cli/scaffold/renderFields';
 
+import {
+	makeMigrationCommand,
+	makeModelCommand,
+	makeResourceCommand,
+} from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -103,19 +105,6 @@ describe('the field grammar', () => {
 
 	test('reserves the chosen primary key', () => {
 		expect(() => parseFields('sku:string', 'sku')).toThrow('reserved');
-	});
-
-	test('takes --fields once, with a value', () => {
-		expect(takeOption(['A', '--fields', 'x:text', '-a'], '--fields')).toEqual({
-			value: 'x:text',
-			rest: ['A', '-a'],
-		});
-		expect(() => takeOption(['--fields=a:text', '--fields=b:text'], '--fields')).toThrow(
-			'only once',
-		);
-		for (const args of [['--fields'], ['--fields='], ['--fields', '--crud']]) {
-			expect(() => takeOption(args, '--fields')).toThrow('needs a value');
-		}
 	});
 });
 

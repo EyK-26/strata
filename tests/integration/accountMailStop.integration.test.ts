@@ -9,9 +9,9 @@ import type { MailMessage } from '#core/mail/mailer';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { userFields } from '../helpers/accountFlowFixture';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { defineTestApplication } from '../helpers/definedApplication';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection } from '../helpers/isolatedPostgres';
@@ -50,14 +50,10 @@ test('a registration that ends while the server stops still sends its mail', asy
 	const admin = new SQL({ ...postgresUrlOptions(database.url), max: 2 });
 
 	try {
-		await withMigrationDatabase(
-			isolatedConnection(database),
-			async (db) => {
-				await createFrameworkSchemaMigration('0001_framework', { rls: false }).up(db);
-				await createAccountSchemaMigration('0002_accounts', { rls: false }).up(db);
-			},
-			{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
-		);
+		await withAdminConnection(isolatedConnection(database), database.url, async (db) => {
+			await createFrameworkSchemaMigration('0001_framework', { rls: false }).up(db);
+			await createAccountSchemaMigration('0002_accounts', { rls: false }).up(db);
+		});
 
 		const booted = await app.boot({
 			mode: 'http',

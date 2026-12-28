@@ -3,23 +3,25 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { cliCommands } from '#cli/commandDefinitions';
-import { devCommand } from '#cli/commands/dev';
-import { runCommand } from '#cli/commands/run';
-import { startCommand } from '#cli/commands/start';
+import { run as runDev } from '#cli/commands/dev';
+import { run as runScript } from '#cli/commands/run';
+import { run as runStart } from '#cli/commands/start';
 import * as loader from '#cli/loadApplication';
+import { runCli } from '#cli/runCli';
+import { SERVER_ENTRY } from '#cli/spawnBun';
 
 import type { ComposedApplication } from '../../../src/bootstrap/application';
+import { commandInput } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
-test('build writes the page scripts of the application it is run for', async () => {
+test('build writes the page scripts of an application, also of one without pages', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-'));
 
 	const log = spyOn(console, 'log').mockImplementation(() => {});
 
 	try {
-		const command = await cliCommands({ root }).build?.();
-
-		await command?.();
+		await writeFakeApplication(root);
+		expect(await runCli(['build'], { cwd: root })).toBe(0);
 		expect(log).toHaveBeenCalledWith('Wrote 0 files to dist/pages.');
 		expect(await Bun.file(join(root, 'dist/pages/manifest.json')).json()).toMatchObject({
 			pages: {},
@@ -30,45 +32,36 @@ test('build writes the page scripts of the application it is run for', async () 
 	}
 });
 
-test('run requires a path and forwards arguments and the child exit status', async () => {
+test('run forwards arguments and the child exit status', async () => {
 	const root = process.cwd();
 
-	await expect(runCommand({ root }, [])).rejects.toThrow('requires a file path');
+	const app = { root };
+
+	const calls: (readonly string[])[] = [];
+
 	const previous = process.exitCode;
 
 	try {
-		{
-			const app = { root };
+		await runScript(app, commandInput('run', ['script.ts', '--force']), async (config, args) => {
+			expect(config).toBe(app);
+			calls.push(args);
 
-			const calls: string[][] = [];
-
-			await runCommand(app, ['script.ts', '--force'], async (config, args) => {
-				expect(config).toBe(app);
-				calls.push(args);
-
-				return 19;
-			});
-			expect(calls).toEqual([[join(root, 'script.ts'), '--force']]);
-			expect(process.exitCode).toBe(19);
-		}
+			return 19;
+		});
+		expect(calls).toEqual([[join(root, 'script.ts'), '--force']]);
+		expect(process.exitCode).toBe(19);
 	} finally {
 		process.exitCode = previous ?? 0;
 	}
 });
 
-for (const [name, command] of [
-	['start', startCommand],
-	['dev', devCommand],
-] as const) {
-	test(`${name} validates options, migrates before launch and forwards exit status`, async () => {
+for (const name of ['start', 'dev'] as const) {
+	test(`${name} migrates before launch when asked and forwards exit status`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-command-'));
 
 		const previous = process.exitCode;
 
 		try {
-			await expect(command({ root }, 'server.ts', ['--unknown'])).rejects.toThrow(
-				`${name} supports only --migrate`,
-			);
 			const migrated: string[] = [];
 
 			const loaded = spyOn(loader, 'loadApplication').mockResolvedValue({
@@ -94,12 +87,12 @@ for (const [name, command] of [
 			// `start` hands over the application, `dev` its root.
 			const run = (options: string[]) =>
 				name === 'start'
-					? startCommand(app, 'server.ts', options, async (config, args) => {
+					? runStart(app, commandInput('start', options), async (config, args) => {
 							expect(config.root).toBe(root);
 
 							return await launch(args);
 						})
-					: devCommand(app, 'server.ts', options, async (directory, args) => {
+					: runDev(app, commandInput('dev', options), async (directory, args) => {
 							expect(directory).toBe(root);
 
 							return await launch(args);
@@ -114,7 +107,8 @@ for (const [name, command] of [
 			}
 
 			// No --no-orphans: it would kill the server before its graceful shutdown runs.
-			expect(calls).toEqual([['server.ts'], ['server.ts']]);
+			expect(SERVER_ENTRY).toEndWith('cli/serveEntry.ts');
+			expect(calls).toEqual([[SERVER_ENTRY], [SERVER_ENTRY]]);
 			expect(process.exitCode).toBe(23);
 		} finally {
 			process.exitCode = previous ?? 0;
@@ -129,11 +123,15 @@ test('STRATA_WATCH=poll makes dev poll for changes, and no other value is taken'
 	const previous = process.env.STRATA_WATCH;
 
 	const run = () =>
-		devCommand({ root: '/app' }, 'server.ts', ['--no-typecheck'], async (_root, _args, options) => {
-			polled.push(options?.poll);
+		runDev(
+			{ root: '/app' },
+			commandInput('dev', ['--no-typecheck']),
+			async (_root, _args, options) => {
+				polled.push(options?.poll);
 
-			return 0;
-		});
+				return 0;
+			},
+		);
 
 	try {
 		delete process.env.STRATA_WATCH;

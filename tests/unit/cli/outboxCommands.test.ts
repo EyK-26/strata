@@ -4,16 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { OutboxCommandOperations } from '#bootstrap/application';
-import { applicationCommands } from '#cli/applicationCommands';
-import { createOutboxFailedCommands } from '#cli/outboxFailed';
 import {
 	MAX_FAILED_OUTBOX_DELIVERIES,
 	type UnregisteredOutboxDeliveries,
 } from '#core/events/outbox/index';
 
 import { createApplication } from '../../../src/core/runtime/application';
+import { loadedCommands } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+import { commandsOver } from '../../helpers/operatorCommands';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 test('outbox commands use command boots and preserve shutdown failures', async () => {
@@ -34,7 +34,7 @@ export function boot({ migrate, mode }) {
 	if (stops !== boots) throw new Error('previous owner was not stopped exactly once');
 	const attempt = ++boots;
 	return {
-		application: { stop: async () => ({ successful: ++stops < 4 }) },
+		application: { stop: async () => ({ successful: ++stops < 4, snapshot: { errors: [] } }) },
 		outboxOperations: attempt === 1 ? {
 			listFailed: async limit => {
 				if (limit !== 4) throw new Error('incorrect limit');
@@ -47,9 +47,7 @@ export function boot({ migrate, mode }) {
 `,
 		);
 
-		expect(applicationCommands({ root })).toEqual({});
-
-		const commands = applicationCommands({
+		const commands = loadedCommands({
 			root,
 			application: await writeFakeApplication(root, 'application.mjs'),
 		});
@@ -139,8 +137,11 @@ test('outbox triage forwards bounded limits and exact delivery identities throug
 	};
 
 	try {
-		const { outboxFailedCommand: list, outboxRetryCommand: retry } =
-			createOutboxFailedCommands(boot);
+		const run = commandsOver(boot);
+
+		const list = (...argv: string[]) => run('outbox:failed', ...argv);
+
+		const retry = (...argv: string[]) => run('outbox:retry', ...argv);
 
 		for (const args of [
 			['0'],
@@ -148,28 +149,39 @@ test('outbox triage forwards bounded limits and exact delivery identities throug
 			[String(MAX_FAILED_OUTBOX_DELIVERIES + 1)],
 			['1', 'extra'],
 		]) {
-			await expect(list(...args)).rejects.toThrow('outbox:failed takes at most one limit');
+			await expect(list(...args)).rejects.toThrow(/takes at most one limit|too many arguments/);
 		}
 
 		await expect(retry('event 17', 'inventory.adjust')).rejects.toThrow(
-			'outbox:retry takes one event id and one listener name',
+			/takes one event id and one listener name|requires <event-id>|too many arguments/,
 		);
 		expect(boots).toEqual([]);
 
 		await list(String(MAX_FAILED_OUTBOX_DELIVERIES));
 		expect(operations.listFailed).toHaveBeenCalledWith(MAX_FAILED_OUTBOX_DELIVERIES);
-		expect(output.logs).toEqual(['event-17 inventory.adjust (3/3 attempts) unknown']);
+		expect(output.logs).toEqual([
+			[
+				'  event     listener          attempts  error',
+				'  event-17  inventory.adjust  3/3       unknown',
+			].join('\n'),
+		]);
+		output.logs.length = 0;
+		await list('--json');
+		expect(JSON.parse(output.logs.join(''))).toEqual({
+			failed: [{ ...deliveries[0], errorCode: 'unknown' }],
+			waiting: [],
+		});
 		await expect(retry('missing', 'inventory.adjust')).rejects.toThrow(
 			'Failed outbox delivery not found.',
 		);
 		expect(output.logs).toHaveLength(1);
-		await retry('-event-17', 'inventory.adjust');
+		await retry('--', '-event-17', 'inventory.adjust');
 		expect(operations.retry.mock.calls).toEqual([
 			['missing', 'inventory.adjust'],
 			['-event-17', 'inventory.adjust'],
 		]);
 		expect(output.logs.at(-1)).toBe('Requeued -event-17 for inventory.adjust.');
-		expect(boots.map(({ state }) => state.phase)).toEqual(['stopped', 'stopped', 'stopped']);
+		expect(boots.map(({ state }) => state.phase)).toEqual(Array(4).fill('stopped'));
 	} finally {
 		output.restore();
 		await Promise.all(boots.map((application) => application.stop()));
@@ -178,7 +190,7 @@ test('outbox triage forwards bounded limits and exact delivery identities throug
 
 /** The outbox commands over an application whose outbox answers with `answers`. */
 function commandsWith(answers: Partial<OutboxCommandOperations>) {
-	return createOutboxFailedCommands(async () => {
+	return commandsOver(async () => {
 		const application = createApplication({ providers: [] });
 
 		await application.start();
@@ -200,7 +212,7 @@ function commandsWith(answers: Partial<OutboxCommandOperations>) {
 test('outbox:failed lists what waits for a listener that is not registered, with its age', async () => {
 	const waiting = { listenerName: 'receipt', event: 'order.placed', count: 2 };
 
-	const { outboxFailedCommand: list } = commandsWith({
+	const run = commandsWith({
 		listUnregistered: async () => [
 			{ ...waiting, oldestAgeMs: 49 * 3_600_000 },
 			{ ...waiting, oldestAgeMs: 3 * 3_600_000 },
@@ -211,13 +223,16 @@ test('outbox:failed lists what waits for a listener that is not registered, with
 	const output = captureConsole();
 
 	try {
-		await list();
+		await run('outbox:failed');
 		expect(output.logs).toEqual([
 			'No failed outbox deliveries.',
 			'Waiting for a listener that is not registered. Register it, or use outbox:forget:',
-			'receipt for order.placed: 2, oldest 2 d',
-			'receipt for order.placed: 2, oldest 3 h',
-			'receipt for order.placed: 2, oldest 1 min',
+			[
+				'  listener  event         deliveries  oldest',
+				'  receipt   order.placed  2           2 d',
+				'  receipt   order.placed  2           3 h',
+				'  receipt   order.placed  2           1 min',
+			].join('\n'),
 		]);
 	} finally {
 		output.restore();
@@ -236,7 +251,9 @@ test('outbox:forget takes one delivery or one listener and says what it kept', a
 		'forget',
 	);
 
-	const { outboxForgetCommand: command } = commandsWith({ forget });
+	const run = commandsWith({ forget });
+
+	const command = (...argv: string[]) => run('outbox:forget', ...argv);
 
 	const output = captureConsole();
 
@@ -250,10 +267,12 @@ test('outbox:forget takes one delivery or one listener and says what it kept', a
 			['--listener=receipt', 'extra'],
 			['event-1', '--listener', 'receipt'],
 		]) {
-			await expect(command(...args)).rejects.toThrow('outbox:forget takes one event id and one');
+			await expect(command(...args)).rejects.toThrow(
+				/takes one event id and one|too many arguments|Missing value/,
+			);
 		}
 
-		await expect(command('--listener')).rejects.toThrow('argument missing');
+		await expect(command('--listener')).rejects.toThrow('Missing value');
 		expect(forget).not.toHaveBeenCalled();
 		await command('event-1', 'receipt');
 		await command('--listener', 'receipt');

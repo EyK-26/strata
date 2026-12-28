@@ -3,12 +3,24 @@ import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { cliCommands } from '#cli/commandDefinitions';
-import { runTool } from '#cli/commands/tools';
+import { down as runDown, up as runUp } from '#cli/commands/maintenance';
+import { run as runSeed } from '#cli/commands/seed';
+import { run as runTests } from '#cli/commands/test';
+import { run as runTinker } from '#cli/commands/tinker';
+import type { StrataAppConfig } from '#cli/types';
 
-import { writeFakeApplication } from './fakeApplication';
+import { commandInput } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
 const env = { APP_ENV: 'local' };
+
+const up = (app: StrataAppConfig) => runUp(app);
+
+const down = (app: StrataAppConfig, ...argv: string[]) =>
+	runDown(app, commandInput('down', argv, {}));
+
+const seed = (app: StrataAppConfig, ...argv: string[]) =>
+	runSeed(app, commandInput('db:seed', argv, env));
 
 async function fixture(rls = false) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-tools-'));
@@ -64,27 +76,19 @@ test('down and up preserve the first complete marker and reject links', async ()
 
 	const file = join(dir, 'maintenance.json');
 
-	const commands = cliCommands(app);
-
-	const down = await commands.down?.();
-
-	if (!down) {
-		throw new Error('down unavailable');
-	}
-
-	await down('--retry=32');
-	await down();
+	down(app, '--retry=32');
+	down(app);
 	expect(await Bun.file(file).json()).toEqual({ retryAfter: 32 });
-	await runTool('up', app, [], {});
-	await runTool('up', app, [], {});
+	up(app);
+	up(app);
 	expect(await Bun.file(file).exists()).toBeFalse();
-	await expect(down('--retry=86401')).rejects.toThrow('seconds');
-	await expect(down('--retry=-1')).rejects.toThrow('seconds');
+	expect(() => down(app, '--retry=86401')).toThrow('seconds');
+	expect(() => down(app, '--retry=-1')).toThrow('seconds');
 	await symlink(app.seed, file);
-	await expect(runTool('up', app, [], {})).rejects.toThrow('regular');
+	expect(() => up(app)).toThrow('regular');
 	await rm(dir, { recursive: true });
 	await symlink(root, dir);
-	await expect(down()).rejects.toThrow('symbolic link');
+	expect(() => down(app)).toThrow('symbolic link');
 });
 
 test('a seed gets the workspace it is asked to run in', async () => {
@@ -92,11 +96,9 @@ test('a seed gets the workspace it is asked to run in', async () => {
 
 	const { app, trace } = fixtureApp;
 
-	await runTool('db:seed', app, ['Sales/demo', '--tenant=14'], env);
+	await seed(app, 'Sales/demo', '--tenant=14');
 	expect(await trace()).toBe('14|disposed');
-	await expect(runTool('db:seed', app, ['Sales/demo', '--tenant=0'], env)).rejects.toThrow(
-		'--tenant',
-	);
+	await expect(seed(app, 'Sales/demo', '--tenant=0')).rejects.toThrow('--tenant');
 });
 
 test('seed uses the application entry by default and rejects unsafe named paths', async () => {
@@ -104,29 +106,33 @@ test('seed uses the application entry by default and rejects unsafe named paths'
 
 	const { app, dir, trace } = fixtureApp;
 
-	await expect(runTool('db:seed', app, ['Sales/Demo', 'other'], env)).rejects.toThrow(
-		'one nonempty',
-	);
-	await expect(runTool('db:seed', app, [''], env)).rejects.toThrow('one nonempty');
+	await expect(seed(app, '')).rejects.toThrow('one nonempty');
 	await expect(trace()).rejects.toThrow('ENOENT');
-	await runTool('db:seed', app, [], env);
+	await seed(app);
 	expect(await trace()).toBe('local|disposed');
-	await expect(runTool('db:seed', app, ['../escape'], env)).rejects.toThrow('relative name');
+	await expect(seed(app, '../escape')).rejects.toThrow('relative name');
 	const copy = join(dir, 'CopySeeder.ts');
 
 	await symlink(app.seed, copy);
-	await expect(runTool('db:seed', app, ['Sales/Copy'], env)).rejects.toThrow('symbolic');
+	await expect(seed(app, 'Sales/Copy')).rejects.toThrow('symbolic');
 	await unlink(copy);
 	await writeFile(copy, 'export default 5');
-	await expect(runTool('db:seed', app, ['Sales/Copy'], env)).rejects.toThrow('default export');
+	await expect(seed(app, 'Sales/Copy')).rejects.toThrow('default export');
 });
 
 test('production and unknown environments fail closed', async () => {
-	for (const name of ['test', 'db:seed', 'tinker'] as const) {
-		await expect(runTool(name, { root: '/' }, [], {})).rejects.toThrow('disabled');
-		await expect(
-			runTool(name, { root: '/' }, [], { ...env, NODE_ENV: 'production' }),
-		).rejects.toThrow('disabled');
+	await using fixtureApp = await fixture();
+
+	const { app } = fixtureApp;
+
+	for (const [name, run] of [
+		['test', runTests],
+		['db:seed', runSeed],
+		['tinker', runTinker],
+	] as const) {
+		for (const environment of [{}, { ...env, NODE_ENV: 'production' }]) {
+			await expect(run(app, commandInput(name, [], environment))).rejects.toThrow('disabled');
+		}
 	}
 });
 
@@ -141,16 +147,17 @@ test('test --database validates the target before spawning and retains the Bun e
 
 	const target = { ...env, TEST_DATABASE_URL: testUrl };
 
-	await expect(runTool('test', app, args, target)).rejects.toThrow('TEST_OPERATIONS_DATABASE_URL');
+	const test = (environment: Record<string, string>, launch?: Parameters<typeof runTests>[2]) =>
+		runTests(app, commandInput('test', args, environment), launch);
+
+	await expect(test(target)).rejects.toThrow('TEST_OPERATIONS_DATABASE_URL');
 	const configured = { ...target, TEST_OPERATIONS_DATABASE_URL: testUrl };
 
-	await expect(
-		runTool('test', app, args, { ...configured, DATABASE_URL: testUrl }),
-	).rejects.toThrow('database');
+	await expect(test({ ...configured, DATABASE_URL: testUrl })).rejects.toThrow('database');
 	const exitCode = process.exitCode;
 
 	try {
-		await runTool('test', app, args, configured, async (selected, argv) => {
+		await test(configured, async (selected, argv) => {
 			expect(selected).toBe(app);
 			expect(argv.filter((arg) => !arg.startsWith('--reporter'))).toEqual([
 				'test',

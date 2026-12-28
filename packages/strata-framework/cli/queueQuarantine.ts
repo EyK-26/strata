@@ -6,8 +6,11 @@ import {
 	type QueueQuarantine,
 } from '#core/queue/queueQuarantine';
 
-import { type QueueFailedBoot, withQueueApplication } from './queueFailed.ts';
-import type { StrataCommand } from './types.ts';
+import { bootCommand } from './projectCommands.ts';
+import type { QueueFailedBoot } from './queueFailed.ts';
+import { printListing } from './textTable.ts';
+import type { CommandInput, StrataAppConfig } from './types.ts';
+import { withApplication } from './withApplication.ts';
 
 type QueueQuarantineOpener = () => QueueQuarantine;
 
@@ -41,15 +44,6 @@ function openEnvironmentQuarantine(
 	});
 }
 
-/** Opens the quarantine of a snapshot of the given environment on each call. */
-function environmentQuarantineOpener(
-	environment: Readonly<Record<string, string | undefined>>,
-): QueueQuarantineOpener {
-	const snapshot = Object.freeze({ ...environment });
-
-	return () => openEnvironmentQuarantine(snapshot);
-}
-
 async function withQuarantine<T>(
 	open: QueueQuarantineOpener,
 	work: (quarantine: QueueQuarantine) => Promise<T>,
@@ -65,45 +59,43 @@ async function withQuarantine<T>(
 
 const PREVIEW_LENGTH = 80;
 
-function describe(message: QuarantinedQueueMessage): string {
-	const reason = message.reason ?? 'reason unknown';
-
-	const at = message.quarantinedAt?.toISOString() ?? 'time unknown';
-
-	const preview = JSON.stringify(message.payload.slice(0, PREVIEW_LENGTH));
-
-	const more = message.payload.length > PREVIEW_LENGTH ? ` (${message.payload.length} chars)` : '';
-
-	return `${message.id} ${reason} at ${at}: ${preview}${more}`;
+function quarantineRow(message: QuarantinedQueueMessage) {
+	return {
+		id: message.id,
+		reason: message.reason ?? 'reason unknown',
+		quarantinedAt: message.quarantinedAt?.toISOString() ?? 'time unknown',
+		preview: message.payload.slice(0, PREVIEW_LENGTH),
+		length: message.payload.length,
+	};
 }
 
 async function queueQuarantinedCommand(
 	open: QueueQuarantineOpener,
 	limit: string | undefined,
+	{ json = false } = {},
 ): Promise<void> {
 	const perPriority = limit === undefined ? undefined : Number(limit);
 
 	await withQuarantine(open, async (quarantine) => {
-		const messages = await quarantine.list(perPriority);
-
-		if (!messages.length) {
-			console.log('No quarantined messages.');
-		}
-
-		for (const message of messages) {
-			console.log(describe(message));
-		}
+		printListing((await quarantine.list(perPriority)).map(quarantineRow), {
+			json,
+			headers: ['id', 'reason', 'quarantined at', 'characters', 'preview'],
+			cells: ({ id, reason, quarantinedAt, preview, length }) => [
+				id,
+				reason,
+				quarantinedAt,
+				String(length),
+				JSON.stringify(preview),
+			],
+			empty: 'No quarantined messages.',
+		});
 	});
 }
 
 async function queueForgetQuarantinedCommand(
 	open: QueueQuarantineOpener,
-	id: string | undefined,
+	id: string,
 ): Promise<void> {
-	if (!id) {
-		throw new Error('queue:forget-quarantined requires a quarantined message id.');
-	}
-
 	await withQuarantine(open, async (quarantine) => {
 		if (!(await quarantine.forget(id))) {
 			throw new Error(`Quarantined message ${id} not found.`);
@@ -113,16 +105,7 @@ async function queueForgetQuarantinedCommand(
 	});
 }
 
-async function queueFlushQuarantinedCommand(
-	open: QueueQuarantineOpener,
-	...args: string[]
-): Promise<void> {
-	if (args.length !== 1 || args[0] !== '--force') {
-		throw new Error(
-			'queue:flush-quarantined requires exactly one --force option to confirm deletion.',
-		);
-	}
-
+async function queueFlushQuarantinedCommand(open: QueueQuarantineOpener): Promise<void> {
 	await withQuarantine(open, async (quarantine) => {
 		console.log(`Deleted ${await quarantine.flush()} quarantined message(s).`);
 	});
@@ -134,20 +117,9 @@ async function queueFlushQuarantinedCommand(
  */
 async function queueRecoverQuarantinedCommand(
 	open: QueueQuarantineOpener,
-	boot: QueueFailedBoot | undefined,
-	...args: string[]
+	boot: QueueFailedBoot,
 ): Promise<void> {
-	if (args.length !== 1 || args[0] !== '--force') {
-		throw new Error(
-			'queue:recover-quarantined requires exactly one --force option to confirm deletion.',
-		);
-	}
-
-	if (!boot) {
-		throw new Error('queue:recover-quarantined requires the application to record failed jobs.');
-	}
-
-	await withQueueApplication(boot, ({ queueServices }) =>
+	await withApplication(boot, ({ queueServices }) =>
 		withQuarantine(open, async (quarantine) => {
 			const { recovered, retained } = await quarantine.recoverStorageUnavailable(queueServices);
 
@@ -164,24 +136,33 @@ async function queueRecoverQuarantinedCommand(
  * Quarantine can be reviewed and deleted; it is never replayed. Messages set aside because
  * failure storage was unavailable can be recorded as failed jobs once it is back.
  */
-function createQueueQuarantineCommands(
-	input: QueueQuarantineOpener | Readonly<Record<string, string | undefined>>,
-	boot?: QueueFailedBoot,
-): {
-	queueQuarantinedCommand: StrataCommand;
-	queueForgetQuarantinedCommand: StrataCommand;
-	queueFlushQuarantinedCommand: StrataCommand;
-	queueRecoverQuarantinedCommand: StrataCommand;
-} {
-	const open = typeof input === 'function' ? input : environmentQuarantineOpener(input);
+const quarantineOpener =
+	({ environment }: CommandInput): QueueQuarantineOpener =>
+	() =>
+		openEnvironmentQuarantine(environment);
 
-	return {
-		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
-		queueForgetQuarantinedCommand: (id?: string) => queueForgetQuarantinedCommand(open, id),
-		queueFlushQuarantinedCommand: (...args) => queueFlushQuarantinedCommand(open, ...args),
-		queueRecoverQuarantinedCommand: (...args) =>
-			queueRecoverQuarantinedCommand(open, boot, ...args),
-	};
-}
+const list = (_app: StrataAppConfig, input: CommandInput) =>
+	queueQuarantinedCommand(quarantineOpener(input), input.args.limit, {
+		json: input.options.json === true,
+	});
 
-export { createQueueQuarantineCommands, environmentQuarantineOpener, openEnvironmentQuarantine };
+const forget = (_app: StrataAppConfig, input: CommandInput) =>
+	queueForgetQuarantinedCommand(quarantineOpener(input), input.args.id ?? '');
+
+const flush = (_app: StrataAppConfig, input: CommandInput) =>
+	queueFlushQuarantinedCommand(quarantineOpener(input));
+
+const recover = (app: StrataAppConfig, input: CommandInput) =>
+	queueRecoverQuarantinedCommand(quarantineOpener(input), () =>
+		bootCommand(app, input.environment),
+	);
+
+export {
+	flush,
+	forget,
+	list,
+	openEnvironmentQuarantine,
+	quarantineOpener,
+	queueRecoverQuarantinedCommand,
+	recover,
+};

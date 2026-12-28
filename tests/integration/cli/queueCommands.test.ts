@@ -376,7 +376,7 @@ describe('queueFailedCommand', () => {
 		try {
 			await record(fixture);
 			await record(fixture);
-			await queueFlushFailedCommand(fixture.boot, '--force');
+			await queueFlushFailedCommand(fixture.boot);
 			expect(output.logs).toEqual(['Removed 2 failed job(s).']);
 		} finally {
 			output.restore();
@@ -391,9 +391,15 @@ describe('queueFailedCommand', () => {
 		const output = captureConsole();
 
 		try {
-			await queueFailedCommand(fixture.boot);
-			expect(output.logs).toEqual([
-				`#${row.id} webhooks.dispatch failed at ${row.failed_at.toISOString()} [${row.job_id}] See worker diagnostics`,
+			await queueFailedCommand(fixture.boot, undefined, { json: true });
+			expect(JSON.parse(output.logs.join(''))).toEqual([
+				{
+					id: String(row.id),
+					job: 'webhooks.dispatch',
+					failedAt: row.failed_at.toISOString(),
+					jobId: row.job_id,
+					reason: 'See worker diagnostics',
+				},
 			]);
 		} finally {
 			output.restore();
@@ -454,9 +460,10 @@ describe('queueFailedCommand', () => {
 			const [row] = await fixture.services.listRecent();
 
 			await record(fixture, 'other-job');
-			await queueFailedCommand(fixture.boot, [String(row?.id), '--show-reason']);
+			await queueFailedCommand(fixture.boot, String(row?.id));
 			expect(output.logs).toEqual([
 				`#${row?.id} ${name} failed at ${row?.failed_at.toISOString()} [${jobId}] Job handler failed`,
+				'The failure message can hold personal data:',
 				`Error: ${reason}`,
 			]);
 		} finally {
@@ -480,7 +487,7 @@ describe('queueRetryCommand', () => {
 		const supportedRow = await record(supported, registeredJob(), 'stored-identity');
 
 		try {
-			await queueRetryCommand(String(supportedRow.id), supported.boot);
+			await queueRetryCommand(String(supportedRow.id), supported.boot, undefined);
 			expect(replayed).toBe(1);
 		} finally {
 			await supported.application.stop();
@@ -503,7 +510,7 @@ describe('queueRetryCommand', () => {
 			},
 		});
 
-		await expect(queueRetryCommand(String(refusedRow.id), refusedBoot)).rejects.toThrow(
+		await expect(queueRetryCommand(String(refusedRow.id), refusedBoot, undefined)).rejects.toThrow(
 			`queue:retry cannot replay failed job #${refusedRow.id}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
 		);
 		// Refused before the row is read: the record stays as it was, and the owner is stopped.
@@ -545,7 +552,7 @@ describe('queueRetryCommand', () => {
 				application: { stop: async () => ({ successful: true }) } as never,
 			});
 
-			await expect(queueRetryCommand('all', boot)).rejects.toThrow(
+			await expect(queueRetryCommand('all', boot, undefined)).rejects.toThrow(
 				'3 failed job(s) could not be retried and are still recorded.',
 			);
 			expect(replayed).toHaveLength(149);
@@ -598,7 +605,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 				application: { stop: async () => ({ successful: true }) } as never,
 			});
 
-			const refused = await queueRetryCommand('all', boot).then(
+			const refused = await queueRetryCommand('all', boot, undefined).then(
 				() => undefined,
 				(error: Error) => error,
 			);
@@ -613,7 +620,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			expect(replayed).toBe(1);
 			expect(output.logs).toEqual(['Enqueued 1 failed job(s); 0 failed.']);
 			expect(await fixture.services.listRecent()).toHaveLength(2);
-			await expect(queueRetryCommand(String(first.id), boot)).rejects.toThrow(
+			await expect(queueRetryCommand(String(first.id), boot, undefined)).rejects.toThrow(
 				`Failed job #${first.id} was queued, but its record could not be deleted.`,
 			);
 		} finally {
@@ -628,7 +635,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 		const output = captureConsole();
 
 		try {
-			await queueRetryCommand('all', fixture.boot);
+			await queueRetryCommand('all', fixture.boot, undefined);
 			expect(output.logs).toEqual(['Enqueued 0 failed job(s); 0 failed.']);
 		} finally {
 			output.restore();
@@ -699,7 +706,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			);
 			expect([replayed, checks.length, closed]).toEqual([1, 0, 0]);
 
-			await expect(queueRetryCommand(String(delivered.id), boot)).rejects.toThrow(
+			await expect(queueRetryCommand(String(delivered.id), boot, undefined)).rejects.toThrow(
 				`Failed job #${delivered.id} came from a Redis Streams delivery; queue:retry needs the queue quarantine to check it before replaying.`,
 			);
 			await expect(
@@ -738,9 +745,13 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 	});
 	test('requires a failed job id', async () => {
 		await expect(
-			queueRetryCommand(undefined, async () => {
-				throw Error('must not boot');
-			}),
+			queueRetryCommand(
+				undefined,
+				async () => {
+					throw Error('must not boot');
+				},
+				undefined,
+			),
 		).rejects.toThrow('positive integer');
 	});
 	test('admits a failed job through the configured queue before closing application ownership', async () => {
@@ -759,7 +770,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 		const output = captureConsole();
 
 		try {
-			await queueRetryCommand(String(row.id), fixture.boot);
+			await queueRetryCommand(String(row.id), fixture.boot, undefined);
 			expect(dispatched).toBe(1);
 			expect(output.logs).toEqual([`Enqueued failed job #${row.id}.`]);
 			expect(fixture.application.state.phase).toBe('stopped');
@@ -802,7 +813,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			}
 
 			jobRegistry.register(name, () => new Later());
-			await queueRetryCommand(String(row?.id), fixture.boot);
+			await queueRetryCommand(String(row?.id), fixture.boot, undefined);
 
 			expect(replayed).toHaveLength(1);
 			expect(replayed[0]?.job).toBeInstanceOf(Later);
@@ -819,10 +830,14 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 
 		for (const id of ['0', '-1', '1.5', 'abc', 'Infinity']) {
 			await expect(
-				queueRetryCommand(id, async () => {
-					booted++;
-					throw Error('must not boot');
-				}),
+				queueRetryCommand(
+					id,
+					async () => {
+						booted++;
+						throw Error('must not boot');
+					},
+					undefined,
+				),
 			).rejects.toThrow('positive integer');
 		}
 
@@ -851,7 +866,9 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			},
 		});
 
-		await expect(queueRetryCommand(String(row.id), boot)).rejects.toThrow('Redis unavailable');
+		await expect(queueRetryCommand(String(row.id), boot, undefined)).rejects.toThrow(
+			'Redis unavailable',
+		);
 		expect(fixture.application.state.phase).toBe('stopped');
 	});
 	test('booted applications dispatch through their configured queue and stop that same owner', async () => {
@@ -868,7 +885,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 		const output = captureConsole();
 
 		try {
-			await queueRetryCommand(String(row.id), fixture.boot);
+			await queueRetryCommand(String(row.id), fixture.boot, undefined);
 			expect(admitted).toBe(1);
 			expect(fixture.application.state.phase).toBe('stopped');
 		} finally {
@@ -895,7 +912,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			},
 		});
 
-		await expect(queueRetryCommand(String(row.id), boot)).rejects.toThrow('Unknown job');
+		await expect(queueRetryCommand(String(row.id), boot, undefined)).rejects.toThrow('Unknown job');
 	});
 });
 test('reports how many failed jobs were removed', async () => {
@@ -906,7 +923,7 @@ test('reports how many failed jobs were removed', async () => {
 	const output = captureConsole();
 
 	try {
-		await queueFlushFailedCommand(fixture.boot, '--force');
+		await queueFlushFailedCommand(fixture.boot);
 		expect(output.logs).toEqual(['Removed 2 failed job(s).']);
 	} finally {
 		output.restore();

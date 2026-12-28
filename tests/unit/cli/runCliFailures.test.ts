@@ -54,7 +54,7 @@ test('a failing migrate --test is presented though the TEST_ databases are unset
 	}
 
 	const replaced = replaceHandlers({
-		migrate: async () => async () => {
+		migrate: () => {
 			throw new Error('the handler failed');
 		},
 	});

@@ -1,14 +1,4 @@
 import { SCAFFOLD_DEFINITIONS } from '#cli/scaffold/definitions';
-import { makeControllerCommand } from '#cli/scaffold/makeController';
-import { makeFactoryCommand } from '#cli/scaffold/makeFactory';
-import { makeJobCommand } from '#cli/scaffold/makeJob';
-import { makeListenerCommand } from '#cli/scaffold/makeListener';
-import { makeMigrationCommand } from '#cli/scaffold/makeMigration';
-import { makeModelCommand } from '#cli/scaffold/makeModel';
-import { makeModuleCommand } from '#cli/scaffold/makeModule';
-import { makePolicyCommand } from '#cli/scaffold/makePolicy';
-import { makeRequestCommand } from '#cli/scaffold/makeRequest';
-import { makeViewCommand } from '#cli/scaffold/makeView';
 import {
 	migrationDirectory,
 	timestampForFilename,
@@ -16,11 +6,39 @@ import {
 	toKebabCase,
 	toPascalCase,
 } from '#cli/scaffold/utils';
-import type { StrataCommandMap } from '#cli/types';
 
-const scaffoldCommands: StrataCommandMap = Object.fromEntries(
-	SCAFFOLD_DEFINITIONS.map(({ name, handler }) => [name, handler]),
-);
+import { runCommandLine } from './commandLine';
+
+/** One generator, run in the working directory. */
+const generator =
+	(name: string) =>
+	(...argv: readonly string[]): Promise<void> =>
+		runCommandLine({ root: process.cwd() }, name, ...argv);
+
+const makeControllerCommand = generator('make:controller');
+
+const makeFactoryCommand = generator('make:factory');
+
+const makeJobCommand = generator('make:job');
+
+const makeListenerCommand = generator('make:listener');
+
+const makeMigrationCommand = generator('make:migration');
+
+const makeModelCommand = generator('make:model');
+
+const makeModuleCommand = generator('make:module');
+
+const makePolicyCommand = generator('make:policy');
+
+const makeRequestCommand = generator('make:request');
+
+const makeResourceCommand = generator('make:resource');
+
+/** Every generator by name, each loaded as the CLI loads it. */
+const scaffoldCommands: Readonly<
+	Record<string, () => Promise<(...argv: readonly string[]) => Promise<void>>>
+> = Object.fromEntries(SCAFFOLD_DEFINITIONS.map(({ name }) => [name, async () => generator(name)]));
 
 export {
 	makeControllerCommand,
@@ -32,11 +50,11 @@ export {
 	makeModuleCommand,
 	makePolicyCommand,
 	makeRequestCommand,
-	makeViewCommand,
+	makeResourceCommand,
 	migrationDirectory,
-	scaffoldCommands,
 	timestampForFilename,
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
+	scaffoldCommands,
 };

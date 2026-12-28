@@ -8,6 +8,7 @@ import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
+import { installApplicationPackages } from './applicationPackages';
 import { encryptionKeyring } from './encryptionKeyring';
 import { createIsolatedPostgres } from './isolatedPostgres';
 import { writeSourceTsconfig } from './sourceTsconfig';
@@ -33,9 +34,12 @@ function dotenvValues(source: string): Record<string, string> {
 async function createGeneratedCliApp({
 	frontend = 'api',
 	tenancy = 'rls',
+	packages = false,
 }: {
 	frontend?: 'api' | 'react';
 	tenancy?: 'rls' | 'none';
+	/** Installs the application's own packages, which its pages and its type check need. */
+	packages?: boolean;
 } = {}) {
 	const database = await createIsolatedPostgres('generated_cli');
 
@@ -93,6 +97,10 @@ async function createGeneratedCliApp({
 		},
 		'bun',
 	);
+
+	if (packages) {
+		await installApplicationPackages(directory);
+	}
 
 	const tsconfig = await writeSourceTsconfig(join(parent, 'source-tsconfig.json'));
 

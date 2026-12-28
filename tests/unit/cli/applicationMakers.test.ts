@@ -9,10 +9,10 @@ import { isServiceDeclaration } from '#core/contracts/services';
 import { EventBus } from '#core/events/index';
 import { FRAMEWORK_TEXTS } from '#core/language/catalogue';
 
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 async function make(kind: string, ...args: string[]) {
@@ -47,7 +47,9 @@ async function inApp(check: (root: string) => Promise<void>) {
 
 test('feature and unit tests can share a name and explicit suffixes are preserved', async () => {
 	await inApp(async () => {
-		await expect(make('test', 'Product', '--unit', '--unit')).rejects.toThrow('only once');
+		await expect(make('test', 'Product', '--unit', '--unit')).rejects.toThrow(
+			'given more than once',
+		);
 		await make('test', 'ProductTest');
 		await make('test', '--unit', 'ProductTest');
 
@@ -244,6 +246,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 			runApplicationCommand(configuration, command, {
 				args: { 'workspace-id': id },
 				options: { quiet: true },
+				environment: {},
 			});
 
 		for (const invalid of ['0', '1.5', '0x11', '9007199254740992']) {
@@ -266,7 +269,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 		} satisfies import('#cli/types').ApplicationCommand;
 
 		await expect(
-			runApplicationCommand(configuration, plain, { args: {}, options: {} }),
+			runApplicationCommand(configuration, plain, { args: {}, options: {}, environment: {} }),
 			// The stand-in is no session, so models cannot be scoped to it; no workspace is selected.
 		).rejects.toThrow('Database transaction scope is not active.');
 		expect(calls.slice(-2)).toEqual([{ kind: 'command' }, 'disposed']);
@@ -279,7 +282,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 					await forEachWorkspace(() => {});
 				},
 			},
-			{ args: {}, options: {} },
+			{ args: {}, options: {}, environment: {} },
 		);
 		expect(calls).toContainEqual({ kind: 'tenant', tenantId: 1 });
 		let given: unknown;
@@ -292,7 +295,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 					given = input.services;
 				},
 			},
-			{ args: {}, options: {} },
+			{ args: {}, options: {}, environment: {} },
 		);
 		expect(given).toBe(services);
 	}));
@@ -438,8 +441,8 @@ test('the English file starts empty, and no file is made for what a start would 
 			await expect(make('language', tag)).rejects.toThrow('is no language tag');
 		}
 
-		await expect(make('language')).rejects.toThrow('requires a language tag');
-		await expect(make('language', '../de')).rejects.toThrow('valid relative name');
+		await expect(make('language')).rejects.toThrow('requires <tag>');
+		await expect(make('language', '../de')).rejects.toThrow('is no language tag');
 		expect(await readdir('src/lang')).toEqual(['en.ts']);
 	});
 });

@@ -4,14 +4,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { reportModelDrift } from '#cli/commands/models';
-import { runTool, type Tool } from '#cli/commands/tools';
 import { existingModel } from '#cli/scaffold/existingModel';
-import { makeModelCommand } from '#cli/scaffold/makeModel';
-import { makeResourceCommand } from '#cli/scaffold/makeResource';
 
+import { runInEnvironment } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+import { makeModelCommand, makeResourceCommand } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 const harness = resolve(import.meta.dir, '../../helpers/boundTableHarness.ts');
@@ -178,7 +177,7 @@ export async function boot(options) {
 		warnings,
 		logs: capture.logs,
 		text: () => capture.logs.splice(0).join('\n'),
-		run: (name: Tool, args: string[] = []) => runTool(name, project, args, {}),
+		run: (name: string, args: string[] = []) => runInEnvironment(project, name, args, {}),
 		product: () => readFile(join(root, 'src/models/Product.ts'), 'utf8'),
 		async [Symbol.asyncDispose]() {
 			capture.restore();
@@ -444,7 +443,7 @@ test('model:show tells the fields, relations, tenancy and bookkeeping of a model
 		relations: [],
 		softDeletes: false,
 	});
-	await expect(app.run('model:show')).rejects.toThrow('requires a name');
+	await expect(app.run('model:show')).rejects.toThrow('requires <Model>');
 	await expect(app.run('model:show', ['Ghost'])).rejects.toThrow('No registered model');
 });
 
@@ -742,7 +741,7 @@ async function inside(root: string, work: () => Promise<void>) {
 }
 
 const read = (name: string, rls = false) =>
-	existingModel(name, ['src', 'models', `${name}.ts`], { rls });
+	existingModel(name, ['src', 'models', `${name}.ts`], { rls, environment: {} });
 
 test('the fields of a model that exists are what it declares and what its table allows', async () => {
 	await using app = await application();

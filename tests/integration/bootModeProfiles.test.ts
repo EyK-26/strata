@@ -48,14 +48,12 @@ afterEach(async () => {
 });
 
 async function outboxTables(database: IsolatedPostgres) {
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+	const { withAdminConnection } = await import('../helpers/adminConnection');
 
 	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
-	await withMigrationDatabase(
-		isolatedConnection(database),
-		(db) => createOutboxMigration('test', { rls: false }).up(db),
-		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
+	await withAdminConnection(isolatedConnection(database), database.url, (db) =>
+		createOutboxMigration('test', { rls: false }).up(db),
 	);
 }
 

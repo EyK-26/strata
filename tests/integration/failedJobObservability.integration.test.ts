@@ -19,7 +19,6 @@ import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
@@ -211,12 +210,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 	});
 
 	test('authenticated concurrent scrapes coalesce, time out and recover after a table lock', async () => {
-		const previousToken = process.env.METRICS_TOKEN;
-
-		process.env.METRICS_TOKEN = 'metrics-test';
 		let collections = 0;
 
 		const metrics = createMetricsRoutes({
+			authorization: { token: 'metrics-test', production: false },
 			failedJobs: {
 				timeoutMs: 75,
 				observeReadOnly(timeoutMs, work) {
@@ -285,7 +282,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			release();
 			await holder;
 			await metrics.close();
-			restoreEnvVar('METRICS_TOKEN', previousToken);
 		}
 	});
 

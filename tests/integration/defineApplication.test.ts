@@ -331,14 +331,12 @@ const migrationEnvironment = (database: IsolatedPostgres) => ({
 
 /** Creates the outbox tables in the database, through the migration database the CLI uses. */
 async function createOutboxTables(database: IsolatedPostgres, rls = false) {
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+	const { withAdminConnection } = await import('../helpers/adminConnection');
 
 	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
-	await withMigrationDatabase(
-		isolatedConnection(database),
-		(db) => createOutboxMigration('test', { rls }).up(db),
-		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
+	await withAdminConnection(isolatedConnection(database), database.url, (db) =>
+		createOutboxMigration('test', { rls }).up(db),
 	);
 }
 
@@ -534,7 +532,7 @@ test.each([false, true])(
 		});
 
 		expect(Object.keys(boot.context.container.resolve(QUEUE_TOKEN))).toEqual(['dispatch']);
-		await queueRetryCommand(String(failed.id), () => boot);
+		await queueRetryCommand(String(failed.id), () => boot, undefined);
 		expect(received).toEqual(['original-identity']);
 
 		if (fails) {
@@ -625,7 +623,11 @@ test.each(['replay', 'dispatch-only'] as const)(
 			exception: 'fixture failure',
 		});
 
-		const retry = queueRetryCommand(String(failed.id), () => ({ ...boot, queueServices }));
+		const retry = queueRetryCommand(
+			String(failed.id),
+			() => ({ ...boot, queueServices }),
+			undefined,
+		);
 
 		expect(boot.queue).toBe(replacement);
 
@@ -3032,7 +3034,7 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 		const output = captureConsole();
 
 		try {
-			await queueRetryCommand(String(withIdentity.id), () => shared as never);
+			await queueRetryCommand(String(withIdentity.id), () => shared as never, undefined);
 			expect(output.logs).toEqual([`Enqueued failed job #${withIdentity.id}.`]);
 		} finally {
 			output.restore();

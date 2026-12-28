@@ -3,9 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { unusedPort } from '../../helpers/freePort.ts';
-
-import { writeFakeApplication } from './fakeApplication';
 
 const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 

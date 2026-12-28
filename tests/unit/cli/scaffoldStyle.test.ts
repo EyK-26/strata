@@ -5,10 +5,7 @@ import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
 
-import { templateMaker } from '#cli/scaffold/makeApplication';
-import { makeResourceCommand } from '#cli/scaffold/makeResource';
-
-import { scaffoldCommands } from '../../helpers/scaffoldCommands';
+import { makeResourceCommand, scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -232,17 +229,15 @@ test('make:command rejects normalized built-in names before writing any files', 
 		}
 
 		expect(await readdir(directory)).toEqual([]);
-		const registered = await templateMaker('make:command', {
-			'admin-migrate': { description: 'Declared command', run() {} },
-		})();
-
-		await expect(registered('Admin/Migrate')).rejects.toThrow(
+		await mkdir('src/commands', { recursive: true });
+		await writeFile(
+			'src/commands/Declared.ts',
+			"export default { name: 'admin-migrate', description: 'Declared command', run() {} };\n",
+		);
+		await expect(make('Admin/Migrate')).rejects.toThrow(
 			'Application command "admin-migrate" already exists',
 		);
-		const makeTest = await templateMaker('make:test')();
-
-		await expect(makeTest('Foo', '--unit', '--unit')).rejects.toThrow('Specify --unit only once.');
-		expect(await readdir(directory)).toEqual([]);
+		await rm('src', { recursive: true });
 		await make('Admin/Migrate');
 		expect(await readFile('src/commands/Admin/MigrateCommand.ts', 'utf8')).toContain(
 			'name: "admin-migrate"',

@@ -3,11 +3,13 @@ import { dirname, join, relative, sep } from 'node:path';
 
 import { pluralize } from '#core/database/inflection';
 
-import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { assertRequestable, declaredFields } from './declaredFields.ts';
 import { FIELD_COMPONENT } from './fieldComponent.ts';
 import { type FieldSpec, isClientSet, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
-import { templateMaker } from './makeApplication';
+import { templateCommand } from './makeApplication';
 import {
 	assertModelName,
 	defaultModelTable,
@@ -32,7 +34,7 @@ import {
 	renderWebController,
 } from './renderWebPages.ts';
 import { addRoute } from './routeFile.ts';
-import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
+import { scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile';
 import {
 	assertAccounts,
 	importedAs,
@@ -127,7 +129,7 @@ async function planNesting(model: string, given: readonly FieldSpec[] | undefine
 async function readExisting(
 	classParts: readonly string[],
 	fieldList: string | undefined,
-	rls: boolean,
+	options: Pick<CommandInput, 'environment'> & { readonly rls: boolean },
 ) {
 	const name = classParts.join('');
 
@@ -139,39 +141,35 @@ async function readExisting(
 
 	const { existingModel } = await import('./existingModel.ts');
 
-	return existingModel(name, modelSegments(classParts), { rls });
+	return existingModel(name, modelSegments(classParts), options);
 }
 
-async function makeResourceCommand(...input: string[]): Promise<void> {
-	const { value: fieldList, rest: withoutFields } = takeOption(input, '--fields');
+async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
+	const { options } = input;
 
-	const { value: parentName, rest: withoutParent } = takeOption(withoutFields, '--parent');
+	const value = (name: string) => (options[name] === undefined ? undefined : String(options[name]));
 
-	const { value: allowed, rest: args } = takeOption(withoutParent, '--allow');
+	const fieldList = value('fields');
 
-	const parsed = scaffoldArguments(command, args, [crud, web]);
+	const parentName = value('parent');
 
-	const [name] = parsed;
+	const allowed = value('allow');
 
-	if (new Set(args).size !== args.length) {
-		throw new Error('Specify --crud and --web only once.');
-	}
+	const name = scaffoldNameParts(input.args.Name, command).join('/');
 
 	// Pages need the whole resource behind them, so `--web` asks for it.
-	const withWeb = args.includes(web);
+	const withWeb = options.web === true;
 
-	if (!withWeb && !args.includes(crud)) {
-		const option = [
-			['--fields', fieldList],
-			['--parent', parentName],
-			['--allow', allowed],
-		].find(([, value]) => value !== undefined)?.[0];
+	if (!withWeb && !options.crud) {
+		const option = ['fields', 'parent', 'allow'].find((given) => options[given] !== undefined);
 
 		if (option) {
-			throw new Error(`${option} requires --crud.`);
+			throw new Error(`--${option} requires --crud.`);
 		}
 
-		return (await templateMaker(command)())(...args);
+		await templateCommand(command)(app, { ...input, options: {} });
+
+		return;
 	}
 
 	const parts = name.split('/');
@@ -223,7 +221,9 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		throw new Error(`Controller already exists: ${written.join('/')}; overwrite refused.`);
 	}
 
-	const current = existing ? await readExisting(classParts, fieldList, rls) : undefined;
+	const current = existing
+		? await readExisting(classParts, fieldList, { rls, environment: input.environment })
+		: undefined;
 
 	if (current && parentName !== undefined) {
 		const column = `${toKebabCase(parentName).replaceAll('-', '_')}_id`;
@@ -655,4 +655,4 @@ ${
 	}
 }
 
-export { makeResourceCommand };
+export { run };

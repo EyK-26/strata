@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import {
@@ -12,14 +12,13 @@ import {
 	resolveOpenApiConfig,
 } from '#core/openapi/generator';
 import type { OpenApiSchema, RegisteredRoute } from '#core/openapi/registeredRoute';
-import { routeLabels } from '#core/openapi/routeLabels';
+import { requiresSignIn, routeLabels } from '#core/openapi/routeLabels';
 import { validateOpenApiSpec } from '#core/openapi/validate';
 
-import { withCommandCleanup } from './commandCleanup.ts';
+import { loadApplication } from './loadApplication.ts';
 import { escapeUnprintable } from './scaffold/literals.ts';
 import { textTable } from './textTable.ts';
-
-type AppCleanup = () => void | Promise<void>;
+import type { CommandInput, StrataAppConfig } from './types.ts';
 
 type AppBootstrap = () => Promise<{ routes: object } | { inventory: readonly RegisteredRoute[] }>;
 
@@ -44,43 +43,31 @@ async function registerAppOpenApiRoutes(
 function createOpenApiCommand(
 	bootstrap: AppBootstrap,
 	config: OpenApiConfig,
-	operation: (
-		spec: OpenApiSpec,
-		count: string,
-		config: OpenApiConfig,
-	) => Promise<number | undefined>,
-	close: AppCleanup | undefined,
+	operation: (spec: OpenApiSpec, count: string) => Promise<number | undefined>,
 ) {
-	const selected = Object.freeze({ ...config });
-
 	return async (): Promise<void> => {
-		const exitCode = await withCommandCleanup(async () => {
-			const routes = await registerAppOpenApiRoutes(bootstrap);
+		const routes = await registerAppOpenApiRoutes(bootstrap);
 
-			const spec = generateOpenApiSpec(routes, selected);
+		const spec = generateOpenApiSpec(routes, config);
 
-			const errors = validateOpenApiSpec(spec);
+		const errors = validateOpenApiSpec(spec);
 
-			if (errors.length) {
-				console.error('OpenAPI validation failed:');
-				for (const error of errors) {
-					console.error(`- ${error}`);
-				}
-
-				return 1;
+		if (errors.length) {
+			console.error('OpenAPI validation failed:');
+			for (const error of errors) {
+				console.error(`- ${error}`);
 			}
 
-			const paths = Object.values(spec.paths);
+			process.exitCode = 1;
 
-			const operationCount = paths.reduce(
-				(total, methods) => total + Object.keys(methods).length,
-				0,
-			);
+			return;
+		}
 
-			return operation(spec, `${operationCount} operations, ${paths.length} paths`, selected);
-		}, close);
+		const paths = Object.values(spec.paths);
 
-		if (exitCode === 1) {
+		const operationCount = paths.reduce((total, methods) => total + Object.keys(methods).length, 0);
+
+		if ((await operation(spec, `${operationCount} operations, ${paths.length} paths`)) === 1) {
 			process.exitCode = 1;
 		}
 	};
@@ -107,114 +94,117 @@ async function formatOpenApiDocument(spec: OpenApiSpec): Promise<string> {
 
 function createOpenApiGenerateCommand(
 	bootstrap: AppBootstrap,
-	close?: AppCleanup,
-	config: OpenApiConfig = resolveOpenApiConfig(process.env),
+	config: OpenApiConfig,
 	withSdk = false,
 ) {
-	return createOpenApiCommand(
-		bootstrap,
-		config,
-		async (spec, count) => {
-			const jsonPath = join(process.cwd(), 'docs/openapi.json');
+	return createOpenApiCommand(bootstrap, config, async (spec, count) => {
+		const jsonPath = join(process.cwd(), 'docs/openapi.json');
 
-			const contents = await formatOpenApiDocument(spec);
+		const contents = await formatOpenApiDocument(spec);
 
-			await mkdir(dirname(jsonPath), { recursive: true });
+		await mkdir(dirname(jsonPath), { recursive: true });
 
-			if (withSdk) {
-				await mkdir(dirname(sdkPath), { recursive: true });
-				await writeFile(sdkPath, renderTypeScriptSdk(spec), 'utf8');
-			}
+		if (withSdk) {
+			await mkdir(dirname(sdkPath), { recursive: true });
+			await writeFile(sdkPath, renderTypeScriptSdk(spec), 'utf8');
+		}
 
-			await writeFile(jsonPath, contents, 'utf8');
+		await writeFile(jsonPath, contents, 'utf8');
 
-			console.log(`OpenAPI spec written to ${jsonPath} (${count}).`);
+		console.log(`OpenAPI spec written to ${jsonPath} (${count}).`);
 
-			if (withSdk) {
-				console.log(`TypeScript SDK written to ${sdkPath}.`);
-			}
+		if (withSdk) {
+			console.log(`TypeScript SDK written to ${sdkPath}.`);
+		}
 
-			return undefined;
-		},
-		close,
-	);
+		return undefined;
+	});
 }
 
 function createOpenApiCheckCommand(
 	bootstrap: AppBootstrap,
-	close?: AppCleanup,
-	config: OpenApiConfig = resolveOpenApiConfig(process.env),
+	config: OpenApiConfig,
 	withSdk = false,
 ) {
-	return createOpenApiCommand(
-		bootstrap,
-		config,
-		async (spec, count) => {
-			const jsonPath = join(process.cwd(), 'docs/openapi.json');
+	return createOpenApiCommand(bootstrap, config, async (spec, count) => {
+		const jsonPath = join(process.cwd(), 'docs/openapi.json');
 
-			const generated: unknown = JSON.parse(renderOpenApiDocument(spec));
+		const generated: unknown = JSON.parse(renderOpenApiDocument(spec));
 
-			let committed: unknown;
+		let committed: unknown;
+
+		try {
+			committed = JSON.parse(await readFile(jsonPath, 'utf8'));
+		} catch (error) {
+			if (error instanceof SyntaxError) {
+				console.error('docs/openapi.json is not valid JSON.');
+			} else if (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') {
+				console.error('docs/openapi.json is missing.');
+			} else {
+				throw error;
+			}
+
+			console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
+
+			return 1;
+		}
+
+		if (!isDeepStrictEqual(committed, generated)) {
+			console.error('OpenAPI spec drift detected.');
+			console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
+
+			return 1;
+		}
+
+		if (withSdk) {
+			let installedSdk: string | undefined;
 
 			try {
-				committed = JSON.parse(await readFile(jsonPath, 'utf8'));
+				installedSdk = await readFile(sdkPath, 'utf8');
 			} catch (error) {
-				if (error instanceof SyntaxError) {
-					console.error('docs/openapi.json is not valid JSON.');
-				} else if (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') {
-					console.error('docs/openapi.json is missing.');
-				} else {
+				if (!(error instanceof Error) || Reflect.get(error, 'code') !== 'ENOENT') {
 					throw error;
 				}
+			}
 
-				console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
+			if (installedSdk !== renderTypeScriptSdk(spec)) {
+				console.error(`${sdkPath} is missing or differs from the generated SDK.`);
+				console.error('Run `bun strata openapi:generate --sdk` and commit the SDK.');
 
 				return 1;
 			}
+		}
 
-			if (!isDeepStrictEqual(committed, generated)) {
-				console.error('OpenAPI spec drift detected.');
-				console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
+		console.log(`OpenAPI spec matches committed file (${count}).`);
 
-				return 1;
-			}
-
-			if (withSdk) {
-				let installedSdk: string | undefined;
-
-				try {
-					installedSdk = await readFile(sdkPath, 'utf8');
-				} catch (error) {
-					if (!(error instanceof Error) || Reflect.get(error, 'code') !== 'ENOENT') {
-						throw error;
-					}
-				}
-
-				if (installedSdk !== renderTypeScriptSdk(spec)) {
-					console.error(`${sdkPath} is missing or differs from the generated SDK.`);
-					console.error('Run `bun strata openapi:generate --sdk` and commit the SDK.');
-
-					return 1;
-				}
-			}
-
-			console.log(`OpenAPI spec matches committed file (${count}).`);
-
-			return undefined;
-		},
-		close,
-	);
+		return undefined;
+	});
 }
 
-export type { AppBootstrap, AppCleanup };
-export { createOpenApiCheckCommand, createOpenApiGenerateCommand, registerAppOpenApiRoutes };
+function openApiCommand(factory: typeof createOpenApiGenerateCommand) {
+	return (app: StrataAppConfig, { options, environment }: CommandInput): Promise<void> =>
+		factory(
+			async () => (await loadApplication(app)).inspectRoutes(environment),
+			resolveOpenApiConfig(environment),
+			options.sdk === true,
+		)();
+}
+
+const generate = openApiCommand(createOpenApiGenerateCommand);
+
+const check = openApiCommand(createOpenApiCheckCommand);
+
+export type { AppBootstrap };
+export {
+	check,
+	createOpenApiCheckCommand,
+	createOpenApiGenerateCommand,
+	generate,
+	registerAppOpenApiRoutes,
+};
 
 /** Who may call a route, in words. */
-function accessRules({ record }: RegisteredRoute): string[] {
-	if (!record) {
-		return [];
-	}
-
+function accessRules(record: NonNullable<RegisteredRoute['record']>): string[] {
 	const { auth, audience, ability, tokenAbility, policy, throttle, model } = record;
 
 	return [
@@ -237,15 +227,44 @@ function accessRules({ record }: RegisteredRoute): string[] {
 	].filter((rule): rule is string => typeof rule === 'string');
 }
 
-/** Share the compiled route inventory with OpenAPI without printing schemas, cookies or examples. */
-export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) {
-	const {
-		values: { path = '', name, json },
-	} = parseArgs({
-		args,
-		options: { path: { type: 'string' }, name: { type: 'string' }, json: { type: 'boolean' } },
-	});
+/** Who may call a route and how often; `route:show` says the rest. */
+function accessSummary({ record }: RegisteredRoute): string {
+	if (!record) {
+		return 'public';
+	}
 
+	const { audience, ability, policy, model, throttle } = record;
+
+	// Account and identity routes ask for no membership of a workspace.
+	const signedIn = audience === 'account' || audience === 'identity' ? 'account' : 'member';
+
+	const caller =
+		audience === 'scim'
+			? 'SCIM token'
+			: record.admin
+				? 'administrators'
+				: requiresSignIn(record)
+					? signedIn
+					: record.signed
+						? 'signed URL'
+						: 'public';
+
+	return [
+		caller,
+		ability !== undefined && `ability ${ability}`,
+		policy && `policy ${policy.resource}.${policy.action}`,
+		model && (model.open ? 'any row, no policy' : `policy ${model.action}`),
+		throttle !== undefined && (throttle === 'register' ? throttle : `throttle ${throttle}`),
+	]
+		.filter((rule) => typeof rule === 'string')
+		.join(', ');
+}
+
+/** Share the compiled route inventory with OpenAPI without printing schemas, cookies or examples. */
+export function printRoutes(
+	routes: readonly RegisteredRoute[],
+	{ path = '', name, json }: { path?: string; name?: string; json?: boolean } = {},
+) {
 	const selected = routes.filter(
 		(route) =>
 			route.path.includes(path) &&
@@ -276,16 +295,23 @@ export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) 
 		return;
 	}
 
+	// The HEAD that answers for a GET shares its row.
+	const headed = new Set(
+		selected.filter(({ implicitHead }) => implicitHead).map(({ path }) => path),
+	);
+
 	console.log(
 		textTable(
 			['method', 'path', 'name', 'action', 'access'],
-			selected.map((route) => [
-				route.method,
-				route.path,
-				route.record?.declared?.name ?? '-',
-				route.record?.declared?.action ?? '-',
-				accessRules(route).join(', ') || 'public',
-			]),
+			selected
+				.filter(({ implicitHead }) => !implicitHead)
+				.map((route) => [
+					route.method === 'GET' && headed.has(route.path) ? 'GET|HEAD' : route.method,
+					route.path,
+					route.record?.declared?.name ?? '-',
+					route.record?.declared?.action ?? '-',
+					accessSummary(route),
+				]),
 		),
 	);
 }
@@ -313,20 +339,18 @@ function fieldRows(schema: OpenApiSchema | undefined): string[][] {
 }
 
 /** Everything known about one named route. */
-export function showRoute(routes: readonly RegisteredRoute[], args: string[]) {
-	const {
-		positionals: [name],
-	} = parseArgs({ args, allowPositionals: true, options: {} });
-
+export function showRoute(routes: readonly RegisteredRoute[], name: string) {
 	const matches = routes.filter(
 		(route) => route.record?.declared?.name === name && !route.implicitHead,
 	);
 
 	const [route] = matches;
 
-	const declared = route?.record?.declared;
+	const record = route?.record;
 
-	if (!route || !declared) {
+	const declared = record?.declared;
+
+	if (!route || !record || !declared) {
 		throw new Error('No route has that name; route:list shows the names.');
 	}
 
@@ -343,7 +367,7 @@ export function showRoute(routes: readonly RegisteredRoute[], args: string[]) {
 		...matches.map((entry) => `${entry.method} ${entry.path}`),
 		`Action: ${action}`,
 		...(source ? [`Declared at: ${source}`] : []),
-		`Access: ${accessRules(route).join(', ') || 'public'}`,
+		`Access: ${accessRules(record).join(', ') || 'public'}`,
 		...(throttle ? [`Throttle: ${throttle}`] : []),
 		...(middleware ? [`Middleware: ${middleware.join(', ')}`] : []),
 		...(query ? [`Query: ${query}`] : []),

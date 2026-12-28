@@ -14,7 +14,6 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlIdentifier } from '../../src/core/tenant/postgresAppRole';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
-import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('migration status refuses a mismatched live database and releases its connection', () =>
 	withIsolatedPostgres(async (expected) => {
@@ -112,12 +111,11 @@ test('provisioning refuses a database URL without a runtime login before connect
 });
 
 test('PostgreSQL migration execution closes its own connection on success and failure', () =>
-	withIsolatedPostgres(async (database) => {
-		const options = { url: database.url };
+	withMigrationPostgres(async (database) => {
+		const options = { url: database.runtimeUrl };
 
 		const controls = {
 			environment: { MIGRATION_DATABASE_URL: database.url },
-			grantRuntimePrivileges: false,
 		};
 
 		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
@@ -168,33 +166,6 @@ test('PostgreSQL migration execution closes its own connection on success and fa
 			await reader.close();
 		}
 	}, 'b3_commands'));
-
-test('migration execution without controls reads the process environment', () =>
-	withMigrationPostgres(async (database) => {
-		const previous = {
-			MIGRATION_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
-			APP_ENV: process.env.APP_ENV,
-			TENANCY_DRIVER: process.env.TENANCY_DRIVER,
-		};
-
-		process.env.MIGRATION_DATABASE_URL = database.url;
-		process.env.APP_ENV = 'testing';
-		delete process.env.TENANCY_DRIVER;
-
-		try {
-			expect(
-				await withMigrationDatabase({ url: database.runtimeUrl }, async (db) => {
-					const [row] = await db.unsafe<{ name: string }>('SELECT current_database() AS name');
-
-					return row?.name;
-				}),
-			).toBe(new URL(database.url).pathname.slice(1));
-		} finally {
-			for (const [name, value] of Object.entries(previous)) {
-				restoreEnvVar(name, value);
-			}
-		}
-	}, 'b3_ambient_controls'));
 
 test('provisioning rejects malformed and missing database names before native connections', async () => {
 	for (const runtimeUrl of [
@@ -272,7 +243,6 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 					},
 					{
 						environment: { MIGRATION_DATABASE_URL: migration.href },
-						grantRuntimePrivileges: false,
 					},
 				),
 			).rejects.toBe(failure);

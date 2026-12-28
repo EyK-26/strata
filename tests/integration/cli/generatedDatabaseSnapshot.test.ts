@@ -5,9 +5,10 @@ import { join, resolve } from 'node:path';
 
 import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../../packages/create-strata/src/generate';
+import { installApplicationPackages } from '../../helpers/applicationPackages';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import type { IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../../helpers/migrationPostgres';
-import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
 const root = resolve(import.meta.dir, '../../..');
 
@@ -59,6 +60,7 @@ async function verifySnapshot(
 		flags: parseFlags(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
 		templateRoot: resolveTemplateRoot(),
 	});
+	await installApplicationPackages(directory);
 	const keyring = JSON.stringify({
 		version: 2,
 		activeKeyId: 'fixture',
@@ -162,7 +164,9 @@ export const migrations = {
 export async function boot(){return {config:{},services:{},context:{dispose:async()=>{}}};}
 export default async function seed({environment}:{environment:unknown}){if(environment!==selected)throw new Error("seed received another snapshot");}`,
 	);
-	const { migrateCommand, migrateFreshCommand } = await import('#cli/commands/migrate');
+	const { migrate, fresh } = await import('#cli/commands/migrate');
+
+	const { commandInput } = await import('../../helpers/commandLine');
 
 	const application = {
 		root: directory,
@@ -170,6 +174,6 @@ export default async function seed({environment}:{environment:unknown}){if(envir
 		seed: entry,
 	};
 
-	await migrateCommand(application, ['--seed']);
-	await migrateFreshCommand(application, ['--seed']);
+	await migrate(application, commandInput('migrate', ['--seed']));
+	await fresh(application, commandInput('migrate:fresh', ['--seed']));
 });

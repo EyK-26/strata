@@ -9,7 +9,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { commandDefinition } from '#cli/commandDefinitions';
 import { runCli } from '#cli/runCli';
+import type { CommandInput } from '#cli/types';
 
 import { captureConsole, replaceHandlers } from './helpers';
 
@@ -74,13 +76,13 @@ interface Outcome {
 	status: number;
 	logs: string[];
 	errors: string[];
-	calls: string[][];
+	calls: unknown[];
 }
 
 async function invoke(
 	cwd: string,
 	argv: readonly string[],
-	calls: string[][] = [],
+	calls: unknown[] = [],
 ): Promise<Outcome> {
 	const captured = captureConsole();
 
@@ -117,7 +119,7 @@ async function surface() {
 
 		const commandsSurface: Record<string, Record<string, unknown>> = {};
 
-		const calls: string[][] = [];
+		const calls: unknown[] = [];
 
 		const general = await invoke(root, ['list'], calls);
 
@@ -125,13 +127,14 @@ async function surface() {
 
 		const replaced = replaceHandlers(
 			Object.fromEntries(
-				commandNames.map((name) => [
-					name,
-					async () =>
-						(...args: string[]) => {
-							calls.push(args);
+				commandNames
+					.filter((name) => commandDefinition(name)?.load)
+					.map((name) => [
+						name,
+						(_app: unknown, { args, rest, options }: CommandInput) => {
+							calls.push({ args, rest, options });
 						},
-				]),
+					]),
 			),
 		);
 

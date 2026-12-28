@@ -3,13 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { type Diagnostic, runDiagnostic } from '#cli/commands/diagnostics';
-import { runTool } from '#cli/commands/tools';
+import { doctor, queueMonitor } from '#cli/commands/diagnostics';
 import { defineModel, field } from '#core/database/modelAuthoring';
 
+import { commandInput, runInEnvironment } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { startFakeRedisServer } from '../../helpers/fakeRedisServer';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 const fixture = `
@@ -45,11 +45,11 @@ if(query.text.includes('AS need')){if(broken.rights==='query')throw new Error('c
 if(query.text.includes('failed_job')){if(broken.failedJobs==='query')throw new Error('confidential');return [{role:'app_operations',missing:broken.failedJobs==='grant'?['SELECT','INSERT']:null,sequence:broken.failedJobs==='grant'}]}
 const wanted=query.params[0];return wanted===null||wanted.includes('products')?[{name:'products',readable:true,columns:wanted?[{name:'id',type:'integer',nullable:false,base:'integer',enumerated:false}]:null,indexes:wanted?['products_pkey']:null}]:[];
 }}});
-return {models:env.models??[],operations:env.rls?invoke:undefined,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
+return {models:env.models??[],operations:env.rls?invoke:undefined,application:{run:fn=>fn(container),async stop(){state.disposed++;if(broken.dispose)throw new TypeError('confidential');return{successful:true,snapshot:{errors:[]}}}},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
 queueCapabilities:{driver:env.redis?'redis':'sync'},config:{appKeyPrefix:'inventory'},
 maintenanceRights:()=>[{table:'scheduled_run',privileges:['SELECT','INSERT']},{table:'sessions',privileges:['DELETE']}],
 invoke,
-context:{container,dispose(){state.disposed++;if(broken.dispose)throw new TypeError('confidential')}}};
+context:{container}};
 }
 `;
 
@@ -63,8 +63,8 @@ async function application() {
 
 	const project = { root, application: await writeFakeApplication(root, 'app.ts') };
 
-	const run = (name: Diagnostic, args: string[] = [], env = {}) =>
-		runTool(name, project, args, env);
+	const run = (name: string, args: string[] = [], env = {}) =>
+		runInEnvironment(project, name, args, env);
 
 	const capture = captureConsole();
 
@@ -90,8 +90,8 @@ test('inspection uses offline registration data, filters routes and does not pri
 
 	await run('about');
 	await run('config:show');
-	await run('event:list');
-	await run('policy:list');
+	await run('event:list', ['--json']);
+	await run('policy:list', ['--json']);
 	await run('route:list', ['--path=admin', '--json']);
 	expect(logs.map((line) => JSON.parse(line))).toMatchObject([
 		{ bun: Bun.version, models: 1, policies: 1, routes: 2 },
@@ -109,16 +109,20 @@ test('inspection uses offline registration data, filters routes and does not pri
 	expect(logs.join('')).not.toContain('confidential');
 	await run('route:list');
 	await run('route:list', ['--path', 'absent']);
-	expect(logs.slice(-2)).toEqual([
+	await run('event:list');
+	await run('policy:list');
+	expect(logs.slice(-4)).toEqual([
 		[
 			'  method  path    name  action  access',
-			'  GET     /admin  -     -       signed in, administrators',
+			'  GET     /admin  -     -       administrators',
 			'  POST    /help   -     -       public',
 		].join('\n'),
 		'No routes registered.',
+		'  listener\n  stock.listener',
+		'  resource\n  catalog',
 	]);
 	await expect(run('route:show', ['absent'])).rejects.toThrow('route:list shows the names');
-	await expect(run('route:show')).rejects.toThrow('route:show requires a name.');
+	await expect(run('route:show')).rejects.toThrow('route:show requires <name>.');
 	await expect(run('about', [], { missing: true })).rejects.toThrow('configuration');
 	// A boot failure says what is wrong; the caller that prints it redacts it.
 	await expect(run('config:show', [], { invalid: true })).rejects.toThrow('No route to');
@@ -133,7 +137,7 @@ test('database commands parameterize catalog queries under the runtime role and 
 	await run('db:show', ['--json']);
 	expect(state.query.params).toEqual([null]);
 	await run('db:table', ['products', '--json']);
-	await expect(run('db:table')).rejects.toThrow('requires a name');
+	await expect(run('db:table')).rejects.toThrow('requires <table>');
 	expect(logs.map((line) => JSON.parse(line))).toMatchObject([
 		{ schema: 'public', tables: [{ name: 'products' }] },
 		{ name: 'products', columns: [{ name: 'id', type: 'integer', nullable: false }] },
@@ -337,13 +341,13 @@ test('doctor reports a queue it cannot read and a boot that fails', async () => 
 
 	const { project, logs, run } = app;
 
-	await runDiagnostic('doctor', project, ['--json'], { redis: 'on' }, async () => {
+	await doctor(project, commandInput('doctor', ['--json'], { redis: 'on' }), async () => {
 		throw Object.assign(new Error('confidential'), { code: 'ERR_REDIS_CONNECTION_CLOSED' });
 	});
 	expect(problems(logs)).toMatchObject([
 		{ name: 'queue', status: 'warning', reason: 'Cannot connect to Redis.' },
 	]);
-	await runDiagnostic('doctor', project, ['--json'], { redis: 'on' }, async () => ({
+	await doctor(project, commandInput('doctor', ['--json'], { redis: 'on' }), async () => ({
 		transport: 'streams',
 		priorities: [
 			{
@@ -383,11 +387,9 @@ test('queue:monitor reads bounded stream state under application keys and applie
 	await run('queue:monitor');
 	expect(logs.at(-1)).toContain('"unfinished": 0');
 	await expect(run('queue:monitor', ['--max=-1'])).rejects.toThrow('integer');
-	await runDiagnostic(
-		'queue:monitor',
+	await queueMonitor(
 		project,
-		['--max=4'],
-		{ redis: 'on' },
+		commandInput('queue:monitor', ['--max=4'], { redis: 'on' }),
 		async (url, options) => {
 			expect(url).toBe('redis://example.test');
 			expect(options?.queueKeys?.[0]).toBe('inventory:queue:high');

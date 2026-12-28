@@ -9,6 +9,7 @@ import {
 	grantPostgresAppRolePrivileges,
 	quoteSqlIdentifier,
 } from '../../src/core/tenant/postgresAppRole';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { inspectCurrentPostgresRole } from '../helpers/postgresAppRole';
 
@@ -159,10 +160,10 @@ postgresAdminTest('migration targeting preserves a literal percent escape in a d
 
 		const admin = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
 
-		await withMigrationDatabase(
+		await withAdminConnection(
 			{ url: cluster.url('runtime', '', name) },
+			admin.href,
 			async (database) => database.unsafe('INSERT INTO migration_witness VALUES (1)'),
-			{ environment: { MIGRATION_DATABASE_URL: admin.href }, grantRuntimePrivileges: false },
 		);
 
 		expect(await cluster.admin(name).unsafe('SELECT id FROM migration_witness')).toEqual([

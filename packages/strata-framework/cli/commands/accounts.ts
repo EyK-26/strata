@@ -1,12 +1,10 @@
-import { parseArgs } from 'node:util';
-
 import type { AccountCommands } from '#bootstrap/application';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { rule, validateObject } from '#core/validation/rules';
 
 import { runInitialAdminCommand } from '../initialAdmin.ts';
 import { loadApplication } from '../loadApplication.ts';
-import type { StrataAppConfig } from '../types.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
 
 /** The account commands of the application's auth configuration. */
 async function applicationAccounts(app: StrataAppConfig): Promise<AccountCommands> {
@@ -19,9 +17,9 @@ async function applicationAccounts(app: StrataAppConfig): Promise<AccountCommand
 	return accountCommands;
 }
 
-async function provisionAdminCommand(
+async function provisionAdmin(
 	app: StrataAppConfig,
-	args: string[],
+	{ options, environment }: CommandInput,
 	input?: AsyncIterable<Uint8Array>,
 ): Promise<void> {
 	const { tenantRequired, provisionInitialAdmin } = await applicationAccounts(app);
@@ -33,17 +31,25 @@ async function provisionAdminCommand(
 		);
 	}
 
-	const environment = Object.freeze({ ...process.env });
+	const localMfa = options['local-mfa'] === true;
 
-	if (args.includes('--local-mfa') && isProductionEnv(environment)) {
+	if (localMfa && isProductionEnv(environment)) {
 		throw new Error('--local-mfa is available only in a local or test environment.');
 	}
 
-	const result = await runInitialAdminCommand(args, {
-		tenantRequired,
-		input,
-		provision: (admin) => provisionInitialAdmin(admin, environment),
-	});
+	const result = await runInitialAdminCommand(
+		{
+			email: String(options.email),
+			name: String(options.name),
+			tenant: options.tenant === undefined ? undefined : String(options.tenant),
+			localMfa,
+		},
+		{
+			tenantRequired,
+			input,
+			provision: (admin) => provisionInitialAdmin(admin, environment),
+		},
+	);
 
 	if (result) {
 		console.log(
@@ -57,55 +63,48 @@ async function provisionAdminCommand(
 	}
 }
 
-async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	const {
-		values: { owner },
-		positionals,
-	} = parseArgs({ args, options: { owner: { type: 'string' } }, allowPositionals: true });
+async function createWorkspace(
+	app: StrataAppConfig,
+	{ args, options, environment }: CommandInput,
+): Promise<void> {
+	const accounts = await applicationAccounts(app);
 
-	const [slug] = positionals;
-
-	if (positionals.length !== 1 || !slug) {
-		throw new Error('workspace:create takes one workspace slug.');
-	}
-
-	const { createWorkspace } = await applicationAccounts(app);
-
-	if (!createWorkspace) {
+	if (!accounts.createWorkspace) {
 		throw new Error('This application does not configure workspace accounts.');
 	}
 
-	const workspace = await createWorkspace(slug, Object.freeze({ ...process.env }), owner);
+	const owner = options.owner === undefined ? undefined : String(options.owner);
+
+	const workspace = await accounts.createWorkspace(args.slug ?? '', environment, owner);
 
 	const owned = owner === undefined ? '' : `, owned by ${owner}`;
 
 	console.log(`Created workspace ${workspace.slug} (ID ${workspace.id})${owned}.`);
 }
 
-async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	if (args.length !== 1) {
-		throw new Error('auth:reset-mfa takes one account email.');
-	}
-
+async function resetMfa(app: StrataAppConfig, { args, environment }: CommandInput): Promise<void> {
 	const { email } = validateObject(
-		{ email: args[0] },
+		{ email: args['account-email'] },
 		{ email: [rule.required(), rule.string(), rule.email()] },
 	);
 
-	const { resetMfa } = await applicationAccounts(app);
+	const accounts = await applicationAccounts(app);
 
-	if (!resetMfa) {
+	if (!accounts.resetMfa) {
 		throw new Error('This application does not configure MFA recovery.');
 	}
 
-	await resetMfa(email, Object.freeze({ ...process.env }));
+	await accounts.resetMfa(email, environment);
 	console.log('MFA reset. The account must sign in and enroll a new factor.');
 }
 
-async function encryptionRotateCommand(app: StrataAppConfig): Promise<void> {
-	const { rotateEncryption } = await loadApplication(app);
+async function rotateEncryption(
+	app: StrataAppConfig,
+	{ environment }: CommandInput,
+): Promise<void> {
+	const application = await loadApplication(app);
 
-	const changed = await rotateEncryption(Object.freeze({ ...process.env }));
+	const changed = await application.rotateEncryption(environment);
 
 	console.log(
 		changed === undefined
@@ -114,4 +113,4 @@ async function encryptionRotateCommand(app: StrataAppConfig): Promise<void> {
 	);
 }
 
-export { createWorkspaceCommand, encryptionRotateCommand, provisionAdminCommand, resetMfaCommand };
+export { createWorkspace, provisionAdmin, resetMfa, rotateEncryption };

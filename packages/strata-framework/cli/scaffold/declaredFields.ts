@@ -1,5 +1,5 @@
 /** `--fields` as a generator receives it: parsed, then resolved against the application. */
-import { type FieldSpec, isClientSet, parseFields, takeOption } from './fields.ts';
+import { type FieldSpec, isClientSet, parseFields } from './fields.ts';
 import { resolveFields, type SelfModel } from './relations.ts';
 
 async function declaredFields(value: string, self?: SelfModel): Promise<FieldSpec[]> {
@@ -31,4 +31,4 @@ function assertRequestable(fields: readonly FieldSpec[], command: string): void 
 	}
 }
 
-export { assertRequestable, declaredFields, takeOption };
+export { assertRequestable, declaredFields };

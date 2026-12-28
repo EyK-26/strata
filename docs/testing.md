@@ -39,8 +39,8 @@ works, and every test starts from the migrated rows. Tests refuse a production o
 `APP_ENV`. `bun run db:fresh:test` rebuilds it, which an edit to an applied
 migration needs.
 
-`bun strata test` runs the same tests and takes file names, `-t <name>`, `--bail`, `--watch`,
-`--failed` (the files that failed last time) and `--coverage`.
+`bun strata test` runs the same tests, takes any `bun test` argument, and with `--failed` runs
+the files that failed last time.
 
 ## The application
 

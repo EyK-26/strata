@@ -348,7 +348,7 @@ describe('workspace commands', () => {
 
 		await expect(
 			runInitialAdminCommand(
-				['--email', admin.email, '--name', admin.name, '--password-stdin', '--local-mfa'],
+				{ email: admin.email, name: admin.name, localMfa: true },
 				{
 					tenantRequired: false,
 					input: passwordInput(),

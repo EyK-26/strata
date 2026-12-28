@@ -168,7 +168,7 @@ test('anonymous business routes share only a frozen descriptor for the current t
 test('routes retain method, middleware, streaming and telemetry behavior', async () => {
 	const exporter = new InMemorySpanExporter();
 
-	const tracing = createTracingRuntime({ exporter, scheduledDelayMillis: 60_000 });
+	const tracing = createTracingRuntime({ env: {}, exporter, scheduledDelayMillis: 60_000 });
 
 	const registry = new PrometheusRegistry();
 

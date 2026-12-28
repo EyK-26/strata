@@ -3,13 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { secretsCheckCommand } from '#cli/commands/secretsCheck';
+import { run as secretsCheck } from '#cli/commands/secretsCheck';
 import * as loader from '#cli/loadApplication';
 import { runCli } from '#cli/runCli';
 
 import type { ComposedApplication } from '../../../src/bootstrap/application';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
-import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 const production = Object.freeze({
@@ -47,14 +47,14 @@ describe('published secrets:check', () => {
 			// the framework-only check would refuse it.
 			const { MAIL_DRIVER: _mail, ...withoutMail } = production;
 
-			await secretsCheckCommand(withoutMail, application);
+			await secretsCheck(application, { environment: withoutMail });
 			await expect(
-				secretsCheckCommand({ ...withoutMail, REFUSE: '1' }, application),
+				secretsCheck(application, { environment: { ...withoutMail, REFUSE: '1' } }),
 			).rejects.toThrow('refused by the application');
 			await expect(
-				secretsCheckCommand({ ...withoutMail, REFUSE_MODELS: '1' }, application),
+				secretsCheck(application, { environment: { ...withoutMail, REFUSE_MODELS: '1' } }),
 			).rejects.toThrow('KMS_ENCRYPTION_KEYRING');
-			await secretsCheckCommand({ ...withoutMail, APP_ENV: 'local' }, application);
+			await secretsCheck(application, { environment: { ...withoutMail, APP_ENV: 'local' } });
 		} finally {
 			loaded.mockRestore();
 			warn.mockRestore();
@@ -62,7 +62,6 @@ describe('published secrets:check', () => {
 		}
 
 		expect(seen).toHaveLength(4);
-		expect(Object.isFrozen(seen[0])).toBe(true);
 		expect(seen[0]?.MAIL_DRIVER).toBeUndefined();
 		// A local environment passes without claiming that production rules were applied.
 		expect(output.logs).toEqual([

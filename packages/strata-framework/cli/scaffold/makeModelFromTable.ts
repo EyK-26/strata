@@ -1,8 +1,10 @@
 import { type ColumnDescription, describeTables } from '../databaseInspection.ts';
 /** `make:model --from-table`: the model of a table that already exists. */
 import { columnFieldType, isOwnerColumn, PLAIN_IDENTIFIER } from '../modelSchema.ts';
-import { bootCommandContext } from '../projectCommands.ts';
+import { bootCommand } from '../projectCommands.ts';
 import { resolveApp } from '../resolveApp.ts';
+import type { CommandInput } from '../types.ts';
+import { withApplication } from '../withApplication.ts';
 
 import { escapeUnprintable } from './literals.ts';
 import type { ModelEntry } from './renderFields.ts';
@@ -17,36 +19,39 @@ const comment = (column: ColumnDescription) =>
 		`column ${JSON.stringify(column.name)} (${column.type}) has no model field for its ${PLAIN_IDENTIFIER.test(column.name) && column.name !== '__proto__' ? 'type' : 'name'}; not declared.`,
 	);
 
-async function readTable(table: string) {
+async function readTable(table: string, environment: CommandInput['environment']) {
 	const app = await resolveApp(process.cwd());
 
-	const { application } = await bootCommandContext(app);
+	return withApplication(
+		() => bootCommand(app, environment),
+		async (application) => {
+			const [description] = await describeTables(application, [table]);
 
-	try {
-		const [description] = await describeTables(application, [table]);
+			if (!description) {
+				throw new Error(
+					`Table ${table} does not exist in the public schema. Run bun strata migrate first.`,
+				);
+			}
 
-		if (!description) {
-			throw new Error(
-				`Table ${table} does not exist in the public schema. Run bun strata migrate first.`,
-			);
-		}
+			if (!description.readable) {
+				throw new Error(`The runtime role cannot read table ${table}.`);
+			}
 
-		if (!description.readable) {
-			throw new Error(`The runtime role cannot read table ${table}.`);
-		}
-
-		return description;
-	} finally {
-		await application.context.dispose();
-	}
+			return description;
+		},
+	);
 }
 
-async function makeModelFromTable(classParts: readonly string[], table: string): Promise<void> {
+async function makeModelFromTable(
+	classParts: readonly string[],
+	table: string,
+	environment: CommandInput['environment'],
+): Promise<void> {
 	if (!PLAIN_IDENTIFIER.test(table)) {
 		throw new Error('--from-table must name a table with a simple identifier.');
 	}
 
-	const description = await readTable(table);
+	const description = await readTable(table, environment);
 
 	const [key, composite] = description.primary_key ?? [];
 

@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { type InitialAdminInput, runInitialAdminCommand } from '#cli/initialAdmin';
+import { type InitialAdminInput, runInitialAdminCommand as provision } from '#cli/initialAdmin';
 
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
+import { commandInput } from '../../helpers/commandLine';
 
 const args = [
 	'--email',
@@ -13,6 +14,24 @@ const args = [
 ];
 
 const secret = 'unique-private-bootstrap-secret';
+
+/** `auth:provision-admin` as the command line reads it, then what the command does with it. */
+async function runInitialAdminCommand(
+	argv: readonly string[],
+	options: Parameters<typeof provision>[1],
+) {
+	const { options: given } = commandInput('auth:provision-admin', argv);
+
+	return provision(
+		{
+			email: String(given.email),
+			name: String(given.name),
+			tenant: given.tenant === undefined ? undefined : String(given.tenant),
+			localMfa: given['local-mfa'] === true,
+		},
+		options,
+	);
+}
 
 async function* input(value = secret) {
 	yield new TextEncoder().encode(value);
@@ -57,7 +76,7 @@ test('invalid options and secrets fail before any provisioning callback', async 
 		[['--email', 'invalid', '--name', 'Name', '--password-stdin'], secret, false],
 	] as const) {
 		await expect(
-			runInitialAdminCommand([...flags], {
+			runInitialAdminCommand(flags, {
 				tenantRequired,
 				input: input(value),
 				provision: async () => {

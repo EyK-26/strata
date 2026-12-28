@@ -5,8 +5,8 @@ import { join } from 'node:path';
 
 import { buildApplication, defineApplication } from '#bootstrap/application';
 
-import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { createIsolatedPostgres, isolatedConnection } from '../helpers/isolatedPostgres';
 
 test('the retry budget of "outbox" is the one a published delivery records', async () => {
@@ -31,10 +31,8 @@ test('the retry budget of "outbox" is the one a published delivery records', asy
 	try {
 		await mkdir(join(root, 'src'), { recursive: true });
 		await writeFile(join(root, 'src/app.ts'), 'export default {};');
-		await withMigrationDatabase(
-			isolatedConnection(database),
-			(db) => createOutboxMigration('test', {}).up(db),
-			{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
+		await withAdminConnection(isolatedConnection(database), database.url, (db) =>
+			createOutboxMigration('test', {}).up(db),
 		);
 
 		const boot = await (

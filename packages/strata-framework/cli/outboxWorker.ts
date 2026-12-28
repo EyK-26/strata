@@ -1,7 +1,10 @@
 import type { Application } from '#core/contracts/application';
 import type { OutboxWorkerTransport } from '#core/events/outbox/index';
+import { resolveShutdownTimeoutMs, resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
 
+import { loadApplication } from './loadApplication.ts';
 import { type LongCommandProcess, runLongCommand, stopApplication } from './longCommand';
+import type { CommandInput, StrataAppConfig } from './types.ts';
 
 interface OutboxWorkerApplication {
 	readonly application: Application;
@@ -48,5 +51,12 @@ function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<void> {
 	});
 }
 
+const run = (app: StrataAppConfig, { environment }: CommandInput): Promise<void> =>
+	runOutboxWorkerCommand({
+		timeoutMs: resolveShutdownTimeoutMs(environment),
+		supervisorPid: resolveSupervisorPid(environment, process.ppid),
+		boot: async () => (await loadApplication(app)).boot({ mode: 'outbox-worker', environment }),
+	});
+
 export type { OutboxWorkerOptions };
-export { runOutboxWorkerCommand };
+export { run, runOutboxWorkerCommand };

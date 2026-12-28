@@ -1,10 +1,12 @@
 import { FRAMEWORK_TEXTS } from '#core/language/catalogue';
 import { canonicalLanguageTag } from '#core/language/language';
 
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
 
-async function makeLanguageCommand(...args: string[]): Promise<void> {
-	const [input] = scaffoldArguments('make:language', args);
+import { appRelativePath, writeScaffoldFile } from './scaffoldFile.ts';
+
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const input = args.tag ?? '';
 
 	// The file is named by the canonical spelling; what a start would refuse is refused here.
 	const tag = canonicalLanguageTag(input);
@@ -36,4 +38,4 @@ ${entries.join('')}} satisfies ${english ? 'Partial<Messages>' : 'Messages'};
 	);
 }
 
-export { makeLanguageCommand };
+export { run };

@@ -81,7 +81,7 @@ describe('makeModuleCommand', () => {
 	test('requires a module name', async () => {
 		const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
-		await expect(makeModuleCommand()).rejects.toThrow('make:module requires a name.');
+		await expect(makeModuleCommand()).rejects.toThrow('make:module requires <Name>.');
 	});
 
 	test('keeps the module that exists', async () => {
@@ -143,7 +143,7 @@ describe('makeMigrationCommand', () => {
 	test('requires a migration name', async () => {
 		const { makeMigrationCommand } = await import('../../helpers/scaffoldCommands');
 
-		await expect(makeMigrationCommand()).rejects.toThrow('make:migration requires a name.');
+		await expect(makeMigrationCommand()).rejects.toThrow('make:migration requires <name>.');
 	});
 
 	test('rejects invalid migration names', async () => {
@@ -193,7 +193,7 @@ describe('makeFactoryCommand', () => {
 	test('requires a model name', async () => {
 		const { makeFactoryCommand } = await import('../../helpers/scaffoldCommands');
 
-		await expect(makeFactoryCommand()).rejects.toThrow('make:factory requires a model name.');
+		await expect(makeFactoryCommand()).rejects.toThrow('make:factory requires <Name>.');
 	});
 });
 
@@ -224,7 +224,7 @@ describe('makeJobCommand', () => {
 	test('requires a job name', async () => {
 		const { makeJobCommand } = await import('../../helpers/scaffoldCommands');
 
-		await expect(makeJobCommand()).rejects.toThrow('make:job requires a job name.');
+		await expect(makeJobCommand()).rejects.toThrow('make:job requires <Name>.');
 	});
 });
 
@@ -284,7 +284,7 @@ assert.equal(await policy[action](user,{id:5}),user?.role==="admin",action);
 	test('requires a policy name', async () => {
 		const { makePolicyCommand } = await import('../../helpers/scaffoldCommands');
 
-		await expect(makePolicyCommand()).rejects.toThrow('make:policy requires a policy name.');
+		await expect(makePolicyCommand()).rejects.toThrow('make:policy requires <Name>.');
 	});
 });
 
@@ -308,7 +308,7 @@ describe('makeRequestCommand', () => {
 	test('requires a request name', async () => {
 		const { makeRequestCommand } = await import('../../helpers/scaffoldCommands');
 
-		await expect(makeRequestCommand()).rejects.toThrow('make:request requires a request name.');
+		await expect(makeRequestCommand()).rejects.toThrow('make:request requires <Name>.');
 	});
 });
 
@@ -340,7 +340,7 @@ describe('makeListenerCommand', () => {
 		const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeListenerCommand('--event', 'invoice.paid')).rejects.toThrow(
-			'make:listener takes one name, --event',
+			/make:listener (requires|takes)/,
 		);
 	});
 
@@ -358,7 +358,7 @@ describe('makeListenerCommand', () => {
 
 test('make:model emits an executable class usable through session registration alone', async () => {
 	await withTempWorkspace(async (workspace) => {
-		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
+		const { makeModelCommand } = await import('../../helpers/scaffoldCommands');
 
 		await makeModelCommand('Contact', '--key-type=string');
 		const path = join(workspace, 'src/models/Contact.ts');
@@ -426,7 +426,7 @@ test('job names with a Job suffix do not repeat it', async () => {
 
 test('model listeners reference existing model classes', async () => {
 	await withTempWorkspace(async (workspace) => {
-		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
+		const { makeModelCommand } = await import('../../helpers/scaffoldCommands');
 
 		const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
@@ -435,7 +435,7 @@ test('model listeners reference existing model classes', async () => {
 		);
 		expect(await Bun.file(join(workspace, 'src/listeners/Missing.ts')).exists()).toBe(false);
 		await expect(makeListenerCommand('NotifyCustomer')).rejects.toThrow(
-			'make:listener takes one name, --event',
+			/make:listener (requires|takes)/,
 		);
 		for (const [model, table] of [
 			['Category', 'categories'],

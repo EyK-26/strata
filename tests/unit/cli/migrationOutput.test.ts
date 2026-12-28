@@ -3,18 +3,30 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	migrateCommand,
-	migrateFreshCommand,
-	migrateRollbackCommand,
-	migrateStatusCommand,
-	testDatabaseEnvironment,
-} from '#cli/commands/migrate';
+import { fresh, migrate, rollback, status, testDatabaseEnvironment } from '#cli/commands/migrate';
 import { runCli } from '#cli/runCli';
+import type { StrataAppConfig } from '#cli/types';
 
 /** An application module whose migrations come from `body`, an object literal's members. */
-import { writeFakeApplication } from './fakeApplication';
+import { commandInput } from '../../helpers/commandLine';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
+
 import { captureConsole, replaceHandlers } from './helpers';
+
+/** One schema command, given its line as `bun strata` reads it. */
+const schemaCommand =
+	(run: typeof migrate, name: string) =>
+	async (app: StrataAppConfig, argv: readonly string[]): Promise<void> => {
+		await run(app, commandInput(name, argv));
+	};
+
+const migrateCommand = schemaCommand(migrate, 'migrate');
+
+const migrateFreshCommand = schemaCommand(fresh, 'migrate:fresh');
+
+const migrateRollbackCommand = schemaCommand(rollback, 'migrate:rollback');
+
+const migrateStatusCommand = schemaCommand(status, 'migrate:status');
 
 async function writeApplication(root: string, body: string): Promise<string> {
 	const path = join(root, 'commands.ts');
@@ -174,9 +186,11 @@ test('migrate:rollback and migrate:status hand their validated environment to th
 		expect(await run('migrate:status')).toBe(0);
 		expect(output.logs).toEqual([
 			JSON.stringify({ status: 'local' }),
-			'Migrations:',
-			'- [up] 0001_first (batch 1)',
-			'- [pending] 0002_second',
+			[
+				'  status   name         batch',
+				'  up       0001_first   1',
+				'  pending  0002_second  -',
+			].join('\n'),
 		]);
 	} finally {
 		if (previousAppEnv === undefined) {
@@ -198,10 +212,10 @@ test('a failing command points at --verbose when its error has a cause', async (
 	const cause = new Error('PostgresError: private server detail');
 
 	const replaced = replaceHandlers({
-		tinker: async () => async () => {
+		tinker: () => {
 			throw new Error('Migration 0001_x failed during up.', { cause });
 		},
-		migrate: async () => async () => {
+		migrate: () => {
 			throw new Error('Plain failure.');
 		},
 	});
@@ -454,10 +468,14 @@ export const migrations = {
 		expect(output.errors.at(-1)).toBe(
 			'Migration status is incomplete. Resolve the reported migration entries.',
 		);
-		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"pending","batch":1}]');
+		expect(JSON.parse(output.logs.at(-1) ?? '')).toEqual([
+			{ name: 'first', status: 'pending', batch: 1 },
+		]);
 		resolveHistory();
 		expect(await run('migrate:status', '--json', '--check')).toBe(0);
-		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"up","batch":1}]');
+		expect(JSON.parse(output.logs.at(-1) ?? '')).toEqual([
+			{ name: 'first', status: 'up', batch: 1 },
+		]);
 
 		expect(await run('migrate:rollback', '--force', '--step', '2')).toBe(0);
 		expect(calls).toEqual([

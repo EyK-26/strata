@@ -1,14 +1,12 @@
 import { join } from 'node:path';
 
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { toPascalCase } from './utils';
 
-async function makeFactoryCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:factory', args);
-
-	const [name] = parsed;
-
-	const classParts = name.split('/').map(toPascalCase);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const classParts = scaffoldNameParts(args.Name, 'make:factory').map(toPascalCase);
 
 	const leaf = classParts.at(-1) ?? '';
 
@@ -208,4 +206,4 @@ ${body}  return createFactory<${modelName}Record, ${model}>({
 	return { segments, content, label: 'Factory' };
 }
 
-export { factoryScaffold, factorySignature, makeFactoryCommand };
+export { factoryScaffold, factorySignature, run };

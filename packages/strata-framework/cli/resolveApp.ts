@@ -137,7 +137,6 @@ async function resolveApp(cwd = process.cwd()): Promise<StrataAppConfig> {
 	return {
 		root,
 		application: join(root, 'src/app.ts'),
-		server: Bun.resolveSync('#cli/serveEntry', import.meta.dir),
 		seed: existsSync(seed) ? seed : undefined,
 		capabilities: {
 			// Told by the files: listing commands runs nothing of the application.

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BootMode } from '#bootstrap/application';
-import { withMigrationDatabase } from '#bootstrap/databaseCommands';
 import type { Application } from '#core/contracts/application';
 import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
 import type { MailMessage, MailSender } from '#core/mail/mailer';
@@ -13,6 +12,7 @@ import type { MailMessage, MailSender } from '#core/mail/mailer';
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
+import { withAdminConnection } from '../helpers/adminConnection';
 import { redisTest } from '../helpers/infrastructure';
 import {
 	isolatedConnection,
@@ -49,10 +49,8 @@ async function withFixture(work: (database: IsolatedPostgres, root: string) => P
 async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {}) {
 	await withFixture(async (database, root) => {
 		if (mode === 'outbox-worker') {
-			await withMigrationDatabase(
-				isolatedConnection(database),
-				(db) => createOutboxMigration('test', { rls: false }).up(db),
-				{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
+			await withAdminConnection(isolatedConnection(database), database.url, (db) =>
+				createOutboxMigration('test', { rls: false }).up(db),
 			);
 		}
 

@@ -119,9 +119,15 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			registry: new JobRegistry(),
 		});
 
-		await queueFailedCommand(boot);
-		expect(output).toEqual([
-			`#${secondId} large.second failed at ${second.failed_at.toISOString()} [large-second] See worker diagnostics`,
+		await queueFailedCommand(boot, undefined, { json: true });
+		expect(JSON.parse(output.join(''))).toEqual([
+			{
+				id: secondId,
+				job: 'large.second',
+				failedAt: second.failed_at.toISOString(),
+				jobId: 'large-second',
+				reason: 'See worker diagnostics',
+			},
 		]);
 	} finally {
 		log.mockRestore();
@@ -166,34 +172,38 @@ test('CLI retries the exact BIGINT row, admits its logical identity and retains 
 
 		let replays = 0;
 
-		await queueRetryCommand(secondId, async (): Promise<QueueCommandApplication> => ({
-			application: fixture.application,
-			invoke: fixture.invoke,
-			registry,
-			queueServices: {
-				...fixture.services,
-				retry: async (id, admit) => {
-					expect(id).toBe(secondId);
-					const result = await fixture.services.retry(id, admit);
+		await queueRetryCommand(
+			secondId,
+			async (): Promise<QueueCommandApplication> => ({
+				application: fixture.application,
+				invoke: fixture.invoke,
+				registry,
+				queueServices: {
+					...fixture.services,
+					retry: async (id, admit) => {
+						expect(id).toBe(secondId);
+						const result = await fixture.services.retry(id, admit);
 
-					expect((await fixture.services.listRecent()).map((row) => row.id)).toEqual([firstId]);
+						expect((await fixture.services.listRecent()).map((row) => row.id)).toEqual([firstId]);
 
-					return result;
-				},
-			},
-			queueCapabilities: {
-				failedJobs: {
-					retryFailedJob: async (_job, record) => {
-						expect<unknown>(record.payload).toEqual({ marker: 'second' });
-						expect(record.job_id).toBe('logical-second');
-						expect(await fixture.services.listRecent()).toHaveLength(2);
-						replays++;
-
-						return true;
+						return result;
 					},
 				},
-			},
-		}));
+				queueCapabilities: {
+					failedJobs: {
+						retryFailedJob: async (_job, record) => {
+							expect<unknown>(record.payload).toEqual({ marker: 'second' });
+							expect(record.job_id).toBe('logical-second');
+							expect(await fixture.services.listRecent()).toHaveLength(2);
+							replays++;
+
+							return true;
+						},
+					},
+				},
+			}),
+			undefined,
+		);
 		expect(replays).toBe(1);
 		expect(output).toEqual([`Enqueued failed job #${secondId}.`]);
 	} finally {

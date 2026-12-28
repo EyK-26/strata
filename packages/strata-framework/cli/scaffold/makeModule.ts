@@ -1,4 +1,6 @@
-import { appRelativePath, scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
+
+import { appRelativePath, scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile';
 import { toKebabCase } from './utils';
 
 /** A module with no routes yet; discovery registers it, and `url()` checks the names it declares. */
@@ -24,10 +26,8 @@ declare module "@getstrata/framework/routes" {
 `;
 }
 
-async function makeModuleCommand(...input: string[]): Promise<void> {
-	const [name] = scaffoldArguments('make:module', input);
-
-	const slug = toKebabCase(name);
+async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void> {
+	const slug = toKebabCase(scaffoldNameParts(args.Name, 'make:module').join('/'));
 
 	const segments = ['src', 'modules', slug, 'index.ts'];
 
@@ -35,4 +35,4 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 	console.log(`Created module: ${appRelativePath(segments.join('/'))}`);
 }
 
-export { makeModuleCommand };
+export { run };

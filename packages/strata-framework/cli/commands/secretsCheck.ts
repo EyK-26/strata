@@ -1,20 +1,20 @@
-import type { EnvRecord } from '#core/runtime/appEnv';
 import { isProductionEnv } from '#core/runtime/appEnv';
 
 import { loadApplication } from '../loadApplication.ts';
-import type { StrataAppConfig } from '../types.ts';
+import type { CommandInput, StrataAppConfig } from '../types.ts';
 
 /**
  * Apply the application's settings and secrets rules to the caller's environment, as its boot
  * does, without booting it. Values are never printed.
  */
-async function secretsCheckCommand(environment: EnvRecord, app: StrataAppConfig): Promise<void> {
+async function run(
+	app: StrataAppConfig,
+	{ environment }: Pick<CommandInput, 'environment'>,
+): Promise<void> {
 	const application = await loadApplication(app);
 
-	const snapshot = Object.freeze({ ...environment });
-
-	application.checkEnvironment(snapshot);
-	await application.checkModelKeys(snapshot);
+	application.checkEnvironment(environment);
+	await application.checkModelKeys(environment);
 
 	console.log(
 		isProductionEnv(environment)
@@ -23,4 +23,4 @@ async function secretsCheckCommand(environment: EnvRecord, app: StrataAppConfig)
 	);
 }
 
-export { secretsCheckCommand };
+export { run };

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { writeFakeApplication } from '../../unit/cli/fakeApplication';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 
 /**
  * A boot failure of a long-running command prints its message, without a stack, a source

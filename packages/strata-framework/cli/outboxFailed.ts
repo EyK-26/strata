@@ -1,10 +1,11 @@
-import { parseArgs } from 'node:util';
-
 import type { OutboxCommandOperations } from '#bootstrap/application';
 import type { Application } from '#core/contracts/application';
 import { MAX_FAILED_OUTBOX_DELIVERIES } from '#core/events/outbox/index';
 
-import type { StrataCommand } from './types';
+import { bootCommand } from './projectCommands.ts';
+import { textTable } from './textTable.ts';
+import type { CommandInput, StrataAppConfig } from './types.ts';
+import { withApplication } from './withApplication.ts';
 
 interface OutboxCommandApplication {
 	readonly application: Application;
@@ -36,150 +37,164 @@ async function withOutboxApplication(
 	boot: OutboxFailedBoot,
 	work: (operations: OutboxCommandOperations) => Promise<void>,
 ): Promise<void> {
-	const app = await boot();
-
-	const errors: unknown[] = [];
-
-	try {
-		if (!app.outboxOperations) {
+	await withApplication(boot, async ({ outboxOperations }) => {
+		if (!outboxOperations) {
 			throw new Error('Outbox commands require an application-owned outbox operations binding.');
 		}
 
-		await work(app.outboxOperations);
-	} catch (error) {
-		errors.push(error);
+		await work(outboxOperations);
+	});
+}
+
+async function outboxFailedCommand(
+	boot: OutboxFailedBoot,
+	raw?: string,
+	{ json = false } = {},
+): Promise<void> {
+	const limit = raw === undefined ? undefined : Number(raw);
+
+	if (
+		limit !== undefined &&
+		(!/^[1-9]\d*$/.test(raw ?? '') || limit > MAX_FAILED_OUTBOX_DELIVERIES)
+	) {
+		throw new Error(
+			`outbox:failed takes at most one limit, a whole number from 1 to ${MAX_FAILED_OUTBOX_DELIVERIES}.`,
+		);
 	}
 
-	try {
-		const stopped = await app.application.stop({ reason: 'Outbox command finished' });
+	await withOutboxApplication(boot, async (operations) => {
+		const deliveries = await operations.listFailed(limit);
 
-		if (!stopped.successful) {
-			throw new Error('Outbox application shutdown did not complete cleanly.');
+		const waiting = await operations.listUnregistered();
+
+		if (json) {
+			const failed = deliveries.map(
+				({ eventId, listenerName, attempts, maxAttempts, errorCode }) => ({
+					eventId,
+					listenerName,
+					attempts,
+					maxAttempts,
+					errorCode: errorCode ?? 'unknown',
+				}),
+			);
+
+			console.log(JSON.stringify({ failed, waiting }, null, 2));
+
+			return;
 		}
-	} catch (error) {
-		errors.push(error);
-	}
 
-	if (errors.length === 1) {
-		throw errors[0];
-	}
+		console.log(
+			deliveries.length
+				? textTable(
+						['event', 'listener', 'attempts', 'error'],
+						deliveries.map((row) => [
+							row.eventId,
+							row.listenerName,
+							`${row.attempts}/${row.maxAttempts}`,
+							row.errorCode ?? 'unknown',
+						]),
+					)
+				: 'No failed outbox deliveries.',
+		);
 
-	if (errors.length > 1) {
-		throw new AggregateError(errors, 'Outbox command and shutdown failed.');
-	}
+		if (waiting.length) {
+			console.log(
+				'Waiting for a listener that is not registered. Register it, or use outbox:forget:',
+			);
+			console.log(
+				textTable(
+					['listener', 'event', 'deliveries', 'oldest'],
+					waiting.map((row) => [
+						row.listenerName,
+						row.event,
+						String(row.count),
+						age(row.oldestAgeMs),
+					]),
+				),
+			);
+		}
+	});
 }
 
-function createOutboxFailedCommands(boot: OutboxFailedBoot): {
-	outboxFailedCommand: StrataCommand;
-	outboxRetryCommand: StrataCommand;
-	outboxForgetCommand: StrataCommand;
-} {
-	return {
-		async outboxFailedCommand(...args) {
-			const [raw] = args;
+async function outboxRetryCommand(
+	boot: OutboxFailedBoot,
+	eventId: string | undefined,
+	listenerName: string | undefined,
+): Promise<void> {
+	if (!isEventId(eventId) || !isListenerName(listenerName)) {
+		throw new Error(
+			`outbox:retry takes one event id and one listener name, ${IDENTIFIER_LETTERS}.`,
+		);
+	}
 
-			const limit = raw === undefined ? undefined : Number(raw);
+	await withOutboxApplication(boot, async (operations) => {
+		if (!(await operations.retry(eventId, listenerName))) {
+			throw new Error('Failed outbox delivery not found.');
+		}
 
-			if (
-				args.length > 1 ||
-				(limit !== undefined &&
-					(!/^[1-9]\d*$/.test(args[0] ?? '') || limit > MAX_FAILED_OUTBOX_DELIVERIES))
-			) {
-				throw new Error(
-					`outbox:failed takes at most one limit, a whole number from 1 to ${MAX_FAILED_OUTBOX_DELIVERIES}.`,
-				);
-			}
-
-			await withOutboxApplication(boot, async (operations) => {
-				const deliveries = await operations.listFailed(limit);
-
-				const waiting = await operations.listUnregistered();
-
-				if (!deliveries.length) {
-					console.log('No failed outbox deliveries.');
-				}
-
-				for (const { eventId, listenerName, attempts, maxAttempts, errorCode } of deliveries) {
-					console.log(
-						`${eventId} ${listenerName} (${attempts}/${maxAttempts} attempts) ${errorCode ?? 'unknown'}`,
-					);
-				}
-
-				if (waiting.length) {
-					console.log(
-						'Waiting for a listener that is not registered. Register it, or use outbox:forget:',
-					);
-				}
-
-				for (const { listenerName, event, count, oldestAgeMs } of waiting) {
-					console.log(`${listenerName} for ${event}: ${count}, oldest ${age(oldestAgeMs)}`);
-				}
-			});
-		},
-
-		async outboxRetryCommand(...args) {
-			const [eventId, listenerName] = args;
-
-			if (args.length !== 2 || !isEventId(eventId) || !isListenerName(listenerName)) {
-				throw new Error(
-					`outbox:retry takes one event id and one listener name, ${IDENTIFIER_LETTERS}.`,
-				);
-			}
-
-			await withOutboxApplication(boot, async (operations) => {
-				if (!(await operations.retry(eventId, listenerName))) {
-					throw new Error('Failed outbox delivery not found.');
-				}
-
-				console.log(`Requeued ${eventId} for ${listenerName}.`);
-			});
-		},
-
-		async outboxForgetCommand(...args) {
-			const {
-				values: { listener },
-				positionals,
-			} = parseArgs({ args, allowPositionals: true, options: { listener: { type: 'string' } } });
-
-			const ofListener = listener !== undefined;
-
-			const [eventId, listenerName] = ofListener ? [undefined, listener] : positionals;
-
-			if (
-				positionals.length !== (ofListener ? 0 : 2) ||
-				!isListenerName(listenerName) ||
-				!(ofListener || isEventId(eventId))
-			) {
-				throw new Error(
-					`outbox:forget takes one event id and one listener name, or --listener and a name, ${IDENTIFIER_LETTERS}.`,
-				);
-			}
-
-			await withOutboxApplication(boot, async (operations) => {
-				const { forgotten, running, registered } = await operations.forget(listenerName, eventId);
-
-				const kept = [
-					...(running ? [`A worker is running ${running}.`] : []),
-					...(registered
-						? [`${registered} may still be delivered: "${listenerName}" is registered.`]
-						: []),
-				];
-
-				if (forgotten === 0) {
-					throw new Error(
-						['No outbox delivery was deleted.', ...(kept.length ? kept : ['None is left.'])].join(
-							' ',
-						),
-					);
-				}
-
-				console.log(
-					[`Deleted ${forgotten} outbox delivery(s) for ${listenerName}.`, ...kept].join(' '),
-				);
-			});
-		},
-	};
+		console.log(`Requeued ${eventId} for ${listenerName}.`);
+	});
 }
+
+async function outboxForgetCommand(
+	boot: OutboxFailedBoot,
+	given: { readonly eventId?: string; readonly listenerName?: string; readonly listener?: string },
+): Promise<void> {
+	const { listener } = given;
+
+	const ofListener = listener !== undefined;
+
+	const listenerName = ofListener ? listener : given.listenerName;
+
+	const eventId = ofListener ? undefined : given.eventId;
+
+	// With --listener the line names no delivery; without it, one event and one listener.
+	if (
+		(ofListener && (given.eventId !== undefined || given.listenerName !== undefined)) ||
+		!isListenerName(listenerName) ||
+		!(ofListener || isEventId(eventId))
+	) {
+		throw new Error(
+			`outbox:forget takes one event id and one listener name, or --listener and a name, ${IDENTIFIER_LETTERS}.`,
+		);
+	}
+
+	await withOutboxApplication(boot, async (operations) => {
+		const { forgotten, running, registered } = await operations.forget(listenerName, eventId);
+
+		const kept = [
+			...(running ? [`A worker is running ${running}.`] : []),
+			...(registered
+				? [`${registered} may still be delivered: "${listenerName}" is registered.`]
+				: []),
+		];
+
+		if (forgotten === 0) {
+			throw new Error(
+				['No outbox delivery was deleted.', ...(kept.length ? kept : ['None is left.'])].join(' '),
+			);
+		}
+
+		console.log(
+			[`Deleted ${forgotten} outbox delivery(s) for ${listenerName}.`, ...kept].join(' '),
+		);
+	});
+}
+
+const failed = (app: StrataAppConfig, { args, options, environment }: CommandInput) =>
+	outboxFailedCommand(() => bootCommand(app, environment), args.limit, {
+		json: options.json === true,
+	});
+
+const retry = (app: StrataAppConfig, { args, environment }: CommandInput) =>
+	outboxRetryCommand(() => bootCommand(app, environment), args['event-id'], args.listener);
+
+const forget = (app: StrataAppConfig, { args, options, environment }: CommandInput) =>
+	outboxForgetCommand(() => bootCommand(app, environment), {
+		eventId: args['event-id'],
+		listenerName: args.listener,
+		listener: options.listener === undefined ? undefined : String(options.listener),
+	});
 
 export type { OutboxCommandApplication };
-export { createOutboxFailedCommands };
+export { failed, forget, retry };

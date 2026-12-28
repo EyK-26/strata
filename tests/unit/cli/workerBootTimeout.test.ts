@@ -1,11 +1,11 @@
 import { expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { applicationCommands } from '#cli/applicationCommands';
 import { runOutboxWorkerCommand } from '#cli/outboxWorker';
 import { runQueueWorkerCommand } from '#cli/queueWorker';
 import { createScheduleRunCommand } from '#cli/schedule';
 
+import { loadedCommands } from '../../helpers/commandLine';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
 test('worker entrypoints supply the validated shutdown budget before boot publishes an owner', async () => {
@@ -18,7 +18,7 @@ test('worker entrypoints supply the validated shutdown budget before boot publis
 	const timers = spyOn(globalThis, 'setTimeout');
 
 	try {
-		const commands = applicationCommands({ root, application });
+		const commands = loadedCommands({ root, application });
 
 		for (const name of ['queue:work', 'outbox:work', 'schedule:run']) {
 			const load = commands[name];

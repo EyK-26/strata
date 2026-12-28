@@ -4,16 +4,17 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { runDiagnostic } from '#cli/commands/diagnostics';
+import { doctor } from '#cli/commands/diagnostics';
 
 import { composeApplication } from '../../../src/bootstrap/application/compose';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
+import { commandInput } from '../../helpers/commandLine';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
 import { User } from '../../helpers/definedUser';
+import { writeFakeApplication } from '../../helpers/fakeApplication';
 import { withMigrationPostgres } from '../../helpers/migrationPostgres';
-import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 import { captureConsole } from '../../unit/cli/helpers';
 
 let defined: DefinedApplication;
@@ -83,7 +84,10 @@ async function observe(overrides: Record<string, string> = {}) {
 
 	try {
 		process.exitCode = 0;
-		await runDiagnostic('doctor', { root: defined.root, application: entry }, ['--json'], env);
+		await doctor(
+			{ root: defined.root, application: entry },
+			commandInput('doctor', ['--json'], env),
+		);
 		const report: {
 			ready: boolean;
 			checks: { name: string; status: string; readiness: boolean; reason?: string }[];
@@ -140,11 +144,9 @@ test('doctor and /ready agree on every readiness condition', async () => {
 	const exitCode = process.exitCode;
 
 	try {
-		await runDiagnostic(
-			'doctor',
+		await doctor(
 			{ root: defined.root, application: entry },
-			['--json'],
-			defined.environment,
+			commandInput('doctor', ['--json'], defined.environment),
 		);
 
 		expect(refused.logs.at(-1)).toContain('migration 0001_tenants writes the account schema');
@@ -228,11 +230,9 @@ export const migrations = app.migrations;
 
 	try {
 		process.exitCode = 0;
-		await runDiagnostic(
-			'doctor',
+		await doctor(
 			{ root: unconfigured, application: unconfiguredEntry },
-			['--json'],
-			environment,
+			commandInput('doctor', ['--json'], environment),
 		);
 		const report: { ready: boolean; checks: { name: string; status: string; reason?: string }[] } =
 			JSON.parse(console.logs.at(-1) ?? '');

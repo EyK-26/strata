@@ -3,10 +3,12 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { devCommand } from '#cli/commands/dev';
+import { run as runDev } from '#cli/commands/dev';
 import { runDevServer } from '#cli/devServer';
 import { diagnosticReporter, startTypecheck } from '#cli/typecheck';
 import { guardCompiler } from '#cli/typecheckGuard';
+
+import { commandInput } from '../../helpers/commandLine';
 
 let root = '';
 
@@ -289,11 +291,11 @@ test('dev checks types only once the server listens, and stops with it', async (
 		return 0;
 	};
 
-	await devCommand(app(), 'server.ts', [], serve, recordingCheck(events));
+	await runDev(app(), commandInput('dev', []), serve, recordingCheck(events));
 	expect(events).toEqual(['server starting', 'check started', 'server ran', 'check stopped']);
 
 	events.length = 0;
-	await devCommand(app(), 'server.ts', ['--no-typecheck'], serve, recordingCheck(events));
+	await runDev(app(), commandInput('dev', ['--no-typecheck']), serve, recordingCheck(events));
 	expect(events).toEqual(['server starting', 'server ran']);
 
 	events.length = 0;
@@ -302,9 +304,9 @@ test('dev checks types only once the server listens, and stops with it', async (
 		throw new Error('server failed');
 	};
 
-	await expect(devCommand(app(), 'server.ts', [], failing, recordingCheck(events))).rejects.toThrow(
-		'server failed',
-	);
+	await expect(
+		runDev(app(), commandInput('dev', []), failing, recordingCheck(events)),
+	).rejects.toThrow('server failed');
 	expect(events).toEqual(['check started', 'check stopped']);
 });
 
@@ -324,7 +326,7 @@ test('dev checks types of a server that never reports after a while, never after
 			started = () => resolve(0);
 		});
 
-	await devCommand(app(), 'server.ts', [], silent, check, 1);
+	await runDev(app(), commandInput('dev', []), silent, check, 1);
 	expect(events).toEqual(['check started', 'check stopped']);
 
 	events.length = 0;
@@ -336,7 +338,7 @@ test('dev checks types of a server that never reports after a while, never after
 		return 0;
 	};
 
-	await devCommand(app(), 'server.ts', [], quick, recordingCheck(events));
+	await runDev(app(), commandInput('dev', []), quick, recordingCheck(events));
 	late?.();
 	expect(events).toEqual([]);
 });

@@ -22,26 +22,16 @@ const declarations = [
 
 /** The framework takes the environment from its caller; only these files read the live one. */
 const environmentReaders = [
-	'packages/strata-framework/cli/applicationCommands.ts',
-	'packages/strata-framework/cli/commandDefinitions.ts',
-	'packages/strata-framework/cli/commands/accounts.ts',
-	'packages/strata-framework/cli/commands/dev.ts',
-	'packages/strata-framework/cli/commands/migrate.ts',
 	'packages/strata-framework/cli/devServer.ts',
 	'packages/strata-framework/cli/loadApplication.ts',
 	'packages/strata-framework/cli/longCommand.ts',
-	'packages/strata-framework/cli/openapi.ts',
 	'packages/strata-framework/cli/resolveApp.ts',
 	'packages/strata-framework/cli/runCli.ts',
 	'packages/strata-framework/cli/serveEntry.ts',
 	'packages/strata-framework/cli/spawnBun.ts',
 	'src/bootstrap/application/compose.ts',
-	'src/bootstrap/databaseCommands.ts',
-	'src/bootstrap/metricsRoutes.ts',
 	'src/bootstrap/testing/start.ts',
-	'src/core/lifecycle/gracefulShutdown.ts',
 	'src/core/security/safeUrl.ts',
-	'src/core/tracing/otel.ts',
 ];
 
 const callersEnvironment = 'Take the environment from the caller (CLAUDE.md, checklist item 12).';
