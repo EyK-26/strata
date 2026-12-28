@@ -1,4 +1,4 @@
-import type { AppRouteDeclarations } from '#core/contracts/di';
+import type { AppRouteMap } from '#core/contracts/di';
 import { API_PREFIX } from '#core/http/apiPrefix';
 /**
  * The account JSON API and the routes that sit beside it (workspace membership, SCIM). Which
@@ -46,7 +46,7 @@ export function accountApiRoutes(
 	kernel: Kernel,
 	services: AccountServices,
 	features: AccountRouteFeatures,
-): AppRouteDeclarations {
+): AppRouteMap {
 	const { cookie, token, htmlAuth, rls, mfa, emailVerification } = features;
 
 	const controller = new AccountApiController(services, {
@@ -150,7 +150,7 @@ export function accountApiRoutes(
 			},
 		});
 
-	const routes: Mutable<AppRouteDeclarations> = {
+	const routes: Mutable<AppRouteMap> = {
 		[`${API_PREFIX}/auth/credentials`]: {
 			POST: kernel.route(controller.manageCredentials, {
 				auth: 'required',
@@ -478,7 +478,7 @@ function workspaceRoutes(
 	kernel: Kernel,
 	controller: AccountApiController,
 	invitation: OpenApiParameter[],
-): AppRouteDeclarations {
+): AppRouteMap {
 	const dateTime = { type: 'string', format: 'date-time' } as const;
 
 	return {

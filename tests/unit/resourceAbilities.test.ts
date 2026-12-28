@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, resource } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { authenticatedAuth, type AuthOutcome } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
@@ -12,6 +11,7 @@ import { resourceAbilities } from '#core/http/resources';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -114,7 +114,7 @@ function harness() {
 		],
 	});
 
-	const handle = createInProcessHandler({ routes: app, environment: { FRONTEND_MODE: 'api' } });
+	const handle = inProcess({ routes: app, env: { FRONTEND_MODE: 'api' } });
 
 	const call = async (path: string, principal: Principal, method = 'GET') => {
 		const response = await handle(

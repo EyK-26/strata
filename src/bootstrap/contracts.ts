@@ -2,7 +2,6 @@ export type {
 	AppDependencies,
 	AppNativeRouteValue,
 	AppRouteCallback,
-	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
 	AppRouteMethodMap,

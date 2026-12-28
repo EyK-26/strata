@@ -110,7 +110,7 @@ test('package GitHub initiation seals a PKCE verifier, sends it to the exchange 
 		const cookie = start.headers.get('set-cookie') ?? '';
 
 		expect(cookie.startsWith('__Host-oauth_pkce=v1.')).toBe(true);
-		expect(cookie).toContain('HttpOnly; SameSite=Lax; Secure; Max-Age=600');
+		expect(cookie).toContain('HttpOnly; SameSite=Lax; Max-Age=600; Secure');
 		const callback = await controller.completeGitHub(
 			new Request(`https://app.example.test/auth/github/callback?code=member-code&state=${state}`, {
 				headers: { cookie: cookie.split(';')[0] ?? '' },

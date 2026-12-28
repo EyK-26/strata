@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWebServer } from '../../../src/bootstrap/web/server';
 import { findPublicAsset, staticFileResponse } from '../../../src/bootstrap/web/staticFileResponse';
+import { serve } from '../../helpers/openServer';
 
 const contents = 'Metadata validators: Žluťoučký kůň.\n';
 
@@ -196,7 +196,7 @@ test('native public files revalidate and internal or external hidden files stay 
 	await writeFile(join(root, 'assets/.local'), 'local fixture');
 	await writeFile(join(fixture, 'private.txt'), 'outside fixture');
 	await symlink(join(fixture, 'private.txt'), join(root, 'assets/link.txt'));
-	const server = createWebServer({ port: 0, publicDir: root, native: { hostname: '127.0.0.1' } });
+	const server = serve({ port: 0, publicDirectory: root, hostname: '127.0.0.1' });
 
 	try {
 		const robots = await fetch(new URL('/robots.txt', server.url));

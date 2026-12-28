@@ -11,7 +11,6 @@ import {
 } from '#core/contracts/serviceTokens';
 import { throttleAddressIdentity } from '#core/http/clientIp';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	routeThrottleKeyPrefix,
 	type ThrottleAttempt,
@@ -25,6 +24,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -104,8 +104,8 @@ const post = (path: string) =>
 	});
 
 /** Requests arrive from one client address on a matched route template. */
-const fromClient = <T>(routeTemplate: string, work: () => Promise<T>) =>
-	runWithRequestMeta({ ipAddress: ADDRESS, userAgent: null, routeTemplate }, work);
+const fromClient = (template: string, route: (request: Request) => Response | Promise<Response>) =>
+	enterTransport(route, { template, address: ADDRESS })(post(template));
 
 /** A no-tenancy application establishes its single tenant for every request. */
 const TENANT = { id: 1, slug: 'default' };
@@ -131,9 +131,7 @@ describe('built-in route throttles keep their limits and stored keys', () => {
 			const statuses: number[] = [];
 
 			for (let index = 0; index < 3; index += 1) {
-				statuses.push(
-					(await fromClient('/register', async () => register(post('/register')))).status,
-				);
+				statuses.push((await fromClient('/register', register)).status);
 			}
 
 			expect(statuses).toEqual([200, 200, 429]);
@@ -174,7 +172,7 @@ describe('applications register named route throttles', () => {
 			const statuses: number[] = [];
 
 			for (let index = 0; index < 3; index += 1) {
-				statuses.push((await fromClient('/uploads', async () => route(post('/uploads')))).status);
+				statuses.push((await fromClient('/uploads', route)).status);
 			}
 
 			expect(statuses).toEqual([200, 200, 429]);
@@ -213,8 +211,8 @@ describe('applications register named route throttles', () => {
 				expect(routeThrottleKeyPrefix(name)).toBe(`route-throttle:${name}`);
 				const route = kernel.route(ok, { throttle: name, csrf: 'exempt' });
 
-				expect((await fromClient('/shared', async () => route(post('/shared')))).status).toBe(200);
-				expect((await fromClient('/shared', async () => route(post('/shared')))).status).toBe(429);
+				expect((await fromClient('/shared', route)).status).toBe(200);
+				expect((await fromClient('/shared', route)).status).toBe(429);
 			}
 
 			// Every named budget on this route is spent; the built-in ones are untouched.
@@ -223,7 +221,7 @@ describe('applications register named route throttles', () => {
 			const api = kernel.route(ok, { csrf: 'exempt' });
 
 			for (const route of [register, api]) {
-				expect((await fromClient('/shared', async () => route(post('/shared')))).status).toBe(200);
+				expect((await fromClient('/shared', route)).status).toBe(200);
 			}
 		} finally {
 			store.dispose();
@@ -257,8 +255,8 @@ describe('applications register named route throttles', () => {
 			for (const route of [first, second]) {
 				const template = route === first ? '/first' : '/second';
 
-				expect((await fromClient(template, async () => route(post(template)))).status).toBe(200);
-				expect((await fromClient(template, async () => route(post(template)))).status).toBe(429);
+				expect((await fromClient(template, route)).status).toBe(200);
+				expect((await fromClient(template, route)).status).toBe(429);
 			}
 		} finally {
 			store.dispose();
@@ -323,8 +321,8 @@ describe('applications register named route throttles', () => {
 		attempts.length = 0;
 
 		try {
-			expect((await fromClient('/uploads', async () => route(post('/uploads')))).status).toBe(503);
-			expect((await fromClient('/api', async () => api(post('/api')))).status).toBe(503);
+			expect((await fromClient('/uploads', route)).status).toBe(503);
+			expect((await fromClient('/api', api)).status).toBe(503);
 			expect((await provision()).status).toBe(503);
 			expect(attempts).toEqual([]);
 		} finally {

@@ -12,7 +12,6 @@ import {
 	resource,
 	view,
 } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
@@ -41,6 +40,7 @@ import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { useMarkedLanguage } from '../helpers/markedLanguage';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -312,12 +312,12 @@ function application(signedIn = false) {
 		pageResponses(async (_name, data, options) => JSON.stringify({ ...data, ...options.form })),
 	);
 
-	const handle = createInProcessHandler({
+	const handle = inProcess({
 		routes: moduleRoutes(dependencies, {
 			surfaces: ['api', 'web'],
 			modules: [{ name: 'application', routes: api, webRoutes: web }],
 		}),
-		environment: { FRONTEND_MODE: 'react' },
+		env: { FRONTEND_MODE: 'react' },
 	});
 
 	const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { connect } from 'node:net';
 
-import { createWebServer } from '../../src/bootstrap/web/server';
 import { runWithRequestMeta } from '../../src/core/http/requestMetaContext';
 import { errorResponse, withErrorHandling } from '../../src/core/http/response';
 import { LifecycleCoordinator } from '../../src/core/lifecycle/gracefulShutdown';
 import { createApplication } from '../../src/core/runtime/application';
+import { serveUnder } from '../helpers/openServer';
 
 const meta = { ipAddress: null, userAgent: null };
 
@@ -91,19 +91,20 @@ describe('a request the application cannot take yet or any more', () => {
 		const release = Promise.withResolvers<void>();
 
 		lifecycle.register('application', async () => void (await app.stop()), 'stop');
-		const server = createWebServer({
+		const server = serveUnder(lifecycle, {
 			port: 0,
-			env: {},
-			lifecycle,
+			env: { FRONTEND_MODE: 'api' },
 			logger,
-			handle: withErrorHandling(async (request: Request) => {
-				if (new URL(request.url).pathname === '/slow') {
-					entered.resolve();
-					await release.promise;
-				}
+			routes: {
+				'/*': withErrorHandling(async (request: Request) => {
+					if (new URL(request.url).pathname === '/slow') {
+						entered.resolve();
+						await release.promise;
+					}
 
-				return new Response(await app.run(() => 'ran'));
-			}),
+					return new Response(await app.run(() => 'ran'));
+				}),
+			},
 		});
 
 		stops.push(() => server.stop(true));

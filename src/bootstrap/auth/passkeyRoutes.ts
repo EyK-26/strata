@@ -2,7 +2,7 @@
 
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
-import type { AppRouteDeclarations } from '#core/contracts/di';
+import type { AppRouteMap } from '#core/contracts/di';
 import { API_PREFIX } from '#core/http/apiPrefix';
 import { privateJsonResponse, refusalResponse } from '#core/http/response';
 import type {
@@ -54,7 +54,7 @@ export function passkeyRoutes(
 	kernel: Kernel,
 	services: AccountServices,
 	{ cookie, token, rls }: AccountRouteFeatures,
-): AppRouteDeclarations {
+): AppRouteMap {
 	const { appUrl } = services.config;
 
 	const tokenIdentity = cookie ? {} : { token: 'identity' as const };
@@ -577,11 +577,7 @@ export function passkeyRoutes(
 	};
 }
 
-export function passkeyScriptRoutes(
-	kernel: Kernel,
-	appUrl: string,
-	rls: boolean,
-): AppRouteDeclarations {
+export function passkeyScriptRoutes(kernel: Kernel, appUrl: string, rls: boolean): AppRouteMap {
 	return {
 		[PASSKEY_SCRIPT_PATH]: kernel.document(
 			(request: Request) =>

@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 
 import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
-import { formDataToRecord, parseFormBody } from '#core/http/parseFormBody';
+import {
+	formDataToRecord,
+	formDataToRepeatedRecord,
+	parseFormBody,
+} from '#core/http/parseFormBody';
 import { WebFormRequest } from '#core/http/webFormRequest';
 
 test('default conversion retains last text value and ignores files', () => {
@@ -21,7 +25,7 @@ test('opt-in conversion preserves all values in field order, including mixed fil
 	form.append('email', file);
 	form.append('email', 'second@example.test');
 	form.append('single', 'one');
-	const values = formDataToRecord(form, { preserveRepeated: true });
+	const values = formDataToRepeatedRecord(form);
 
 	expect(values.email).toEqual(['first@example.test', file, 'second@example.test']);
 	expect(values.single).toEqual(['one']);
@@ -42,7 +46,7 @@ test('preserved conversion handles prototype names as ordinary own data keys', (
 		form.append(key, 'one');
 	}
 
-	const values = formDataToRecord(form, { preserveRepeated: true });
+	const values = formDataToRepeatedRecord(form);
 
 	expect(Object.getPrototypeOf(values)).toBe(Object.prototype);
 	for (const key of ['__proto__', 'constructor', 'toString', '']) {
@@ -179,8 +183,8 @@ test('preservation does not reinterpret JSON or bypass the existing content-type
 });
 
 test('empty preserved forms and generic entries remain lossless', () => {
-	expect(formDataToRecord(new FormData(), { preserveRepeated: true })).toEqual({});
-	expect(formDataToRecord(new Map([['count', 2]]), { preserveRepeated: true })).toEqual({
+	expect(formDataToRepeatedRecord(new FormData())).toEqual({});
+	expect(formDataToRepeatedRecord(new Map([['count', 2]]))).toEqual({
 		count: [2],
 	});
 	expect(formDataToRecord(new Map([['count', 2]]))).toEqual({});

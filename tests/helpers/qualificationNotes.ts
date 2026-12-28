@@ -52,7 +52,7 @@ export default {name:'9000_qualification_webhook_fault',async up(db){await db.un
 				'CREATE TRIGGER qualification_recording_fault BEFORE INSERT ON webhook_deliveries FOR EACH ROW EXECUTE FUNCTION qualification_recording_fault()',
 			)});},async down(db){await db.unsafe('DROP TRIGGER IF EXISTS qualification_recording_fault ON webhook_deliveries');await db.unsafe('DROP FUNCTION IF EXISTS qualification_recording_fault()');}} satisfies Migration;\n`,
 		);
-		// The route-composition example from the generated README, as an installed module.
+		// A module whose route sends a webhook.
 		await mkdir(join(app, 'src/modules/qualificationWebhooks'), { recursive: true });
 		await writeFile(
 			join(app, 'src/modules/qualificationWebhooks/index.ts'),

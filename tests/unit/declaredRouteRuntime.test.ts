@@ -20,7 +20,6 @@ import {
 	resource,
 	view,
 } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import type { AbilityChecker } from '#core/auth/abilityChecker';
 import type { AuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
@@ -28,7 +27,6 @@ import { Policy, PolicyGate } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '#core/contracts/serviceTokens';
 import { createServiceToken } from '#core/contracts/token';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { HttpError, NotFoundError, ValidationError } from '#core/errors/http';
@@ -47,6 +45,7 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -239,7 +238,6 @@ async function serve(
 
 	container.set(CORE_ABILITY_CHECKER_TOKEN, checker);
 	container.set(LABEL, { label: 'from the application' });
-	container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, { etagEnabled: etags });
 
 	await withBoundDatabase(
 		{
@@ -359,9 +357,9 @@ async function serve(
 
 			const prefix = surface === 'api' ? '/api/v1' : '';
 
-			const handle = createInProcessHandler({
+			const handle = inProcess({
 				routes: compiled,
-				environment: { FRONTEND_MODE: 'api' },
+				env: { FRONTEND_MODE: 'api' },
 			});
 
 			const request = (path: string, user = 1, init: RequestInit = {}) => {
@@ -824,12 +822,12 @@ describe('declared routes at runtime', () => {
 			nothing: get('/nothing', [Pages, 'nothing']),
 		});
 
-		const handle = createInProcessHandler({
+		const handle = inProcess({
 			routes: moduleRoutes(dependencies, {
 				surfaces: ['web'],
 				modules: [{ name: 'application', webRoutes: web }],
 			}),
-			environment: { FRONTEND_MODE: 'react' },
+			env: { FRONTEND_MODE: 'react' },
 		});
 
 		const request = (path: string) => handle(new Request(`https://example.test${path}`));
@@ -890,12 +888,12 @@ describe('declared routes at runtime', () => {
 			),
 		});
 
-		const handle = createInProcessHandler({
+		const handle = inProcess({
 			routes: moduleRoutes(dependencies, {
 				surfaces: ['web'],
 				modules: [{ name: 'application', webRoutes: web }],
 			}),
-			environment: { FRONTEND_MODE: 'react' },
+			env: { FRONTEND_MODE: 'react' },
 		});
 
 		const response = await handle(

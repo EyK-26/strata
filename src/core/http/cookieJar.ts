@@ -2,7 +2,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { isProductionEnv } from '../runtime/appEnv';
 import { appKeyPrefix, requireConfiguredSecret } from '../runtime/appKeyPrefix';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { browserCookieName } from '../security/cookie';
+import { purposeKey } from '../security/purposeKey';
 
 import { readRequestCookie } from './cookies';
 
@@ -132,7 +133,9 @@ export class CookieJar implements Cookies {
 			return response;
 		}
 
-		const headers = new Headers(response.headers);
+		const result = new Response(response.body, response);
+
+		const { headers } = result;
 
 		for (const { header } of this.#written.values()) {
 			headers.append('set-cookie', header);
@@ -142,11 +145,7 @@ export class CookieJar implements Cookies {
 			headers.set('cache-control', 'private, no-store');
 		}
 
-		return new Response(response.body, {
-			status: response.status,
-			statusText: response.statusText,
-			headers,
-		});
+		return result;
 	}
 
 	#write(name: string, written: Written): void {

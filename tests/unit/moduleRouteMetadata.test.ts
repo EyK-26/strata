@@ -80,31 +80,6 @@ test("independent route maps cannot overwrite another application's metadata", (
 	expect(getRouteInventory(first)).toBe(before);
 });
 
-test('route plans lower static responses to supported methods', () => {
-	const response = new Response('static');
-
-	const result = compileMap({ '/static': response });
-
-	expect(Object.keys(result['/static'] as object)).toEqual([
-		'GET',
-		'HEAD',
-		'POST',
-		'PUT',
-		'DELETE',
-		'PATCH',
-		'OPTIONS',
-	]);
-	expect(getRouteInventory(result).map((route) => route.method)).toEqual([
-		'GET',
-		'HEAD',
-		'POST',
-		'PUT',
-		'DELETE',
-		'PATCH',
-		'OPTIONS',
-	]);
-});
-
 test('the inventory belongs to the compiled map, which is frozen and leaves its input alone', () => {
 	const input = { '/plain': () => new Response('ok') };
 

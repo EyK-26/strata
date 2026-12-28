@@ -90,7 +90,7 @@ async function fixture(
 					AUTH_DEV_HEADERS: 'false',
 					OTEL_SDK_DISABLED: 'true',
 				},
-				server: { port: 0, native: { hostname: '127.0.0.1' } },
+				server: { port: 0, hostname: '127.0.0.1' },
 				onConstructed(application) {
 					owner = application;
 				},

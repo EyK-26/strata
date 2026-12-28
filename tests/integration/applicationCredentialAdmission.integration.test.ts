@@ -4,11 +4,11 @@ import { SQL } from 'bun';
 
 import { defineRoutes, get } from '#bootstrap/routes';
 import { hashPassword } from '#core/auth/password';
-import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createAccountTables, defineTestApplication } from '../helpers/definedApplication';
 import { User } from '../helpers/definedUser';
+import { enterTransport } from '../helpers/enterTransport';
 import { routeHandler } from '../helpers/routeHandler';
 
 test('Basic sign-in is limited per account and address, then per account, on every address', async () => {
@@ -43,22 +43,20 @@ test('Basic sign-in is limited per account and address, then per account, on eve
 				LOGIN_RATE_LIMIT_PER_WINDOW: '1',
 				LOGIN_RATE_LIMIT_WINDOW_SECONDS: '43',
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 		});
 
 		try {
 			const route = routeHandler(boot.routes, '/api/v1/basic');
 
 			const signIn = (address: string, account = 'member@example.test') =>
-				runWithRequestMeta({ ipAddress: address, userAgent: null }, async () =>
-					route(
-						new Request('https://api.test/api/v1/basic', {
-							headers: {
-								authorization: `Basic ${btoa(`${account}:password`)}`,
-								accept: 'application/json',
-							},
-						}),
-					),
+				enterTransport(route, { address })(
+					new Request('https://api.test/api/v1/basic', {
+						headers: {
+							authorization: `Basic ${btoa(`${account}:password`)}`,
+							accept: 'application/json',
+						},
+					}),
 				);
 
 			expect((await signIn('203.0.113.81')).status).toBe(401);

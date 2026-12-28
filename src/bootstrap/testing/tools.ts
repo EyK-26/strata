@@ -6,6 +6,7 @@ import type { ApplicationAuthServices } from '../application/accountServices';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { AccountServices } from '../auth/accounts';
 import type { DatabaseTenantResolver } from '../tenantResolution';
+import type { HttpTransport } from '../web/server';
 
 export interface TestTools {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -19,4 +20,6 @@ export interface TestTools {
 	readonly outbox: Pick<SqlOutbox, 'processNext'>;
 	/** Resolves once the account mail that requests left for later is sent. */
 	readonly accountMailSent: () => Promise<void>;
+	/** What answers the requests of the application, as its server is given it. */
+	readonly http: () => HttpTransport;
 }

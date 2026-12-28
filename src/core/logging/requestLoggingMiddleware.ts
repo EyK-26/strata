@@ -25,21 +25,6 @@ const methods = new Set([
 // Claim the transport receipt so it does not fall back to another writer.
 const skipLog = () => {};
 
-async function logCompletion(
-	next: () => Promise<Response>,
-	log: (status: number, durationMs: number) => void,
-): Promise<Response> {
-	const startedAt = performance.now();
-
-	const response = await next();
-
-	const durationMs = Math.round(performance.now() - startedAt);
-
-	log(response.status, durationMs);
-
-	return response;
-}
-
 function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middleware {
 	return (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
@@ -53,29 +38,25 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 		const dispatch = () => {
 			const transport = currentRequestMeta().transport;
 
-			const log = (status: number, durationMs: number, phase?: string) =>
-				logger.info('HTTP request completed', {
-					method: methods.has(method) ? method : '_OTHER',
-					status,
-					durationMs,
-					...(phase ? { phase } : {}),
-				});
+			if (transport && !transport.log) {
+				if (Logger.suppressesInfo(logger)) {
+					transport.log = skipLog;
+				} else {
+					const resume = AsyncLocalStorage.snapshot();
 
-			if (transport) {
-				if (!transport.log) {
-					if (Logger.suppressesInfo(logger)) {
-						transport.log = skipLog;
-					} else {
-						const resume = AsyncLocalStorage.snapshot();
+					const log = (status: number, durationMs: number, phase?: string) =>
+						logger.info('HTTP request completed', {
+							method: methods.has(method) ? method : '_OTHER',
+							status,
+							durationMs,
+							...(phase ? { phase } : {}),
+						});
 
-						transport.log = (status, durationMs, phase) => resume(log, status, durationMs, phase);
-					}
+					transport.log = (status, durationMs, phase) => resume(log, status, durationMs, phase);
 				}
-
-				return next();
 			}
 
-			return logCompletion(next, log);
+			return next();
 		};
 
 		return runWithLogger(logger, () =>

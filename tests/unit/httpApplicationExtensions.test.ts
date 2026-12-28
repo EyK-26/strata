@@ -5,7 +5,6 @@ import type {
 	ApplicationHttpExtensions,
 	RecordPolicyContext,
 } from '#bootstrap/persistenceContracts';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import type { AuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/guard';
 import { Policy, PolicyGate } from '#core/auth/policy';
@@ -15,6 +14,8 @@ import type { RouteRequest } from '#core/http/route';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
+import { inProcess } from '../helpers/openServer';
 import { byId, byKey } from '../helpers/recordFinders';
 
 import { createMockDependencies } from './testHelpers';
@@ -94,9 +95,9 @@ test('the declared hook precedes authentication and framework JSON errors retain
 		},
 	};
 
-	const handle = createInProcessHandler({
+	const handle = inProcess({
 		routes,
-		environment: { FRONTEND_MODE: 'api' },
+		env: { FRONTEND_MODE: 'api' },
 		renderJsonError: renderError,
 	});
 
@@ -201,9 +202,9 @@ test('a custom record action is awaited with the model and its selected database
 		{ auth: 'required' },
 	);
 
-	const read = createInProcessHandler({
+	const read = inProcess({
 		routes: { '/stock/:sku': { GET: bySku } },
-		environment: { FRONTEND_MODE: 'api' },
+		env: { FRONTEND_MODE: 'api' },
 	});
 
 	for (const [sku, status] of [
@@ -220,9 +221,9 @@ test('a custom record action is awaited with the model and its selected database
 		expect(response.status).toBe(status);
 	}
 
-	const handle = createInProcessHandler({
+	const handle = inProcess({
 		routes: { '/tasks/:id/complete': { POST: complete } },
-		environment: { FRONTEND_MODE: 'api' },
+		env: { FRONTEND_MODE: 'api' },
 	});
 
 	for (const [id, status] of [
@@ -257,9 +258,11 @@ test('a failing JSON renderer preserves the status and the standard refusal', as
 		},
 	);
 
-	const route = kernel.route(() => {
-		throw new ValidationError('Invalid item', { name: ['Required'] });
-	});
+	const route = enterTransport(
+		kernel.route(() => {
+			throw new ValidationError('Invalid item', { name: ['Required'] });
+		}),
+	);
 
 	const response = await route(new Request('https://example.test/items'));
 

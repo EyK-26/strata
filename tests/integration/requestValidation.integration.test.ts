@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { createWebServer } from '#bootstrap/web/server';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { withErrorHandling } from '#core/http/response';
 import { WebFormRequest } from '#core/http/webFormRequest';
 import { rule, validateObject } from '#core/validation/rules';
+
+import { serve } from '../helpers/openServer';
 
 function parseWidget(payload: unknown) {
 	return validateObject(payload, {
@@ -43,10 +44,10 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 		{ enabled: true },
 	);
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
-		handle,
+		hostname: '127.0.0.1',
+		routes: { '/*': handle },
 	});
 
 	const submit = (

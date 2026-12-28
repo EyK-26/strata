@@ -215,7 +215,7 @@ try{
  }});
  const publicOrigin='https://forms.localhost:'+edge.port;
  process.env.APP_URL=publicOrigin;process.env.CSRF_TARGET_ORIGIN=process.env.INVALID_CSRF_TARGET??publicOrigin;
- const app=await bootApplication(definition, {migrate:false,mode:'http',server:{port:0,native:{hostname:'127.0.0.1'}},onConstructed:owner=>{application=owner;return undefined}});
+ const app=await bootApplication(definition, {migrate:false,mode:'http',server:{port:0,hostname:'127.0.0.1'},onConstructed:owner=>{application=owner;return undefined}});
  // Early construction also retains the owner if startup rejects.
  const constructed=application;application=app.application;server=app.server;
  assert.equal(constructed,application,'Returned boot must retain the early constructed owner');

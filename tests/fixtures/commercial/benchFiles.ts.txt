@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
+import { createBodyLimit } from '#core/http/bodySizeLimitMiddleware';
 import { parseMultipartUploadStream } from '#core/http/parseMultipartUpload';
 import { transformImageContents } from '#core/media/imageTransform';
 import { LocalStorageDriver } from '#core/storage/storage';
@@ -71,14 +71,18 @@ export async function measureFiles({
 		Number.isSafeInteger(limit) && limit >= 4 * MiB + 64 * KiB,
 		'Set MAX_REQUEST_BODY_BYTES to 5242880 for file workloads',
 	);
-	const guard = createBodySizeLimitMiddleware(limit);
+	const guard = createBodyLimit(limit);
 	async function guarded(req: Request, work: () => Promise<void>) {
 		let completed = false;
-		const response = await guard(req, async () => {
-			await work();
-			completed = true;
-			return undefined;
-		});
+		const response = await guard(
+			req,
+			async () => {
+				await work();
+				completed = true;
+				return undefined;
+			},
+			false
+		);
 		assert.equal(response, undefined, 'Upload middleware returned a rejection');
 		assert(completed, 'Upload middleware skipped the measured operation');
 	}

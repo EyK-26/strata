@@ -185,7 +185,10 @@ test('malformed custom outcomes cannot establish identity or advance a composite
 test('malformed supplied browser cookies cannot downgrade to a development principal', async () => {
 	const { CookieSessionGuard, CookieSessionStore } = await import('#bootstrap/web/session');
 
-	const store = new CookieSessionStore({} as never, {} as never, 'fixture-cookie-signing-secret', {
+	const store = new CookieSessionStore({
+		selected: {} as never,
+		policy: {} as never,
+		secret: 'fixture-cookie-signing-secret',
 		production: false,
 		rls: false,
 	});

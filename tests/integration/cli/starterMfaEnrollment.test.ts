@@ -338,7 +338,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				bootGenerated({
 					migrate: true,
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { port, hostname: '127.0.0.1' },
 				}),
 			);
 
@@ -613,7 +613,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				bootGenerated({
 					migrate: true,
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { port, hostname: '127.0.0.1' },
 				}),
 			);
 
@@ -876,7 +876,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				bootGenerated({
 					migrate: true,
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { port, hostname: '127.0.0.1' },
 				}),
 			);
 
@@ -1042,7 +1042,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				bootGenerated({
 					migrate: true,
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { port, hostname: '127.0.0.1' },
 				}),
 			);
 
@@ -1461,7 +1461,7 @@ for (const frontend of ['react', 'api'] as const) {
 						bootGenerated({
 							migrate: true,
 							mode: 'http',
-							server: { port, native: { hostname: '127.0.0.1' } },
+							server: { port, hostname: '127.0.0.1' },
 						}),
 					);
 

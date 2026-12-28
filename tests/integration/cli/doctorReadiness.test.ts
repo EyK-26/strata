@@ -66,7 +66,7 @@ async function observe(overrides: Record<string, string> = {}) {
 	const served = await defined.app.boot({
 		mode: 'http',
 		environment: env,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 	});
 
 	let ready: number;

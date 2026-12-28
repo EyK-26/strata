@@ -300,14 +300,11 @@ function isSigned(record: RouteRecord | undefined): boolean {
 function operationResponses(route: RegisteredRoute): Record<string, OpenApiResponse> {
 	const declared = route.openApi?.responses;
 
-	const status = route.responseStatus;
-
-	const responses: Record<string, OpenApiResponse> =
-		status !== undefined && status >= 100 && status <= 599
-			? { [status]: { description: 'Declared response' } }
-			: Object.keys(declared ?? {}).some((key) => key === 'default' || /^[23]/.test(key))
-				? {}
-				: structuredClone(DEFAULT_RESPONSES);
+	const responses: Record<string, OpenApiResponse> = Object.keys(declared ?? {}).some(
+		(key) => key === 'default' || /^[23]/.test(key),
+	)
+		? {}
+		: structuredClone(DEFAULT_RESPONSES);
 
 	const record = route.record;
 
@@ -363,7 +360,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 
 	const combined = { ...responses, ...declared };
 
-	if (model?.etagEnabled && mayApplyModelEtag(model, method) && (status ?? 200) === 200) {
+	if (model?.etagEnabled && mayApplyModelEtag(model, method)) {
 		const successful = combined['200'] ?? combined['2XX'] ?? { description: 'Successful response' };
 
 		combined['200'] = { ...successful, headers: { ETag: ETAG, ...successful.headers } };

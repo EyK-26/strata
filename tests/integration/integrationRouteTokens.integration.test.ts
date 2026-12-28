@@ -166,7 +166,7 @@ test.each(['none', 'rls'] as const)(
 					mode: 'http',
 					environment,
 					migrate: false,
-					server: { port: 0, native: { hostname: '127.0.0.1' } },
+					server: { port: 0, hostname: '127.0.0.1' },
 				});
 
 				try {
@@ -352,7 +352,7 @@ test.each(['none', 'rls'] as const)(
 					mode: 'http',
 					environment,
 					migrate: false,
-					server: { port: 0, native: { hostname: '127.0.0.1' } },
+					server: { port: 0, hostname: '127.0.0.1' },
 				});
 
 				try {

@@ -6,12 +6,12 @@ import {
 	getRouteInventory,
 	type RouteSource,
 } from '../../src/bootstrap/routeCompiler';
-import { convertAppRoutesToBunRoutes, createWebServer } from '../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
 import { compileMaps } from '../helpers/compileRoutes';
 import { kernelRoutes } from '../helpers/kernelRoutes';
+import { bunRoutes, serve } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -47,7 +47,6 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 				GET: kernel.route(handler, { auth: 'required', token: 'identity' }),
 				POST: handler,
 			},
-			'/accepted': { GET: new Response('accepted', { status: 202 }) },
 			'/session': { GET: kernel.route(handler, { auth: 'required' }) },
 		}),
 		'api',
@@ -90,7 +89,6 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 	expect(notes[2]?.implicitHead).toBe(true);
 	expect(notes[2]?.openApi).not.toHaveProperty('operationId');
 	expect(notes[2]?.openApi).not.toHaveProperty('responses.200.content');
-	expect(paths['/accepted']?.get).toHaveProperty('responses.202');
 	expect(paths['/session']?.get).toHaveProperty('x-strata-token-access', 'denied');
 });
 
@@ -262,7 +260,7 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 	).toThrow('OpenAPI metadata has no API handler: POST /items');
 });
 
-test('compiled inventory matches the served method dispatch of bare, fallback, GET and static routes', async () => {
+test('compiled inventory matches the served method dispatch of bare, fallback and GET routes', async () => {
 	const plan = compile([
 		{
 			name: 'actual',
@@ -270,14 +268,13 @@ test('compiled inventory matches the served method dispatch of bare, fallback, G
 				'/bare': handler,
 				'/fallback/*': handler,
 				'/read': { GET: handler },
-				'/static': new Response('static'),
 			},
 		},
 	]);
 
 	const server = Bun.serve({
 		port: 0,
-		routes: convertAppRoutesToBunRoutes(plan.routes) as never,
+		routes: bunRoutes(plan.routes) as never,
 		fetch: () => new Response('missing', { status: 404 }),
 	});
 
@@ -293,9 +290,6 @@ test('compiled inventory matches the served method dispatch of bare, fallback, G
 			['/read', 'GET', 200],
 			['/read', 'HEAD', 200],
 			['/read', 'POST', 405],
-			['/static', 'GET', 200],
-			['/static', 'POST', 200],
-			['/static', 'TRACE', 405],
 		] as const) {
 			const response = await fetch(new URL(path, server.url), { method });
 
@@ -405,10 +399,10 @@ test('only a segment-initial colon names a parameter, as Bun routes it', async (
 		},
 	]);
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
 		routes: plan.routes,
-		responsePolicy: resolveHttpResponsePolicy({}),
+		policy: resolveHttpResponsePolicy({}),
 	});
 
 	try {
@@ -490,17 +484,17 @@ test('native HTML bundles are listed as GET/HEAD and native Bun files and direct
 		]),
 	).toThrow('Cannot merge native');
 	// Callable conversion leaves native values to the server.
-	expect(Object.keys(convertAppRoutesToBunRoutes(plan.routes))).toEqual([]);
+	expect(Object.keys(bunRoutes(plan.routes))).toEqual([]);
 });
 
 test('the framework server serves native values as the inventory lists them, in development and production', async () => {
 	const { plan } = await nativeRoutePlan();
 
 	for (const production of [false, true]) {
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
 			routes: plan.routes,
-			responsePolicy: resolveHttpResponsePolicy({ APP_ENV: production ? 'production' : 'local' }),
+			policy: resolveHttpResponsePolicy({ APP_ENV: production ? 'production' : 'local' }),
 		});
 
 		try {

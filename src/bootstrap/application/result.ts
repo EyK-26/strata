@@ -128,6 +128,7 @@ function sharedFields(started: Started) {
 						auth: started.auth,
 						outbox: services.resolve(started.outbox),
 						accountMailSent: started.accountMail.settled,
+						http: started.answering,
 					}),
 				}
 			: {}),

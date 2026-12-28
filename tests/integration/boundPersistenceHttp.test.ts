@@ -203,7 +203,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 		const basic = `Basic ${Buffer.from('test@example.test:correct-password').toString('base64')}`;
 
-		const api = await kernel.route(handler, { auth: 'required' })(
+		const api = await enterTransport(kernel.route(handler, { auth: 'required' }))(
 			new Request('http://example.test/api', {
 				headers: {
 					authorization: basic,
@@ -225,7 +225,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			'Metadata and repeated business guards consume one recovery proof once',
 		);
 		assert.equal(sessionReads, 0, 'Basic proof cannot fall through to configured session');
-		const web = await kernel.route(handler, { surface: 'web' })(
+		const web = await enterTransport(kernel.route(handler, { surface: 'web' }))(
 			new Request('http://example.test/web', {
 				headers: { 'x-tenant-id': '1', accept: 'application/json' },
 			}),
@@ -233,7 +233,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 		assert.equal(web.status, 403);
 		for (const authorization of [basic, 'Bearer invalid-supplied-proof']) {
-			const denied = await kernel.route(handler, { auth: 'required' })(
+			const denied = await enterTransport(kernel.route(handler, { auth: 'required' }))(
 				new Request('http://example.test/denied', {
 					headers: {
 						authorization,
@@ -270,34 +270,36 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		});
 		const beforeIdentity = envelopes.length;
 
-		const identity = kernel.route(
-			async (_request, ports) => {
-				assert.equal(
-					'requestRollback' in ports.database,
-					false,
-					'Identity operation starts on selected root, not normal tenant transaction',
-				);
-				await assert.rejects(async () =>
-					ports.policy.run(ports.database, { kind: 'bypass' } as never, () => {
-						forbiddenPolicyEffects++;
-					}),
-				);
+		const identity = enterTransport(
+			kernel.route(
+				async (_request, ports) => {
+					assert.equal(
+						'requestRollback' in ports.database,
+						false,
+						'Identity operation starts on selected root, not normal tenant transaction',
+					);
+					await assert.rejects(async () =>
+						ports.policy.run(ports.database, { kind: 'bypass' } as never, () => {
+							forbiddenPolicyEffects++;
+						}),
+					);
 
-				return ports.policy.run(
-					ports.database,
-					{ kind: 'identifier', identifier: 1 },
-					async (child) => {
-						assert.notEqual(child, ports.database);
-						await assert.rejects(async () =>
-							ports.database.execute({ text: 'SELECT id FROM business_rows', params: [] }),
-						);
-						await child.execute({ text: 'INSERT INTO business_rows VALUES (77)', params: [] });
+					return ports.policy.run(
+						ports.database,
+						{ kind: 'identifier', identifier: 1 },
+						async (child) => {
+							assert.notEqual(child, ports.database);
+							await assert.rejects(async () =>
+								ports.database.execute({ text: 'SELECT id FROM business_rows', params: [] }),
+							);
+							await child.execute({ text: 'INSERT INTO business_rows VALUES (77)', params: [] });
 
-						return Response.json({ identity: true });
-					},
-				);
-			},
-			{ identity: true, auth: 'required' },
+							return Response.json({ identity: true });
+						},
+					);
+				},
+				{ identity: true, auth: 'required' },
+			),
 		);
 
 		const identityResponse = await identity(
@@ -334,11 +336,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			openingRoute(async (request, ports) => {
 				nativeCalls++;
 				assert.equal(request, selectedRequest);
-				assert.equal(
-					ports,
-					selectedPorts,
-					"Bun's native server argument must enter owned dispatch",
-				);
+				assert.equal(ports, selectedPorts);
 				assert.equal((await ports.auth.requireUser(request)).id, 1);
 				const rows = await ports.database.execute<{ value: number }>({
 					text: 'SELECT 1 AS value',
@@ -349,20 +347,23 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 				return new Response('native owned ports');
 			}),
-			(request, entry) => {
+			async (request, entry) => {
 				nativeEntries++;
 
-				return kernel.run(request, (sameRequest, ports) => {
+				return kernel.route((sameRequest, ports) => {
 					selectedRequest = sameRequest;
 					selectedPorts = ports;
 
 					return entry(sameRequest, async (work) => work(sameRequest, ports));
-				});
+				})(request);
 			},
 		);
 
-		// Assign directly: Bun itself supplies its native Server as the second argument.
-		const nativeServer = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: nativeRoute });
+		const nativeServer = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			fetch: enterTransport(nativeRoute),
+		});
 
 		try {
 			const response = await fetch(`http://127.0.0.1:${nativeServer.port}/native-owned`, {
@@ -611,17 +612,19 @@ for (const mode of ['missing', 'rejected'] as const) {
 		});
 
 		try {
-			const route = fixture.kernel.route(
-				async (_request, ports) => {
-					handlers++;
-					await ports.database.execute({
-						text: 'INSERT INTO composition_rows VALUES (1)',
-						params: [],
-					});
+			const route = enterTransport(
+				fixture.kernel.route(
+					async (_request, ports) => {
+						handlers++;
+						await ports.database.execute({
+							text: 'INSERT INTO composition_rows VALUES (1)',
+							params: [],
+						});
 
-					return new Response('unexpected business');
-				},
-				{ scim: [] },
+						return new Response('unexpected business');
+					},
+					{ scim: [] },
+				),
 			);
 
 			const response = await route(new Request('http://example.test/scim/Users'));
@@ -683,28 +686,30 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 	);
 
 	try {
-		const response = await fixture.kernel.route(
-			async (request, ports) => {
-				assert.deepEqual(ports.established.tenant, {
-					id: 3,
-					slug: 'scim-three',
-					metadata: { tags: ['original'] },
-				});
-				assert.equal(Object.isFrozen(ports.established.tenant), true);
-				assert.equal(currentTenant(), ports.established.tenant);
-				assert.equal(await ports.auth.user(request), null);
-				assert.deepEqual(await ports.auth.resolveWithSource(request), {
-					user: null,
-					credentialSource: 'bearer',
-				});
-				await ports.database.execute({
-					text: 'INSERT INTO composition_rows VALUES (3)',
-					params: [],
-				});
+		const response = await enterTransport(
+			fixture.kernel.route(
+				async (request, ports) => {
+					assert.deepEqual(ports.established.tenant, {
+						id: 3,
+						slug: 'scim-three',
+						metadata: { tags: ['original'] },
+					});
+					assert.equal(Object.isFrozen(ports.established.tenant), true);
+					assert.equal(currentTenant(), ports.established.tenant);
+					assert.equal(await ports.auth.user(request), null);
+					assert.deepEqual(await ports.auth.resolveWithSource(request), {
+						user: null,
+						credentialSource: 'bearer',
+					});
+					await ports.database.execute({
+						text: 'INSERT INTO composition_rows VALUES (3)',
+						params: [],
+					});
 
-				return new Response('scim admitted');
-			},
-			{ scim: [] },
+					return new Response('scim admitted');
+				},
+				{ scim: [] },
+			),
 		)(new Request('http://example.test/scim/Users'));
 
 		assert.equal(response.status, 200);
@@ -762,17 +767,19 @@ test('HTTP mismatched tenant lookup is denied before business invocation or SQL'
 	});
 
 	try {
-		const response = await fixture.kernel.route(
-			async (_request, ports) => {
-				handlers++;
-				await ports.database.execute({
-					text: 'INSERT INTO composition_rows VALUES (1)',
-					params: [],
-				});
+		const response = await enterTransport(
+			fixture.kernel.route(
+				async (_request, ports) => {
+					handlers++;
+					await ports.database.execute({
+						text: 'INSERT INTO composition_rows VALUES (1)',
+						params: [],
+					});
 
-				return new Response('unexpected');
-			},
-			{ auth: 'required' },
+					return new Response('unexpected');
+				},
+				{ auth: 'required' },
+			),
 		)(new Request('http://example.test/private'));
 
 		assert.equal(response.status, 500);
@@ -803,29 +810,31 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 	});
 
 	try {
-		const response = await fixture.kernel.route(
-			async (_request, ports) => {
-				attempted++;
-				try {
-					return await ports.policy.run(
-						ports.database,
-						{ kind: 'tenant', tenantId: 1 },
-						async (child) => {
-							admitted++;
-							await child.execute({
-								text: 'INSERT INTO composition_rows VALUES (1)',
-								params: [],
-							});
+		const response = await enterTransport(
+			fixture.kernel.route(
+				async (_request, ports) => {
+					attempted++;
+					try {
+						return await ports.policy.run(
+							ports.database,
+							{ kind: 'tenant', tenantId: 1 },
+							async (child) => {
+								admitted++;
+								await child.execute({
+									text: 'INSERT INTO composition_rows VALUES (1)',
+									params: [],
+								});
 
-							return new Response('unexpected');
-						},
-					);
-				} catch (error) {
-					policyDenial = error;
-					throw error;
-				}
-			},
-			{ surface: 'web', identity: true },
+								return new Response('unexpected');
+							},
+						);
+					} catch (error) {
+						policyDenial = error;
+						throw error;
+					}
+				},
+				{ surface: 'web', identity: true },
+			),
 		)(new Request('http://example.test/identity'));
 
 		assert.equal(response.status, 500);
@@ -883,44 +892,46 @@ test('established auth user and membership snapshots restore through nested and 
 
 	let route: (request: Request) => Response | Promise<Response>;
 
-	route = fixture.kernel.route(
-		async (request, ports) => {
-			const snapshot = ports.established.auth.user;
+	route = enterTransport(
+		fixture.kernel.route(
+			async (request, ports) => {
+				const snapshot = ports.established.auth.user;
 
-			assert.ok(snapshot);
-			const id = Number(snapshot.id);
+				assert.ok(snapshot);
+				const id = Number(snapshot.id);
 
-			const assertOwned = async () => {
-				assert.equal(await establishedAuthReader.user(), snapshot);
-				assert.equal(await ports.auth.user(request), snapshot);
-				assert.equal(currentOrgRole(id * 10), 'member');
-				await assert.rejects(ports.auth.user(new Request(request.url)), /scope mismatch/);
-			};
+				const assertOwned = async () => {
+					assert.equal(await establishedAuthReader.user(), snapshot);
+					assert.equal(await ports.auth.user(request), snapshot);
+					assert.equal(currentOrgRole(id * 10), 'member');
+					await assert.rejects(ports.auth.user(new Request(request.url)), /scope mismatch/);
+				};
 
-			await assertOwned();
+				await assertOwned();
 
-			if (id < 10) {
-				if (++outerEntered === 2) {
-					entered.resolve();
+				if (id < 10) {
+					if (++outerEntered === 2) {
+						entered.resolve();
+					}
+
+					await entered.promise;
+					await assertOwned();
+					const nested = await route(new Request(`http://example.test/identity?id=${id + 10}`));
+
+					assert.equal(nested.status, 200);
+					await nested.text();
+					await assertOwned();
 				}
 
-				await entered.promise;
-				await assertOwned();
-				const nested = await route(new Request(`http://example.test/identity?id=${id + 10}`));
+				await ports.database.execute({
+					text: 'INSERT INTO composition_rows VALUES ($1)',
+					params: [id],
+				});
 
-				assert.equal(nested.status, 200);
-				await nested.text();
-				await assertOwned();
-			}
-
-			await ports.database.execute({
-				text: 'INSERT INTO composition_rows VALUES ($1)',
-				params: [id],
-			});
-
-			return new Response(`identity-${id}`);
-		},
-		{ auth: 'required' },
+				return new Response(`identity-${id}`);
+			},
+			{ auth: 'required' },
+		),
 	);
 	try {
 		await assert.rejects(establishedAuthReader.user(), /scope mismatch/);
@@ -969,13 +980,15 @@ test('a failing membership lookup refuses the request before its handler', async
 		}),
 	});
 
-	const route = fixture.kernel.route(
-		async () => {
-			handled++;
+	const route = enterTransport(
+		fixture.kernel.route(
+			async () => {
+				handled++;
 
-			return new Response('handled');
-		},
-		{ auth: 'required' },
+				return new Response('handled');
+			},
+			{ auth: 'required' },
+		),
 	);
 
 	try {
@@ -1050,62 +1063,64 @@ test('owned HTTP business admission carries detached principal claims and never 
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 	});
 
-	const route = kernel.route(
-		async (request, ports) => {
-			const actor = present(envelopes.at(-1)).actor;
+	const route = enterTransport(
+		kernel.route(
+			async (request, ports) => {
+				const actor = present(envelopes.at(-1)).actor;
 
-			assert.deepEqual(ports.established.tenant, DEFAULT_TENANT);
-			assert.notEqual(ports.established.tenant, DEFAULT_TENANT);
-			assert.equal(currentTenant(), ports.established.tenant);
-			// A single-tenant execution must not stamp its display default onto durable events.
-			assert.equal(present(envelopes.at(-1)).tenant, undefined);
+				assert.deepEqual(ports.established.tenant, DEFAULT_TENANT);
+				assert.notEqual(ports.established.tenant, DEFAULT_TENANT);
+				assert.equal(currentTenant(), ports.established.tenant);
+				// A single-tenant execution must not stamp its display default onto durable events.
+				assert.equal(present(envelopes.at(-1)).tenant, undefined);
 
-			if (user) {
-				assert.deepEqual(actor, {
-					kind: 'principal',
-					claims: {
-						id: 83,
-						role: 'member',
-						isActive: true,
-						authVersion: 0,
-						abilities: ['notes:read'],
-					},
-				});
-				assert.equal(actor?.kind, 'principal');
+				if (user) {
+					assert.deepEqual(actor, {
+						kind: 'principal',
+						claims: {
+							id: 83,
+							role: 'member',
+							isActive: true,
+							authVersion: 0,
+							abilities: ['notes:read'],
+						},
+					});
+					assert.equal(actor?.kind, 'principal');
 
-				if (actor?.kind === 'principal') {
-					assert.equal(Object.hasOwn(actor.claims, 'password'), false);
-					assert.notEqual(actor.claims.abilities, user.abilities);
+					if (actor?.kind === 'principal') {
+						assert.equal(Object.hasOwn(actor.claims, 'password'), false);
+						assert.notEqual(actor.claims.abilities, user.abilities);
+					}
+
+					user.role = 'admin';
+					user.abilities.push('*');
+					assert.equal((await ports.auth.requireUser(request)).role, 'member');
+					assert.deepEqual(ports.established.auth.user?.abilities, ['notes:read']);
+				} else {
+					assert.equal(actor, undefined);
+					assert.equal(ports.established.auth.user, null);
+					await assert.rejects(ports.auth.requireUser(request));
+					await assert.rejects(
+						ports.policy.run(
+							ports.database,
+							{ kind: 'identifier', identifier: 'forbidden@example.test' },
+							() => {
+								throw new Error('Guest identifier policy must never be admitted');
+							},
+						),
+						/Business routes allow only their established tenant database policy/,
+					);
 				}
 
-				user.role = 'admin';
-				user.abilities.push('*');
-				assert.equal((await ports.auth.requireUser(request)).role, 'member');
-				assert.deepEqual(ports.established.auth.user?.abilities, ['notes:read']);
-			} else {
-				assert.equal(actor, undefined);
-				assert.equal(ports.established.auth.user, null);
-				await assert.rejects(ports.auth.requireUser(request));
-				await assert.rejects(
-					ports.policy.run(
-						ports.database,
-						{ kind: 'identifier', identifier: 'forbidden@example.test' },
-						() => {
-							throw new Error('Guest identifier policy must never be admitted');
-						},
-					),
-					/Business routes allow only their established tenant database policy/,
+				assert.deepEqual(
+					await rowsOf(ports.database.execute({ text: 'SELECT 83 AS value', params: [] })),
+					[{ value: 83 }],
 				);
-			}
 
-			assert.deepEqual(
-				await rowsOf(ports.database.execute({ text: 'SELECT 83 AS value', params: [] })),
-				[{ value: 83 }],
-			);
-
-			return new Response(user ? 'principal' : 'guest');
-		},
-		{ surface: 'api' },
+				return new Response(user ? 'principal' : 'guest');
+			},
+			{ surface: 'api' },
+		),
 	);
 
 	try {
@@ -1137,6 +1152,7 @@ import { DEFAULT_TENANT } from '#core/tenant/requestTenant';
 import { currentTenant } from '#core/tenant/tenantContext';
 
 import { csrfOptionsFromEnvironment } from '../helpers/csrf';
+import { enterTransport } from '../helpers/enterTransport';
 import { openingRoute } from '../helpers/openingRoute';
 
 test('malformed public SCIM metadata never admits business work or substitutes a default tenant', async () => {
@@ -1183,17 +1199,19 @@ test('malformed public SCIM metadata never admits business work or substitutes a
 		},
 	});
 
-	const route = fixture.kernel.route(
-		async (_request, ports) => {
-			handlers++;
-			await ports.database.execute({
-				text: 'INSERT INTO composition_rows VALUES (999)',
-				params: [],
-			});
+	const route = enterTransport(
+		fixture.kernel.route(
+			async (_request, ports) => {
+				handlers++;
+				await ports.database.execute({
+					text: 'INSERT INTO composition_rows VALUES (999)',
+					params: [],
+				});
 
-			return new Response('Malformed tenant admitted', { status: 200 });
-		},
-		{ scim: [] },
+				return new Response('Malformed tenant admitted', { status: 200 });
+			},
+			{ scim: [] },
+		),
 	);
 
 	try {
@@ -1290,29 +1308,31 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 	);
 
 	try {
-		const response = await fixture.kernel.route(
-			async (_request, ports) => {
-				assert.equal(ports.established.tenant.id, 1);
-				assert.equal(ports.established.tenant.slug, '', 'String slug need not be nonempty');
-				assert.equal('plan' in ports.established.tenant, false, 'Only declared fields are kept');
-				assert.equal('region' in ports.established.tenant, false);
-				assert.deepEqual(ports.established.tenant.metadata, {
-					arbitraryPlan: 'custom',
-					tags: ['original'],
-					at: new Date('2026-01-01T00:00:00Z'),
-					values: new Map([['key', 'value']]),
-				});
-				assert.notEqual(ports.established.tenant.metadata, extension);
-				assert.equal(Object.isFrozen(ports.established.tenant), true);
-				assert.equal(currentTenant(), ports.established.tenant);
-				await ports.database.execute({
-					text: 'INSERT INTO composition_rows VALUES (1)',
-					params: [],
-				});
+		const response = await enterTransport(
+			fixture.kernel.route(
+				async (_request, ports) => {
+					assert.equal(ports.established.tenant.id, 1);
+					assert.equal(ports.established.tenant.slug, '', 'String slug need not be nonempty');
+					assert.equal('plan' in ports.established.tenant, false, 'Only declared fields are kept');
+					assert.equal('region' in ports.established.tenant, false);
+					assert.deepEqual(ports.established.tenant.metadata, {
+						arbitraryPlan: 'custom',
+						tags: ['original'],
+						at: new Date('2026-01-01T00:00:00Z'),
+						values: new Map([['key', 'value']]),
+					});
+					assert.notEqual(ports.established.tenant.metadata, extension);
+					assert.equal(Object.isFrozen(ports.established.tenant), true);
+					assert.equal(currentTenant(), ports.established.tenant);
+					await ports.database.execute({
+						text: 'INSERT INTO composition_rows VALUES (1)',
+						params: [],
+					});
 
-				return new Response('snapshot');
-			},
-			{ surface: 'api' },
+					return new Response('snapshot');
+				},
+				{ surface: 'api' },
+			),
 		)(new Request('http://example.test/member'));
 
 		assert.equal(response.status, 200);
@@ -1356,13 +1376,15 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 		}),
 	});
 
-	const route = fixture.kernel.route(
-		async () => {
-			handlers++;
+	const route = enterTransport(
+		fixture.kernel.route(
+			async () => {
+				handlers++;
 
-			return new Response('Unexpected tenant');
-		},
-		{ surface: 'api' },
+				return new Response('Unexpected tenant');
+			},
+			{ surface: 'api' },
+		),
 	);
 
 	try {
@@ -1421,13 +1443,15 @@ test('HTTP metadata rejects invalid and malformed auth outcomes before entering 
 		});
 
 		try {
-			const response = await fixture.kernel.route(
-				async () => {
-					handled++;
+			const response = await enterTransport(
+				fixture.kernel.route(
+					async () => {
+						handled++;
 
-					return new Response('unexpected');
-				},
-				{ auth: 'required' },
+						return new Response('unexpected');
+					},
+					{ auth: 'required' },
+				),
 			)(new Request('http://example.test/private'));
 
 			assert.equal(
@@ -1479,11 +1503,13 @@ test('invalid owned session cookies expire on denial without admitting or downgr
 	// Ownership includes this declaration: mutating caller config cannot redirect cleanup.
 	cookie.name = 'owner_b_session';
 	cookie.expiredHeader = 'owner_b_session=; Max-Age=0';
-	const handler = fixture.kernel.route(async () => {
-		handled++;
+	const handler = enterTransport(
+		fixture.kernel.route(async () => {
+			handled++;
 
-		return new Response('guest login page');
-	});
+			return new Response('guest login page');
+		}),
+	);
 
 	try {
 		const response = await handler(
@@ -1584,11 +1610,13 @@ for (const scenario of [
 		});
 
 		try {
-			const response = await fixture.kernel.route(async () => {
-				handled++;
+			const response = await enterTransport(
+				fixture.kernel.route(async () => {
+					handled++;
 
-				return new Response('denied', { status: 401 });
-			})(
+					return new Response('denied', { status: 401 });
+				}),
+			)(
 				new Request('http://example.test/private', {
 					headers: { cookie: scenario.cookie, authorization: 'Bearer forged' },
 				}),

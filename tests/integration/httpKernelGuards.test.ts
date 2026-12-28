@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
@@ -10,6 +10,7 @@ import {
 } from '#core/auth/passwordConfirmCookie';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
+import { appLogger } from '#core/logging/logger';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -20,6 +21,7 @@ import {
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
@@ -107,7 +109,7 @@ describe('HttpKernel explicit configuration guards', () => {
 		);
 	});
 
-	test('running a route requires explicit HTTP persistence composition', () => {
+	test('running a route requires explicit HTTP persistence composition', async () => {
 		const config = runtimeSettings();
 
 		const base = dependencies();
@@ -117,9 +119,20 @@ describe('HttpKernel explicit configuration guards', () => {
 		container.set(APPLICATION_SETTINGS, config);
 		const kernel = createHttpKernel({ ...base, container });
 
-		expect(() => kernel.run(new Request('http://example.test/'), handler)).toThrow(
-			'Explicit HTTP persistence composition is required.',
-		);
+		const logged = spyOn(appLogger, 'error').mockImplementation(() => {});
+
+		try {
+			const response = await enterTransport(kernel.route(handler))(
+				new Request('http://example.test/'),
+			);
+
+			expect(response.status).toBe(500);
+			expect(String(logged.mock.calls[0]?.[1]?.error)).toContain(
+				'Explicit HTTP persistence composition is required.',
+			);
+		} finally {
+			logged.mockRestore();
+		}
 	});
 
 	test('rejects unknown route surfaces and invalid identity declarations', () => {
@@ -160,7 +173,9 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 		const unverified = { 'x-authenticated-email-verified': 'false' };
 
-		const allowUnverified = kernel.route(handler, { surface: 'web', auth: 'required' });
+		const allowUnverified = enterTransport(
+			kernel.route(handler, { surface: 'web', auth: 'required' }),
+		);
 
 		expect((await allowUnverified(signedIn('/logout', unverified))).status).toBe(200);
 
@@ -169,7 +184,9 @@ describe('HttpKernel authenticated web wrappers', () => {
 		expect(guest.status).toBe(302);
 		expect(guest.headers.get('Location')).toBe('/login?redirect=%2Flogout');
 
-		const verifiedOnly = kernel.route(handler, { surface: 'web', auth: 'verified' });
+		const verifiedOnly = enterTransport(
+			kernel.route(handler, { surface: 'web', auth: 'verified' }),
+		);
 
 		const redirected = await verifiedOnly(signedIn('/billing', unverified));
 
@@ -184,7 +201,7 @@ describe('HttpKernel authenticated web wrappers', () => {
 	test('password-confirmation route answers JSON 423 until the confirmation cookie is fresh', async () => {
 		const kernel = createHttpKernel(dependencies());
 
-		const confirmed = kernel.route(handler, { passwordConfirm: true });
+		const confirmed = enterTransport(kernel.route(handler, { passwordConfirm: true }));
 
 		const json = { accept: 'application/json' };
 
@@ -206,6 +223,28 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 		expect(open.status).toBe(200);
 	});
+
+	test('a guest on a password-confirmation page returns to it after signing in', async () => {
+		const kernel = createHttpKernel(dependencies());
+
+		const confirmed = enterTransport(
+			kernel.route(handler, { surface: 'web', passwordConfirm: true }),
+		);
+
+		const refused = await confirmed(
+			new Request('http://example.test/account/export?format=csv', {
+				headers: { accept: 'text/html' },
+			}),
+		);
+
+		expect(refused.status).toBe(302);
+		expect(refused.headers.get('Location')).toBe(
+			'/login?redirect=%2Faccount%2Fexport%3Fformat%3Dcsv',
+		);
+		expect(refused.headers.getSetCookie().filter((cookie) => cookie.includes('intended='))).toEqual(
+			[expect.stringContaining('=%2Faccount%2Fexport%3Fformat%3Dcsv; Path=/;')],
+		);
+	});
 });
 
 test.skipIf(!process.env.REDIS_URL)(
@@ -219,7 +258,9 @@ test.skipIf(!process.env.REDIS_URL)(
 		const kernel = createHttpKernel(dependencies(undefined, config, throttles));
 
 		// This test isolates Redis admission; web registration CSRF has separate coverage.
-		const register = kernel.route(handler, { throttle: 'register', csrf: 'exempt' });
+		const register = enterTransport(
+			kernel.route(handler, { throttle: 'register', csrf: 'exempt' }),
+		);
 
 		const request = () =>
 			new Request('http://example.test/register', {

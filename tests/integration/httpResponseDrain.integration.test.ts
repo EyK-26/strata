@@ -5,10 +5,9 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Server } from 'bun';
-
-import { createWebServer } from '#bootstrap/web/server';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+
+import { serveUnder } from '../helpers/openServer';
 
 async function bounded<T>(operation: Promise<T>): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,16 +42,16 @@ for (const dispatch of ['route', 'fallback'] as const) {
 
 			let admissions = 0;
 
-			const handler = () => new Response(Bun.file(file));
+			const handler = () => {
+				admissions++;
 
-			const server = createWebServer({
+				return new Response(Bun.file(file));
+			};
+
+			const server = serveUnder(lifecycle, {
 				port: 0,
-				native: { hostname: '127.0.0.1' },
-				lifecycle,
-				onRequest: () => {
-					admissions++;
-				},
-				...(dispatch === 'route' ? { routes: { '/large': handler } } : { handle: handler }),
+				hostname: '127.0.0.1',
+				routes: { [dispatch === 'route' ? '/large' : '/*']: handler },
 			});
 
 			lifecycle.register(
@@ -190,17 +189,18 @@ for (const timing of ['before', 'during'] as const) {
 
 		const order: string[] = [];
 
-		const server = createWebServer({
+		const server = serveUnder(lifecycle, {
 			port: 0,
-			native: { hostname: '127.0.0.1' },
-			lifecycle,
-			handle: async (request) => {
-				request.signal.addEventListener('abort', aborted, { once: true });
-				enter();
-				await gate;
-				order.push('work');
+			hostname: '127.0.0.1',
+			routes: {
+				'/*': async (request: Request) => {
+					request.signal.addEventListener('abort', aborted, { once: true });
+					enter();
+					await gate;
+					order.push('work');
 
-				return new Response('finished');
+					return new Response('finished');
+				},
 			},
 		});
 
@@ -259,98 +259,4 @@ for (const timing of ['before', 'during'] as const) {
 			await server.stop(true);
 		}
 	});
-}
-
-for (const dispatch of ['route', 'fallback'] as const) {
-	for (const delayedHandler of [false, true]) {
-		test(`${dispatch}: normal WebSocket shutdown preserves upgraded request work (delayed=${delayedHandler})`, async () => {
-			const lifecycle = new LifecycleCoordinator({ timeoutMs: 3000 });
-
-			let release!: () => void;
-
-			const gate = new Promise<void>((resolve) => {
-				release = resolve;
-			});
-
-			let socketClosed!: () => void;
-
-			const closed = new Promise<void>((resolve) => {
-				socketClosed = resolve;
-			});
-
-			let serverCloseCode: number | undefined;
-
-			let infrastructureClosed = false;
-
-			const handler = async (request: Request, server: Server<undefined>) => {
-				if (!server.upgrade(request)) {
-					return new Response('Upgrade required', { status: 400 });
-				}
-
-				if (delayedHandler) {
-					await gate;
-				}
-
-				return undefined;
-			};
-
-			const server = createWebServer<undefined>({
-				port: 0,
-				lifecycle,
-				native: {
-					hostname: '127.0.0.1',
-					websocket: {
-						message() {},
-						close(_socket, code) {
-							serverCloseCode = code;
-							socketClosed();
-						},
-					},
-				},
-				...(dispatch === 'route' ? { routes: { '/': handler } } : { handle: handler }),
-			});
-
-			lifecycle.register(
-				'infrastructure',
-				() => {
-					infrastructureClosed = true;
-				},
-				'close',
-			);
-			const client = new WebSocket(`ws://127.0.0.1:${server.port}`);
-
-			const opened = new Promise<void>((resolve, reject) => {
-				client.onopen = () => resolve();
-				client.onerror = () => reject(new Error('WebSocket fixture failed to connect'));
-			});
-
-			try {
-				await bounded(opened);
-				const shutdown = lifecycle.shutdown('NORMAL_WEBSOCKET_CLOSE');
-
-				await Bun.sleep(20);
-				expect(infrastructureClosed).toBe(false);
-				client.close(1000, 'finished');
-				await bounded(closed);
-
-				if (delayedHandler) {
-					await Bun.sleep(20);
-					expect(infrastructureClosed).toBe(false);
-				}
-
-				release();
-				const result = await bounded(shutdown);
-
-				expect(result.successful).toBe(true);
-				expect(result.timedOut).toBe(false);
-				expect(result.errors).toEqual([]);
-				expect(serverCloseCode).toBe(1000);
-				expect(infrastructureClosed).toBe(true);
-			} finally {
-				release();
-				client.close();
-				await server.stop(true);
-			}
-		});
-	}
 }

@@ -26,6 +26,7 @@ import {
 import { createTracingServices } from '../../src/bootstrap/application/tracing';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 import { startServices } from '../helpers/startServices';
 
 import { createMockDependencies } from './testHelpers';
@@ -65,10 +66,9 @@ test('HTTP kernel retains trace correlation and emits timing only outside produc
 
 		const kernel = createHttpKernel(dependencies);
 
-		const response = await kernel.runPublic(
-			new Request('https://app.test/'),
-			() => new Response('ok'),
-		);
+		const response = await enterTransport((request: Request) =>
+			kernel.respond(request, () => new Response('ok')),
+		)(new Request('https://app.test/'));
 
 		expect(response.headers.get('x-trace-id')).toMatch(/^[a-f0-9]{32}$/);
 		expect(response.headers.has('server-timing')).toBe(!production);

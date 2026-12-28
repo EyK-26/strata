@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
-import { createWebServer } from '#bootstrap/web/server';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
+import { ownedPublicHttpRoute } from '#bootstrap/ownedHttpRoute';
+import { openWebServer } from '#bootstrap/web/server';
 import { ValidationError } from '#core/errors/http';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { WebFormRequest } from '#core/http/webFormRequest';
@@ -23,27 +25,32 @@ export async function verifyFormMultiplicity() {
 
 	let accepted = 0;
 
-	const server = createWebServer({
+	const submissions = async (request: Request) => {
+		if (new URL(request.url).pathname === '/record') {
+			return Response.json(await parseFormBody(request));
+		}
+
+		try {
+			const email = await validator.validate(request);
+
+			accepted++;
+
+			return Response.json(email);
+		} catch (error) {
+			if (error instanceof ValidationError) {
+				return Response.json(error.details, { status: 422 });
+			}
+
+			throw error;
+		}
+	};
+
+	const { server } = openWebServer({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
-		handle: async (request) => {
-			if (new URL(request.url).pathname === '/record') {
-				return Response.json(await parseFormBody(request));
-			}
-
-			try {
-				const email = await validator.validate(request);
-
-				accepted++;
-
-				return Response.json(email);
-			} catch (error) {
-				if (error instanceof ValidationError) {
-					return Response.json(error.details, { status: 422 });
-				}
-
-				throw error;
-			}
+		hostname: '127.0.0.1',
+		policy: resolveHttpResponsePolicy({ FRONTEND_MODE: 'react' }),
+		routes: {
+			'/*': ownedPublicHttpRoute(submissions, async (request, work) => await work(request)),
 		},
 	});
 

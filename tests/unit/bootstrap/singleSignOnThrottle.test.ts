@@ -4,9 +4,9 @@ import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowser
 import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 import { createHttpKernel } from '../../../src/bootstrap/httpKernel';
 import { getRouteInventory } from '../../../src/bootstrap/routeCompiler';
-import { createInProcessHandler } from '../../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../../src/core/contracts/container';
 import { compileMap } from '../../helpers/compileRoutes';
+import { inProcess } from '../../helpers/openServer';
 import { runtimeSettings } from '../../helpers/runtimeSettings';
 import { createMockDependencies } from '../testHelpers';
 
@@ -44,7 +44,7 @@ test.each(routes)('%s %s is under the request limit', async (method, path) => {
 			?.throttle,
 	).toBe('api');
 
-	const handle = createInProcessHandler({ routes: app, environment: {} });
+	const handle = inProcess({ routes: app, env: {} });
 
 	const send = () => handle(new Request(`http://127.0.0.1${path}`, { method }));
 

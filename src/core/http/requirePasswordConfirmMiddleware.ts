@@ -8,6 +8,7 @@ import { HttpError, UnauthorizedError } from '../errors/http';
 import { requestPrefersJson } from './contentNegotiation';
 import { sourcePage } from './formState';
 import type { Middleware } from './middleware';
+import { signInRedirect } from './requireWebAuthMiddleware';
 import { errorResponse } from './response';
 import { sanitizeInternalPath } from './safeInternalPath';
 
@@ -15,7 +16,10 @@ const PASSWORD_CONFIRM_MESSAGE = 'Password confirmation required.';
 
 const PASSWORD_CONFIRM_PATH = '/confirm-password';
 
-function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOptions): Middleware {
+function createRequirePasswordConfirmMiddleware(
+	options: PasswordConfirmReadOptions,
+	intendedUrl?: import('../auth/intendedUrlCookie').IntendedUrlCookieOptions,
+): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
 		const user = currentAuthUser();
 
@@ -26,7 +30,7 @@ function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOpti
 				return errorResponse(new UnauthorizedError('Authentication required.'));
 			}
 
-			return Response.redirect('/login', 302);
+			return signInRedirect(request, intendedUrl);
 		}
 
 		if (hasFreshPasswordConfirmation(request, user.id, user.authVersion, options)) {

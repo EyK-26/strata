@@ -29,6 +29,7 @@ import {
 	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+import { serverOptions } from '../helpers/openServer';
 
 test('BP7 actual native HTTP drain owns the metadata-business gap before pool close', async () => {
 	const metadataSettled = deferred();
@@ -107,20 +108,20 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 				name: 'owned.gap.transport',
 				setup: async (scope) => {
 					server = await scope.acquire(
-						webServerResource({
-							port: 0,
-							native: { hostname: '127.0.0.1' },
-							routes: {
-								'/gap': kernel.route(
-									async () => {
-										handlers++;
+						webServerResource(
+							serverOptions({
+								routes: {
+									'/gap': kernel.route(
+										async () => {
+											handlers++;
 
-										return Response.json({ unexpected: 'business admitted after stop' });
-									},
-									{ auth: 'required' },
-								),
-							},
-						}),
+											return Response.json({ unexpected: 'business admitted after stop' });
+										},
+										{ auth: 'required' },
+									),
+								},
+							}),
+						),
 					);
 				},
 			},
@@ -251,19 +252,18 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 				name: 'owned.public.transport',
 				setup: async (scope) => {
 					server = await scope.acquire(
-						webServerResource({
-							port: 0,
-							native: { hostname: '127.0.0.1' },
-							enter: (request, work) => kernel.run(request, work),
-							routes: {
-								'/public': kernel.document(async () => {
-									entered.resolve();
-									await release.promise;
+						webServerResource(
+							serverOptions({
+								routes: {
+									'/public': kernel.document(async () => {
+										entered.resolve();
+										await release.promise;
 
-									return new Response('public document');
-								}),
-							},
-						}),
+										return new Response('public document');
+									}),
+								},
+							}),
+						),
 					);
 				},
 			},

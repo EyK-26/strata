@@ -144,10 +144,6 @@ export function sdkSchemaType(
 
 	const constraints = [...new Set(parts.filter((part) => part !== 'unknown'))];
 
-	if (schema.nullable === true) {
-		return `(${intersection(constraints)}) | null`;
-	}
-
 	return intersection(constraints);
 }
 
@@ -236,9 +232,7 @@ export function sdkFormShape(
 			return undefined;
 		}
 
-		const referenced = shape(resolveLocalSchemaReference(schema.$ref, components));
-
-		return schema.nullable === true && referenced !== 'scalar' ? undefined : referenced;
+		return shape(resolveLocalSchemaReference(schema.$ref, components));
 	}
 
 	const types = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -266,12 +260,7 @@ export function sdkFormShape(
 		return 'scalar';
 	}
 
-	if (
-		schema.nullable === true ||
-		schema.const !== undefined ||
-		schema.enum !== undefined ||
-		compositions.length
-	) {
+	if (schema.const !== undefined || schema.enum !== undefined || compositions.length) {
 		return undefined;
 	}
 

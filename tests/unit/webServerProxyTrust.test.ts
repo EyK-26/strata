@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createWebServer } from '#bootstrap/web/server';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
+
+import { serve } from '../helpers/openServer';
 
 function observedMeta() {
 	const { ipAddress, peerAddress, forwardedHostTrusted } = currentRequestMeta();
@@ -10,12 +11,11 @@ function observedMeta() {
 }
 
 async function observe(env: Record<string, string>, path: '/route' | '/fallback') {
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
 		env,
-		native: { hostname: '127.0.0.1' },
-		routes: { '/route': { GET: observedMeta } },
-		handle: observedMeta,
+		hostname: '127.0.0.1',
+		routes: { '/route': { GET: observedMeta }, '/*': observedMeta },
 	});
 
 	try {

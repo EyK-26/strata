@@ -36,9 +36,7 @@ type PublicResponse = (
 interface RequestBudgetOptions {
 	maxBodyBytes?: number;
 	maxUploadBytes?: number;
-	nativeMaxBodyBytes?: number;
 	deadlineMs?: number | false;
-	nativeIdleTimeoutSeconds?: number;
 	respond?: PublicResponse;
 }
 
@@ -51,13 +49,8 @@ interface RequestBudget {
 
 function resolveIdleTimeout(
 	idleOverride: number | undefined,
-	nativeIdle: number,
 	deadlineMs: number | false,
 ): number | undefined {
-	if (idleOverride === undefined && (deadlineMs === false || nativeIdle === 0)) {
-		return undefined;
-	}
-
 	if (idleOverride === 0 || deadlineMs === false) {
 		return idleOverride;
 	}
@@ -65,11 +58,13 @@ function resolveIdleTimeout(
 	// The platform must leave time for the HTTP deadline to write its response.
 	const minimum = Math.ceil(deadlineMs / 1_000) + 1;
 
-	if (idleOverride === undefined && nativeIdle >= minimum) {
+	if (idleOverride === undefined && DEFAULT_BUN_IDLE_TIMEOUT_SECONDS >= minimum) {
 		return undefined;
 	}
 
-	return minimum > MAX_IDLE_TIMEOUT_SECONDS ? 0 : Math.max(idleOverride ?? nativeIdle, minimum);
+	return minimum > MAX_IDLE_TIMEOUT_SECONDS
+		? 0
+		: Math.max(idleOverride ?? DEFAULT_BUN_IDLE_TIMEOUT_SECONDS, minimum);
 }
 
 async function edgeErrorResponse(
@@ -103,22 +98,15 @@ async function edgeErrorResponse(
 function createRequestBudgets(options: RequestBudgetOptions = {}) {
 	const appBodyBytes = options.maxBodyBytes ?? resolveMaxBodyBytes();
 
-	const nativeBodyBytes = options.nativeMaxBodyBytes ?? appBodyBytes;
-
 	const maxUploadBytes = options.maxUploadBytes ?? resolveMaxUploadBytes();
 
 	const deadline = options.deadlineMs ?? DEFAULT_REQUEST_DEADLINE_MS;
 
-	const nativeIdle = options.nativeIdleTimeoutSeconds ?? DEFAULT_BUN_IDLE_TIMEOUT_SECONDS;
-
 	assertPositiveBodyLimit(appBodyBytes);
-	assertPositiveBodyLimit(nativeBodyBytes);
 	assertPositiveBodyLimit(maxUploadBytes);
 	assertRequestDeadline(deadline);
 
-	const defaultBodyBytes = Math.min(appBodyBytes, nativeBodyBytes);
-
-	let ceiling = Math.max(defaultBodyBytes, nativeBodyBytes);
+	let ceiling = appBodyBytes;
 
 	const present: PublicResponse = async (request, work) =>
 		options.respond ? options.respond(request, work) : work();
@@ -130,17 +118,11 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 
 	const resolvePolicy = (policy?: RouteRequestPolicy): RequestBudget => {
 		const maxBodyBytes =
-			policy?.maxBodyBytes === 'upload'
-				? maxUploadBytes
-				: (policy?.maxBodyBytes ?? defaultBodyBytes);
+			policy?.maxBodyBytes === 'upload' ? maxUploadBytes : (policy?.maxBodyBytes ?? appBodyBytes);
 
 		const deadlineMs = policy?.deadlineMs ?? deadline;
 
-		const idleTimeoutSeconds = resolveIdleTimeout(
-			policy?.idleTimeoutSeconds,
-			nativeIdle,
-			deadlineMs,
-		);
+		const idleTimeoutSeconds = resolveIdleTimeout(policy?.idleTimeoutSeconds, deadlineMs);
 
 		ceiling = Math.max(ceiling, maxBodyBytes);
 
@@ -164,24 +146,20 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 
 			return policy ? resolvePolicy(policy) : defaultBudget;
 		},
-		// An explicit native limit is the transport's hard limit and stays exact.
-		maxRequestBodySize: () =>
-			options.nativeMaxBodyBytes === undefined
-				? Math.max(ceiling, BUN_BODY_CEILING_BYTES)
-				: ceiling,
+		maxRequestBodySize: () => Math.max(ceiling, BUN_BODY_CEILING_BYTES),
 		present,
 	};
 }
 
-function runWithRequestBudget<Result extends Response | undefined>(
+function runWithRequestBudget(
 	request: Request,
 	server: Pick<Server<unknown>, 'timeout'> | undefined,
 	budget: RequestBudget,
-	work: () => Promise<Result>,
-): Promise<Response | Result> {
+	work: () => Promise<Response>,
+): Promise<Response> {
 	// The transport still owns the original work through rollback or late stream cleanup.
 	// Settle directly from its observer instead of forwarding through another awaited promise.
-	return new Promise<Response | Result>((resolve, reject) => {
+	return new Promise<Response>((resolve, reject) => {
 		if (budget.idleTimeoutSeconds !== undefined) {
 			server?.timeout(request, budget.idleTimeoutSeconds);
 		}
@@ -267,7 +245,7 @@ function runWithRequestBudget<Result extends Response | undefined>(
 						const { reason } = interruption;
 
 						void Promise.resolve()
-							.then(() => response?.body?.cancel(reason))
+							.then(() => response.body?.cancel(reason))
 							.catch(() => undefined);
 
 						return;

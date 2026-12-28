@@ -90,6 +90,7 @@ handled. A target is a path, a route name, or `['api.products.show', { id }]`. A
 sent as JSON, `FormData` and `URLSearchParams` as they are. `{ form: values }` is sent as a browser
 posts a web form: `false`, `null` and `undefined` send nothing.
 `{ match: response }` sends `If-Match` with that response's `ETag`; `headers` sets anything else.
+A request to an `asset()` route fails: only a real server answers it.
 
 Each client keeps the cookies it is sent, so a guest's cart carries to the next request. A
 `cookie` header joins them and wins only for the names it holds: the client stays signed in.

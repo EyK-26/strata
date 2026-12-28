@@ -21,7 +21,6 @@ import type { AppRouteMap, ModuleServices, SeedContext } from '../contracts';
 import type { UrlFor } from '../router/types';
 import type { ApplicationSchedule, OwnedScheduledRuns } from '../schedule';
 import type { TestTools } from '../testing/tools';
-import type { NativeServerOptions } from '../web/server';
 
 import type { ApplicationConfig } from './config';
 import type { InitializedAppContext } from './context';
@@ -50,9 +49,9 @@ export interface BootstrapOptions {
 	mode?: BootMode;
 	server?: {
 		port?: number;
-		native?: NativeServerOptions;
-		requestDeadlineMs?: number | false;
-		idleConnectionGraceMs?: number | false;
+		hostname?: string;
+		deadlineMs?: number | false;
+		idleGraceMs?: number | false;
 	};
 	onConstructed?: (application: Application) => undefined;
 }

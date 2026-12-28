@@ -3,11 +3,14 @@ import { afterEach, expect, test } from 'bun:test';
 import { createApplication } from '#core/runtime/application';
 
 import { createHttpAssembly } from '../../src/bootstrap/application/http';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { HEALTH_PROBES_TOKEN } from '../../src/bootstrap/health';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { PAGE_ASSETS_TOKEN } from '../../src/bootstrap/viewProvider';
-import { createWebServer } from '../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
+import { serve } from '../helpers/openServer';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -90,9 +93,9 @@ test('without a policy or an environment the server uses framework defaults, nev
 		}
 	});
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		routes: { '/read': () => new Response('read') },
 	});
 
@@ -119,11 +122,11 @@ test('a supplied policy is the only source: an environment passed alongside is n
 		CORS_ADDITIONAL_ALLOWED_HEADERS: 'X-Env',
 	});
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
 		env,
-		responsePolicy,
-		native: { hostname: '127.0.0.1' },
+		policy: responsePolicy,
+		hostname: '127.0.0.1',
 		routes: { '/read': () => new Response('read') },
 	});
 
@@ -150,9 +153,7 @@ test('a malformed supplied policy is rejected before the server listens', () => 
 		{ additionalAllowedHeaders: ['*'] },
 		{ allowedOrigins: 'https://a.example' },
 	]) {
-		expect(() =>
-			createWebServer({ port: 0, responsePolicy: { ...policy, cors: cors as never } }),
-		).toThrow(TypeError);
+		expect(() => serve({ port: 0, policy: { ...policy, cors: cors as never } })).toThrow(TypeError);
 	}
 });
 
@@ -172,18 +173,21 @@ test("a page's script carries the document response policy", async () => {
 
 	container.set(PAGE_ASSETS_TOKEN, () => new Response('script'));
 	container.set(HEALTH_PROBES_TOKEN, {} as never);
+	container.set(APPLICATION_SETTINGS, runtimeSettings());
 	await http.assemble(createMockDependencies(container), {} as never);
 	const route = http.routes['/_strata/pages/:file'] as {
 		GET(request: Request): Promise<Response>;
 	};
 
-	const response = await route.GET(new Request('http://app.test/_strata/pages/show.js'));
+	const response = await enterTransport(route.GET)(
+		new Request('http://app.test/_strata/pages/show.js'),
+	);
 
 	expect(await response.text()).toBe('script');
 	expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
 });
 
-test('a handler without a declared route still runs inside a request of the kernel', async () => {
+test('a server does not start with a handler the kernel did not compose', async () => {
 	const http = createHttpAssembly({
 		env: { APP_ENV: 'test' },
 		config: { port: 0, hostname: '127.0.0.1' } as never,
@@ -195,10 +199,7 @@ test('a handler without a declared route still runs inside a request of the kern
 		buildRoutes: () => [
 			{
 				name: 'undeclared',
-				routes: {
-					'/undeclared': (_request: Request, _server: unknown, ports?: object) =>
-						Response.json(Object.keys(ports ?? {})),
-				},
+				routes: { '/undeclared': () => new Response('uncomposed') },
 			},
 		],
 	});
@@ -206,15 +207,12 @@ test('a handler without a declared route still runs inside a request of the kern
 	const container = new ServiceContainer();
 
 	container.set(HEALTH_PROBES_TOKEN, {} as never);
+	container.set(APPLICATION_SETTINGS, runtimeSettings());
 	await http.assemble(createMockDependencies(container), {} as never);
 	const app = createApplication({ providers: [], transports: [http.transport] });
 
-	await app.start();
-	stops.push(async () => {
-		await app.stop();
-	});
-
-	const response = await fetch(`http://127.0.0.1:${http.server?.port}/undeclared`);
-
-	expect(await response.json()).toContain('database');
+	await expect(app.start()).rejects.toThrow(
+		'Route /undeclared has a handler the kernel did not compose.',
+	);
+	await app.stop();
 });

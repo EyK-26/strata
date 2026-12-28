@@ -88,7 +88,7 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 		const boot = await app.boot({
 			mode,
 			environment: { ...environment(database), ...extra },
-			...(mode === 'http' ? { server: { port: 0, native: { hostname: '127.0.0.1' } } } : {}),
+			...(mode === 'http' ? { server: { port: 0, hostname: '127.0.0.1' } } : {}),
 			onConstructed(owner) {
 				application = owner;
 			},

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
-import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
@@ -13,6 +12,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { kernelRoutes } from '../helpers/kernelRoutes';
+import { bunRoutes, serve } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -70,10 +70,10 @@ describe('native registered-route preflights', () => {
 			},
 		}));
 
-		const server = createWebServer({
-			responsePolicy: resolveHttpResponsePolicy(process.env),
+		const server = serve({
+			policy: resolveHttpResponsePolicy(process.env),
 			port: 0,
-			native: { hostname: '127.0.0.1' },
+			hostname: '127.0.0.1',
 			routes,
 		});
 
@@ -123,12 +123,11 @@ describe('native registered-route preflights', () => {
 
 		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 
-		const server = createWebServer({
-			responsePolicy: resolveHttpResponsePolicy(process.env),
+		const server = serve({
+			policy: resolveHttpResponsePolicy(process.env),
 			port: 0,
-			native: { hostname: '127.0.0.1' },
-			enter: (request, work) => kernel.run(request, work),
-			respond: (request, work) => kernel.runPublic(request, work),
+			hostname: '127.0.0.1',
+			respond: (request, work) => kernel.respond(request, work),
 			routes: {
 				'/read': (request: Request) => {
 					calls++;
@@ -221,10 +220,10 @@ describe('native registered-route preflights', () => {
 
 		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1' },
-			respond: (request, work) => kernel.runPublic(request, work),
+			hostname: '127.0.0.1',
+			respond: (request, work) => kernel.respond(request, work),
 			routes: {
 				'/items/:id': {
 					GET: (request: Request & { params: { id: string } }) => {
@@ -238,7 +237,6 @@ describe('native registered-route preflights', () => {
 					GET: () => new Response('get'),
 					HEAD: () => new Response('head', { status: 202 }),
 				},
-				'/static': new Response('static'),
 				'/*': () => new Response('fallback', { status: 404 }),
 			},
 		});
@@ -271,25 +269,21 @@ describe('native registered-route preflights', () => {
 			expect(explicitHead.status).toBe(202);
 			expect(await explicitHead.text()).toBe('');
 
-			expect(await (await fetch(`${url}/static`, { method: 'POST' })).text()).toBe('static');
-			const staticMiss = await fetch(`${url}/static`, { method: 'TRACE' });
-
-			expect(staticMiss.status).toBe(405);
-			expect(staticMiss.headers.get('allow')).toBe('GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS');
 			expect((await fetch(`${url}/missing`, { method: 'POST' })).status).toBe(404);
 		} finally {
 			server.stop(true);
 		}
 	});
 
-	test('explicit OPTIONS handlers take precedence and invalid route entries do not acquire handlers', async () => {
-		const invalid = convertAppRoutesToBunRoutes({ '/empty': {}, '/metadata': { nope: false } });
-
-		expect(Object.keys(invalid)).toEqual([]);
-		const server = createWebServer({
-			responsePolicy: resolveHttpResponsePolicy(process.env),
+	test('an explicit OPTIONS handler takes precedence, and a value that is no handler is refused', async () => {
+		expect(bunRoutes({ '/empty': {} })).toEqual({});
+		expect(() => bunRoutes({ '/metadata': { nope: false } })).toThrow(
+			'Route /metadata has a handler the kernel did not compose.',
+		);
+		const server = serve({
+			policy: resolveHttpResponsePolicy(process.env),
 			port: 0,
-			native: { hostname: '127.0.0.1' },
+			hostname: '127.0.0.1',
 			routes: {
 				'/explicit': {
 					GET: () => new Response('get'),
@@ -311,7 +305,7 @@ describe('native registered-route preflights', () => {
 	test('directly converted routes dispatch without a tracker; synthesized preflights never run business handlers', async () => {
 		let business = 0;
 
-		const routes = convertAppRoutesToBunRoutes({
+		const routes = bunRoutes({
 			'/read': () => {
 				business++;
 
@@ -348,18 +342,18 @@ describe('native registered-route preflights', () => {
 		const policy = resolveHttpResponsePolicy(process.env);
 
 		expect(() =>
-			createWebServer({
+			serve({
 				port: 0,
-				native: { hostname: '127.0.0.1' },
+				hostname: '127.0.0.1',
 				routes: { '/read': () => new Response('read') },
-				responsePolicy: { ...policy, cors: { ...policy.cors, additionalAllowedHeaders: ['*'] } },
+				policy: { ...policy, cors: { ...policy.cors, additionalAllowedHeaders: ['*'] } },
 			}),
 		).toThrow(TypeError);
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1' },
+			hostname: '127.0.0.1',
 			routes: { '/read': () => new Response('read') },
-			responsePolicy: {
+			policy: {
 				...policy,
 				cors: {
 					...policy.cors,
@@ -382,10 +376,10 @@ describe('native registered-route preflights', () => {
 test('wildcard callbacks handle ordinary OPTIONS while transport handles CORS preflights', async () => {
 	const business: string[] = [];
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
 		env: { CORS_ALLOWED_ORIGINS: 'https://client.example' },
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		routes: {
 			'/collection/*': (request: Request) => {
 				business.push(request.method);

@@ -4,7 +4,6 @@ import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap
 import type { AppModule } from '#bootstrap/contracts';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, post } from '#bootstrap/routes';
-import { createWebServer } from '#bootstrap/web/server';
 import { registerAppOpenApiRoutes } from '#cli/openapi';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { PolicyGate } from '#core/auth/policy';
@@ -12,7 +11,6 @@ import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { CORE_ABILITY_CHECKER_TOKEN } from '#core/contracts/serviceTokens';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
-import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { buildApplicationRoutes } from '../../src/bootstrap/application/http';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
@@ -20,7 +18,9 @@ import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
 import { inlineQueue } from '../helpers/inlineQueue';
+import { serve } from '../helpers/openServer';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { routeHandler } from '../helpers/routeHandler';
 import { rulesOf } from '../helpers/routeRules';
@@ -106,9 +106,9 @@ describe('buildModuleRoutes', () => {
 				modules: [loginModule],
 			});
 
-			const login = routeHandler(routes, '/api/v1/auth/login', 'POST');
+			const login = enterTransport(routeHandler(routes, '/api/v1/auth/login', 'POST'));
 
-			const csrfGet = routeHandler(routes, '/api/v1/auth/csrf');
+			const csrfGet = enterTransport(routeHandler(routes, '/api/v1/auth/csrf'));
 
 			const blocked = await login(
 				new Request('http://example.test/api/v1/auth/login', { method: 'POST' }),
@@ -120,9 +120,7 @@ describe('buildModuleRoutes', () => {
 				code: 'csrf_token_mismatch',
 			});
 
-			const issued = await runWithRequestMeta({ ipAddress: null, userAgent: null }, async () =>
-				csrfGet(new Request('http://example.test/api/v1/auth/csrf')),
-			);
+			const issued = await csrfGet(new Request('http://example.test/api/v1/auth/csrf'));
 
 			expect(issued.status).toBe(200);
 			const body = (await issued.json()) as { token: string };
@@ -307,7 +305,7 @@ describe('buildModuleRoutes', () => {
 			),
 		).toEqual(['surface=web', 'audience=visitor', 'auth=guest', 'csrf', 'tokens=ignore']);
 
-		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+		const server = serve({ port: 0, hostname: '127.0.0.1', routes });
 
 		try {
 			const url = new URL('/api/v1/shared', server.url);

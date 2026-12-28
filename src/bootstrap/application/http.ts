@@ -12,6 +12,7 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 import type { WebErrorView } from '#core/view/webErrorView';
 
 import { buildModuleRoutes } from '../buildModuleRoutes';
+import { APPLICATION_SETTINGS } from '../config';
 import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';
 import { createHealthRoutes, HEALTH_PROBES_TOKEN } from '../health';
 import { createHttpKernel, type HttpKernel } from '../httpKernel';
@@ -19,7 +20,7 @@ import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
 import { compileRoutes, type RouteSource } from '../routeCompiler';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
-import { webServerResource } from '../web/server';
+import { type HttpTransport, webServerResource } from '../web/server';
 
 import type { BootstrapOptions } from './boot';
 import type { ApplicationConfig } from './config';
@@ -150,10 +151,8 @@ export function createHttpAssembly({
 			documentRoutes(
 				kernel,
 				'health probes',
-				createHealthRoutes(dependencies, {
-					pingOnHealth: true,
-					healthFormat: 'text',
-					probes: dependencies.container.resolve(HEALTH_PROBES_TOKEN),
+				createHealthRoutes(dependencies.container.resolve(HEALTH_PROBES_TOKEN), {
+					debug: dependencies.container.resolve(APPLICATION_SETTINGS).debug,
 				}),
 				probeContracts,
 			),
@@ -202,33 +201,38 @@ export function createHttpAssembly({
 		routes = compiled;
 	}
 
+	/** What answers this application's requests, over the socket or in process. */
+	function answering(): HttpTransport {
+		return {
+			logger,
+			// Resolved once at boot; the server reads no environment of its own.
+			policy: responsePolicy,
+			applicationRoot: root,
+			routes,
+			errorView,
+			renderJsonError,
+			publicDirectory: join(root, 'public'),
+			missingPage: (request, page) => kernel.runMissingPage(request, page),
+			respond: (request, work) => kernel.respond(request, work),
+		};
+	}
+
 	const transport: TransportDefinition = {
 		name: 'application.http',
 		async setup(scope) {
 			const maintenance = await scope.acquire(maintenanceResource(root));
 
+			const hostname = serverOptions?.hostname ?? config.hostname;
+
 			// Provider boot assembles routes before any transport setup.
 			server = await scope.acquire(
 				webServerResource({
+					...answering(),
 					maintenance,
-					logger,
 					port: serverOptions?.port ?? config.port,
-					requestDeadlineMs: serverOptions?.requestDeadlineMs,
-					idleConnectionGraceMs: serverOptions?.idleConnectionGraceMs,
-					native: {
-						...(config.hostname ? { hostname: config.hostname } : {}),
-						...serverOptions?.native,
-					},
-					// Resolved once at boot; the server reads no environment of its own.
-					responsePolicy,
-					applicationRoot: root,
-					routes,
-					errorView,
-					renderJsonError,
-					publicDir: join(root, 'public'),
-					enter: (request, handler) => kernel.run(request, handler),
-					missingPage: (request, handler) => kernel.runMissingPage(request, handler),
-					respond: (request, handler) => kernel.runPublic(request, handler),
+					...(hostname ? { hostname } : {}),
+					deadlineMs: serverOptions?.deadlineMs,
+					idleGraceMs: serverOptions?.idleGraceMs,
 				}),
 			);
 		},
@@ -236,6 +240,7 @@ export function createHttpAssembly({
 
 	return {
 		assemble,
+		answering,
 		transport,
 		get server() {
 			return server;

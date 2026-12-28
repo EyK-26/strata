@@ -1,8 +1,8 @@
 import type {
 	AppRouteCallback,
-	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
+	AppRouteValue,
 } from '#core/contracts/di';
 import type {
 	OpenApiOperation,
@@ -19,7 +19,6 @@ import {
 	isHtmlBundle,
 	isRouteCallback,
 	isRouteMethod,
-	isRouteMethodHandler,
 	isRouteMethodMap,
 	ROUTE_METHODS,
 } from './routeValues';
@@ -42,7 +41,7 @@ interface RouteSource {
 
 interface ClassifiedRoute {
 	methods: readonly string[];
-	handler: AppRouteEntry;
+	handler: AppRouteValue;
 }
 
 function normalizeRoutePath(path: string, source: string): string {
@@ -67,21 +66,11 @@ function isFallbackPath(path: string): boolean {
 
 /**
  * Validate one declared route value and return the methods it serves with its compiled entry. A
- * bare `Response` becomes a method map; a method map's keys become uppercase executable methods.
+ * method map's keys become uppercase executable methods.
  */
 function routeMethods(handler: unknown, declaration: string, path: string): ClassifiedRoute {
 	if (handler === false) {
 		return { methods: [], handler };
-	}
-
-	if (handler instanceof Response) {
-		const methods: { [Method in AppRouteMethod]?: Response } = {};
-
-		for (const method of ROUTE_METHODS) {
-			methods[method] = handler;
-		}
-
-		return { methods: [...ROUTE_METHODS], handler: Object.freeze(methods) };
 	}
 
 	// A bare handler serves GET (and its implicit HEAD). Every other method, TRACE and
@@ -97,11 +86,10 @@ function routeMethods(handler: unknown, declaration: string, path: string): Clas
 		// Method maps normalize to executable uppercase keys; native values keep their transport semantics.
 		if (
 			entries.some(
-				([method, value]) =>
-					OPENAPI_METHODS.has(method.toUpperCase()) || isRouteMethodHandler(value),
+				([method, value]) => OPENAPI_METHODS.has(method.toUpperCase()) || isRouteCallback(value),
 			)
 		) {
-			const methods: { [Method in AppRouteMethod]?: AppRouteCallback | Response } = {};
+			const methods: { [Method in AppRouteMethod]?: AppRouteCallback } = {};
 
 			for (const [rawMethod, value] of entries) {
 				const method = rawMethod.toUpperCase();
@@ -114,7 +102,7 @@ function routeMethods(handler: unknown, declaration: string, path: string): Clas
 					throw bootRefusal(`Duplicate route method: ${method} ${declaration}`);
 				}
 
-				if (!isRouteMethodHandler(value)) {
+				if (!isRouteCallback(value)) {
 					throw bootRefusal(`Invalid route handler: ${method} ${declaration}`);
 				}
 
@@ -154,7 +142,6 @@ function operationPolicy(handler: unknown) {
 	return {
 		...(record ? { record } : {}),
 		...(record?.openApi ? { openApi: record.openApi } : {}),
-		...(handler instanceof Response ? { responseStatus: handler.status } : {}),
 	};
 }
 
@@ -181,7 +168,7 @@ function implicitHeadContract(
 
 /** Check every declared route of every source and build the one map the server serves. */
 function compileRoutes(sources: readonly RouteSource[]): AppRouteMap {
-	const routes: Record<string, AppRouteEntry> = Object.create(null);
+	const routes: Record<string, AppRouteValue> = Object.create(null);
 
 	const owners = new Map<string, Map<string, string>>();
 
@@ -298,7 +285,6 @@ function compileRoutes(sources: readonly RouteSource[]): AppRouteMap {
 					path,
 					implicitHead: !metadata?.HEAD,
 					...(get.record ? { record: get.record } : {}),
-					...(get.responseStatus !== undefined ? { responseStatus: get.responseStatus } : {}),
 					...(openApi ? { openApi } : {}),
 				});
 			}

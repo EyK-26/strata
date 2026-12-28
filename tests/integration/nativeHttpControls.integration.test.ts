@@ -3,10 +3,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWebServer } from '#bootstrap/web/server';
-import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
 import { composeMiddleware } from '#core/http/middleware';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
+
+import { bodyLimit } from '../helpers/bodyLimit';
+import { bunRoutes, serve } from '../helpers/openServer';
 
 function streamed(value: string) {
 	return new ReadableStream<Uint8Array>({
@@ -17,27 +19,26 @@ function streamed(value: string) {
 	});
 }
 
-function uploadServer(maxRequestBodySize: number | undefined) {
+/** A logger that keeps the status of each completed request. */
+function completions(statuses: unknown[]) {
+	return {
+		debug() {},
+		warn() {},
+		error() {},
+		info(message: string, context?: Record<string, unknown>) {
+			if (message === 'HTTP request completed') {
+				statuses.push(context?.status);
+			}
+		},
+	};
+}
+
+function uploadServer() {
 	const statuses: unknown[] = [];
 
-	const server = createWebServer({
-		port: 0,
+	const server = serve({
 		env: { MAX_REQUEST_BODY_BYTES: '1024' },
-		native: {
-			hostname: '127.0.0.1',
-			development: false,
-			...(maxRequestBodySize === undefined ? {} : { maxRequestBodySize }),
-		},
-		logger: {
-			debug() {},
-			warn() {},
-			error() {},
-			info(message, context) {
-				if (message === 'HTTP request completed') {
-					statuses.push(context?.status);
-				}
-			},
-		},
+		logger: completions(statuses),
 		routes: {
 			'/upload': { POST: async (request: Request) => new Response(await request.text()) },
 		},
@@ -48,21 +49,16 @@ function uploadServer(maxRequestBodySize: number | undefined) {
 
 describe('native HTTP controls and streaming consumption limits', () => {
 	test('unparseable native URL metadata is refused before callbacks, routing and middleware', async () => {
-		let callbacks = 0;
-
 		let handlers = 0;
 
 		const publicDir = await mkdtemp(join(tmpdir(), 'strata-http-admission-'));
 
 		await mkdir(join(publicDir, 'assets'));
 		await Bun.write(join(publicDir, 'assets', 'never-read'), 'asset');
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			publicDir,
-			native: { hostname: '127.0.0.1' },
-			onRequest() {
-				callbacks++;
-			},
+			publicDirectory: publicDir,
+			hostname: '127.0.0.1',
 			routes: {
 				'/form': {
 					GET: () => {
@@ -71,11 +67,11 @@ describe('native HTTP controls and streaming consumption limits', () => {
 						return new Response('ok');
 					},
 				},
-			},
-			handle: () => {
-				handlers++;
+				'/*': () => {
+					handlers++;
 
-				return new Response('fallback');
+					return new Response('fallback');
+				},
 			},
 		});
 
@@ -96,10 +92,8 @@ describe('native HTTP controls and streaming consumption limits', () => {
 				expect(response.headers.get('cache-control')).toBe('no-store');
 			}
 
-			expect(callbacks).toBe(0);
 			expect(handlers).toBe(0);
 			expect((await fetch(new URL('/form', server.url))).status).toBe(200);
-			expect(callbacks).toBe(1);
 			expect(handlers).toBe(1);
 		} finally {
 			await server.stop(true);
@@ -107,27 +101,15 @@ describe('native HTTP controls and streaming consumption limits', () => {
 		}
 	});
 
-	test('onRequest covers native routes, preflight, fallback and assets exactly once and can reject', async () => {
+	test('a route parameter, a synthesized preflight and a public asset are each answered', async () => {
 		const publicDir = await mkdtemp(join(tmpdir(), 'strata-http-'));
 
 		await mkdir(join(publicDir, 'assets'));
 		await Bun.write(join(publicDir, 'assets', 'test.txt'), 'asset');
-		const calls: string[] = [];
-
 		let handlers = 0;
 
-		const server = createWebServer({
-			port: 0,
-			publicDir,
-			native: { hostname: '127.0.0.1', idleTimeout: 2, development: false },
-			onRequest(request, native) {
-				calls.push(`${request.method} ${new URL(request.url).pathname}`);
-				expect(native.requestIP(request)?.address).toBe('127.0.0.1');
-
-				if (request.headers.has('x-reject')) {
-					return new Response('rejected', { status: 429 });
-				}
-			},
+		const server = serve({
+			publicDirectory: publicDir,
 			routes: {
 				'/things/:id': {
 					POST: (request: Request) => {
@@ -139,11 +121,6 @@ describe('native HTTP controls and streaming consumption limits', () => {
 						});
 					},
 				},
-			},
-			handle() {
-				handlers++;
-
-				return new Response('fallback');
 			},
 		});
 
@@ -162,20 +139,8 @@ describe('native HTTP controls and streaming consumption limits', () => {
 					})
 				).status,
 			).toBe(204);
-			expect(await (await fetch(new URL('/fallback', base))).text()).toBe('fallback');
 			expect(await (await fetch(new URL('/assets/test.txt', base))).text()).toBe('asset');
-			expect(
-				(await fetch(new URL('/things/12', base), { method: 'POST', headers: { 'x-reject': '1' } }))
-					.status,
-			).toBe(429);
-			expect(handlers).toBe(2);
-			expect(calls).toEqual([
-				'POST /things/12',
-				'OPTIONS /things/12',
-				'GET /fallback',
-				'GET /assets/test.txt',
-				'POST /things/12',
-			]);
+			expect(handlers).toBe(1);
 		} finally {
 			server.stop(true);
 			await rm(publicDir, { recursive: true, force: true });
@@ -183,7 +148,20 @@ describe('native HTTP controls and streaming consumption limits', () => {
 	});
 
 	test('native body overflow logs a dispatched chunked request as 413 and leaves pre-dispatch responses to Bun', async () => {
-		const { server, statuses } = uploadServer(2048);
+		const statuses: unknown[] = [];
+
+		// Bun listens itself, so that its own ceiling can be small.
+		const server = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			development: false,
+			maxRequestBodySize: 2048,
+			routes: bunRoutes(
+				{ '/upload': { POST: async (request: Request) => new Response(await request.text()) } },
+				{ env: { MAX_REQUEST_BODY_BYTES: '1024' }, logger: completions(statuses) },
+			),
+			fetch: () => new Response(null, { status: 404 }),
+		});
 
 		try {
 			const url = new URL('/upload', server.url);
@@ -206,7 +184,7 @@ describe('native HTTP controls and streaming consumption limits', () => {
 	});
 
 	test('both declared and streamed overflows below the native ceiling get a JSON 413 and one completion each', async () => {
-		const { server, statuses } = uploadServer(4096);
+		const { server, statuses } = uploadServer();
 
 		try {
 			const payload = 'x'.repeat(2048);
@@ -230,7 +208,7 @@ describe('native HTTP controls and streaming consumption limits', () => {
 	});
 
 	test('a declared length over the default limit is refused by the framework and logged', async () => {
-		const { server, statuses } = uploadServer(undefined);
+		const { server, statuses } = uploadServer();
 
 		try {
 			for (const body of ['x'.repeat(1025), 'x'.repeat(3_000_000)]) {
@@ -253,40 +231,14 @@ describe('native HTTP controls and streaming consumption limits', () => {
 		}
 	});
 
-	test('Bun transport rejects oversized streamed requests on native and fallback dispatch', async () => {
-		const server = createWebServer({
-			port: 0,
-			native: { hostname: '127.0.0.1', maxRequestBodySize: 8, development: false },
-			routes: {
-				'/native': { POST: async (request: Request) => new Response(await request.text()) },
-			},
-			handle: async (request) => new Response(await request.text()),
-		});
-
-		try {
-			for (const path of ['/native', '/fallback']) {
-				const response = await fetch(new URL(path, server.url), {
-					method: 'POST',
-					body: streamed('x'.repeat(64)),
-				});
-
-				expect(response.status).toBe(413);
-				await response.text();
-			}
-		} finally {
-			server.stop(true);
-		}
-	});
-
 	test('middleware enforces a stricter streaming limit and preserves native request params and identity', async () => {
 		let validIdentity = false;
 
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1', maxRequestBodySize: 4096 },
 			routes: {
 				'/upload/:id': {
-					POST: composeMiddleware(createBodySizeLimitMiddleware(8))(async (request: Request) => {
+					POST: composeMiddleware(bodyLimit(8))(async (request: Request) => {
 						validIdentity = server.requestIP(request) !== null;
 						expect(Reflect.get(request, 'params').id).toBe('12');
 
@@ -319,19 +271,18 @@ describe('native HTTP controls and streaming consumption limits', () => {
 	});
 
 	test('multipart and cloned JSON bodies obey limits', async () => {
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1', maxRequestBodySize: 4096 },
 			routes: {
 				'/json': {
-					POST: composeMiddleware(createBodySizeLimitMiddleware(16))(async (request: Request) => {
+					POST: composeMiddleware(bodyLimit(16))(async (request: Request) => {
 						const data = await request.clone().json();
 
 						return Response.json({ data, original: await request.json() });
 					}),
 				},
 				'/form': {
-					POST: composeMiddleware(createBodySizeLimitMiddleware(512))(
+					POST: composeMiddleware(bodyLimit(512))(
 						async (request: Request) =>
 							new Response(String((await request.formData()).get('name'))),
 					),
@@ -380,48 +331,6 @@ describe('native HTTP controls and streaming consumption limits', () => {
 		}
 	});
 
-	test('typed WebSocket data and native upgrade remain accessible', async () => {
-		let hooks = 0;
-
-		const server = createWebServer<{ prefix: string }>({
-			port: 0,
-			native: {
-				hostname: '127.0.0.1',
-				websocket: {
-					message(socket, message) {
-						socket.send(socket.data.prefix + message);
-					},
-				},
-			},
-			onRequest() {
-				hooks++;
-			},
-			handle(request, native) {
-				if (native.upgrade(request, { data: { prefix: 'echo:' } })) {
-					return undefined;
-				}
-
-				return new Response('upgrade failed', { status: 400 });
-			},
-		});
-
-		const socket = new WebSocket(new URL(server.url).href.replace('http:', 'ws:'));
-
-		try {
-			const echoed = await new Promise<string>((resolve, reject) => {
-				socket.onopen = () => socket.send('hello');
-				socket.onmessage = (event) => resolve(String(event.data));
-				socket.onerror = () => reject(new Error('WebSocket failed'));
-			});
-
-			expect(echoed).toBe('echo:hello');
-			expect(hooks).toBe(1);
-		} finally {
-			socket.close();
-			server.stop(true);
-		}
-	});
-
 	test('client cancellation reaches the native request signal while streaming', async () => {
 		let admitted!: () => void;
 
@@ -435,20 +344,21 @@ describe('native HTTP controls and streaming consumption limits', () => {
 			aborted = resolve;
 		});
 
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1', idleTimeout: 2 },
-			handle: composeMiddleware(createBodySizeLimitMiddleware(1024))(async (request: Request) => {
-				request.signal.addEventListener('abort', aborted, { once: true });
-				admitted();
-				try {
-					await request.text();
-				} catch {
-					return new Response('cancelled', { status: 499 });
-				}
+			routes: {
+				'/*': composeMiddleware(bodyLimit(1024))(async (request: Request) => {
+					request.signal.addEventListener('abort', aborted, { once: true });
+					admitted();
+					try {
+						await request.text();
+					} catch {
+						return new Response('cancelled', { status: 499 });
+					}
 
-				return new Response('done');
-			}),
+					return new Response('done');
+				}),
+			},
 		});
 
 		const controller = new AbortController();
@@ -479,95 +389,9 @@ describe('native HTTP controls and streaming consumption limits', () => {
 		}
 	});
 
-	test('TLS configuration reaches Bun without replacing framework routing', async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'strata-tls-'));
+	test('a body limit that is not a positive number is refused before the server listens', () => {
+		const policy = resolveHttpResponsePolicy({});
 
-		const key = join(directory, 'key.pem');
-
-		const cert = join(directory, 'cert.pem');
-
-		const certificate = Bun.spawn(
-			[
-				'openssl',
-				'req',
-				'-x509',
-				'-newkey',
-				'rsa:2048',
-				'-nodes',
-				'-keyout',
-				key,
-				'-out',
-				cert,
-				'-subj',
-				'/CN=localhost',
-				'-days',
-				'1',
-			],
-			{ stdout: 'ignore', stderr: 'ignore' },
-		);
-
-		let server: ReturnType<typeof createWebServer> | undefined;
-
-		try {
-			expect(await certificate.exited).toBe(0);
-			server = createWebServer({
-				port: 0,
-				native: { hostname: '127.0.0.1', tls: { key: Bun.file(key), cert: Bun.file(cert) } },
-				routes: { '/secure': () => new Response('secure') },
-			});
-			const response = await fetch(new URL('/secure', server.url), {
-				tls: { rejectUnauthorized: false },
-			});
-
-			expect(await response.text()).toBe('secure');
-		} finally {
-			server?.stop(true);
-			await rm(directory, { recursive: true, force: true });
-		}
-	});
-
-	(process.platform === 'linux' ? test : test.skip)(
-		'Linux reusePort remains available to multiple framework servers',
-		async () => {
-			const first = createWebServer({
-				port: 0,
-				native: { hostname: '127.0.0.1', reusePort: true },
-				routes: { '/ready': () => new Response('first') },
-			});
-
-			let second: ReturnType<typeof createWebServer> | undefined;
-
-			try {
-				const port = first.port;
-
-				if (port === undefined) {
-					throw new Error('Expected TCP port');
-				}
-
-				second = createWebServer({
-					port,
-					native: { hostname: '127.0.0.1', reusePort: true },
-					routes: { '/ready': () => new Response('second') },
-				});
-				const response = await fetch(new URL('/ready', first.url));
-
-				expect(['first', 'second']).toContain(await response.text());
-			} finally {
-				second?.stop(true);
-				first.stop(true);
-			}
-		},
-	);
-
-	test('native handler ownership is protected for JavaScript/config-spread callers', () => {
-		for (const field of ['fetch', 'routes', 'port', 'unix']) {
-			expect(() =>
-				createWebServer({ port: 0, native: { [field]: () => new Response('bad') } }),
-			).toThrow('owned by createWebServer');
-		}
-
-		expect(() =>
-			createWebServer({ port: 0, native: { hostname: '127.0.0.1', maxRequestBodySize: 0 } }),
-		).toThrow(RangeError);
+		expect(() => serve({ policy: { ...policy, maxBodyBytes: 0 } })).toThrow(RangeError);
 	});
 });

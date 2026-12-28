@@ -511,7 +511,7 @@ test('RLS account commands and schema health use the isolated operations login',
 				const boot = await provisioning.boot({
 					mode: 'http',
 					environment,
-					server: { port: 0, native: { hostname: '127.0.0.1' } },
+					server: { port: 0, hostname: '127.0.0.1' },
 				});
 
 				try {

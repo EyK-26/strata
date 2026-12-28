@@ -104,7 +104,7 @@ describe('bootOnFreePort', () => {
 
 describe('bootstrapOnFreePort', () => {
 	test('fills in server.port, keeps the other options and retries a taken port', async () => {
-		const seen: Array<{ mode: unknown; server: { port: number; native?: unknown } }> = [];
+		const seen: Array<{ mode: unknown; server: { port: number; hostname?: string } }> = [];
 
 		const booted = await bootstrapOnFreePort(
 			async (options: { mode?: unknown; server: { port: number; native?: unknown } }) => {
@@ -116,13 +116,13 @@ describe('bootstrapOnFreePort', () => {
 
 				return { port: options.server.port };
 			},
-			{ mode: 'http', server: { native: { hostname: '127.0.0.1' } } },
+			{ mode: 'http', server: { hostname: '127.0.0.1' } },
 		);
 
 		expect(seen).toHaveLength(2);
 		expect(seen[1]).toEqual({
 			mode: 'http',
-			server: { native: { hostname: '127.0.0.1' }, port: booted.port },
+			server: { hostname: '127.0.0.1', port: booted.port },
 		});
 		expect(process.env.APP_URL).toBe(`http://127.0.0.1:${booted.port}`);
 	});

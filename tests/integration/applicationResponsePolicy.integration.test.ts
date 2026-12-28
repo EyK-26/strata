@@ -2,12 +2,12 @@ import { afterEach, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { defineRoutes, get } from '#bootstrap/routes';
-import { createWebServer } from '#bootstrap/web/server';
 import type { Application } from '#core/contracts/application';
 
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 import { redisTest } from '../helpers/infrastructure';
+import { serve } from '../helpers/openServer';
 
 const fixtures: DefinedApplication[] = [];
 
@@ -57,7 +57,7 @@ async function cachedRead(context: Awaited<ReturnType<typeof boot>>, value: numb
 		],
 	});
 
-	const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+	const server = serve({ port: 0, hostname: '127.0.0.1', routes });
 
 	try {
 		const response = await fetch(new URL(Object.keys(routes)[0] ?? '', server.url));
@@ -124,7 +124,7 @@ test('each application authorizes metrics with the token its own boot captured',
 		const startup = fixture.app.boot({
 			mode: 'http',
 			environment: input,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 		});
 
 		input.METRICS_TOKEN = crypto.randomUUID();
@@ -155,7 +155,7 @@ test('each application authorizes metrics with the token its own boot captured',
 	expect(await scrape(second.url, first.token)).toBe(404);
 });
 
-test('server.idleConnectionGraceMs of an application reaches its web server', async () => {
+test('server.idleGraceMs of an application reaches its web server', async () => {
 	const fixture = await defineTestApplication({}, 'idle_grace');
 
 	fixtures.push(fixture);
@@ -164,7 +164,7 @@ test('server.idleConnectionGraceMs of an application reaches its web server', as
 		fixture.app.boot({
 			mode: 'http',
 			environment: fixture.environment,
-			server: { port: 0, native: { hostname: '127.0.0.1' }, idleConnectionGraceMs: -1 },
+			server: { port: 0, hostname: '127.0.0.1', idleGraceMs: -1 },
 		}),
 	).rejects.toThrow('Idle connection grace must be false or a non-negative number of ms.');
 });

@@ -330,7 +330,7 @@ import {intendedUrlCookieOptionsFromEnvironment} from '#core/auth/intendedUrlCoo
 import {passwordConfirmOptionsFromEnvironment} from '#core/auth/passwordConfirmCookie';
 import {isProductionEnv} from '#core/runtime/appEnv';
 import {createRequirePasswordConfirmMiddleware} from '#core/http/requirePasswordConfirmMiddleware';
-import {createBodySizeLimitMiddleware} from '#core/http/bodySizeLimitMiddleware';
+import {createBodyLimit} from '#core/http/bodySizeLimitMiddleware';
 import {withErrorHandling} from '#core/http/response';
 const policy=Object.freeze({...process.env});
 const intended=intendedUrlCookieOptionsFromEnvironment(policy),passwordConfirmation=passwordConfirmOptionsFromEnvironment(policy);
@@ -354,7 +354,7 @@ const ability=createRequireAbilityMiddleware({tokenCan:()=>false,requireAbility(
   await denied(createRequireVerifiedMiddleware(auth,true,intended),member,403,'Your email address is not verified.',json(),'email_unverified');
   await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),null,401,'Authentication required.',json(),'unauthorized');
   await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),member,423,'Password confirmation required.',json(),'password_confirmation_required');
-  await denied(createBodySizeLimitMiddleware(1),null,413,'The request must not be larger than 1 B.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'payload_too_large');
+  await denied((request,next)=>createBodyLimit(1)(request,next,false),null,413,'The request must not be larger than 1 B.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'payload_too_large');
   const success=await runWithAuthUser({id:4,role:'admin'},()=>createRequireGlobalAdminMiddleware()(json(),async()=>new Response('admitted')));
   assert.equal(success.status,200);
   assert.equal(await success.text(),'admitted');
@@ -887,17 +887,6 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			metrics,
 			/^http_request_duration_ms_count\{method="GET",path="\/login",status="200"\} 1$/m,
 		);
-		await run([
-			'-e',
-			`
-import assert from 'node:assert/strict';
-import {PrometheusRegistry} from '#core/metrics/prometheus';
-import {createMetricsMiddleware} from '#core/http/metricsMiddleware';
-const registry=new PrometheusRegistry();
-await createMetricsMiddleware(registry)(new Request('http://localhost/fixture'),async()=>new Response('ok'));
-assert.equal(registry.getHttpRequestSummary().totalRequests,1);
-`,
-		]);
 		await verifyGeneratedAuthHttp(origin, credentialAttemptLimit, publicOrigin);
 
 		if (productionRls) {

@@ -4,17 +4,17 @@ import { ok } from 'node:assert/strict';
 import { PayloadTooLargeError } from '#core/errors/http';
 import {
 	createBodyLimit,
-	createBodySizeLimitMiddleware,
 	receiveBody,
 	resolveMaxBodyBytes,
 } from '#core/http/bodySizeLimitMiddleware';
 import { composeMiddleware } from '#core/http/middleware';
 
+import { bodyLimit } from '../helpers/bodyLimit';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('bodySizeLimitMiddleware', () => {
 	test('rejects requests above the configured limit', async () => {
-		const middleware = createBodySizeLimitMiddleware(1024);
+		const middleware = bodyLimit(1024);
 
 		const request = new Request('http://example.test/projects', {
 			method: 'POST',
@@ -27,7 +27,7 @@ describe('bodySizeLimitMiddleware', () => {
 	});
 
 	test('allows requests within the configured limit', async () => {
-		const middleware = createBodySizeLimitMiddleware(1024);
+		const middleware = bodyLimit(1024);
 
 		const request = new Request('http://example.test/projects', {
 			method: 'POST',
@@ -47,13 +47,11 @@ describe('bodySizeLimitMiddleware', () => {
 					body: JSON.stringify({ value: 'x'.repeat(64) }),
 				});
 
-				const response = await composeMiddleware(createBodySizeLimitMiddleware(8))(
-					async (request) => {
-						await request[method]();
+				const response = await composeMiddleware(bodyLimit(8))(async (request) => {
+					await request[method]();
 
-						return new Response('accepted');
-					},
-				)(request);
+					return new Response('accepted');
+				})(request);
 
 				expect(response.status).toBe(413);
 			}
@@ -67,7 +65,7 @@ describe('bodySizeLimitMiddleware', () => {
 		] as const) {
 			const request = new Request('http://example.test', { method: 'POST', body });
 
-			const response = await composeMiddleware(createBodySizeLimitMiddleware(4))(
+			const response = await composeMiddleware(bodyLimit(4))(
 				async (request) => new Response(await request.text()),
 			)(request);
 
@@ -109,7 +107,7 @@ describe('bodySizeLimitMiddleware', () => {
 			}),
 		});
 
-		const pending = composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+		const pending = composeMiddleware(bodyLimit(16))(async (request) => {
 			expect(request.bodyUsed).toBe(false);
 			const reader = request.body?.getReader();
 
@@ -138,20 +136,18 @@ describe('bodySizeLimitMiddleware', () => {
 		for (const method of ['body', 'textStream'] as const) {
 			const request = new Request('http://example.test', { method: 'POST', body: 'oversized' });
 
-			const response = await composeMiddleware(createBodySizeLimitMiddleware(4))(
-				async (request) => {
-					const reader =
-						method === 'body' ? request.body?.getReader() : request.textStream().getReader();
+			const response = await composeMiddleware(bodyLimit(4))(async (request) => {
+				const reader =
+					method === 'body' ? request.body?.getReader() : request.textStream().getReader();
 
-					if (!reader) {
-						throw new Error('Missing body');
-					}
+				if (!reader) {
+					throw new Error('Missing body');
+				}
 
-					while (!(await reader.read()).done) {}
+				while (!(await reader.read()).done) {}
 
-					return new Response('accepted');
-				},
-			)(request);
+				return new Response('accepted');
+			})(request);
 
 			expect(response.status).toBe(413);
 		}
@@ -183,7 +179,7 @@ describe('bodySizeLimitMiddleware', () => {
 				headers: outcome === 'declared limit' ? { 'content-length': '17' } : undefined,
 			});
 
-			const response = composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+			const response = composeMiddleware(bodyLimit(16))(async (request) => {
 				if (outcome === 'declared limit') {
 					throw new Error('handler ran after admission failed');
 				}
@@ -242,7 +238,7 @@ describe('bodySizeLimitMiddleware', () => {
 			signal: aborter.signal,
 		});
 
-		await composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+		await composeMiddleware(bodyLimit(16))(async (request) => {
 			const reading = request.body?.getReader().read();
 
 			await pulling.promise;
@@ -269,10 +265,7 @@ describe('bodySizeLimitMiddleware', () => {
 
 		const request = new Request('http://example.test', { method: 'POST', body });
 
-		const response = createBodySizeLimitMiddleware(16)(
-			request,
-			async () => new Response(await request.text()),
-		);
+		const response = bodyLimit(16)(request, async () => new Response(await request.text()));
 
 		await expect(response).rejects.toBe(failure);
 		expect(body.locked).toBe(false);
@@ -301,7 +294,7 @@ describe('bodySizeLimitMiddleware', () => {
 			signal: AbortSignal.abort(reason),
 		});
 
-		const response = await createBodySizeLimitMiddleware(16)(request, async () => {
+		const response = await bodyLimit(16)(request, async () => {
 			const reader = request.body?.getReader();
 
 			expect(reader).toBeDefined();
@@ -335,7 +328,7 @@ describe('bodySizeLimitMiddleware', () => {
 				{ status },
 			);
 
-			const response = await createBodySizeLimitMiddleware(4)(request, async () => {
+			const response = await bodyLimit(4)(request, async () => {
 				await expect(request.text()).rejects.toBeInstanceOf(PayloadTooLargeError);
 
 				return handlerResponse;
@@ -360,9 +353,7 @@ describe('bodySizeLimitMiddleware', () => {
 	test('a response returning the request stream keeps its bounded source until it is consumed', async () => {
 		const request = new Request('http://example.test', { method: 'POST', body: 'echo' });
 
-		const handler = composeMiddleware(createBodySizeLimitMiddleware(16))(
-			async (request) => new Response(request.body),
-		);
+		const handler = composeMiddleware(bodyLimit(16))(async (request) => new Response(request.body));
 
 		const response = await handler(request);
 
@@ -373,15 +364,15 @@ describe('bodySizeLimitMiddleware', () => {
 		const request = new Request('http://example.test', { method: 'POST', body: '12345' });
 
 		const response = await composeMiddleware(
-			createBodySizeLimitMiddleware(16),
-			createBodySizeLimitMiddleware(4),
-			createBodySizeLimitMiddleware(32),
+			bodyLimit(16),
+			bodyLimit(4),
+			bodyLimit(32),
 		)(async (request) => new Response(await request.text()))(request);
 
 		expect(response.status).toBe(413);
 		const valid = new Request('http://example.test', { method: 'POST', body: '123' });
 
-		await composeMiddleware(createBodySizeLimitMiddleware(4))(async (request) => {
+		await composeMiddleware(bodyLimit(4))(async (request) => {
 			const clone = request.clone().clone();
 
 			expect(await clone.text()).toBe('123');
@@ -416,8 +407,8 @@ describe('bodySizeLimitMiddleware', () => {
 				});
 
 				const response = await composeMiddleware(
-					createBodySizeLimitMiddleware(100),
-					createBodySizeLimitMiddleware(max),
+					bodyLimit(100),
+					bodyLimit(max),
 				)(async (request) => {
 					expect(request.bodyUsed).toBe(false);
 					const reading = request[method]();
@@ -467,7 +458,7 @@ describe('bodySizeLimitMiddleware', () => {
 				),
 			});
 
-			const response = await composeMiddleware(createBodySizeLimitMiddleware(3))(
+			const response = await composeMiddleware(bodyLimit(3))(
 				async (req) => new Response(await req.arrayBuffer()),
 			)(request);
 
@@ -495,7 +486,7 @@ describe('bodySizeLimitMiddleware', () => {
 				}),
 			});
 
-			const response = await composeMiddleware(createBodySizeLimitMiddleware(8))(async (req) =>
+			const response = await composeMiddleware(bodyLimit(8))(async (req) =>
 				Response.json(await req.json()),
 			)(request);
 
@@ -529,7 +520,7 @@ describe('bodySizeLimitMiddleware', () => {
 			signal: client.signal,
 		});
 
-		await createBodySizeLimitMiddleware(16)(request, async () => {
+		await bodyLimit(16)(request, async () => {
 			const pending = request.json();
 
 			await started.promise;
@@ -546,14 +537,11 @@ describe('bodySizeLimitMiddleware', () => {
 	test('unused request bytes are unavailable after dispatch and invalid JSON stays invalid', async () => {
 		const request = new Request('http://example.test', { method: 'POST', body: '{}' });
 
-		await createBodySizeLimitMiddleware(16)(
-			request,
-			async () => new Response(null, { status: 204 }),
-		);
+		await bodyLimit(16)(request, async () => new Response(null, { status: 204 }));
 		await expect(request.json()).rejects.toHaveProperty('name', 'AbortError');
 		const invalid = new Request('http://example.test', { method: 'POST', body: '{' });
 
-		await createBodySizeLimitMiddleware(16)(invalid, async () => {
+		await bodyLimit(16)(invalid, async () => {
 			await expect(invalid.json()).rejects.toBeInstanceOf(SyntaxError);
 
 			return new Response(null, { status: 400 });
@@ -562,7 +550,7 @@ describe('bodySizeLimitMiddleware', () => {
 	test('prior body access and clones keep both JSON readers on the same limited stream', async () => {
 		const request = new Request('http://example.test', { method: 'POST', body: '{"ok":true}' });
 
-		await createBodySizeLimitMiddleware(16)(request, async () => {
+		await bodyLimit(16)(request, async () => {
 			const params = { id: 'one' };
 
 			Object.defineProperty(request, 'params', { value: params });
@@ -577,7 +565,7 @@ describe('bodySizeLimitMiddleware', () => {
 		});
 		const bytes = new Request('http://example.test', { method: 'POST', body: 'ok' });
 
-		await createBodySizeLimitMiddleware(16)(bytes, async () => {
+		await bodyLimit(16)(bytes, async () => {
 			expect(bytes.body?.locked).toBe(false);
 			expect(new TextDecoder().decode(await bytes.arrayBuffer())).toBe('ok');
 
@@ -590,7 +578,7 @@ describe('bodySizeLimitMiddleware', () => {
 			body: new URLSearchParams({ name: 'one' }),
 		});
 
-		await createBodySizeLimitMiddleware(16)(req, async () => {
+		await bodyLimit(16)(req, async () => {
 			expect((await req.formData()).get('name')).toBe('one');
 
 			return new Response(null, { status: 204 });
@@ -598,7 +586,7 @@ describe('bodySizeLimitMiddleware', () => {
 	});
 	test('invalid limits fail at construction and malformed environment values are rejected', () => {
 		for (const limit of [0, -1, NaN, Infinity, 1.5]) {
-			expect(() => createBodySizeLimitMiddleware(limit)).toThrow(RangeError);
+			expect(() => bodyLimit(limit)).toThrow(RangeError);
 		}
 
 		const previous = process.env.MAX_REQUEST_BODY_BYTES;
@@ -635,23 +623,21 @@ test('direct and streamed reads agree on split Unicode, repeated consumption and
 					}),
 				});
 
-				const response = await composeMiddleware(createBodySizeLimitMiddleware(limit))(
-					async (req) => {
-						if (stream) {
-							expect(req.body).toBeInstanceOf(ReadableStream);
-						}
+				const response = await composeMiddleware(bodyLimit(limit))(async (req) => {
+					if (stream) {
+						expect(req.body).toBeInstanceOf(ReadableStream);
+					}
 
-						const result =
-							method === 'json'
-								? await req.json()
-								: JSON.parse(new TextDecoder().decode(await req.arrayBuffer()));
+					const result =
+						method === 'json'
+							? await req.json()
+							: JSON.parse(new TextDecoder().decode(await req.arrayBuffer()));
 
-						expect(req.bodyUsed).toBe(true);
-						await expect(req.text()).rejects.toBeInstanceOf(TypeError);
+					expect(req.bodyUsed).toBe(true);
+					await expect(req.text()).rejects.toBeInstanceOf(TypeError);
 
-						return Response.json(result);
-					},
-				)(request);
+					return Response.json(result);
+				})(request);
 
 				if (limit === payload.length) {
 					expect(response.status).toBe(200);
@@ -759,7 +745,7 @@ describe('a body with a server-framed length', () => {
 				async () => {
 					const pending = early ? undefined : request.arrayBuffer();
 
-					return createBodySizeLimitMiddleware(16)(request, async () => {
+					return bodyLimit(16)(request, async () => {
 						await (pending ?? request.arrayBuffer());
 
 						return respond();
@@ -978,7 +964,7 @@ describe('a body received before a handler asks for it', () => {
 					async () => {
 						const arriving = early ? undefined : receiveBody(request);
 
-						return createBodySizeLimitMiddleware(16)(request, async () => {
+						return bodyLimit(16)(request, async () => {
 							await (arriving ?? receiveBody(request));
 
 							return empty();

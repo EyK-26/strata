@@ -3,9 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWebServer } from '#bootstrap/web/server';
-
 import { maintenanceResource } from '../../src/bootstrap/application/maintenance';
+import { serve } from '../helpers/openServer';
 
 test('maintenance admission precedes handler dispatch, keeps liveness and follows operator changes', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-gate-'));
@@ -34,9 +33,9 @@ test('maintenance admission precedes handler dispatch, keeps liveness and follow
 
 	let hits = 0;
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		maintenance: gate.value,
 		routes: {
 			'/live': () => new Response('live'),

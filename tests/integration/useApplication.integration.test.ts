@@ -41,10 +41,10 @@ import { useApplication } from '../../src/bootstrap/testing';
 import { prepareTestDatabase } from '../../src/bootstrap/testing/database';
 import { applicationForFile } from '../../src/bootstrap/testing/sharing';
 import { errorLine } from '../../src/bootstrap/testing/start';
-import { createInProcessHandler } from '../../src/bootstrap/web/server';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { observed, Plan, Project } from '../helpers/harnessProject';
+import { inProcess } from '../helpers/openServer';
 import { testDatabase as scratchDatabase } from '../helpers/testDatabase';
 
 const handled: string[] = [];
@@ -1375,6 +1375,23 @@ describe('an application without tenancy', () => {
 
 	recordsAcrossTransactions(app);
 
+	// The client runs the response steps of the application's server, also where no route answers.
+	test('the test client serves public files and unknown paths as the server does', async () => {
+		await mkdir(join(database.root, 'public'), { recursive: true });
+		await writeFile(join(database.root, 'public', 'robots.txt'), 'User-agent: *');
+
+		const file = await app.get('/robots.txt');
+
+		expect(file.status).toBe(200);
+		expect(file.text).toBe('User-agent: *');
+
+		const missing = await app.get('/nowhere');
+
+		expect(missing.status).toBe(404);
+		expect(missing.headers.get('x-request-id')).toBeTruthy();
+		expect(missing.headers.get('x-content-type-options')).toBe('nosniff');
+	});
+
 	test('an account without a membership needs workspaces', async () => {
 		await expect(app.user({ role: null })).rejects.toThrow('its accounts have no membership');
 	});
@@ -1382,9 +1399,9 @@ describe('an application without tenancy', () => {
 	test('a session cookie and an API token each pass only their own guard', async () => {
 		const user = await app.user();
 
-		const handle = createInProcessHandler({
+		const handle = inProcess({
 			routes: app.app.routes,
-			environment: app.environment,
+			env: app.environment,
 		});
 
 		const origin = new URL(app.environment.APP_URL ?? 'http://test.local').origin;

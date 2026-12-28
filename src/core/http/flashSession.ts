@@ -3,7 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { visitorText } from '../language/language';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
+import { purposeKey } from '../security/purposeKey';
 
 import { readRequestCookie } from './cookies';
 
@@ -114,9 +115,10 @@ function createFlashCookie(message: FlashMessage, options: FlashSessionOptions):
 
 	const value = signFlashPayload(payload, issuedAt, options);
 
-	const secure = options.production ? '; Secure' : '';
-
-	const cookie = `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=60${secure}`;
+	const cookie = cookieHeader(options.cookieName, encodeURIComponent(value), {
+		maxAge: 60,
+		production: options.production,
+	});
 
 	if (Buffer.byteLength(cookie) > MAX_COOKIE_BYTES) {
 		throw new RangeError('The flash message is too long for a cookie: shorten it.');
@@ -126,9 +128,7 @@ function createFlashCookie(message: FlashMessage, options: FlashSessionOptions):
 }
 
 function clearFlashCookie(options: FlashSessionOptions): string {
-	const secure = options.production ? '; Secure' : '';
-
-	return `${browserCookieName(options.cookieName, options.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+	return cookieHeader(options.cookieName, '', { maxAge: 0, production: options.production });
 }
 
 function pullFlash(request: Request, options: FlashSessionOptions): FlashMessage | null {
@@ -149,15 +149,11 @@ function flashResponse(
 	message: FlashMessage,
 	options: FlashSessionOptions,
 ): Response {
-	const headers = new Headers(response.headers);
+	const result = new Response(response.body, response);
 
-	headers.append('set-cookie', createFlashCookie(message, options));
+	result.headers.append('set-cookie', createFlashCookie(message, options));
 
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
+	return result;
 }
 
 /** Consumes the message just read, unless the response sets the next one. */
@@ -168,15 +164,11 @@ function withFlashClear(response: Response, options: FlashSessionOptions): Respo
 		return response;
 	}
 
-	const headers = new Headers(response.headers);
+	const result = new Response(response.body, response);
 
-	headers.append('set-cookie', clearFlashCookie(options));
+	result.headers.append('set-cookie', clearFlashCookie(options));
 
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
+	return result;
 }
 
 export type { FlashMessage };

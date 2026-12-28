@@ -43,7 +43,9 @@ async function parseFormBody(
 
 		recordSubmittedForm(request, form.entries());
 
-		return formDataToRecord(form, options);
+		return options.preserveRepeated === true
+			? formDataToRepeatedRecord(form)
+			: formDataToRecord(form);
 	} catch (error) {
 		if (error instanceof HttpError) {
 			throw error;
@@ -53,47 +55,8 @@ async function parseFormBody(
 	}
 }
 
-function formDataToRecord(
-	formData: FormData,
-	options: { preserveRepeated: true },
-): PreservedFormValues;
-function formDataToRecord<T>(
-	formData: FormDataLike<T>,
-	options: { preserveRepeated: true },
-): Record<string, T[]>;
-function formDataToRecord(
-	formData: FormDataLike,
-	options?: { preserveRepeated?: false },
-): Record<string, string>;
-// Bun currently declares FormData.entries() as string-only; retain File for dynamic flags.
-function formDataToRecord(
-	formData: FormData,
-	options: FormBodyOptions,
-): Record<string, string> | PreservedFormValues;
-function formDataToRecord<T>(
-	formData: FormDataLike<T>,
-	options: FormBodyOptions,
-): Record<string, string> | Record<string, T[]>;
-function formDataToRecord<T>(
-	formData: FormDataLike<T>,
-	options: FormBodyOptions = {},
-): Record<string, string> | Record<string, T[]> {
-	if (options.preserveRepeated === true) {
-		const values = new Map<string, T[]>();
-
-		for (const [key, value] of formData.entries()) {
-			const entries = values.get(key);
-
-			if (entries) {
-				entries.push(value);
-			} else {
-				values.set(key, [value]);
-			}
-		}
-
-		return Object.fromEntries(values);
-	}
-
+/** The last text value of each field; files are left out. */
+function formDataToRecord(formData: FormDataLike): Record<string, string> {
 	const values = new Map<string, string>();
 
 	for (const [key, value] of formData.entries()) {
@@ -105,5 +68,24 @@ function formDataToRecord<T>(
 	return Object.fromEntries(values);
 }
 
+/** Every value of each field, in order. Bun types `FormData` entries as text; a file is one too. */
+function formDataToRepeatedRecord(formData: FormData): PreservedFormValues;
+function formDataToRepeatedRecord<T>(formData: FormDataLike<T>): Record<string, T[]>;
+function formDataToRepeatedRecord<T>(formData: FormDataLike<T>): Record<string, T[]> {
+	const values = new Map<string, T[]>();
+
+	for (const [key, value] of formData.entries()) {
+		const entries = values.get(key);
+
+		if (entries) {
+			entries.push(value);
+		} else {
+			values.set(key, [value]);
+		}
+	}
+
+	return Object.fromEntries(values);
+}
+
 export type { FormBodyOptions, PreservedFormValues };
-export { formDataToRecord, parseFormBody };
+export { formDataToRecord, formDataToRepeatedRecord, parseFormBody };

@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 
 import { HttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -11,8 +12,10 @@ test('public document policies do not require auth, membership or tenant service
 	const kernel = new HttpKernel(createMockDependencies(new ServiceContainer()));
 
 	try {
-		const handler = kernel.document(
-			async () => new Response('shell', { headers: { 'content-type': 'text/html' } }),
+		const handler = enterTransport(
+			kernel.document(
+				async () => new Response('shell', { headers: { 'content-type': 'text/html' } }),
+			),
 		);
 
 		const response = await handler(new Request('http://local.test/console/orders'));

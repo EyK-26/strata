@@ -24,6 +24,7 @@ import { createStorageDriver, StorageManager } from '#core/storage/storage';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -469,42 +470,47 @@ test('two actual composed applications retain their own gate, selected tenant an
 		});
 
 		const route = (action: 'view' | 'update') =>
-			selectedKernel.route<RouteRequest<Params>>(
-				async (req, ports) => {
-					const records = ports.database.table(widgets);
+			enterTransport(
+				selectedKernel.route<RouteRequest<Params>>(
+					async (req, ports) => {
+						const records = ports.database.table(widgets);
 
-					return bindRecord(
-						{
-							param: 'id',
-							find: byId(async (id) => {
-								const record = (
-									await records.clone().where({ id, tenant_id: ports.established.tenant.id }).get()
-								)[0];
+						return bindRecord(
+							{
+								param: 'id',
+								find: byId(async (id) => {
+									const record = (
+										await records
+											.clone()
+											.where({ id, tenant_id: ports.established.tenant.id })
+											.get()
+									)[0];
 
-								assert.ok(record);
+									assert.ok(record);
 
-								return record;
-							}),
-							authorization: {
-								resource: 'widget',
-								action,
-								etag: action === 'view',
-								requireIfMatch: action === 'update',
+									return record;
+								}),
+								authorization: {
+									resource: 'widget',
+									action,
+									etag: action === 'view',
+									requireIfMatch: action === 'update',
+								},
 							},
-						},
-						async (_request, record) => {
-							handlers++;
+							async (_request, record) => {
+								handlers++;
 
-							if (action === 'update') {
-								await records.updateById(record.id, { name: `${name} updated` });
-							}
+								if (action === 'update') {
+									await records.updateById(record.id, { name: `${name} updated` });
+								}
 
-							return Response.json(record);
-						},
-						selectedKernel.routeModelBindingPorts(ports.auth),
-					)(req);
-				},
-				{ auth: 'required' },
+								return Response.json(record);
+							},
+							selectedKernel.routeModelBindingPorts(ports.auth),
+						)(req);
+					},
+					{ auth: 'required' },
+				),
 			);
 
 		return {

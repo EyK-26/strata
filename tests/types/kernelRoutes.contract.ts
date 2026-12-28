@@ -1,7 +1,6 @@
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { withErrorHandling } from '#core/http/response';
 import type { RouteRequest } from '#core/http/route';
-import { withMiddleware } from '#core/http/routeMiddleware';
 
 /** The framework's own kernel, compiled against source only; not executed. */
 import type { HttpKernel } from '../../src/bootstrap/httpKernel';
@@ -13,7 +12,6 @@ export function routeHandlerContracts(
 	kernel: HttpKernel,
 	request: ItemRequest,
 	plain: Request,
-	server: Bun.Server<{ session: string }>,
 	ports: import('#bootstrap/contracts').BusinessRequestPorts,
 ): void {
 	kernel.route(
@@ -28,7 +26,7 @@ export function routeHandlerContracts(
 
 	const wrapped = [
 		composeMiddleware(middleware)(handler),
-		withMiddleware(middleware)(handler),
+		composeMiddleware(middleware)(handler),
 		kernel.route(handler),
 		kernel.route(handler, { auth: 'required' }),
 		kernel.route(handler, { surface: 'web' }),
@@ -72,7 +70,7 @@ export function routeHandlerContracts(
 	});
 
 	plainHandler(plain);
-	const native = kernel.route(
+	const withPorts = kernel.route(
 		(req: Request, selected) => {
 			const samePorts: typeof ports = selected;
 
@@ -83,23 +81,9 @@ export function routeHandlerContracts(
 		{ surface: 'web' },
 	);
 
-	native(plain, server);
-	const bunHandler: (
-		request: Request,
-		server: Bun.Server<{ session: string }>,
-	) => Response | Promise<Response> = native;
-
-	void bunHandler;
-	const nativeOptions = {
-		fetch: native,
-		routes: { '/items': native },
-	} satisfies Parameters<typeof Bun.serve<{ session: string }>>[0];
-
-	void nativeOptions;
-	// @ts-expect-error Native compatibility must not admit arbitrary second arguments.
-	native(plain, { database: ports.database });
-	// @ts-expect-error Native compatibility must preserve required route parameters.
-	kernel.route(handler, { surface: 'web' })(plain, server);
+	withPorts(plain);
+	// @ts-expect-error A composed route takes the request alone.
+	withPorts(plain, ports);
 }
 
 export function routeDeclarationContracts(
@@ -109,28 +93,18 @@ export function routeDeclarationContracts(
 ) {
 	const handler = async (request: Request) => new Response(request.url);
 
-	const declared: import('#core/contracts/di').AppRouteDeclarations = {
+	const declared: import('#core/contracts/di').AppRouteMap = {
 		'/items': { GET: kernel.route(handler), POST: kernel.route(handler) },
-		'/health': new Response('ok'),
-		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
+		'/health': handler,
 		'/page': page,
 		'/file': file,
 		'/assets/*': { dir: './public', statCache: true },
 		'/disabled': false,
 	};
 
-	const compiled: import('#core/contracts/di').AppRouteMap = {
-		'/items': { GET: kernel.route(handler), POST: new Response('created', { status: 201 }) },
-		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
-		'/upgrade': (request: Request, server: Bun.Server<undefined>) =>
-			server.upgrade(request) ? undefined : new Response('Upgrade required', { status: 400 }),
-		'/page': page,
-		'/disabled': false,
-	};
+	void declared;
 
-	void [declared, compiled];
-
-	const unknownMethod: import('#core/contracts/di').AppRouteDeclarations = {
+	const unknownMethod: import('#core/contracts/di').AppRouteMap = {
 		// @ts-expect-error TRACE is not an executable route method.
 		'/items': { TRACE: kernel.route(handler) },
 	};

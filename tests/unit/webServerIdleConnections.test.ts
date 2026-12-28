@@ -6,7 +6,6 @@ type Step = (server: FakeServer, active: Set<unknown>) => void;
 
 interface FakeServer {
 	pendingRequests: number;
-	pendingWebSockets: number;
 	stop(force?: boolean): Promise<void>;
 }
 
@@ -24,7 +23,6 @@ function harness(script: Record<number, Step> = {}) {
 
 	const server: FakeServer = {
 		pendingRequests: 0,
-		pendingWebSockets: 0,
 		async stop(force) {
 			expect(force).toBeTrue();
 			forced.push(time);
@@ -73,14 +71,6 @@ const busy: Record<string, [Step, Step]> = {
 		},
 		(_server, active) => {
 			active.clear();
-		},
-	],
-	'a pending WebSocket': [
-		(server) => {
-			server.pendingWebSockets = 1;
-		},
-		(server) => {
-			server.pendingWebSockets = 0;
 		},
 	],
 };

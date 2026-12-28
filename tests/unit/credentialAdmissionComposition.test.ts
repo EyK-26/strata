@@ -19,6 +19,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { applicationCredentialAdmission } from '../../src/bootstrap/httpThrottles';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { noAccountWrites } from '../helpers/authDirectory';
+import { enterTransport } from '../helpers/enterTransport';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 
@@ -182,7 +183,7 @@ describe('Basic credential denial through composed API routes', () => {
 			dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(guard));
 			const business = mock(async () => new Response('Must not run.'));
 
-			const route = kernel.route(business, { auth: 'required' });
+			const route = enterTransport(kernel.route(business, { auth: 'required' }));
 
 			const response = await fromAddress('203.0.113.90', async () =>
 				route(

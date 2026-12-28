@@ -17,11 +17,7 @@ import {
 } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
-import {
-	dispatchOwnedRoute,
-	ownedHttpRoute,
-	ownedPublicHttpRoute,
-} from '../../src/bootstrap/ownedHttpRoute';
+import { ownedHttpRoute, ownedPublicHttpRoute } from '../../src/bootstrap/ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
 	HttpPersistenceOptions,
@@ -29,6 +25,7 @@ import type {
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -179,7 +176,6 @@ test('real kernel rejects original malformed handlers before configuration, serv
 
 	// Representative entry families, not every wrapper/value combination.
 	const attempts: Array<[string, () => unknown]> = [
-		['run', () => kernel.run(new Request('http://example.test'), null as never)],
 		[
 			'composed explicit metadata',
 			() => kernel.route(undefined as never, { surface: 'api', identity: true, scim: [] }),
@@ -271,20 +267,6 @@ test('owned route constructors and metadata readers reject nonfunctions without 
 	assert.throws(() => ownedPublicHttpRoute(handler, undefined as never), isHandlerError);
 	assert.equal(traps, 0);
 	assert.equal(entries, 0);
-	// The native dispatch fallback intentionally accepts static/opaque values.
-	assert.equal(
-		await dispatchOwnedRoute(invalid, new Request('http://example.test'), () => undefined),
-		undefined,
-	);
-	assert.equal(
-		await dispatchOwnedRoute(
-			new Response('static'),
-			new Request('http://example.test'),
-			() => undefined,
-		),
-		undefined,
-	);
-	assert.equal(traps, 0);
 });
 
 test('valid no-argument, asynchronous and narrow-request handlers keep original owned ports and frozen annotations', async () => {
@@ -311,8 +293,12 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 	};
 
 	try {
-		const route = ownedHttpRoute(openingRoute(handle), (req, entry) =>
-			kernel.run(req, (same, ports) => entry(same, async (work) => work(same, ports))),
+		const route = enterTransport(
+			ownedHttpRoute(openingRoute(handle), async (req, entry) =>
+				kernel.route((same: NarrowRequest, ports: BusinessRequestPorts) =>
+					entry(same, async (work) => work(same, ports)),
+				)(req),
+			),
 		);
 
 		assert.equal(await (await route(request)).text(), 'narrow');
@@ -320,7 +306,9 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		assert.equal(counts.metadata, 1);
 		assert.equal(
 			await (
-				await kernel.route(() => new Response('no-argument'), { surface: 'api' })(request)
+				await enterTransport(kernel.route(() => new Response('no-argument'), { surface: 'api' }))(
+					request,
+				)
 			).text(),
 			'no-argument',
 		);
@@ -329,7 +317,7 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 			async (req, work) => work(req),
 		);
 
-		assert.equal(await (await publicRoute(request)).text(), 'public async');
+		assert.equal(await (await enterTransport(publicRoute)(request)).text(), 'public async');
 		const annotated = kernel.route(handle, { surface: 'web', identity: true });
 
 		assert.equal(routeRecord(annotated)?.audience, 'identity');

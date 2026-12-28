@@ -68,7 +68,7 @@ test('HTTP readiness compares the recorded migrations with the files of src/db/m
 				mode: 'http',
 				environment: migrate ? owner : runtimeOnly,
 				migrate,
-				server: { port: 0, native: { hostname: '127.0.0.1' } },
+				server: { port: 0, hostname: '127.0.0.1' },
 			});
 
 			try {

@@ -7,6 +7,22 @@ import { requestPrefersJson } from './contentNegotiation';
 import type { Middleware } from './middleware';
 import { loginRedirectLocation } from './safeInternalPath';
 
+/** Sends a guest to sign in, and remembers the page to return to. */
+function signInRedirect(
+	request: Request,
+	intendedOptions?: import('../auth/intendedUrlCookie').IntendedUrlCookieOptions,
+): Response {
+	const headers = new Headers({ Location: loginRedirectLocation(request) });
+
+	const intended = intendedOptions && createIntendedUrlCookieFromRequest(request, intendedOptions);
+
+	if (intended) {
+		headers.append('Set-Cookie', intended);
+	}
+
+	return new Response(null, { status: 302, headers });
+}
+
 function createRequireWebAuthMiddleware(
 	auth: AuthReader,
 	intendedOptions: import('../auth/intendedUrlCookie').IntendedUrlCookieOptions,
@@ -22,16 +38,8 @@ function createRequireWebAuthMiddleware(
 			throw new UnauthorizedError();
 		}
 
-		const intended = createIntendedUrlCookieFromRequest(request, intendedOptions);
-
-		const headers = new Headers({ Location: loginRedirectLocation(request) });
-
-		if (intended) {
-			headers.append('Set-Cookie', intended);
-		}
-
-		return new Response(null, { status: 302, headers });
+		return signInRedirect(request, intendedOptions);
 	};
 }
 
-export { createRequireWebAuthMiddleware };
+export { createRequireWebAuthMiddleware, signInRedirect };

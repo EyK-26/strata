@@ -11,6 +11,7 @@ import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
 import { ConflictError } from '#core/errors/http';
 import { readRequestCookie } from '#core/http/cookies';
 import { requireSigningKey } from '#core/runtime/appKeyPrefix';
+import { cookieHeader } from '#core/security/cookie';
 import { purposeKey } from '#core/security/purposeKey';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
 import { buildOtpauthUrl, encodeBase32, findTotpStep } from '#core/security/totp';
@@ -63,9 +64,10 @@ export function createMfaEnrollment(
 		purposeKey(requireSigningKey(config.signatureSecret, 'MFA enrollment'), 'mfa-enrollment');
 
 	function proposalCookie(value: string, maxAge: number): string {
-		const secure = config.passwordConfirmation.production ? '; Secure' : '';
-
-		return `${setupCookie}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+		return cookieHeader(setupCookie, value, {
+			maxAge,
+			production: config.passwordConfirmation.production === true,
+		});
 	}
 
 	function sign(purpose: 'secret' | 'token', setup: string): Buffer {

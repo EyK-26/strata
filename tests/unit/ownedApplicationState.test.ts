@@ -17,6 +17,7 @@ import { webServerResource } from '../../src/bootstrap/web/server';
 import { applicationServices } from '../helpers/applicationServices';
 import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
 import { createMemorySamlRequestCache } from '../helpers/inMemorySamlRequestCache';
+import { serverOptions } from '../helpers/openServer';
 import { stubRuns } from '../helpers/scheduledRuns';
 
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
@@ -51,16 +52,16 @@ test('native HTTP applications own independent counters even with shared service
 						});
 
 						servers[index] = await scope.acquire(
-							webServerResource({
-								env: { APP_ENV: 'test' },
-								port: 0,
-								native: { hostname: '127.0.0.1' },
-								routes: {
-									'/work/:id': (request: Request) =>
-										observe(request, async () => new Response('ok')),
-									...metrics,
-								},
-							}),
+							webServerResource(
+								serverOptions({
+									env: { APP_ENV: 'test' },
+									routes: {
+										'/work/:id': (request: Request) =>
+											observe(request, async () => new Response('ok')),
+										...metrics,
+									},
+								}),
+							),
 						);
 					},
 				},

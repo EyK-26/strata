@@ -11,7 +11,7 @@ import { withErrorHandling } from '#core/http/response';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 import { appLogger } from '#core/logging/logger';
 
-import { createInProcessHandler } from '../../src/bootstrap/web/server';
+import { inProcess } from '../helpers/openServer';
 
 /** The page every environment but local and development answers, byte for byte. */
 const genericPage = (message: string) => `<!doctype html>
@@ -73,10 +73,10 @@ async function fail(
 		{ enabled: true },
 	);
 
-	const handle = createInProcessHandler({
+	const handle = inProcess({
 		applicationRoot: root,
 		renderJsonError: request.renderJsonError,
-		environment: { FRONTEND_MODE: 'react', ...environment },
+		env: { FRONTEND_MODE: 'react', ...environment },
 		routes: {
 			'/items/:id': { GET: route, POST: route },
 		},

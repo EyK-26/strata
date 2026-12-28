@@ -67,7 +67,7 @@ test('a registration that ends while the server stops still sends its mail', asy
 				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 				TOKEN_HASH_PEPPER: 'test-application-token-pepper-of-sufficient-length',
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 		});
 
 		try {

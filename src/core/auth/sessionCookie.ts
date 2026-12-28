@@ -1,5 +1,5 @@
 import { defineEnvSchema, resolveEnv } from '../config/envSchema';
-import { browserCookieName } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
 
 /** The typed session variables the framework reads, with the defaults it applies. */
 const sessionEnvSchema = defineEnvSchema({
@@ -22,9 +22,7 @@ function sessionTtlSeconds(env: Readonly<Record<string, string | undefined>>): n
 }
 
 function clearSessionCookie(config: Readonly<{ cookieName: string; production: boolean }>): string {
-	const secure = config.production ? '; Secure' : '';
-
-	return `${browserCookieName(config.cookieName, config.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+	return cookieHeader(config.cookieName, '', { maxAge: 0, production: config.production });
 }
 
 export { clearSessionCookie, sessionBrowserCookieName, sessionEnvSchema, sessionTtlSeconds };

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { defineRoutes, get, post } from '#bootstrap/routes';
-import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 import { authenticatedAuth } from '#core/auth/authOutcome';
 import { PolicyGate } from '#core/auth/policy';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#core/contracts/serviceTokens';
@@ -14,6 +13,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess, serve } from '../helpers/openServer';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -97,16 +97,16 @@ interface Refusal {
 	readonly send?: (request: Request) => Promise<Response>;
 }
 
-const inProcess = () => createInProcessHandler({ routes: application(), environment });
+const direct = () => inProcess({ routes: application(), env: environment });
 
 const elsewhere = (request: Request) =>
-	createInProcessHandler({
+	inProcess({
 		routes: application(),
-		environment: { ...environment, CSRF_TARGET_ORIGIN: 'https://shop.example' },
+		env: { ...environment, CSRF_TARGET_ORIGIN: 'https://shop.example' },
 	})(request);
 
 async function underMaintenance(request: Request): Promise<Response> {
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
 		routes: application(),
 		env: environment,
@@ -163,7 +163,7 @@ const refusals: ReadonlyArray<readonly [string, Refusal]> = [
 
 describe('a refusal made before the page handler', () => {
 	test.each(refusals)('%s: a browser gets the error page', async (_name, refusal) => {
-		const send = refusal.send ?? inProcess();
+		const send = refusal.send ?? direct();
 
 		const ask = (accept: string) => {
 			const headers = new Headers(refusal.init?.headers);
@@ -193,7 +193,7 @@ describe('a refusal made before the page handler', () => {
 	});
 
 	test('an API path answers JSON whatever the request accepts', async () => {
-		const response = await inProcess()(
+		const response = await direct()(
 			new Request(`${ORIGIN}/api/v1/admin`, { headers: { accept: 'text/html' } }),
 		);
 

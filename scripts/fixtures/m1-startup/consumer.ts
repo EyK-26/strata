@@ -117,7 +117,7 @@ try {
 	type Options = {
 		migrate: false;
 		onConstructed: typeof captureOwner;
-		server?: { port: number; native: { hostname: string } };
+		server?: { port: number; hostname: string };
 	};
 
 	const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
@@ -128,7 +128,7 @@ try {
 	const options: Options = {
 		migrate: false,
 		onConstructed: captureOwner,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 	};
 
 	let error: unknown;

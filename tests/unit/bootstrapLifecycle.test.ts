@@ -1,13 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	createHealthProbeRuntime,
-	createHealthRoutes,
-	type HealthProbeRuntime,
-} from '../../src/bootstrap/health';
-import { ServiceContainer } from '../../src/core/contracts/container';
-
-import { createMockDependencies } from './testHelpers';
+import { createHealthRoutes, type HealthProbeRuntime } from '../../src/bootstrap/health';
 
 test('an already-aborted health waiter cannot expose healthy probe metadata', async () => {
 	let reads = 0;
@@ -24,7 +17,6 @@ test('an already-aborted health waiter cannot expose healthy probe metadata', as
 		},
 		schema: async () => true,
 		schemaReport: async () => ({ ok: true }),
-		extra: async () => ({ privateProbe: 'must not escape' }),
 		stop() {},
 		drain: async () => {},
 		close: async () => {
@@ -32,78 +24,20 @@ test('an already-aborted health waiter cannot expose healthy probe metadata', as
 		},
 	};
 
-	const routes = createHealthRoutes(createMockDependencies(new ServiceContainer()), {
-		probes,
-		pingOnHealth: true,
-	});
+	const routes = createHealthRoutes(probes, { debug: true });
 
-	const response = await routes['/health'](
-		new Request('https://health.invalid/', {
+	const response = await routes['/ready'](
+		new Request('https://health.invalid/ready', {
 			signal: AbortSignal.abort(new Error('caller left')),
 		}),
 	);
 
 	expect(response.status).toBe(503);
 	expect(await response.json()).toEqual({
-		status: 'error',
+		status: 'not_ready',
 		checks: { database: 'error', redis: 'error', schema: 'error' },
 	});
 	expect(reads).toBe(1);
 	// They belong to the application, which closes them.
 	expect(closed).toBe(0);
 });
-
-for (const closeFails of [false, true]) {
-	const name = `health closes a client acquired during shutdown (close failure: ${closeFails})`;
-
-	test(name, async () => {
-		let runtime: HealthProbeRuntime | undefined;
-
-		let closes = 0;
-
-		let pings = 0;
-
-		const failure = new Error('native close failed');
-
-		runtime = createHealthProbeRuntime({
-			invoke: async () => {
-				throw new Error('database unavailable');
-			},
-			redisUrl: 'redis://fixture.invalid',
-			createRedisClient: () => {
-				runtime?.stop();
-
-				return {
-					ping: async () => {
-						pings++;
-
-						return 'PONG';
-					},
-					close() {
-						closes++;
-
-						if (closeFails) {
-							throw failure;
-						}
-					},
-				};
-			},
-		});
-
-		const result = await runtime.check();
-
-		expect(result.ready).toBe(false);
-		expect(result.checks.redis).toBe('error');
-		expect(pings).toBe(0);
-		expect(closes).toBe(1);
-		expect(runtime.available()).toBe(false);
-
-		if (closeFails) {
-			await expect(runtime.close()).rejects.toBe(failure);
-		} else {
-			await runtime.close();
-		}
-
-		expect(closes).toBe(1);
-	});
-}

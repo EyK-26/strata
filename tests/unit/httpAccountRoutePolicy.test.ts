@@ -18,6 +18,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileMap } from '../helpers/compileRoutes';
+import { enterTransport } from '../helpers/enterTransport';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 import { byId } from '../helpers/recordFinders';
 import { runtimeSettings } from '../helpers/runtimeSettings';
@@ -71,7 +72,7 @@ test('an opaque token needs a named route ability or explicit identity admission
 
 	const request = new Request('http://example.test/');
 
-	const denied = await protectedRoute(request);
+	const denied = await enterTransport(protectedRoute)(request);
 
 	expect(denied.status).toBe(403);
 	expect(await denied.json()).toEqual({
@@ -79,7 +80,7 @@ test('an opaque token needs a named route ability or explicit identity admission
 		error: 'This route does not accept API tokens.',
 	});
 	expect(handled).toBe(0);
-	expect((await identityRoute(request)).status).toBe(200);
+	expect((await enterTransport(identityRoute)(request)).status).toBe(200);
 	expect(handled).toBe(1);
 	expect(routeRecord(identityRoute)?.tokens).toBe('identity');
 });
@@ -134,7 +135,7 @@ test('a stale browser session reaches the guest view and expires only its old co
 			headers: { cookie: `preference=compact; ${name}=synthetic-expired-value` },
 		});
 
-	const response = await browser(createRequest());
+	const response = await enterTransport(browser)(createRequest());
 
 	expect(response.status).toBe(200);
 	expect(await response.text()).toBe('Signed out');
@@ -150,7 +151,9 @@ test('a stale browser session reaches the guest view and expires only its old co
 		{ surface: 'web' },
 	);
 
-	expect((await reissue(createRequest())).headers.getSetCookie()).toEqual([replacement]);
+	expect((await enterTransport(reissue)(createRequest())).headers.getSetCookie()).toEqual([
+		replacement,
+	]);
 });
 
 test('stateless API writes omit CSRF while browser writes continue to require it', async () => {
@@ -168,7 +171,7 @@ test('stateless API writes omit CSRF while browser writes continue to require it
 
 		const route = routes.route(() => Response.json({ ok: true }));
 
-		expect((await route(write)).status).toBe(sessionEnabled ? 403 : 200);
+		expect((await enterTransport(route)(write)).status).toBe(sessionEnabled ? 403 : 200);
 	}
 });
 
@@ -385,7 +388,7 @@ test('an identity-only account request can report its membership without workspa
 
 	const request = new Request('http://example.test/');
 
-	const account = await show(request);
+	const account = await enterTransport(show)(request);
 
 	expect(account.status).toBe(200);
 	expect(await account.json()).toMatchObject({
@@ -396,7 +399,7 @@ test('an identity-only account request can report its membership without workspa
 		workspaceHostname: 'example.test',
 	});
 	expect(lookups).toEqual([8, undefined]);
-	expect((await business(request)).status).toBe(403);
+	expect((await enterTransport(business)(request)).status).toBe(403);
 });
 
 test.each(['basic', 'guest'] as const)(
@@ -438,8 +441,8 @@ test.each(['basic', 'guest'] as const)(
 
 		const request = () => new Request('https://workspace.example.test/');
 
-		expect((await route(request())).status).toBe(403);
-		expect((await route(request())).status).toBe(429);
+		expect((await enterTransport(route)(request())).status).toBe(403);
+		expect((await enterTransport(route)(request())).status).toBe(429);
 		expect(handled).toBe(0);
 	},
 );
@@ -486,7 +489,9 @@ test.each(['bearer', 'basic', 'session'] as const)(
 			new Request('https://example.test/', { headers });
 
 		const refused = () =>
-			route(request(source === 'session' ? { cookie: 'fixture_session=stale' } : {}));
+			enterTransport(route)(
+				request(source === 'session' ? { cookie: 'fixture_session=stale' } : {}),
+			);
 
 		for (const _ of [1, 2]) {
 			const response = await refused();
@@ -502,7 +507,7 @@ test.each(['bearer', 'basic', 'session'] as const)(
 
 		expect((await refused()).status).toBe(429);
 		expect(handled).toBe(0);
-		expect((await route(request({ 'x-valid': '1' }))).status).toBe(200);
+		expect((await enterTransport(route)(request({ 'x-valid': '1' }))).status).toBe(200);
 		expect(handled).toBe(1);
 	},
 );
@@ -543,7 +548,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 		new Request('https://workspace.example.test/', { headers: { 'x-tenant-id': tenantId } });
 
 	for (const header of ['01', '1e0', '9007199254740992']) {
-		const response = await route(request(header));
+		const response = await enterTransport(route)(request(header));
 
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({
@@ -552,7 +557,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 		});
 	}
 
-	const wrong = await route(request('2'));
+	const wrong = await enterTransport(route)(request('2'));
 
 	expect(wrong.status).toBe(403);
 	expect(await wrong.json()).toEqual({
@@ -561,7 +566,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 	});
 	expect(requests).toEqual([]);
 
-	const admitted = await route(request('1'));
+	const admitted = await enterTransport(route)(request('1'));
 
 	expect(admitted.status).toBe(200);
 	expect(await admitted.json()).toMatchObject({
@@ -592,7 +597,7 @@ test('identity and guest routes need no workspace membership, unlike other route
 		identity: true,
 	});
 
-	const admitted = await account(request);
+	const admitted = await enterTransport(account)(request);
 
 	expect(admitted.status).toBe(200);
 	const { user }: { user: Record<string, unknown> } = Object(await admitted.json());
@@ -622,7 +627,7 @@ test('identity and guest routes need no workspace membership, unlike other route
 	);
 
 	// Nothing of a guest route runs for a signed-in visitor.
-	const redirected = await guest(request);
+	const redirected = await enterTransport(guest)(request);
 
 	expect(redirected.status).toBe(302);
 	expect(redirected.headers.get('location')).toBe('/email/verify');
@@ -631,7 +636,7 @@ test('identity and guest routes need no workspace membership, unlike other route
 
 	const refused = await runWithRequestMeta(
 		{ requestId: 'fixture', ipAddress: null, userAgent: null, request },
-		() => routes.route(() => new Response('notes'), { auth: 'required' })(request),
+		() => enterTransport(routes.route(() => new Response('notes'), { auth: 'required' }))(request),
 	);
 
 	expect(refused.status).toBe(403);
@@ -641,9 +646,9 @@ test('identity and guest routes need no workspace membership, unlike other route
 			'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
 	});
 
-	const missing = await routes.runMissingPage(request, async () =>
-		Response.json({ missing: true }, { status: 404 }),
-	);
+	const missing = await enterTransport((served: Request) =>
+		routes.runMissingPage(served, async () => Response.json({ missing: true }, { status: 404 })),
+	)(request);
 
 	expect(missing.status).toBe(404);
 });
@@ -662,10 +667,12 @@ test('a token without access to the workspace is refused for the token, not the 
 			}),
 		});
 
-		const response = await routes.route(() => new Response('report'), {
-			auth: 'required',
-			token: 'identity',
-		})(new Request('https://workspace.example.test/', { headers: { accept: 'application/json' } }));
+		const response = await enterTransport(
+			routes.route(() => new Response('report'), {
+				auth: 'required',
+				token: 'identity',
+			}),
+		)(new Request('https://workspace.example.test/', { headers: { accept: 'application/json' } }));
 
 		expect(response.status).toBe(403);
 
@@ -720,7 +727,9 @@ test('no exported means gives a business route identifier database access', asyn
 		{ auth: 'required' },
 	);
 
-	expect((await route(new Request('https://workspace.example.test/'))).status).toBe(200);
+	expect((await enterTransport(route)(new Request('https://workspace.example.test/'))).status).toBe(
+		200,
+	);
 	expect(refusals).toEqual([
 		'Business routes allow only their established tenant database policy.',
 	]);
@@ -772,9 +781,9 @@ test('a route that only confirms the password still asks for membership', async 
 		}),
 	} as never);
 
-	const response = await routes.route(() => new Response('secret'), { passwordConfirm: true })(
-		new Request('https://workspace.example.test/', { headers: { accept: 'application/json' } }),
-	);
+	const response = await enterTransport(
+		routes.route(() => new Response('secret'), { passwordConfirm: true }),
+	)(new Request('https://workspace.example.test/', { headers: { accept: 'application/json' } }));
 
 	expect(response.status).toBe(403);
 	expect(await response.text()).toContain('Your account is not a member of this workspace yet.');
@@ -796,7 +805,7 @@ test('a route with no access rule serves a token caller as no user', async () =>
 	);
 
 	const send = (token: string, method = 'GET') =>
-		open(
+		enterTransport(open)(
 			new Request('http://example.test/', {
 				method,
 				headers: { authorization: `Bearer ${token}` },
@@ -826,7 +835,7 @@ test('a token caller of an open route is a visitor whatever scheme carried the t
 		Response.json(await auth.resolveWithSource(request)),
 	);
 
-	const served = await open(new Request('http://example.test/'));
+	const served = await enterTransport(open)(new Request('http://example.test/'));
 
 	expect(await served.json()).toEqual({ user: null, credentialSource: null });
 });
@@ -876,7 +885,7 @@ test('a route with a record policy refuses a token, also behind a limit of its o
 
 		const request = Object.assign(new Request('http://example.test/'), { params: { id: '1' } });
 
-		const response: Response = await route(request);
+		const response: Response = await enterTransport(route)(request);
 
 		expect([path, response.status, await response.json()]).toMatchObject([
 			path,
@@ -955,10 +964,7 @@ for (const [rule, options] of [
 		} as never);
 
 		const answer = (route: typeof options | Record<string, never>) =>
-			routes.route(
-				() => new Response('ok'),
-				route,
-			)(
+			enterTransport(routes.route(() => new Response('ok'), route))(
 				new Request('http://example.test/', {
 					headers: {
 						cookie: createPasswordConfirmCookie(5, 0, confirmation).split(';')[0] ?? '',

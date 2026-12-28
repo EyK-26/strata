@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
 import { defineRoutes, post } from '#bootstrap/routes';
-import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess, serve } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -20,13 +20,13 @@ test('in-process routing shares native method, parameter, priority and preflight
 		'/wild/*': () => new Response('wild'),
 	};
 
-	const handle = createInProcessHandler({ routes, environment });
+	const handle = inProcess({ routes, env: environment });
 
-	const server = createWebServer({
+	const server = serve({
 		routes,
 		env: environment,
 		port: 0,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 	});
 
 	try {
@@ -56,29 +56,40 @@ test('in-process routing shares native method, parameter, priority and preflight
 	}
 });
 
-test('transports an in-process request cannot serve fail explicitly', async () => {
+test('asset routes leave the other routes answering, and refuse their own requests', async () => {
+	const handle = inProcess({
+		env: environment,
+		routes: {
+			'/terms': Bun.file(import.meta.path),
+			'/assets/*': { dir: import.meta.dir },
+			'/items': () => new Response('items'),
+		},
+	});
+
+	expect(await (await handle(new Request('http://test.local/items'))).text()).toBe('items');
+	for (const [path, route] of [
+		['/terms', '/terms'],
+		['/assets/a.css', '/assets/*'],
+	] as const) {
+		await expect(handle(new Request(`http://test.local${path}`))).rejects.toThrow(
+			`In-process requests do not support native asset routes: ${route}`,
+		);
+	}
+});
+
+test('a route pattern an in-process request cannot match is refused', async () => {
 	expect(() =>
-		createInProcessHandler({ environment, routes: { '/assets/*': { dir: '/tmp' } } }),
-	).toThrow('native asset');
-	expect(() =>
-		createInProcessHandler({
-			environment,
+		inProcess({
+			env: environment,
 			routes: { '/optional/:id?': () => new Response('invalid') },
 		}),
 	).toThrow('Invalid route path: /optional/:id? (routes)');
 	expect(() =>
-		createInProcessHandler({
-			environment,
+		inProcess({
+			env: environment,
 			routes: { '/optional/(id)': () => new Response('invalid') },
 		}),
 	).toThrow('Unsupported in-process route pattern');
-	const handle = createInProcessHandler({
-		environment,
-		routes: { '/native': (_request: Request, _server: unknown) => new Response('bad') },
-	});
-
-	await expect(handle(new Request('http://test.local/native'))).rejects.toThrow('native server');
-	await handle.drain();
 });
 
 test("a route's own body limit holds in process as on the server, above the default", async () => {
@@ -98,7 +109,7 @@ test("a route's own body limit holds in process as on the server, above the defa
 		],
 	});
 
-	const handle = createInProcessHandler({ routes: app, environment });
+	const handle = inProcess({ routes: app, env: environment });
 
 	const upload = (size: number) =>
 		handle(

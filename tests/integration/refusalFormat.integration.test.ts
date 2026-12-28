@@ -62,7 +62,7 @@ test('a refusal is JSON on the API and HTML on a page, whatever the client accep
 				SIGNED_URL_SECRET: 'refusal-format-signing-secret-of-sufficient-length',
 				MAX_REQUEST_BODY_BYTES: '1000',
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 		});
 
 		try {

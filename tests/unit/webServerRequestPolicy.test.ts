@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { type Context, defineRoutes, patch, post, put } from '#bootstrap/routes';
-import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 import { establishedAuthReader } from '#core/auth/authReader';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { Logger } from '#core/logging/logger';
@@ -12,6 +11,7 @@ import { checkedRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess, serve, serveUnder } from '../helpers/openServer';
 import { withRequestPolicy } from '../helpers/routeRules';
 
 import { createMockDependencies } from './testHelpers';
@@ -51,10 +51,10 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 		],
 	});
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
 		env,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		routes,
 	});
 
@@ -116,10 +116,8 @@ test('rejects invalid route and server limits before serving', () => {
 	expect(() => checkedRouteRequestPolicy({ idleTimeoutSeconds: 256 })).toThrow(
 		'Route idle timeout',
 	);
-	expect(() => createWebServer({ port: 0, requestDeadlineMs: Number.NaN })).toThrow(
-		'Request deadline',
-	);
-	expect(() => createWebServer({ port: 0, env: { MAX_REQUEST_BODY_BYTES: '0' } })).toThrow();
+	expect(() => serve({ port: 0, deadlineMs: Number.NaN })).toThrow('Request deadline');
+	expect(() => serve({ port: 0, env: { MAX_REQUEST_BODY_BYTES: '0' } })).toThrow();
 });
 
 test('a timed-out request returns 504, aborts work, and drains before cleanup', async () => {
@@ -141,12 +139,11 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 		},
 	});
 
-	const server = createWebServer({
+	const server = serveUnder(lifecycle, {
 		port: 0,
-		lifecycle,
 		logger,
-		requestDeadlineMs: false,
-		native: { hostname: '127.0.0.1' },
+		deadlineMs: false,
+		hostname: '127.0.0.1',
 		respond: async (_request, work) => {
 			const response = await work();
 
@@ -207,18 +204,18 @@ test('the fallback uses the default deadline and an event stream can opt out', a
 
 	const release = deferred();
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
-		requestDeadlineMs: 30,
-		native: { hostname: '127.0.0.1' },
-		handle: async (request) => {
-			request.signal.throwIfAborted();
-			await release.promise;
-			request.signal.throwIfAborted();
-
-			return new Response('fallback');
-		},
+		deadlineMs: 30,
+		hostname: '127.0.0.1',
 		routes: {
+			'/*': async (request: Request) => {
+				request.signal.throwIfAborted();
+				await release.promise;
+				request.signal.throwIfAborted();
+
+				return new Response('fallback');
+			},
 			'/events': withRequestPolicy(
 				async (request: Request) => {
 					entered.resolve();
@@ -273,9 +270,9 @@ test('SCIM transport errors preserve the protocol, request identity and allowed 
 		{ scim: [] },
 	);
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		routes: { '/scim/Users': { GET: handler } },
 	});
 
@@ -306,8 +303,8 @@ test('a refusal ahead of a route is written for the surface of the route, wherev
 
 	const answer = () => new Response('unreachable');
 
-	const handle = createInProcessHandler({
-		environment: { FRONTEND_MODE: 'react' },
+	const handle = inProcess({
+		env: { FRONTEND_MODE: 'react' },
 		routes: {
 			'/hooks': { POST: kernel.route(answer) },
 			'/api/pages': { GET: kernel.route(answer, { surface: 'web' }) },

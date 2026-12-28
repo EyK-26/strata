@@ -5,11 +5,12 @@ import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { APPLICATION_SETTINGS } from '#bootstrap/config';
 import { createHttpKernel } from '#bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { compileRoutes } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, post } from '#bootstrap/routes';
-import { createWebServer } from '#bootstrap/web/server';
+import { openWebServer } from '#bootstrap/web/server';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
@@ -96,11 +97,15 @@ async function echo(request: Request) {
 	return Response.json({ error: 'invalid' }, { status: 422 });
 }
 
-const server = createWebServer({
+const { server } = openWebServer({
 	port: 0,
-	native: { hostname: '127.0.0.1' },
+	hostname: '127.0.0.1',
 	logger,
-	env: { APP_ENV: 'production', FRONTEND_MODE: 'api', APP_URL: 'https://bench.example' },
+	policy: resolveHttpResponsePolicy({
+		APP_ENV: 'production',
+		FRONTEND_MODE: 'api',
+		APP_URL: 'https://bench.example',
+	}),
 	routes: compileRoutes(
 		buildModuleRoutes(dependencies, {
 			kernel: createHttpKernel(dependencies),

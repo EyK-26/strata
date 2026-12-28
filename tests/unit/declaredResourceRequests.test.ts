@@ -4,7 +4,6 @@ import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/c
 import type { RecordPolicyContext } from '#bootstrap/persistenceContracts';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { type Context, defineRoutes, resource } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import type { AuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
@@ -19,6 +18,7 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -288,7 +288,7 @@ test('declared resources share authorization, query and controller scope across 
 				},
 			});
 
-			const handle = createInProcessHandler({ routes: app, environment: { FRONTEND_MODE: 'api' } });
+			const handle = inProcess({ routes: app, env: { FRONTEND_MODE: 'api' } });
 
 			const request = (path: string, user: number, init?: RequestInit) => {
 				const headers = new Headers(init?.headers);

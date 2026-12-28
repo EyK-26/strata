@@ -1,19 +1,14 @@
 import { expect, test } from 'bun:test';
 
 import {
-	checkRedis,
 	createHealthProbeBindings,
 	createHealthProbeRuntime,
 	createHealthRoutes,
 } from '#bootstrap/health';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 
-import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
-import { runtimeSettings } from '../helpers/runtimeSettings';
-
-import { createMockDependencies } from './testHelpers';
+import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 function invocation(execute: (signal?: AbortSignal) => Promise<void>): PersistenceInvocation {
 	return async (envelope, work) =>
@@ -28,28 +23,34 @@ function invocation(execute: (signal?: AbortSignal) => Promise<void>): Persisten
 		} as never);
 }
 
-function dependencies(invoke: PersistenceInvocation, debug = true) {
-	const container = new ServiceContainer();
+/** A Redis peer whose answer to `PING` the test chooses; `undefined` answers nothing. */
+function redisPeer(ping: () => string | undefined = () => '+PONG\r\n') {
+	const server = startScriptedRedis(([command]) => (command === 'PING' ? ping() : '+OK\r\n'));
 
-	const config = runtimeSettings();
-
-	config.debug = debug;
-	config.redisUrl = '';
-	container.set(APPLICATION_SETTINGS, config);
-
-	return createMockDependencies(container, undefined, undefined, invoke);
+	return {
+		...server,
+		pings: () => server.commands.filter(([command]) => command === 'PING').length,
+		/** The server sees a closed connection a moment after the client closed it. */
+		closed: (count: number) =>
+			bounded(
+				(async () => {
+					while (server.connections.closed < count) {
+						await Bun.sleep(1);
+					}
+				})(),
+				'closed Redis connection',
+			),
+	};
 }
 
-test('routes coalesce shared checks, reuse one owned Redis client and cache bounded results', async () => {
+test('routes coalesce shared checks, reuse one Redis connection and cache bounded results', async () => {
 	const entered = deferred(),
 		release = deferred();
 
 	let queries = 0,
-		pings = 0,
-		clients = 0,
-		closes = 0,
-		schemas = 0,
-		extras = 0;
+		schemas = 0;
+
+	const redis = redisPeer();
 
 	const invoke = invocation(async () => {
 		queries++;
@@ -59,34 +60,14 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 
 	const options = {
 		invoke,
-		redisUrl: 'redis://owner-a.test',
+		redisUrl: redis.url,
 		timeoutMs: 5000,
 		intervalMs: 60_000,
-		createRedisClient: (url: string) => {
-			expect(url).toBe('redis://owner-a.test');
-			clients++;
-
-			return {
-				async ping() {
-					pings++;
-
-					return 'PONG';
-				},
-				close() {
-					closes++;
-				},
-			};
-		},
 		schemaCheck: async () => {
 			schemas++;
 			await release.promise;
 
 			return true;
-		},
-		extra: async () => {
-			extras++;
-
-			return { owner: 'a' };
 		},
 	};
 
@@ -94,7 +75,7 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 
 	options.redisUrl = 'redis://changed.test';
 	options.timeoutMs = 1;
-	const routes = createHealthRoutes(dependencies(invoke), { probes, pingOnHealth: true });
+	const routes = createHealthRoutes(probes, { debug: true });
 
 	const responses = [...Array.from({ length: 20 }, () => routes['/ready']()), routes['/health']()];
 
@@ -105,66 +86,95 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 		const replies = await Promise.all(responses);
 
 		expect(replies.every((response) => response.status === 200)).toBe(true);
-		expect(await replies.at(-1)?.json()).toEqual({
-			status: 'ok',
+		expect(await replies[0]?.json()).toEqual({
+			status: 'ready',
 			checks: { database: 'ok', redis: 'ok', schema: 'ok' },
-			owner: 'a',
 		});
+		expect(await replies.at(-1)?.text()).toBe('ok');
 		expect(Object.keys(routes)).toEqual(['/live', '/health', '/ready']);
 		expect((await routes['/ready']()).headers.get('cache-control')).toBe('no-store');
-		expect([queries, pings, clients, schemas, extras]).toEqual([1, 1, 1, 1, 1]);
+		expect([queries, redis.pings(), redis.connections.opened, schemas]).toEqual([1, 1, 1, 1]);
 		const first = probes.close();
 
 		expect(probes.close()).toBe(first);
 		await first;
-		expect(closes).toBe(1);
+		await redis.closed(1);
 		expect((await routes['/ready']()).status).toBe(503);
 	} finally {
 		release.resolve();
 		await probes.close();
+		redis.stop();
 	}
 });
 
-test('expired checks recover without replacing the application Redis client', async () => {
-	let healthy = false,
-		calls = 0,
-		clients = 0,
-		closes = 0;
+test('a failed Redis check is retried on a new connection, and a healthy one is kept', async () => {
+	let answer = '-ERR unavailable\r\n';
+
+	const redis = redisPeer(() => answer);
 
 	const probes = createHealthProbeRuntime({
 		invoke: invocation(async () => {}),
-		redisUrl: 'redis://fixture.test',
+		redisUrl: redis.url,
 		intervalMs: 5,
-		createRedisClient: () => {
-			clients++;
-
-			return {
-				async ping() {
-					calls++;
-
-					if (!healthy) {
-						throw new Error('unavailable');
-					}
-
-					return 'PONG';
-				},
-				close() {
-					closes++;
-				},
-			};
-		},
 	});
 
 	try {
-		expect((await probes.check()).ready).toBe(false);
-		healthy = true;
+		expect(await probes.check()).toMatchObject({ ready: false, checks: { redis: 'error' } });
+		await redis.closed(1);
+		// A reply other than PONG is no answer either.
+		answer = '+unexpected\r\n';
 		await Bun.sleep(15);
-		expect((await probes.check()).ready).toBe(true);
-		expect([clients, calls]).toEqual([1, 2]);
+		expect((await probes.check()).checks.redis).toBe('error');
+		await redis.closed(2);
+		answer = '+PONG\r\n';
+		for (let run = 0; run < 2; run++) {
+			await Bun.sleep(15);
+			expect((await probes.check()).ready).toBe(true);
+		}
+
+		expect(redis.connections.opened).toBe(3);
 	} finally {
 		await probes.close();
+		redis.stop();
 	}
-	expect(closes).toBe(1);
+});
+
+test('a Redis server that never answers holds neither a check nor the shutdown', async () => {
+	const redis = redisPeer(() => undefined);
+
+	const slow = createHealthProbeRuntime({
+		invoke: invocation(async () => {}),
+		redisUrl: redis.url,
+		timeoutMs: 20,
+	});
+
+	const stopped = createHealthProbeRuntime({
+		invoke: invocation(async () => {}),
+		redisUrl: redis.url,
+		timeoutMs: 5000,
+	});
+
+	try {
+		expect((await bounded(slow.check())).checks.redis).toBe('error');
+		await redis.closed(1);
+
+		const checking = stopped.check();
+
+		await bounded(
+			(async () => {
+				while (redis.pings() < 2) {
+					await Bun.sleep(1);
+				}
+			})(),
+		);
+		await bounded(stopped.close());
+		expect((await checking).ready).toBe(false);
+		await redis.closed(2);
+	} finally {
+		await slow.close();
+		await stopped.close();
+		redis.stop();
+	}
 });
 
 test('a timed-out producer stays owned and cannot be amplified or publish late success', async () => {
@@ -182,10 +192,6 @@ test('a timed-out producer stays owned and cannot be amplified or publish late s
 			entered.resolve();
 			await release.promise;
 		}),
-		redisUrl: 'redis://fixture.test',
-		createRedisClient: () => {
-			throw new Error('constructor failed');
-		},
 		timeoutMs: 20,
 		intervalMs: 5,
 	});
@@ -228,7 +234,7 @@ test('a cancelled HTTP waiter leaves the shared probe available to another calle
 
 	const probes = createHealthProbeRuntime({ invoke, timeoutMs: 5000 });
 
-	const routes = createHealthRoutes(dependencies(invoke, false), { probes });
+	const routes = createHealthRoutes(probes, { debug: false });
 
 	const controller = new AbortController();
 
@@ -262,48 +268,37 @@ test('a cancelled HTTP waiter leaves the shared probe available to another calle
 	}
 });
 
-test('schema and metadata deadlines run concurrently and errors remain private', async () => {
+test('the schema check has a deadline and its failure stays private', async () => {
 	const release = deferred();
 
 	let schemaSignal: AbortSignal | undefined;
 
-	let extraSignal: AbortSignal | undefined;
-
-	const invoke = invocation(async () => {});
-
 	const probes = createHealthProbeRuntime({
-		invoke,
+		invoke: invocation(async () => {}),
 		timeoutMs: 20,
 		schemaCheck: async (signal) => {
 			schemaSignal = signal;
-			await release.promise;
-
-			return true;
-		},
-		extra: async (signal) => {
-			extraSignal = signal;
 			await release.promise;
 
 			throw new Error('private data');
 		},
 	});
 
-	const routes = createHealthRoutes(dependencies(invoke, false), { probes, pingOnHealth: true });
+	const routes = createHealthRoutes(probes, { debug: false });
 
 	try {
 		const health = routes['/health']();
 
-		expect((await bounded(routes['/ready']())).status).toBe(503);
+		const ready = await bounded(routes['/ready']());
+
+		expect(ready.status).toBe(503);
+		expect(await ready.json()).toEqual({ status: 'not_ready' });
 		expect(routes['/live']().status).toBe(200);
 		const response = await bounded(health);
 
 		expect(response.status).toBe(503);
-		expect(await response.json()).toEqual({
-			status: 'error',
-			checks: { database: 'ok', redis: 'skipped', schema: 'error' },
-		});
+		expect(await response.text()).toBe('degraded');
 		expect(schemaSignal?.aborted).toBe(true);
-		expect(extraSignal?.aborted).toBe(true);
 	} finally {
 		release.resolve();
 		await probes.close();
@@ -331,7 +326,6 @@ test('probe configuration and pre-aborted owners cannot open dependencies', asyn
 
 	expect((await probes.check()).ready).toBe(false);
 	expect(await probes.schema()).toBe(false);
-	expect(await probes.extra()).toEqual({});
 	await probes.close();
 
 	const immediatelyStopped = createHealthProbeRuntime({ invoke });
@@ -341,56 +335,6 @@ test('probe configuration and pre-aborted owners cannot open dependencies', asyn
 	immediatelyStopped.stop();
 	expect((await pendingCheck).ready).toBe(false);
 	await immediatelyStopped.close();
-});
-
-test('owned close failures are preserved and borrowed clients remain borrowed', async () => {
-	const failure = new Error('owned close failed');
-
-	let closes = 0;
-
-	const probes = createHealthProbeRuntime({
-		invoke: invocation(async () => {}),
-		redisUrl: 'redis://fixture.test',
-		createRedisClient: () => ({
-			async ping() {
-				return 'PONG';
-			},
-			close() {
-				closes++;
-				throw failure;
-			},
-		}),
-	});
-
-	expect((await probes.check()).ready).toBe(true);
-	const first = probes.close();
-
-	expect(probes.close()).toBe(first);
-	await expect(first).rejects.toBe(failure);
-	expect(closes).toBe(1);
-
-	const gate = deferred<unknown>();
-
-	const borrowed = createHealthProbeRuntime({
-		invoke: invocation(async () => {}),
-		redisClient: {
-			ping: () => gate.promise,
-			close() {
-				throw new Error('Borrowed close');
-			},
-		},
-	});
-
-	const checking = borrowed.check();
-
-	await Promise.resolve();
-	const closing = borrowed.close();
-
-	expect((await checking).ready).toBe(false);
-	await pending(closing);
-	gate.resolve('PONG');
-	await bounded(closing);
-	expect(await checkRedis({ ping: async () => 'unexpected' })).toBe(false);
 });
 
 test('availability overrides cached readiness without rechecking dependencies', async () => {
@@ -408,38 +352,23 @@ test('availability overrides cached readiness without rechecking dependencies', 
 	try {
 		expect((await probes.check()).ready).toBe(true);
 		expect(await probes.schema()).toBe(true);
-		expect(await probes.extra()).toEqual({});
 		available = false;
 		expect((await probes.check()).ready).toBe(false);
 		expect(await probes.schema()).toBe(false);
-		expect(await probes.extra()).toEqual({});
 		expect(calls).toBe(1);
 	} finally {
 		await probes.close();
 	}
 });
 
-test('a failed Redis acquisition leaves the next scheduled check able to open a client', async () => {
-	let attempts = 0;
-
+test('an address no Redis client accepts reports redis as an error', async () => {
 	const probes = createHealthProbeRuntime({
 		invoke: invocation(async () => {}),
-		redisUrl: 'redis://fixture.test',
-		intervalMs: 5,
-		createRedisClient: () => {
-			if (++attempts === 1) {
-				throw new Error('unavailable');
-			}
-
-			return { ping: async () => 'PONG', close: () => {} };
-		},
+		redisUrl: 'http://not-redis.test',
 	});
 
 	try {
-		expect((await probes.check()).ready).toBe(false);
-		await Bun.sleep(15);
-		expect((await probes.check()).ready).toBe(true);
-		expect(attempts).toBe(2);
+		expect(await probes.check()).toMatchObject({ ready: false, checks: { redis: 'error' } });
 	} finally {
 		await probes.close();
 	}

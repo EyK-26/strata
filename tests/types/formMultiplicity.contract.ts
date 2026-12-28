@@ -1,16 +1,16 @@
-import { formDataToRecord, parseFormBody } from '#core/http/parseFormBody';
+import {
+	formDataToRecord,
+	formDataToRepeatedRecord,
+	parseFormBody,
+} from '#core/http/parseFormBody';
 
 const form = new FormData();
 
 const single: Record<string, string> = formDataToRecord(form);
 
-const preserved: Record<string, (string | File)[]> = formDataToRecord(form, {
-	preserveRepeated: true,
-});
+const preserved: Record<string, (string | File)[]> = formDataToRepeatedRecord(form);
 
-const numeric: Record<string, number[]> = formDataToRecord(new Map([['count', 2]]), {
-	preserveRepeated: true,
-});
+const numeric: Record<string, number[]> = formDataToRepeatedRecord(new Map([['count', 2]]));
 
 const request = new Request('http://example.test');
 
@@ -23,10 +23,10 @@ void preserved;
 void numeric;
 void parsed;
 
-const dynamic = formDataToRecord(form, { preserveRepeated: Math.random() > 0.5 });
+const dynamic = parseFormBody(request, { preserveRepeated: Math.random() > 0.5 });
 
 // Files remain possible when configuration chooses preservation at runtime.
 // @ts-expect-error a dynamic opt-in cannot promise string-only field arrays.
-const textOnly: Record<string, string> | Record<string, string[]> = dynamic;
+const textOnly: Promise<Record<string, string> | Record<string, string[]>> = dynamic;
 
 void textOnly;

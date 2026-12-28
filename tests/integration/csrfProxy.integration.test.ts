@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
-import { createWebServer } from '#bootstrap/web/server';
 import { AuthManager } from '#core/auth/guard';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
@@ -20,6 +19,7 @@ import { authFixtureOutcome } from '../helpers/authOutcome';
 import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
 import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
+import { bunRoutes } from '../helpers/openServer';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -235,22 +235,26 @@ async function fixture(
 		}
 	};
 
-	const backend = createWebServer({
+	// Bun listens itself, so that the last hop can be TLS.
+	const backend = Bun.serve({
+		hostname: '127.0.0.1',
 		port: 0,
-		env: {
-			...process.env,
-			...(options.trustedTenantProxy
-				? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' }
-				: {}),
-		},
-		native: {
-			hostname: '127.0.0.1',
-			...(options.nativeTls ? { tls: { key, cert } } : {}),
-		},
-		routes: {
-			'/etf': { GET: handler, POST: handler },
-			'/etf/:id': { GET: handler, POST: handler },
-		},
+		...(options.nativeTls ? { tls: { key, cert } } : {}),
+		routes: bunRoutes(
+			{
+				'/etf': { GET: handler, POST: handler },
+				'/etf/:id': { GET: handler, POST: handler },
+			},
+			{
+				env: {
+					...process.env,
+					...(options.trustedTenantProxy
+						? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' }
+						: {}),
+				},
+			},
+		),
+		fetch: () => new Response(null, { status: 404 }),
 	});
 
 	const edge = Bun.serve({

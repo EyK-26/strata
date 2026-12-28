@@ -3,14 +3,13 @@ import {
 	CORE_TRACING_RUNTIME_TOKEN,
 	LOGGER_TOKEN,
 } from '#core/contracts/serviceTokens';
-import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
 import { createCorsResponseHeaders, resolveCorsConfig } from '#core/http/corsMiddleware';
 import { createCsrfSourceCheck, type CsrfSourceOrigins } from '#core/http/csrfOriginPolicy';
 import { createCsrfCheck, createCsrfResponsePolicy } from '#core/http/csrfProtection';
 import type { FormRequestOptions } from '#core/http/formState';
 import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
 import type { Middleware } from '#core/http/middleware';
-import { currentRequestMeta, resolveRequestId } from '#core/http/requestMetaContext';
+import { resolveRequestId } from '#core/http/requestMetaContext';
 import { createJsonErrorMiddleware, createWebErrorMiddleware } from '#core/http/response';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
@@ -144,8 +143,6 @@ function createHttpResponseMiddleware(
 ): Middleware[] {
 	const cors = createCorsResponseHeaders(settings.responsePolicy.cors);
 
-	const bodyLimit = createBodySizeLimitMiddleware(settings.responsePolicy.maxBodyBytes);
-
 	return [
 		// The transport handles synthesized preflights after finding the route.
 		createSecurityHeadersMiddleware(
@@ -162,12 +159,6 @@ function createHttpResponseMiddleware(
 				csrf: settings.csrfResponse,
 			},
 		),
-		(request, next) => {
-			const meta = currentRequestMeta();
-
-			// The web transport enforces the selected route's own body limit.
-			return meta.request === request && meta.transport ? next() : bodyLimit(request, next);
-		},
 		...(dependencies.container.has(CORE_TRACING_RUNTIME_TOKEN)
 			? [
 					createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN), {

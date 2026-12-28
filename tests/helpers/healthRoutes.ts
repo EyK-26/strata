@@ -9,8 +9,6 @@ import {
 	type HealthProbeRuntime,
 } from '#bootstrap/health';
 
-type RouteOptions = Omit<Parameters<typeof createHealthRoutes>[1], 'probes'>;
-
 const runtimes = new Set<HealthProbeRuntime>();
 
 afterEach(async () => {
@@ -21,26 +19,21 @@ afterEach(async () => {
 /** Health routes over checks of their own, which close after the test. */
 export function healthRoutes(
 	dependencies: AppDependencies,
-	{
-		schemaCheck,
-		extra,
-		...options
-	}: RouteOptions & Pick<HealthProbeOptions, 'schemaCheck' | 'extra'> = {},
+	{ schemaCheck }: Pick<HealthProbeOptions, 'schemaCheck'> = {},
 ) {
 	const { container, invoke } = dependencies;
 
-	const redisUrl = container.has(APPLICATION_SETTINGS)
-		? container.resolve(APPLICATION_SETTINGS).redisUrl
-		: '';
+	const settings = container.has(APPLICATION_SETTINGS)
+		? container.resolve(APPLICATION_SETTINGS)
+		: undefined;
 
 	const probes = createHealthProbeRuntime({
 		invoke,
-		redisUrl: redisUrl || undefined,
+		redisUrl: settings?.redisUrl || undefined,
 		schemaCheck,
-		extra,
 	});
 
 	runtimes.add(probes);
 
-	return createHealthRoutes(dependencies, { ...options, probes });
+	return createHealthRoutes(probes, { debug: settings?.debug === true });
 }

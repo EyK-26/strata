@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
-import { createInProcessHandler, webServerResource } from '#bootstrap/web/server';
+import { webServerResource } from '#bootstrap/web/server';
 import {
 	currentAuthUser,
 	currentCredentialSource,
@@ -24,6 +24,8 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { enterTransport } from '../helpers/enterTransport';
+import { inProcess, serverOptions } from '../helpers/openServer';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
@@ -82,8 +84,8 @@ test('nested transports isolate CSRF demand and apply private caching to plain J
 		return Response.json({ token: value });
 	});
 
-	const handle = createInProcessHandler({
-		environment: {},
+	const handle = inProcess({
+		env: {},
 		routes: { '/outer': { GET: outer }, '/inner': { GET: inner } },
 	});
 
@@ -134,8 +136,8 @@ test('anonymous business routes share only a frozen descriptor for the current t
 
 	const route = kernel.route(() => new Response(currentRequestMeta().requestId));
 
-	const handle = createInProcessHandler({
-		environment: {},
+	const handle = inProcess({
+		env: {},
 		routes: { '/api/first': { GET: route }, '/api/second': { GET: route } },
 	});
 
@@ -226,8 +228,8 @@ test('routes retain method, middleware, streaming and telemetry behavior', async
 		],
 	});
 
-	const handle = createInProcessHandler({
-		environment: {},
+	const handle = inProcess({
+		env: {},
 		routes: { '/api/route': { GET: route } },
 	});
 
@@ -312,7 +314,9 @@ test('routes preserve owned scopes for presented credentials and custom identity
 
 		const work = () => Response.json({ user: currentAuthUser()?.id, tenant: currentTenant()?.id });
 
-		const response = await kernel.route(work)(new Request(origin, { headers: present }));
+		const response = await enterTransport(kernel.route(work))(
+			new Request(origin, { headers: present }),
+		);
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ user: 21, tenant: 1 });
@@ -339,9 +343,9 @@ test('deadline and caller cancellation keep actual route work tracked to settlem
 			return new Response(new ReadableStream({ cancel: () => lateBodyCancelled.resolve() }));
 		};
 
-		const handle = createInProcessHandler({
-			environment: {},
-			requestDeadlineMs: trigger === 'deadline' ? 600 : false,
+		const handle = inProcess({
+			env: {},
+			deadlineMs: trigger === 'deadline' ? 600 : false,
 			routes: {
 				'/api/orders': { GET: kernel.route(work) },
 			},
@@ -377,44 +381,39 @@ test('deadline and caller cancellation keep actual route work tracked to settlem
 	}
 });
 
-test.each([false, true])(
-	'native route shutdown waits for admitted work with transport hooks %s',
-	async (withHook) => {
-		const entered = deferred();
+test('native route shutdown waits for admitted work', async () => {
+	const entered = deferred();
 
-		const release = deferred();
+	const release = deferred();
 
-		const listening = deferred<URL>();
+	const listening = deferred<URL>();
 
-		const { kernel, invocations } = instrumentedKernel();
+	const { kernel, invocations } = instrumentedKernel();
 
-		const stopEvents: string[] = [];
+	const stopEvents: string[] = [];
 
-		const hooks: string[] = [];
-
-		const app = createApplication({
-			providers: [
-				{
-					name: 'backing',
-					async setup(scope) {
-						await scope.acquire({
-							name: 'backing',
-							open: () => ({ ok: true, value: true }),
-							close: () => {
-								stopEvents.push('backing.close');
-							},
-						});
-					},
+	const app = createApplication({
+		providers: [
+			{
+				name: 'backing',
+				async setup(scope) {
+					await scope.acquire({
+						name: 'backing',
+						open: () => ({ ok: true, value: true }),
+						close: () => {
+							stopEvents.push('backing.close');
+						},
+					});
 				},
-			],
-			transports: [
-				{
-					name: 'http',
-					async setup(scope) {
-						const server = await scope.acquire(
-							webServerResource({
-								port: 0,
-								native: { hostname: '127.0.0.1' },
+			},
+		],
+		transports: [
+			{
+				name: 'http',
+				async setup(scope) {
+					const server = await scope.acquire(
+						webServerResource(
+							serverOptions({
 								routes: {
 									'/api/orders': {
 										GET: kernel.route(async () => {
@@ -426,43 +425,36 @@ test.each([false, true])(
 										}),
 									},
 								},
-								onRequest: withHook
-									? (request, _server, ports) => {
-											expect(ports?.database).toBeDefined();
-											hooks.push(new URL(request.url).pathname);
-										}
-									: undefined,
 							}),
-						);
+						),
+					);
 
-						listening.resolve(server.url);
-					},
+					listening.resolve(server.url);
 				},
-			],
-		});
+			},
+		],
+	});
 
-		try {
-			await app.start();
-			const response = fetch(new URL('/api/orders', await bounded(listening.promise)));
+	try {
+		await app.start();
+		const response = fetch(new URL('/api/orders', await bounded(listening.promise)));
 
-			await bounded(entered.promise);
-			const stopping = app.stop();
+		await bounded(entered.promise);
+		const stopping = app.stop();
 
-			await pending(stopping);
-			expect(stopEvents).toEqual([]);
-			release.resolve();
-			expect(await (await bounded(response)).text()).toBe('order');
-			expect((await bounded(stopping)).successful).toBe(true);
-			expect(await app.stop()).toBe(await stopping);
-			expect(hooks).toEqual(withHook ? ['/api/orders'] : []);
-			expect(stopEvents).toEqual(['handler', 'backing.close']);
-			expect(invocations).toEqual(['business']);
-		} finally {
-			release.resolve();
-			await app.stop();
-		}
-	},
-);
+		await pending(stopping);
+		expect(stopEvents).toEqual([]);
+		release.resolve();
+		expect(await (await bounded(response)).text()).toBe('order');
+		expect((await bounded(stopping)).successful).toBe(true);
+		expect(await app.stop()).toBe(await stopping);
+		expect(stopEvents).toEqual(['handler', 'backing.close']);
+		expect(invocations).toEqual(['business']);
+	} finally {
+		release.resolve();
+		await app.stop();
+	}
+});
 
 test('admission refuses a throttled request before business opens', async () => {
 	const container = new ServiceContainer();
@@ -475,11 +467,13 @@ test('admission refuses a throttled request before business opens', async () => 
 
 	let calls = 0;
 
-	const route = kernel.route(() => {
-		calls++;
+	const route = enterTransport(
+		kernel.route(() => {
+			calls++;
 
-		return new Response('order');
-	});
+			return new Response('order');
+		}),
+	);
 
 	expect((await route(new Request(origin))).status).toBe(200);
 	const refused = await route(new Request(origin));
@@ -504,7 +498,7 @@ test('an anonymous route shadows an outer credential without losing browser CSRF
 		return Response.json({ user: currentAuthUser(), source: currentCredentialSource() });
 	};
 
-	const business = kernel.route(work);
+	const business = enterTransport(kernel.route(work));
 
 	await runWithAuthContext(principal, 'bearer', async () => {
 		const result = await business(new Request(origin));
@@ -526,16 +520,20 @@ test('nested JSON renderers follow the route and preserve the outer presentation
 
 	const inner = instrumentedKernel({ extensions: { renderError: () => ({ owner: 'inner' }) } });
 
-	const inside = inner.kernel.route(() => {
-		throw new ValidationError('invalid inner');
-	});
+	const inside = enterTransport(
+		inner.kernel.route(() => {
+			throw new ValidationError('invalid inner');
+		}),
+	);
 
 	let nested: Response | undefined;
 
-	const outside = outer.kernel.route(async () => {
-		nested = await inside(new Request(origin + '/inner'));
-		throw new ValidationError('invalid outer');
-	});
+	const outside = enterTransport(
+		outer.kernel.route(async () => {
+			nested = await inside(new Request(origin + '/inner'));
+			throw new ValidationError('invalid outer');
+		}),
+	);
 
 	const result = await outside(
 		new Request(origin + '/outer', { headers: { Accept: 'text/html' } }),
@@ -559,8 +557,8 @@ test('signed-in routes reuse one frozen descriptor per route and credential kind
 			),
 	});
 
-	const handle = createInProcessHandler({
-		environment: {},
+	const handle = inProcess({
+		env: {},
 		routes: { '/api/orders': { GET: kernel.route(() => new Response('ok')) } },
 	});
 

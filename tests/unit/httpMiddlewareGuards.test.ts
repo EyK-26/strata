@@ -4,7 +4,6 @@ import type { AbilityChecker } from '#core/auth/abilityChecker';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { passwordConfirmOptionsFromEnvironment } from '#core/auth/passwordConfirmCookie';
 import { ForbiddenError } from '#core/errors/http';
-import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
 import { createFlashCookie } from '#core/http/flashSession';
@@ -13,6 +12,7 @@ import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaCo
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 
+import { bodyLimit } from '../helpers/bodyLimit';
 import { csrfProtection } from '../helpers/csrf';
 
 describe('bodySizeLimitMiddleware error propagation', () => {
@@ -20,7 +20,7 @@ describe('bodySizeLimitMiddleware error propagation', () => {
 		const failure = new Error('handler exploded');
 
 		await expect(
-			createBodySizeLimitMiddleware(1024)(
+			bodyLimit(1024)(
 				new Request('http://example.test/projects', {
 					method: 'POST',
 					headers: { 'content-length': '2' },
@@ -274,6 +274,6 @@ describe('requirePasswordConfirmMiddleware guests', () => {
 		);
 
 		expect(response.status).toBe(302);
-		expect(response.headers.get('location')).toBe('/login');
+		expect(response.headers.get('location')).toBe('/login?redirect=%2Fsettings%2Fsecurity');
 	});
 });

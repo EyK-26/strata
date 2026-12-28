@@ -31,6 +31,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { routeHandler } from '../helpers/routeHandler';
 import { runtimeSettings } from '../helpers/runtimeSettings';
@@ -85,21 +86,22 @@ function throttledDependencies(container = new ServiceContainer(), phases: Phase
 	});
 }
 
-const fromClient = <T>(work: () => Promise<T>, ipAddress = '203.0.113.40') =>
+const CLIENT = '203.0.113.40';
+
+const fromClient = <T>(work: () => Promise<T>, ipAddress = CLIENT) =>
 	runWithRequestMeta({ ipAddress, userAgent: null }, work);
 
 async function statuses(
 	route: (request: Request) => Promise<Response> | Response,
 	count: number,
-	ipAddress?: string,
+	address = CLIENT,
 ): Promise<number[]> {
 	const seen: number[] = [];
 
+	const enter = enterTransport(route, { address });
+
 	for (let index = 0; index < count; index += 1) {
-		seen.push(
-			(await fromClient(async () => route(new Request('https://api.test/resource')), ipAddress))
-				.status,
-		);
+		seen.push((await enter(new Request('https://api.test/resource'))).status);
 	}
 
 	return seen;
@@ -249,24 +251,25 @@ describe('API throttle composition', () => {
 
 		const kernel = createHttpKernel(throttledDependencies(container));
 
-		const register = kernel.route(async () => new Response('ok'), { throttle: 'register' });
+		const register = enterTransport(
+			kernel.route(async () => new Response('ok'), { throttle: 'register' }),
+			{ address: CLIENT },
+		);
 
 		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
 		const post = (route: typeof register) => () =>
-			fromClient(async () =>
-				route(
-					new Request('https://api.test/login', {
-						method: 'POST',
-						headers: {
-							'content-type': 'application/json',
-							origin: 'https://api.test',
-							cookie: issued.cookie.split(';')[0] ?? '',
-							'x-csrf-token': issued.token,
-						},
-						body: JSON.stringify({ email: 'member@example.test' }),
-					}),
-				),
+			route(
+				new Request('https://api.test/login', {
+					method: 'POST',
+					headers: {
+						'content-type': 'application/json',
+						origin: 'https://api.test',
+						cookie: issued.cookie.split(';')[0] ?? '',
+						'x-csrf-token': issued.token,
+					},
+					body: JSON.stringify({ email: 'member@example.test' }),
+				}),
 			);
 
 		expect((await post(register)()).status).toBe(200);

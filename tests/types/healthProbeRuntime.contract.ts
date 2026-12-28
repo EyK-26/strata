@@ -1,3 +1,4 @@
+import { APPLICATION_SETTINGS } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
 /** Compiled against source and packed package exports; not executed. */
 import {
@@ -10,14 +11,16 @@ import {
 export function healthProbeContract(dependencies: AppDependencies): void {
 	const options: HealthProbeOptions = {
 		invoke: dependencies.invoke,
-		redisClient: { ping: async () => 'PONG', close() {} },
+		redisUrl: 'redis://cache.test',
 		schemaCheck: async (signal) => !signal.aborted,
 	};
 
 	const probes = createHealthProbeRuntime(options);
 
 	createHealthProbeBindings(options);
-	const routes = createHealthRoutes(dependencies, { probes, pingOnHealth: true });
+	const routes = createHealthRoutes(probes, {
+		debug: dependencies.container.has(APPLICATION_SETTINGS),
+	});
 
 	routes['/ready'](new Request('https://app.test/ready'));
 }

@@ -16,28 +16,13 @@ import type { DatabaseSession, TransactionSession } from '#core/database/session
 import { UnauthorizedError } from '#core/errors/http';
 import { readRequestCookie } from '#core/http/cookies';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { cookieHeader } from '#core/security/cookie';
 import type { AuthEvents } from '#core/security/securityEvents';
 import { timingSafeCompareString } from '#core/security/timingSafeCompare';
 
 import { recordAuthEventAfterCommit } from '../auth/authEvents';
 
 type Selected = DatabaseSession | TransactionSession;
-
-function sqlPlaceholder(_sql: Selected, index: number): string {
-	return `$${index}`;
-}
-
-function sqlNow(_sql: Selected): string {
-	return 'NOW()';
-}
-
-function executeSql<Row>(
-	sql: Selected,
-	text: string,
-	params: readonly unknown[] = [],
-): Promise<readonly Row[]> {
-	return sql.execute<Row>({ text, params });
-}
 
 function identifier<T>(
 	sql: Selected,
@@ -55,9 +40,8 @@ export interface SessionUser {
 	id: number;
 	name: string;
 	email: string;
-	learn_subscriber?: boolean;
 	is_admin?: boolean;
-	/** Only `true` admits; checked at runtime, since a custom loader may return anything. */
+	/** Only `true` admits; a user mapper is checked at runtime too. */
 	is_active: boolean;
 	/** The account's credential epoch; a session without a valid one is refused. */
 	auth_version: number;
@@ -69,10 +53,7 @@ interface SessionRow {
 	id?: string;
 	user_id?: number;
 	name?: string | null;
-	first_name?: string | null;
-	last_name?: string | null;
 	email?: string | null;
-	learn_subscriber?: boolean | null;
 	is_admin?: boolean | null;
 	is_active?: boolean | null;
 	auth_version?: number;
@@ -81,14 +62,6 @@ interface SessionRow {
 	expires_at?: Date;
 	last_active_at?: Date | string | null;
 }
-
-type LoadSessionUser = (
-	sql: Selected,
-	policy: ScopedPolicy,
-	rls: boolean,
-	sessionId: string,
-	idleSeconds: number,
-) => Promise<SessionUser | null>;
 
 interface SessionScope {
 	readonly value: string;
@@ -125,29 +98,14 @@ function defaultMapSessionUser(user: SessionUser): AuthUser {
 	};
 }
 
-function sessionDisplayName(row: SessionRow, email: string): string {
-	if (typeof row.name === 'string' && row.name.trim() !== '') {
-		return row.name;
-	}
-
-	const first = typeof row.first_name === 'string' ? row.first_name.trim() : '';
-
-	const last = typeof row.last_name === 'string' ? row.last_name.trim() : '';
-
-	const composed = `${first} ${last}`.trim();
-
-	return composed || email;
-}
-
 function mapSessionUserRow(row: SessionRow & { auth_version: number }): SessionUser {
 	const email = typeof row.email === 'string' ? row.email : '';
 
 	return {
 		id: Number(row.user_id ?? row.id),
-		name: sessionDisplayName(row, email),
+		name: typeof row.name === 'string' && row.name.trim() !== '' ? row.name : email,
 		email,
 		auth_version: row.auth_version,
-		learn_subscriber: Boolean(row.learn_subscriber),
 		is_admin: Boolean(row.is_admin),
 		...(row.mfa_enabled !== undefined ? { mfa_enabled: row.mfa_enabled === true } : {}),
 		// A row without a boolean status is inactive; read() refuses it.
@@ -158,72 +116,8 @@ function mapSessionUserRow(row: SessionRow & { auth_version: number }): SessionU
 
 const DEFAULT_IDLE_SECONDS = 2 * 60 * 60;
 
-function liveSession(sql: Selected): string {
-	return `expires_at > ${sqlNow(sql)}
-       AND COALESCE(last_active_at, created_at) > ${sqlNow(sql)} - make_interval(secs => $2::double precision)`;
-}
-
-async function defaultLoadSessionUser(
-	sql: Selected,
-	policy: ScopedPolicy,
-	rls: boolean,
-	sessionId: string,
-	idleSeconds: number,
-): Promise<SessionUser | null> {
-	const sessionRows = await identifier(sql, policy, rls, sessionId, async (sql) => {
-		// PostgreSQL executes the data-modifying CTE even when the outer query only
-		// reads live. The second predicate prevents concurrent touches going backwards.
-		return await executeSql<SessionRow>(
-			sql,
-			`WITH live AS MATERIALIZED (
-       SELECT * FROM sessions
-       WHERE id = $1 AND ${liveSession(sql)}
-     ), touched AS (
-       UPDATE sessions AS s SET last_active_at = NOW()
-       FROM live WHERE s.id = live.id
-       AND COALESCE(s.last_active_at, s.created_at) <= NOW() - make_interval(secs => LEAST(60, $2::double precision / 4))
-     )
-     SELECT * FROM live`,
-			[sessionId, idleSeconds],
-		);
-	});
-
-	const session = sessionRows[0];
-
-	if (!session) {
-		return null;
-	}
-
-	const userId = Number(session.user_id);
-
-	if (!Number.isInteger(userId) || userId <= 0) {
-		return null;
-	}
-
-	return await identifier(sql, policy, rls, userId, async (sql) => {
-		const rows = await executeSql<SessionRow>(
-			sql,
-			`SELECT * FROM users WHERE id = ${sqlPlaceholder(sql, 1)}`,
-			[userId],
-		);
-
-		const row = rows[0];
-
-		if (!row) {
-			return null;
-		}
-
-		// A users row without a valid epoch, or a session issued under another, is refused.
-		if (
-			!isValidAuthVersion(row.auth_version) ||
-			!matchesAuthVersion(session.auth_version, row.auth_version)
-		) {
-			return null;
-		}
-
-		return mapSessionUserRow({ ...row, user_id: userId, auth_version: row.auth_version });
-	});
-}
+const LIVE_SESSION = `expires_at > NOW()
+       AND COALESCE(last_active_at, created_at) > NOW() - make_interval(secs => $2::double precision)`;
 
 function redirectWithCookie(location: string, setCookie: string, status: number): Response {
 	return new Response(null, {
@@ -235,18 +129,38 @@ function redirectWithCookie(location: string, setCookie: string, status: number)
 	});
 }
 
+export interface CookieSessionStoreOptions {
+	readonly selected: Selected;
+	readonly policy: ScopedPolicy;
+	readonly secret: string;
+	readonly production: boolean;
+	readonly rls: boolean;
+	readonly cookieName?: string;
+	readonly maxAgeSeconds?: number;
+	readonly idleSeconds?: number;
+}
+
 export class CookieSessionStore {
-	constructor(
-		private readonly selected: Selected,
-		private readonly policy: ScopedPolicy,
-		private readonly secret: string,
-		private readonly config: { production: boolean; rls: boolean },
-		private readonly cookieName = 'strata_session',
-		private readonly maxAgeSeconds = 60 * 60 * 24 * 14,
-		private readonly loadSessionUser: LoadSessionUser = defaultLoadSessionUser,
-		private readonly idleSeconds = DEFAULT_IDLE_SECONDS,
-	) {
-		for (const seconds of [maxAgeSeconds, idleSeconds]) {
+	private readonly selected: Selected;
+	private readonly policy: ScopedPolicy;
+	private readonly secret: string;
+	private readonly production: boolean;
+	private readonly rls: boolean;
+	private readonly cookieName: string;
+	private readonly maxAgeSeconds: number;
+	private readonly idleSeconds: number;
+
+	constructor(options: CookieSessionStoreOptions) {
+		this.selected = options.selected;
+		this.policy = options.policy;
+		this.secret = options.secret;
+		this.production = options.production;
+		this.rls = options.rls;
+		this.cookieName = options.cookieName ?? 'strata_session';
+		this.maxAgeSeconds = options.maxAgeSeconds ?? 60 * 60 * 24 * 14;
+		this.idleSeconds = options.idleSeconds ?? DEFAULT_IDLE_SECONDS;
+
+		for (const seconds of [this.maxAgeSeconds, this.idleSeconds]) {
 			if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 2_147_483_647) {
 				throw new TypeError('Session lifetimes must be positive whole seconds.');
 			}
@@ -254,10 +168,10 @@ export class CookieSessionStore {
 	}
 
 	private browserCookieName(): string {
-		return sessionBrowserCookieName(this.cookieName, this.config.production);
+		return sessionBrowserCookieName(this.cookieName, this.production);
 	}
 
-	cookieHeader(_user: SessionUser, sessionId: string, meta: SessionCreateMeta = {}): string {
+	cookieHeader(sessionId: string, meta: SessionCreateMeta = {}): string {
 		const scope = meta.scope;
 
 		const credential = scope ? `${sessionId}.${scope.value}.${scope.expiresAt}` : sessionId;
@@ -268,15 +182,11 @@ export class CookieSessionStore {
 			? Math.max(0, Math.ceil((scope.expiresAt - Date.now()) / 1000))
 			: this.maxAgeSeconds;
 
-		return this.withSecureFlag(
-			`${this.browserCookieName()}=${payload}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
-		);
+		return cookieHeader(this.cookieName, payload, { maxAge, production: this.production });
 	}
 
 	clearCookieHeader(): string {
-		return this.withSecureFlag(
-			`${this.browserCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
-		);
+		return cookieHeader(this.cookieName, '', { maxAge: 0, production: this.production });
 	}
 
 	hasCredential(request: Request): boolean {
@@ -340,14 +250,6 @@ export class CookieSessionStore {
 		return { sessionId, scope: scoped ? { value, expiresAt } : undefined };
 	}
 
-	private withSecureFlag(header: string): string {
-		if (!this.config.production) {
-			return header;
-		}
-
-		return `${header}; Secure`;
-	}
-
 	async create(user: SessionUser, meta: SessionCreateMeta = {}): Promise<string> {
 		// The type requires both flags; a value from a custom mapper is still checked here.
 		if (!isAccountActive(user)) {
@@ -377,12 +279,11 @@ export class CookieSessionStore {
 		const previous = meta.request && this.sessionIdFromRequest(meta.request);
 
 		const insert = (selected: Selected) =>
-			identifier(selected, this.policy, this.config.rls, user.id, async (sql) => {
-				await executeSql(
-					sql,
-					`INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at, auth_version)
-       VALUES (${sqlPlaceholder(sql, 1)}, ${sqlPlaceholder(sql, 2)}, ${sqlPlaceholder(sql, 3)}, ${sqlPlaceholder(sql, 4)}, ${sqlPlaceholder(sql, 5)}, ${sqlNow(sql)}, ${sqlNow(sql)}, ${sqlPlaceholder(sql, 6)})`,
-					[
+			identifier(selected, this.policy, this.rls, user.id, async (sql) => {
+				await sql.execute({
+					text: `INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at, auth_version)
+       VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), $6)`,
+					params: [
 						id,
 						user.id,
 						expires.toISOString(),
@@ -390,13 +291,13 @@ export class CookieSessionStore {
 						meta.ipAddress ?? null,
 						user.auth_version,
 					],
-				);
+				});
 			});
 
 		if (previous) {
 			await this.selected.transaction(async (selected) => {
-				await identifier(selected, this.policy, this.config.rls, previous, async (sql) => {
-					await executeSql(sql, 'DELETE FROM sessions WHERE id = $1', [previous]);
+				await identifier(selected, this.policy, this.rls, previous, async (sql) => {
+					await sql.execute({ text: 'DELETE FROM sessions WHERE id = $1', params: [previous] });
 				});
 				await insert(selected);
 			});
@@ -408,14 +309,13 @@ export class CookieSessionStore {
 	}
 
 	async destroy(sessionId: string, events?: AuthEvents): Promise<void> {
-		await identifier(this.selected, this.policy, this.config.rls, sessionId, async (sql) => {
+		await identifier(this.selected, this.policy, this.rls, sessionId, async (sql) => {
 			const returning = events ? ' RETURNING id' : '';
 
-			const rows = await executeSql(
-				sql,
-				`DELETE FROM sessions WHERE id = ${sqlPlaceholder(sql, 1)}${returning}`,
-				[sessionId],
-			);
+			const rows = await sql.execute({
+				text: `DELETE FROM sessions WHERE id = $1${returning}`,
+				params: [sessionId],
+			});
 
 			if (events && rows.length) {
 				recordAuthEventAfterCommit(sql, events, 'logout', 'success', 'session');
@@ -424,33 +324,29 @@ export class CookieSessionStore {
 	}
 
 	async destroyAllSessions(userId: number): Promise<void> {
-		await identifier(this.selected, this.policy, this.config.rls, userId, async (sql) => {
-			await executeSql(sql, `DELETE FROM sessions WHERE user_id = ${sqlPlaceholder(sql, 1)}`, [
-				userId,
-			]);
+		await identifier(this.selected, this.policy, this.rls, userId, async (sql) => {
+			await sql.execute({ text: 'DELETE FROM sessions WHERE user_id = $1', params: [userId] });
 		});
 	}
 
 	async destroyOtherSessions(userId: number, keepSessionId: string): Promise<void> {
-		await identifier(this.selected, this.policy, this.config.rls, userId, async (sql) => {
-			await executeSql(
-				sql,
-				`DELETE FROM sessions WHERE user_id = ${sqlPlaceholder(sql, 1)} AND id <> ${sqlPlaceholder(sql, 2)}`,
-				[userId, keepSessionId],
-			);
+		await identifier(this.selected, this.policy, this.rls, userId, async (sql) => {
+			await sql.execute({
+				text: 'DELETE FROM sessions WHERE user_id = $1 AND id <> $2',
+				params: [userId, keepSessionId],
+			});
 		});
 	}
 
 	async listForUser(userId: number): Promise<readonly BrowserSessionRecord[]> {
-		return await identifier(this.selected, this.policy, this.config.rls, userId, (sql) =>
-			executeSql<BrowserSessionRecord>(
-				sql,
-				`SELECT id, user_id, user_agent, ip_address, last_active_at, expires_at
+		return await identifier(this.selected, this.policy, this.rls, userId, (sql) =>
+			sql.execute<BrowserSessionRecord>({
+				text: `SELECT id, user_id, user_agent, ip_address, last_active_at, expires_at
        FROM sessions
-       WHERE user_id = $1 AND ${liveSession(sql)}
+       WHERE user_id = $1 AND ${LIVE_SESSION}
        ORDER BY last_active_at DESC NULLS LAST, expires_at DESC`,
-				[userId, this.idleSeconds],
-			),
+				params: [userId, this.idleSeconds],
+			}),
 		);
 	}
 
@@ -479,25 +375,68 @@ export class CookieSessionStore {
 			return false;
 		}
 
-		return identifier(this.selected, this.policy, this.config.rls, userId, async (sql) => {
-			const removed = await executeSql(
-				sql,
-				'DELETE FROM sessions WHERE user_id = $1 AND id = $2 RETURNING id',
-				[userId, match.id],
-			);
+		return identifier(this.selected, this.policy, this.rls, userId, async (sql) => {
+			const removed = await sql.execute({
+				text: 'DELETE FROM sessions WHERE user_id = $1 AND id = $2 RETURNING id',
+				params: [userId, match.id],
+			});
 
 			return removed.length === 1;
 		});
 	}
 
-	async touch(sessionId: string): Promise<void> {
-		await identifier(this.selected, this.policy, this.config.rls, sessionId, async (sql) => {
-			await executeSql(
-				sql,
-				`UPDATE sessions SET last_active_at = ${sqlNow(sql)} WHERE id = $1 AND ${liveSession(sql)}`,
-				[sessionId, this.idleSeconds],
-			);
-		});
+	/** The account of a live session, read and touched in one statement. */
+	private async load(sessionId: string): Promise<SessionUser | null> {
+		const sessionRows = await identifier(
+			this.selected,
+			this.policy,
+			this.rls,
+			sessionId,
+			// PostgreSQL executes the data-modifying CTE even when the outer query only
+			// reads live. The second predicate prevents concurrent touches going backwards.
+			(sql) =>
+				sql.execute<SessionRow>({
+					text: `WITH live AS MATERIALIZED (
+       SELECT * FROM sessions
+       WHERE id = $1 AND ${LIVE_SESSION}
+     ), touched AS (
+       UPDATE sessions AS s SET last_active_at = NOW()
+       FROM live WHERE s.id = live.id
+       AND COALESCE(s.last_active_at, s.created_at) <= NOW() - make_interval(secs => LEAST(60, $2::double precision / 4))
+     )
+     SELECT * FROM live`,
+					params: [sessionId, this.idleSeconds],
+				}),
+		);
+
+		const session = sessionRows[0];
+
+		if (!session) {
+			return null;
+		}
+
+		const userId = Number(session.user_id);
+
+		if (!Number.isInteger(userId) || userId <= 0) {
+			return null;
+		}
+
+		const rows = await identifier(this.selected, this.policy, this.rls, userId, (sql) =>
+			sql.execute<SessionRow>({ text: 'SELECT * FROM users WHERE id = $1', params: [userId] }),
+		);
+
+		const row = rows[0];
+
+		// A users row without a valid epoch, or a session issued under another, is refused.
+		if (
+			!row ||
+			!isValidAuthVersion(row.auth_version) ||
+			!matchesAuthVersion(session.auth_version, row.auth_version)
+		) {
+			return null;
+		}
+
+		return mapSessionUserRow({ ...row, user_id: userId, auth_version: row.auth_version });
 	}
 
 	async read(request: Request): Promise<SessionUser | null> {
@@ -507,13 +446,7 @@ export class CookieSessionStore {
 			return null;
 		}
 
-		const user = await this.loadSessionUser(
-			this.selected,
-			this.policy,
-			this.config.rls,
-			sessionId,
-			this.idleSeconds,
-		);
+		const user = await this.load(sessionId);
 
 		return user && isAccountActive(user) ? user : null;
 	}
@@ -576,7 +509,7 @@ export class CookieSessionAuthManager extends AuthManager {
 			ipAddress: meta.ipAddress ?? current.ipAddress ?? null,
 		});
 
-		return { sessionId, setCookie: this.store.cookieHeader(user, sessionId, meta) };
+		return { sessionId, setCookie: this.store.cookieHeader(sessionId, meta) };
 	}
 
 	async signOut(request: Request): Promise<{ setCookie: string }> {
@@ -607,19 +540,11 @@ export class CookieSessionAuthManager extends AuthManager {
 	}
 }
 
-interface CreateCookieSessionAuthManagerOptions extends AuthManagerOptions {
-	readonly authEvents?: AuthEvents;
-	selected: Selected;
-	policy: ScopedPolicy;
-	secret: string;
-	production: boolean;
-	rls: boolean;
-	cookieName?: string;
-	maxAgeSeconds?: number;
-	idleSeconds?: number;
-	mapUser?: MapSessionUser;
-	loadSessionUser?: LoadSessionUser;
-}
+type CreateCookieSessionAuthManagerOptions = CookieSessionStoreOptions &
+	AuthManagerOptions & {
+		readonly authEvents?: AuthEvents;
+		readonly mapUser?: MapSessionUser;
+	};
 
 export function createCookieSessionAuthManager(
 	options: CreateCookieSessionAuthManagerOptions,
@@ -628,16 +553,5 @@ export function createCookieSessionAuthManager(
 		throw new TypeError('An explicit session secret is required.');
 	}
 
-	const store = new CookieSessionStore(
-		options.selected,
-		options.policy,
-		options.secret,
-		{ production: options.production, rls: options.rls },
-		options.cookieName,
-		options.maxAgeSeconds,
-		options.loadSessionUser,
-		options.idleSeconds,
-	);
-
-	return new CookieSessionAuthManager(store, options.mapUser ?? defaultMapSessionUser, options);
+	return new CookieSessionAuthManager(new CookieSessionStore(options), options.mapUser, options);
 }

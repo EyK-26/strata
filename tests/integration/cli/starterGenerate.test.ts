@@ -1031,7 +1031,7 @@ export default probeModule;
 			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
+				server: { hostname: '127.0.0.1' },
 			});
 
 			const run = fixtureRun(boot);
@@ -1106,7 +1106,7 @@ export default probeModule;
 			const unmigrated = await bootstrapOnFreePort(bootGenerated, {
 				migrate: false,
 				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
+				server: { hostname: '127.0.0.1' },
 			});
 
 			const coldServer = requiredServer(unmigrated.server);
@@ -1133,7 +1133,7 @@ export default probeModule;
 			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
+				server: { hostname: '127.0.0.1' },
 			});
 
 			await seedGeneratedApp(app);
@@ -1257,7 +1257,7 @@ export default probeModule;
 		const boot = await bootstrapOnFreePort(bootGenerated, {
 			migrate: true,
 			mode: 'http',
-			server: { native: { hostname: '127.0.0.1' } },
+			server: { hostname: '127.0.0.1' },
 		});
 
 		let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
@@ -1521,7 +1521,7 @@ export default probeModule;
 			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
+				server: { hostname: '127.0.0.1' },
 			});
 
 			let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
@@ -1933,7 +1933,7 @@ export default probeModule;
 		const boot = await bootstrapOnFreePort(bootGenerated, {
 			migrate: true,
 			mode: 'http',
-			server: { native: { hostname: '127.0.0.1' } },
+			server: { hostname: '127.0.0.1' },
 		});
 
 		const run = fixtureRun(boot);
@@ -2353,7 +2353,7 @@ export default probeModule;
 		const boot = await bootstrapOnFreePort(bootGenerated, {
 			migrate: true,
 			mode: 'http',
-			server: { native: { hostname: '127.0.0.1' } },
+			server: { hostname: '127.0.0.1' },
 		});
 
 		const run = fixtureRun(boot);
@@ -2716,7 +2716,7 @@ export default probeModule;
 			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
+				server: { hostname: '127.0.0.1' },
 			});
 
 			const run = fixtureRun(boot);
@@ -2765,7 +2765,7 @@ export default probeModule;
 				delete process.env.OIDC_REDIRECT_URI;
 				const configured = await bootstrapOnFreePort(bootGenerated, {
 					mode: 'http',
-					server: { native: { hostname: '127.0.0.1' } },
+					server: { hostname: '127.0.0.1' },
 				});
 
 				try {
@@ -2904,7 +2904,7 @@ export default probeModule;
 			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
+				server: { hostname: '127.0.0.1' },
 			});
 
 			const run = fixtureRun(boot);
@@ -3149,7 +3149,7 @@ export default module;
 	const boot = await bootstrapOnFreePort(bootGenerated, {
 		migrate: false,
 		mode: 'http',
-		server: { native: { hostname: '127.0.0.1' } },
+		server: { hostname: '127.0.0.1' },
 	});
 
 	try {

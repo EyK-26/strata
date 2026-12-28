@@ -44,7 +44,7 @@ function framedLength(request: Request): number | undefined {
 		: undefined;
 }
 
-// Keep the native Request identity (requestIP/timeout/upgrade) and route metadata.
+// Keep the native Request identity (requestIP/timeout) and route metadata.
 // A zero-sized queue means the wrapper starts reading only when a consumer asks for data.
 function guardBody(request: Request, maxBytes: number, declared?: number): BodyGuard {
 	const signal = request.signal;
@@ -443,11 +443,11 @@ function createBodyLimit(
 		throw new RangeError('Body limit must be a positive safe integer.');
 	}
 
-	return async <Result extends Response | undefined>(
+	return async (
 		request: Request,
-		next: () => Promise<Result>,
+		next: () => Promise<Response>,
 		serverFramed: boolean,
-	): Promise<Response | Result> => {
+	): Promise<Response> => {
 		const tooLarge = () => onRejected(request);
 
 		const existing = guards.get(request);
@@ -480,14 +480,14 @@ function createBodyLimit(
 		try {
 			const response = await next();
 
-			if (state?.exceeded && response?.status !== 413) {
-				releaseBody(response?.body ?? null);
+			if (state?.exceeded && response.status !== 413) {
+				releaseBody(response.body);
 
 				return tooLarge();
 			}
 
 			// A handler may explicitly pass its bounded stream through as the response body.
-			if (state?.streaming && response?.body && response.body === request.body) {
+			if (state?.streaming && response.body && response.body === request.body) {
 				retainedBody = response.body;
 			}
 
@@ -506,22 +506,4 @@ function createBodyLimit(
 	};
 }
 
-function createBodySizeLimitMiddleware(
-	maxBytes?: number,
-	onRejected?: (request: Request) => Response | Promise<Response>,
-) {
-	const limit = createBodyLimit(maxBytes, onRejected);
-
-	return <Result extends Response | undefined>(
-		request: Request,
-		next: () => Promise<Result>,
-	): Promise<Response | Result> => limit(request, next, false);
-}
-
-export {
-	bodySizeEnvSchema,
-	createBodyLimit,
-	createBodySizeLimitMiddleware,
-	receiveBody,
-	resolveMaxBodyBytes,
-};
+export { bodySizeEnvSchema, createBodyLimit, receiveBody, resolveMaxBodyBytes };

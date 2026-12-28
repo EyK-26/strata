@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 
 import { defineRoutes, get, post, redirect } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { ValidationError } from '#core/errors/http';
 import { CookieJar, cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
@@ -9,6 +8,7 @@ import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -232,12 +232,12 @@ describe('cookies of a handler', () => {
 		});
 
 	const handler = () =>
-		createInProcessHandler({
+		inProcess({
 			routes: moduleRoutes(pages(), {
 				surfaces: ['web'],
 				modules: [{ name: 'application', webRoutes: routes() }],
 			}),
-			environment: { FRONTEND_MODE: 'react' },
+			env: { FRONTEND_MODE: 'react' },
 		});
 
 	const csrf = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
@@ -277,8 +277,8 @@ describe('cookies of a handler', () => {
 	});
 
 	test('are dropped when the handler throws', async () => {
-		const handle = createInProcessHandler({
-			environment: {},
+		const handle = inProcess({
+			env: {},
 			routes: moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				surfaces: ['api'],
 				modules: [
@@ -303,8 +303,8 @@ describe('cookies of a handler', () => {
 	});
 
 	test('need the application’s cookie configuration', async () => {
-		const handle = createInProcessHandler({
-			environment: {},
+		const handle = inProcess({
+			env: {},
 			routes: moduleRoutes(
 				createMockDependencies(new ServiceContainer(), undefined, undefined, undefined, {
 					cookies: undefined,
@@ -327,8 +327,8 @@ describe('cookies of a handler', () => {
 	});
 
 	test('are not offered to a cached route', async () => {
-		const handle = createInProcessHandler({
-			environment: {},
+		const handle = inProcess({
+			env: {},
 			routes: moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				surfaces: ['api'],
 				modules: [

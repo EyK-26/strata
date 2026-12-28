@@ -1,30 +1,15 @@
 import { createServiceToken } from '#core/contracts/token';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 
-import type {
-	BusinessRequestPorts,
-	HttpPersistenceOptions,
-	RouteEntry,
-} from './persistenceContracts';
+import type { HttpPersistenceOptions, RouteEntry } from './persistenceContracts';
 
 export const HTTP_PERSISTENCE_OPTIONS = createServiceToken<HttpPersistenceOptions>(
 	'bootstrap.httpPersistence',
 );
 
-export interface ComposedRouteHandler<T extends Request = Request> {
-	(request: T): Response | Promise<Response>;
-	<TData>(request: T, server: Bun.Server<TData>): Response | Promise<Response>;
-}
-
-// biome-ignore lint/suspicious/noConfusingVoidType: request hooks may return no interception.
-type Interception = Response | void;
-
-/** A hook ahead of the route; a public route has no ports to give it. */
-type BeforeRoute = (ports?: BusinessRequestPorts) => Interception | Promise<Interception>;
-
-// A method type, so that the dispatch of a route with its own request type is one.
-type OwnedRouteDispatch = {
-	dispatch(request: Request, before?: BeforeRoute): Promise<Response>;
-}['dispatch'];
+export type ComposedRouteHandler<T extends Request = Request> = (
+	request: T,
+) => Response | Promise<Response>;
 
 /** Reject malformed JavaScript handlers before metadata inspection or wrapper effects. */
 export function assertHttpHandler(
@@ -35,7 +20,16 @@ export function assertHttpHandler(
 	}
 }
 
-const routeDispatches = new WeakMap<object, OwnedRouteDispatch>();
+const servedRoutes = new WeakSet<object>();
+
+/** The transport limits the body and records the request, so no route runs outside it. */
+function assertServed(request: Request): void {
+	const meta = currentRequestMeta();
+
+	if (!meta.transport || meta.request !== request) {
+		throw new Error('A composed route answers only the requests a server gives it.');
+	}
+}
 
 export function ownedHttpRoute<T extends Request>(
 	entry: RouteEntry<T>,
@@ -43,39 +37,22 @@ export function ownedHttpRoute<T extends Request>(
 ): ComposedRouteHandler<T> {
 	assertHttpHandler(entry);
 	assertHttpHandler(enter);
-	/** The route inside work that is open already. */
-	const within = (request: T, ports: BusinessRequestPorts) =>
-		entry(request, (work) => work(request, ports));
+	const route = (request: T) => {
+		assertServed(request);
 
-	const dispatch = (request: T, before?: BeforeRoute) =>
-		!before
-			? enter(request, entry)
-			: enter(request, (_request, open) =>
-					open(async (req, ports) => {
-						const intercepted = await before(ports);
+		return enter(request, entry);
+	};
 
-						return intercepted instanceof Response ? intercepted : within(req, ports);
-					}),
-				);
-
-	const route = (request: T) => dispatch(request);
-
-	routeDispatches.set(route, dispatch);
+	servedRoutes.add(route);
 
 	return route;
 }
 
-export async function dispatchOwnedRoute(
+/** Whether a handler is a composed route, which a server may register. */
+export function isServedRoute(
 	handler: unknown,
-	request: Request,
-	before: BeforeRoute,
-): Promise<Response | undefined> {
-	return readOwnedRouteDispatch(handler)?.(request, before);
-}
-
-/** Transport binds the dispatch of each registered route at construction. */
-export function readOwnedRouteDispatch(handler: unknown): OwnedRouteDispatch | undefined {
-	return typeof handler === 'function' ? routeDispatches.get(handler) : undefined;
+): handler is (request: Request) => Promise<Response> {
+	return typeof handler === 'function' && servedRoutes.has(handler);
 }
 
 /** Pure public/operational response policy; persistence probes enter their own explicit invocations. */
@@ -85,18 +62,13 @@ export function ownedPublicHttpRoute<T extends Request>(
 ) {
 	assertHttpHandler(handler);
 	assertHttpHandler(enter);
-	const dispatch = (request: T, before?: BeforeRoute) =>
-		!before
-			? enter(request, handler)
-			: enter(request, async (req) => {
-					const intercepted = await before();
+	const route = (request: T) => {
+		assertServed(request);
 
-					return intercepted instanceof Response ? intercepted : handler(req);
-				});
+		return enter(request, handler);
+	};
 
-	const route = (request: T) => dispatch(request);
-
-	routeDispatches.set(route, dispatch);
+	servedRoutes.add(route);
 
 	return route;
 }

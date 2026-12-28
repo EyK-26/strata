@@ -10,8 +10,8 @@ import {
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, type HttpRouteOptions } from '../../src/bootstrap/httpKernel';
-import { dispatchOwnedRoute } from '../../src/bootstrap/ownedHttpRoute';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
@@ -80,12 +80,14 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 		},
 	);
 
-	expect(await (await route(new Request(endpoint))).json()).toEqual({ ok: true });
+	const served = enterTransport(route);
+
+	expect(await (await served(new Request(endpoint))).json()).toEqual({ ok: true });
 	expect(visits).toEqual(['beforeAuthentication', 'business', 'middleware', 'handler']);
 	expect(authenticate).not.toHaveBeenCalled();
 
 	visits.length = 0;
-	const rejected = await route(
+	const rejected = await served(
 		new Request(endpoint, { headers: { authorization: 'Bearer invalid' } }),
 	);
 
@@ -95,22 +97,15 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 	visits.length = 0;
 	const transport: NonNullable<RequestMeta['transport']> = {};
 
-	const reply = await runWithRequestMeta({ ...currentRequestMeta(), transport }, () =>
-		route(new Request(endpoint)),
+	const request = new Request(endpoint);
+
+	const reply = await runWithRequestMeta({ ...currentRequestMeta(), request, transport }, () =>
+		route(request),
 	);
 
 	expect(transport.phase).toBe('business');
 	expect(reply.headers.get('x-request-id')).toBeTruthy();
 	expect(reply.headers.get('x-content-type-options')).toBe('nosniff');
-	visits.length = 0;
-	const intercepted = await dispatchOwnedRoute(route, new Request(endpoint), (ports) => {
-		expect(ports?.database).toBeDefined();
-
-		return new Response('intercepted');
-	});
-
-	expect(await intercepted?.text()).toBe('intercepted');
-	expect(visits).toEqual(['beforeAuthentication', 'business']);
 });
 
 test('composed response policy retains duplicate cookies, Vary and the handler response headers', async () => {
@@ -131,7 +126,7 @@ test('composed response policy retains duplicate cookies, Vary and the handler r
 		],
 	});
 
-	const route = kernel.route(() => original);
+	const route = enterTransport(kernel.route(() => original));
 
 	const response = await route(
 		new Request(endpoint, {
@@ -242,14 +237,16 @@ test('SCIM kernel routes enter protocol scope and apply their own credential thr
 		resolveTenant: (token) => (token === 'fixture-directory' ? 1 : null),
 	});
 
-	const route = kernel.route(
-		(request, ports) => {
-			expect(currentRequestMeta().scim).toBeTrue();
-			expect(ports.established.tenant.id).toBe(1);
+	const route = enterTransport(
+		kernel.route(
+			(request, ports) => {
+				expect(currentRequestMeta().scim).toBeTrue();
+				expect(ports.established.tenant.id).toBe(1);
 
-			return Response.json({ url: request.url });
-		},
-		{ csrf: 'exempt', scim: [scim] },
+				return Response.json({ url: request.url });
+			},
+			{ csrf: 'exempt', scim: [scim] },
+		),
 	);
 
 	const request = () =>
@@ -282,7 +279,7 @@ test('API admission reports throttling unavailability when its application store
 	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { closed: false, resolve, clear() {} });
 	const kernel = createHttpKernel(createMockDependencies(container));
 
-	const response = await kernel.route(handle)(new Request(endpoint));
+	const response = await enterTransport(kernel.route(handle))(new Request(endpoint));
 
 	expect(response.status).toBe(503);
 	expect(response.headers.get('retry-after')).toBe('1');
@@ -302,4 +299,24 @@ test('the kernel refuses a handler that is a route already', () => {
 	for (const route of [page, kernel.document(() => new Response('public'))]) {
 		expect(() => kernel.route(route)).toThrow('A route is composed once');
 	}
+});
+
+test('a composed route refuses a call that no server entered', async () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	const handled = mock(() => new Response('handled'));
+
+	const route = kernel.route(handled);
+
+	await expect(async () => route(new Request('https://api.example.test/'))).rejects.toThrow(
+		'A composed route answers only the requests a server gives it.',
+	);
+	// Nor a request other than the one the server entered.
+	const another = enterTransport(async () => route(new Request('https://api.example.test/')));
+
+	await expect(another(new Request('https://api.example.test/'))).rejects.toThrow(
+		'A composed route answers only the requests a server gives it.',
+	);
+	expect(handled).not.toHaveBeenCalled();
+	expect((await enterTransport(route)(new Request('https://api.example.test/'))).status).toBe(200);
 });

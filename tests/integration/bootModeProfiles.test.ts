@@ -161,7 +161,7 @@ async function bootAttempt(
 			MIGRATION_DATABASE_URL: database.url,
 			...(mode === 'worker' ? { REDIS_URL: process.env.REDIS_URL } : {}),
 		},
-		server: { port, native: { hostname: '127.0.0.1' } },
+		server: { port, hostname: '127.0.0.1' },
 		onConstructed: (constructed) => {
 			owner = constructed;
 			owners.push(constructed);

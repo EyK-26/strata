@@ -1,12 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { createWebServer } from '#bootstrap/web/server';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { readClientIp } from '#core/http/clientIp';
 import { createCorsMiddleware } from '#core/http/corsMiddleware';
 import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import { withMiddleware } from '#core/http/routeMiddleware';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -14,6 +12,8 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
+import { serve } from '../helpers/openServer';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 
@@ -80,13 +80,11 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 		process.env.CORS_ALLOWED_ORIGINS = '*';
 		process.env.MAX_REQUEST_BODY_BYTES = '9999';
 		process.env.RATE_LIMIT_PER_MINUTE = '9999';
-		const respondA = withMiddleware(...kernelA.globalMiddleware())(
-			async (req) => new Response(await req.text()),
-		);
+		const echo = async (req: Request) => new Response(await req.text());
 
-		const respondB = withMiddleware(...kernelB.globalMiddleware())(
-			async (req) => new Response(await req.text()),
-		);
+		const respondA = enterTransport(kernelA.document(echo));
+
+		const respondB = enterTransport(kernelB.document(echo));
 
 		for (const [respond, ownOrigin, ownHeader, foreignHeader] of [
 			[respondA, 'https://a.test', 'X-App-A', 'X-App-B'],
@@ -102,26 +100,18 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 			).toBeNull();
 		}
 
-		expect(
-			(await respondA(new Request('https://api.test', { method: 'POST', body: '12345' }))).status,
-		).toBe(413);
-		expect(
-			(await respondB(new Request('https://api.test', { method: 'POST', body: '12345' }))).status,
-		).toBe(200);
-		const apiA = kernelA.route(async () => new Response('a'));
+		const apiA = enterTransport(kernelA.route(async () => new Response('a')));
 
-		const apiB = kernelB.route(async () => new Response('b'));
+		const apiB = enterTransport(kernelB.route(async () => new Response('b')));
 
-		await runWithRequestMeta({ ipAddress: '203.0.113.15', userAgent: null }, async () => {
-			for (const [api, expected] of [
-				[apiA, [200, 429]],
-				[apiB, [200, 200, 429]],
-			] as const) {
-				for (const status of expected) {
-					expect((await api(new Request('https://api.test'))).status).toBe(status);
-				}
+		for (const [api, expected] of [
+			[apiA, [200, 429]],
+			[apiB, [200, 200, 429]],
+		] as const) {
+			for (const status of expected) {
+				expect((await api(new Request('https://api.test'))).status).toBe(status);
 			}
-		});
+		}
 	} finally {
 		for (const [key, value] of Object.entries(saved)) {
 			if (value === undefined) {
@@ -209,16 +199,16 @@ test('public upload and token expiry helpers consume explicit policy', async () 
 });
 
 test('native HTTP preflights retain independent owner policies after ambient environment changes', async () => {
-	const a = createWebServer({
+	const a = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		env: { APP_URL: 'https://a.test' },
 		routes: { '/read': () => new Response('a') },
 	});
 
-	const b = createWebServer({
+	const b = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 		env: { APP_URL: 'https://b.test' },
 		routes: { '/read': () => new Response('b') },
 	});

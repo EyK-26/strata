@@ -205,7 +205,7 @@ spec.components.schemas = {
 	FormFields: { type: 'object', additionalProperties: { type: 'integer' } },
 	'Selection/~': {
 		type: 'object',
-		properties: { mode: { enum: ['all', 'any'] }, count: { type: 'integer', nullable: true } },
+		properties: { mode: { enum: ['all', 'any'] }, count: { type: ['integer', 'null'] } },
 		required: ['mode'],
 		additionalProperties: false,
 	},
@@ -416,7 +416,7 @@ test('JSON body types retain composed fields and resolve local schema references
 									{ $ref: '#/components/schemas/Node~1~0' },
 									{
 										properties: {
-											amount: { type: 'number', nullable: true },
+											amount: { type: ['number', 'null'] },
 											labels: { type: 'object', additionalProperties: { type: 'boolean' } },
 											mode: { anyOf: [{ const: 'create' }, { const: 'edit' }] },
 											reference: { oneOf: [{ type: 'integer' }, { type: 'string' }] },
@@ -445,7 +445,7 @@ test('JSON body types retain composed fields and resolve local schema references
 
 	expect(sdk).toContain('export type Node = { "name": string; "parent"?: Node };');
 	expect(sdk).toContain('(Node) & (');
-	expect(sdk).toContain('"amount"?: (number) | null');
+	expect(sdk).toContain('"amount"?: number | null');
 	expect(sdk).toContain('"labels"?: { [key: string]: boolean }');
 	expect(sdk).toContain('"mode"?: "create" | "edit"');
 	expect(sdk).toContain('"reference"?: number | string');
@@ -461,8 +461,8 @@ test.each<OpenApiParameter['schema']>([
 	{ type: 'object', properties: { nested: { type: 'object' } } },
 	{ type: 'object', additionalProperties: { type: 'array', items: { type: 'number' } } },
 	{ type: 'object', properties: { color: { type: 'string' } }, patternProperties: {} },
-	{ type: 'object', nullable: true, properties: { color: { type: 'string' } } },
 	{ type: ['object', 'string'], properties: { color: { type: 'string' } } },
+	{ anyOf: [{ type: 'object', properties: { color: { type: 'string' } } }] },
 	{ $ref: '#/components/schemas/missing' },
 	{ $ref: '#/components/schemas/recursive' },
 	{ $ref: 'external.json#/schema' },

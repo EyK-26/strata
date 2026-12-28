@@ -36,13 +36,14 @@ export function nativeCorsContract(): WebServerOptions[] {
 	return [
 		{
 			port: 0,
-			responsePolicy: {
+			policy: {
 				...policy,
 				cors: { ...policy.cors, additionalAllowedHeaders: ['X-Correlation-Id'] as const },
 			},
 		},
 		{
 			port: 0,
+			policy,
 			// @ts-expect-error CORS comes from the one resolved response policy, not a second option.
 			cors: { additionalAllowedHeaders: ['X-Correlation-Id'] },
 		},

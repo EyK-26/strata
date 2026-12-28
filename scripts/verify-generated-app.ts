@@ -553,11 +553,6 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 		);
 
 		await writeFile(
-			join(appDir, 'src/native-http.contract.ts'),
-			await readFile(join(ROOT, 'tests/types/nativeHttp.contract.ts'), 'utf8'),
-		);
-
-		await writeFile(
 			join(appDir, 'src/infrastructure-discovery.contract.ts'),
 			await readFile(join(ROOT, 'tests/types/infrastructureDiscovery.contract.ts'), 'utf8'),
 		);

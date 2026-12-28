@@ -7,9 +7,10 @@ import { heapStats } from 'bun:jsc';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { defineRoutes, get, post } from '#bootstrap/routes';
-import { convertAppRoutesToBunRoutes } from '#bootstrap/web/server';
+import { createTransport } from '#bootstrap/web/server';
 import { authenticatedAuth } from '#core/auth/authOutcome';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
@@ -17,7 +18,6 @@ import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/se
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 import { FormRequest } from '#core/http/formRequest';
-import { NO_PROXY_TRUST } from '#core/http/proxyTrust';
 import { Logger } from '#core/logging/logger';
 import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -99,37 +99,37 @@ const hello = () => Response.json({ ok: true });
 
 const echo = async (request: Request) => Response.json(await request.json());
 
-const routes = convertAppRoutesToBunRoutes(
+const { handlers: routes } = createTransport(
 	{
-		'/business': { GET: kernel.route(hello) },
-		'/echo': { POST: kernel.route(echo, { csrf: 'exempt' }) },
-		'/validated': {
-			POST: kernel.route(
-				async (request: Request) => Response.json(await new Named().validate(request)),
-				{ csrf: 'exempt' },
-			),
-		},
-		...moduleRoutes(dependencies, {
-			modules: [
-				{
-					name: 'application',
-					routes: defineRoutes({
-						declared: get('/declared', hello),
-						declaredInput: post('/declaredInput', ({ input }) => input, {
-							input: Named,
-							csrf: 'exempt',
+		policy: resolveHttpResponsePolicy({ FRONTEND_MODE: 'api' }),
+		logger,
+		routes: {
+			'/business': { GET: kernel.route(hello) },
+			'/echo': { POST: kernel.route(echo, { csrf: 'exempt' }) },
+			'/validated': {
+				POST: kernel.route(
+					async (request: Request) => Response.json(await new Named().validate(request)),
+					{ csrf: 'exempt' },
+				),
+			},
+			...moduleRoutes(dependencies, {
+				modules: [
+					{
+						name: 'application',
+						routes: defineRoutes({
+							declared: get('/declared', hello),
+							declaredInput: post('/declaredInput', ({ input }) => input, {
+								input: Named,
+								csrf: 'exempt',
+							}),
 						}),
-					}),
-				},
-			],
-		}),
+					},
+				],
+			}),
+		},
 	},
-	{},
-	undefined,
-	undefined,
-	undefined,
-	// What `createWebServer` passes for a socket request, so a declared body is read natively.
-	{ validate: () => undefined, proxyTrust: NO_PROXY_TRUST, logger, socket: true },
+	// What the server passes, so a declared body is read natively.
+	{ socket: true, active: new Set(), isStopping: () => false },
 );
 
 const server = { requestIP: () => ({ address: '127.0.0.1' }), timeout() {} };

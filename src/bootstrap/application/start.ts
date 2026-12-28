@@ -19,6 +19,7 @@ import { APPLICATION_QUEUE_SERVICES } from './services';
 export interface Started extends Assembled {
 	readonly context: InitializedAppContext;
 	readonly routes: AppRouteMap;
+	readonly answering: ReturnType<typeof createHttpAssembly>['answering'];
 	readonly modeAssembly: ReturnType<Assembled['assembleMode']>;
 }
 
@@ -154,5 +155,11 @@ export async function startApplication(assembled: Assembled): Promise<Started> {
 		await warnWithoutWorkspace(operations, logger);
 	}
 
-	return Object.freeze({ ...assembled, context, routes: http.routes, modeAssembly });
+	return Object.freeze({
+		...assembled,
+		context,
+		routes: http.routes,
+		answering: http.answering,
+		modeAssembly,
+	});
 }

@@ -17,6 +17,7 @@ import { defaultSmtpTransport, MailDeliveryUnavailableError } from '#core/mail/m
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
+import { enterTransport } from '../helpers/enterTransport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -264,7 +265,7 @@ describe('transaction composition', () => {
 				const server = Bun.serve({
 					port: 0,
 					hostname: '127.0.0.1',
-					fetch: (request) => handler(request),
+					fetch: enterTransport(handler),
 				});
 
 				try {

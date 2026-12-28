@@ -2,7 +2,7 @@ import { BadRequestError, PayloadTooLargeError } from '../errors/http';
 import { byteSize, frameworkText, visitorText } from '../language/language';
 
 import { normalizeMimeType } from './mimeType';
-import { parseMultipartUploadStream } from './streamingUpload';
+import { parseMultipartUploadStream, sanitizeUploadFileName } from './streamingUpload';
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
 import { assertUploadLimit } from './uploadLimit';
 import { DEFAULT_UPLOAD_POLICY, isAllowedMimeType, type UploadPolicy } from './uploads';
@@ -12,14 +12,6 @@ export interface ParsedUpload {
 	mimeType: string;
 	size: number;
 	contents: Uint8Array;
-}
-
-function sanitizeUploadFileName(name: string): string {
-	const base = name.split(/[/\\]/).pop()?.trim() ?? 'upload';
-
-	const sanitized = base.replace(/[^\w.\-()+ ]+/g, '_').slice(0, 200);
-
-	return sanitized.length > 0 ? sanitized : 'upload';
 }
 
 async function validateUploadFile(
@@ -89,4 +81,4 @@ async function parseMultipartUpload(
 
 export { parseMultipartUploadStream, UploadedFile } from './streamingUpload';
 
-export { parseMultipartUpload, sanitizeUploadFileName, validateUploadFile };
+export { parseMultipartUpload, validateUploadFile };

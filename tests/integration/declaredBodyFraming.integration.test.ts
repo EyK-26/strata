@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
 import { PayloadTooLargeError } from '#core/errors/http';
+
+import { bunRoutes, inProcess, serve } from '../helpers/openServer';
 
 /** Send raw bytes and collect everything the server answers until it closes or goes quiet. */
 async function exchange(port: number, bytes: string): Promise<string> {
@@ -50,11 +51,11 @@ function server(deadlineMs?: number) {
 		}
 	};
 
-	const running = createWebServer({
+	const running = serve({
 		port: 0,
 		env: { MAX_REQUEST_BODY_BYTES: '64' },
-		native: { hostname: '127.0.0.1', development: false },
-		requestDeadlineMs: deadlineMs,
+		hostname: '127.0.0.1',
+		deadlineMs: deadlineMs,
 		logger: { debug() {}, warn() {}, error() {}, info() {} },
 		routes: { '/upload': { POST: read } },
 	});
@@ -187,9 +188,9 @@ describe('a refused body closes the connection', () => {
 	});
 
 	test('also when the handler refuses it, as upload parsers do', async () => {
-		const running = createWebServer({
+		const running = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1', development: false },
+			hostname: '127.0.0.1',
 			logger: { debug() {}, warn() {}, error() {}, info() {} },
 			routes: {
 				'/upload': {
@@ -241,34 +242,34 @@ describe('a length that no socket framed', () => {
 		return { request, pulled: () => pulled };
 	}
 
-	test('is counted chunk by chunk through server.fetch', async () => {
+	test('is counted chunk by chunk in process', async () => {
 		let read = 0;
 
-		const running = createWebServer({
-			port: 0,
+		const dispatch = inProcess({
 			env: { MAX_REQUEST_BODY_BYTES: '64' },
-			native: { hostname: '127.0.0.1', development: false },
 			logger: { debug() {}, warn() {}, error() {}, info() {} },
-			handle: async (request) => {
-				read = (await request.arrayBuffer()).byteLength;
+			routes: {
+				'/*': async (request: Request) => {
+					read = (await request.arrayBuffer()).byteLength;
 
-				return new Response('ok');
+					return new Response('ok');
+				},
 			},
 		});
 
 		try {
 			const { request, pulled } = lying();
 
-			expect((await running.fetch(request)).status).toBe(413);
+			expect((await dispatch(request)).status).toBe(413);
 			expect(pulled()).toBeLessThan(10);
 			expect(read).toBe(0);
 		} finally {
-			running.stop(true);
+			await dispatch.drain();
 		}
 	});
 
 	test('is counted when exported route handlers are given a server object', async () => {
-		const routes = convertAppRoutesToBunRoutes({
+		const routes = bunRoutes({
 			'/upload': { POST: async (request: Request) => new Response(await request.arrayBuffer()) },
 		});
 

@@ -17,6 +17,7 @@ import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { WorkspaceUser } from '../helpers/definedUser';
+import { enterTransport } from '../helpers/enterTransport';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -97,7 +98,7 @@ test(
 							SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
 							SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
 						},
-						server: { port: 0, native: { hostname: '127.0.0.1' } },
+						server: { port: 0, hostname: '127.0.0.1' },
 						onConstructed: (application) => {
 							owners.push(application);
 						},
@@ -396,10 +397,9 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		).toBe(true);
 
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const response = await routeHandler(
-				boot.routes,
-				'/metrics',
-			)(new Request('http://operations.example.test/metrics'));
+			const response = await enterTransport(routeHandler(boot.routes, '/metrics'))(
+				new Request('http://operations.example.test/metrics'),
+			);
 
 			expect(response.status).toBe(200);
 			const body = await response.text();

@@ -230,7 +230,7 @@ export async function startTestApplication(asked: AskedApplication) {
 	// What the application reads: these settings with its definition's own defaults.
 	const resolved = testTools.environment;
 
-	const inProcess = createInProcessHandler({ routes: booted.routes, environment: resolved });
+	const inProcess = createInProcessHandler(testTools.http());
 
 	// Account mail goes out after its response: a test reads it once the answer is back.
 	const dispatch = Object.assign(

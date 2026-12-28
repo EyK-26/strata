@@ -6,43 +6,27 @@ import type { CacheLike } from './cache';
 import type { PersistenceInvocation } from './persistence';
 import type { ServiceResolver } from './token';
 
-/**
- * A route callback: a handler of a compiled route (callable with the request alone, with its
- * ports, or with Bun's server), or a native `(request, server)` handler. A native handler that
- * upgrades the request to a WebSocket returns `undefined`, as Bun allows.
- */
-type AppRouteCallback = (
-	request: never,
-	...rest: never[]
-) => Response | undefined | Promise<Response | undefined>;
+/** A route handler. A composed one takes the request alone and answers with a response. */
+type AppRouteCallback = (request: never) => Response | Promise<Response>;
 
 type AppRouteMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS';
 
-/** Per-method handlers; a `Response` is served as a static reply. */
-type AppRouteMethodMap = { readonly [Method in AppRouteMethod]?: AppRouteCallback | Response };
+/** Per-method handlers. */
+type AppRouteMethodMap = { readonly [Method in AppRouteMethod]?: AppRouteCallback };
 
 /** Values Bun serves natively: an HTML bundle import, a file, or a directory. */
 type AppNativeRouteValue =
 	HTMLBundle | BunFile | { readonly dir: string; readonly statCache?: boolean };
 
 /** One route value the route compiler accepts; `false` leaves the path to the fallback. */
-type AppRouteValue = Response | AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
+type AppRouteValue = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
 
 /**
- * A typed route declaration: what a module's `routes()` and `webRoutes()` hooks return and what
- * the route compiler accepts. A value the compiler would reject at boot (an unknown method, a
- * non-function handler) fails to compile; the compiler still checks every value at runtime.
+ * A route map: what the framework declares and composes. A value the compiler would reject at
+ * boot (an unknown method, a non-function handler) fails to compile; the compiler still checks
+ * every value at runtime.
  */
-type AppRouteDeclarations = { readonly [path: string]: AppRouteValue };
-
-/** One entry of a compiled route map: the compiler serves a bare `Response` as a method map. */
-type AppRouteEntry = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
-
-/**
- * A compiled or composed route map, as the framework returns it. Read a handler back out of it
- * with `routeHandler` from `#bootstrap/testing`.
- */
-type AppRouteMap = { readonly [path: string]: AppRouteEntry };
+type AppRouteMap = { readonly [path: string]: AppRouteValue };
 
 interface AppDependencies {
 	readonly invoke: PersistenceInvocation;
@@ -55,8 +39,6 @@ export type {
 	AppDependencies,
 	AppNativeRouteValue,
 	AppRouteCallback,
-	AppRouteDeclarations,
-	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
 	AppRouteMethodMap,

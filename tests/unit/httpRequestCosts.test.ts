@@ -3,7 +3,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
 import { createLayoutData } from '#bootstrap/layoutData';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { strictApiContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
 import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
@@ -19,6 +18,8 @@ import { fieldTexts, setLanguages, t, visitorText, withLanguage } from '#core/la
 import { appLogger, Logger } from '#core/logging/logger';
 import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
+
+import { inProcess } from '../helpers/openServer';
 
 test('plain JSON applies the production template without issuing an HTML nonce or sharing response state', async () => {
 	const secure = createSecurityHeadersMiddleware(
@@ -273,9 +274,9 @@ test('plain and custom JSON responses agree on status, policy headers and conten
 
 test('languages cost a request no context of its own, and nothing without files', async () => {
 	setLanguages();
-	const handle = createInProcessHandler({
+	const handle = inProcess({
 		routes: { '/home': { GET: () => new Response(visitorText(t('Home'))) } },
-		environment: { APP_ENV: 'test' },
+		env: { APP_ENV: 'test' },
 	});
 
 	const run = spyOn(requestMetaContext, 'run');

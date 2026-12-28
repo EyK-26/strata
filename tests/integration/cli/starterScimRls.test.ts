@@ -154,7 +154,7 @@ for (const encryptEmail of [false, true]) {
 					bootGenerated({
 						migrate: true,
 						mode: 'http',
-						server: { port, native: { hostname: '127.0.0.1' } },
+						server: { port, hostname: '127.0.0.1' },
 					}),
 				);
 

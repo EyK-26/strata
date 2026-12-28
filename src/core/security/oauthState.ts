@@ -9,7 +9,8 @@ import {
 import { readRequestCookie } from '../http/cookies';
 import { requireSigningKey } from '../runtime/appKeyPrefix';
 
-import { browserCookieName, type Purpose, purposeKey } from './purposeKey';
+import { browserCookieName, cookieHeader } from './cookie';
+import { type Purpose, purposeKey } from './purposeKey';
 
 const SAML_STATE_COOKIE = 'saml_state';
 
@@ -184,13 +185,15 @@ function createOAuthState(options: OAuthStateOptions): { state: string } {
 function createSamlStateCookie(options: OAuthStateOptions): { state: string; cookie: string } {
 	const state = randomBytes(24).toString('hex');
 
-	const name = cookieName(`${SAML_STATE_COOKIE}_${state}`, options);
-
 	const proof = signState(state, Date.now(), 'saml-state', options);
 
 	return {
 		state,
-		cookie: `${name}=${proof}; Path=/; HttpOnly; SameSite=None; Max-Age=600; Secure`,
+		cookie: cookieHeader(`${SAML_STATE_COOKIE}_${state}`, proof, {
+			maxAge: 600,
+			production: options.production,
+			sameSite: 'None',
+		}),
 	};
 }
 
@@ -218,11 +221,11 @@ function clearSamlStateCookie(state: string, options: OAuthStateOptions): string
 		return undefined;
 	}
 
-	return `${cookieName(`${SAML_STATE_COOKIE}_${state}`, options)}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`;
-}
-
-function oauthCookieSuffix(options: OAuthStateOptions): string {
-	return `Path=/; HttpOnly; SameSite=Lax${options.production ? '; Secure' : ''}`;
+	return cookieHeader(`${SAML_STATE_COOKIE}_${state}`, '', {
+		maxAge: 0,
+		production: options.production,
+		sameSite: 'None',
+	});
 }
 
 function validState(value: unknown): value is string {
@@ -282,11 +285,11 @@ function sealPkceCookie(
 
 	const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString('base64url');
 
-	return `${cookieName(kind.cookie, options)}=v1.${body}; ${oauthCookieSuffix(options)}; Max-Age=600`;
+	return cookieHeader(kind.cookie, `v1.${body}`, { maxAge: 600, production: options.production });
 }
 
 function clearPkceCookie(kind: PkceCookieKind, options: OAuthStateOptions): string {
-	return `${cookieName(kind.cookie, options)}=; ${oauthCookieSuffix(options)}; Max-Age=0`;
+	return cookieHeader(kind.cookie, '', { maxAge: 0, production: options.production });
 }
 
 function readPkceCookie(

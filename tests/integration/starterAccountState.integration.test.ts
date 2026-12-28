@@ -335,7 +335,7 @@ for (const tenancy of ['rls'] as const) {
 					return bootGenerated({
 						migrate: false,
 						mode: 'http',
-						server: { port, native: { hostname: '127.0.0.1' } },
+						server: { port, hostname: '127.0.0.1' },
 					});
 				});
 
@@ -1454,7 +1454,7 @@ test(
 				bootGenerated({
 					migrate: false,
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { port, hostname: '127.0.0.1' },
 				}),
 			);
 
@@ -1537,7 +1537,7 @@ test(
 				bootGenerated({
 					migrate: false,
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { port, hostname: '127.0.0.1' },
 				}),
 			);
 

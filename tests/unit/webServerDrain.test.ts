@@ -3,12 +3,13 @@ import { connect, type Socket } from 'node:net';
 
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
-import { createWebServer, webServerResource } from '#bootstrap/web/server';
+import { webServerResource } from '#bootstrap/web/server';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { createTracingMiddleware, createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import { createApplication } from '../../src/core/runtime/application';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { serve, serverOptions, serveUnder } from '../helpers/openServer';
 
 for (const dispatch of ['route', 'fallback'] as const) {
 	test(`${dispatch}: a disconnect drains both handlers before flushing their traces`, async () => {
@@ -60,13 +61,12 @@ for (const dispatch of ['route', 'fallback'] as const) {
 			return response;
 		};
 
-		const server = createWebServer({
+		const server = serveUnder(lifecycle, {
 			port: 0,
-			native: { hostname: '127.0.0.1' },
-			lifecycle,
+			hostname: '127.0.0.1',
 			...(dispatch === 'route'
 				? { routes: { '/lost': handler, '/kept': handler } }
-				: { handle: handler }),
+				: { routes: { '/*': handler } }),
 		});
 
 		lifecycle.register('transport-stopped', () => stopped.resolve(), 'stop');
@@ -152,7 +152,7 @@ for (const dispatch of ['route', 'fallback'] as const) {
 test('a native stop rejection preserves its exact failure and blocks unsafe cleanup', async () => {
 	const lifecycle = new LifecycleCoordinator({ timeoutMs: 1000 });
 
-	const server = createWebServer({ port: 0, lifecycle, handle: () => new Response('ok') });
+	const server = serveUnder(lifecycle, { routes: { '/*': () => new Response('ok') } });
 
 	const failure = new Error('native transport stop failed');
 
@@ -215,17 +215,18 @@ test('a disconnected handler that remains active still reaches the shutdown dead
 
 	const phases: string[] = [];
 
-	const server = createWebServer({
+	const server = serveUnder(lifecycle, {
 		port: 0,
-		native: { hostname: '127.0.0.1' },
-		lifecycle,
-		handle: async (request) => {
-			request.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
-			entered.resolve();
-			await release.promise;
-			finished.resolve();
+		hostname: '127.0.0.1',
+		routes: {
+			'/*': async (request: Request) => {
+				request.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+				entered.resolve();
+				await release.promise;
+				finished.resolve();
 
-			return new Response('late');
+				return new Response('late');
+			},
 		},
 	});
 
@@ -286,16 +287,17 @@ test('a disconnected peer does not mask flush or close failures', async () => {
 
 	const phases: string[] = [];
 
-	const server = createWebServer({
+	const server = serveUnder(lifecycle, {
 		port: 0,
-		native: { hostname: '127.0.0.1' },
-		lifecycle,
-		handle: async (request) => {
-			request.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
-			entered.resolve();
-			await release.promise;
+		hostname: '127.0.0.1',
+		routes: {
+			'/*': async (request: Request) => {
+				request.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+				entered.resolve();
+				await release.promise;
 
-			return new Response('finished');
+				return new Response('finished');
+			},
 		},
 	});
 
@@ -375,18 +377,19 @@ test('a connection that never completes a request does not hold shutdown open', 
 	const entered = deferred(),
 		release = deferred();
 
-	const server = createWebServer({
+	const server = serveUnder(lifecycle, {
 		port: 0,
-		native: { hostname: '127.0.0.1' },
-		lifecycle,
-		idleConnectionGraceMs: 50,
-		handle: async (request: Request) => {
-			if (new URL(request.url).pathname === '/slow') {
-				entered.resolve();
-				await release.promise;
-			}
+		hostname: '127.0.0.1',
+		idleGraceMs: 50,
+		routes: {
+			'/*': async (request: Request) => {
+				if (new URL(request.url).pathname === '/slow') {
+					entered.resolve();
+					await release.promise;
+				}
 
-			return new Response('finished');
+				return new Response('finished');
+			},
 		},
 	});
 
@@ -416,8 +419,8 @@ test('a connection that never completes a request does not hold shutdown open', 
 });
 
 test('a grace period that is not false or a non-negative number is refused', () => {
-	for (const idleConnectionGraceMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
-		expect(() => createWebServer({ port: 0, idleConnectionGraceMs })).toThrow(
+	for (const idleGraceMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+		expect(() => serve({ port: 0, idleGraceMs })).toThrow(
 			'Idle connection grace must be false or a non-negative number of ms.',
 		);
 	}
@@ -452,12 +455,11 @@ for (const [name, head] of Object.entries(stalledRequests)) {
 
 		const entered = deferred();
 
-		const server = createWebServer({
+		const server = serveUnder(lifecycle, {
 			port: 0,
-			native: { hostname: '127.0.0.1' },
-			lifecycle,
-			requestDeadlineMs: false,
-			handle: stallingHandler(() => entered.resolve()),
+			hostname: '127.0.0.1',
+			deadlineMs: false,
+			routes: { '/*': stallingHandler(() => entered.resolve()) },
 		});
 
 		const client = await openRawRequest(Number(server.port), head);
@@ -494,12 +496,12 @@ for (const [name, head] of Object.entries(stalledRequests)) {
 					name: 'test.http',
 					async setup(scope) {
 						const server = await scope.acquire(
-							webServerResource({
-								port: 0,
-								native: { hostname: '127.0.0.1' },
-								requestDeadlineMs: false,
-								handle: stallingHandler(() => entered.resolve()),
-							}),
+							webServerResource(
+								serverOptions({
+									deadlineMs: false,
+									routes: { '/*': stallingHandler(() => entered.resolve()) },
+								}),
+							),
 						);
 
 						port = Number(server.port);
@@ -535,12 +537,12 @@ for (const [name, head] of Object.entries(stalledRequests)) {
 test('a deadline that passed before the transport was stopped still closes its connections', async () => {
 	const entered = deferred();
 
-	const resource = webServerResource({
-		port: 0,
-		native: { hostname: '127.0.0.1' },
-		requestDeadlineMs: false,
-		handle: stallingHandler(() => entered.resolve()),
-	});
+	const resource = webServerResource(
+		serverOptions({
+			deadlineMs: false,
+			routes: { '/*': stallingHandler(() => entered.resolve()) },
+		}),
+	);
 
 	const outcome = await resource.open(new AbortController().signal);
 
@@ -569,7 +571,7 @@ test('a deadline that passed before the transport was stopped still closes its c
 });
 
 test('a forced close that fails is contained and leaves the drain pending', async () => {
-	const resource = webServerResource({ port: 0, native: { hostname: '127.0.0.1' } });
+	const resource = webServerResource(serverOptions());
 
 	const outcome = await resource.open(new AbortController().signal);
 

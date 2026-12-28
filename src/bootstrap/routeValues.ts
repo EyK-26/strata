@@ -32,10 +32,6 @@ function isRouteCallback(value: unknown): value is AppRouteCallback {
 	return typeof value === 'function';
 }
 
-function isRouteMethodHandler(value: unknown): value is AppRouteCallback | Response {
-	return isRouteCallback(value) || value instanceof Response;
-}
-
 function isHtmlBundle(value: unknown): value is HTMLBundle {
 	return Object.prototype.toString.call(value) === '[object HTMLBundle]';
 }
@@ -65,7 +61,7 @@ function isNativeRouteValue(value: unknown): value is AppNativeRouteValue {
 	return isHtmlBundle(value) || isBunFile(value) || isDirectoryRoute(value);
 }
 
-/** A compiled method map: at least one executable method, each a callback or a static reply. */
+/** A compiled method map: at least one executable method, each with its handler. */
 function isRouteMethodMap(value: unknown): value is AppRouteMethodMap {
 	if (value === null || typeof value !== 'object' || Array.isArray(value)) {
 		return false;
@@ -75,7 +71,7 @@ function isRouteMethodMap(value: unknown): value is AppRouteMethodMap {
 
 	return (
 		entries.length > 0 &&
-		entries.every(([method, handler]) => isRouteMethod(method) && isRouteMethodHandler(handler))
+		entries.every(([method, handler]) => isRouteMethod(method) && isRouteCallback(handler))
 	);
 }
 
@@ -94,7 +90,6 @@ export {
 	isNativeRouteValue,
 	isRouteCallback,
 	isRouteMethod,
-	isRouteMethodHandler,
 	isRouteMethodMap,
 	isSignedOption,
 	ROUTE_METHODS,

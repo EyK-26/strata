@@ -5,7 +5,7 @@ const DEFAULT_IDLE_CONNECTION_GRACE_MS = 2000;
 
 const POLL_MS = 50;
 
-type DrainingServer = Pick<Server<unknown>, 'pendingRequests' | 'pendingWebSockets' | 'stop'>;
+type DrainingServer = Pick<Server<unknown>, 'pendingRequests' | 'stop'>;
 
 interface IdleConnectionOptions {
 	/** `false` leaves the connections to Bun's own drain. */
@@ -24,8 +24,8 @@ function assertIdleConnectionGrace(graceMs: number | false): void {
  * Settles as the drain of `server.stop(false)` does, closing connections with no request pending
  * along the way: one that never sent a byte, or one stopped before its headers were complete.
  * Bun's drain waits about ten seconds for those, its timeout for a request to arrive. They are
- * closed once no request, handler or WebSocket has been pending for the grace period, which
- * leaves time to send the tail of the last response.
+ * closed once no request or handler has been pending for the grace period, which leaves time to
+ * send the tail of the last response.
  */
 async function closeIdleConnections(
 	server: DrainingServer,
@@ -55,7 +55,7 @@ async function closeIdleConnections(
 	let idleSince: number | undefined;
 
 	while (open) {
-		if (server.pendingRequests || server.pendingWebSockets || active.size) {
+		if (server.pendingRequests || active.size) {
 			idleSince = undefined;
 		} else {
 			idleSince ??= now();

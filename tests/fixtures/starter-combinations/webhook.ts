@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { RedisClient } from 'bun';
 
 import { bootApplication } from '#bootstrap/application';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
+import { createInProcessHandler } from '#bootstrap/web/server';
 import type { Application, CommandScope } from '#core/contracts/application';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
 import type { DatabaseSession } from '#core/database/session';
@@ -199,21 +201,13 @@ try {
 			.sort(),
 		['/matching', '/wildcard'],
 	);
-	// The guide's route example: queue and options resolved at route composition.
-	const orderRoute = Object.entries(app.routes).find(([path]) =>
-		path.endsWith('/qualification/orders'),
-	);
-	assert.ok(orderRoute, `Route example missing from ${Object.keys(app.routes).join(', ')}`);
-	const orderHandler: unknown = orderRoute[1];
-	assert.ok(
-		typeof orderHandler === 'object' &&
-			orderHandler !== null &&
-			'POST' in orderHandler &&
-			typeof orderHandler.POST === 'function',
-		'Route example must expose a POST handler',
-	);
-	const ordered = await orderHandler.POST(
-		new Request(`http://localhost${orderRoute[0]}`, {
+	// A route of a module sends a webhook with its database and the queue.
+	const answer = createInProcessHandler({
+		routes: app.routes,
+		policy: resolveHttpResponsePolicy(process.env),
+	});
+	const ordered = await answer(
+		new Request('http://localhost/api/v1/qualification/orders', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ id: 42 }),

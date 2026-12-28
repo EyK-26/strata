@@ -333,7 +333,7 @@ try {
 		const boot = await bootGenerated({
 			migrate: false,
 			mode: 'http',
-			server: { port, native: { hostname: '127.0.0.1' } },
+			server: { port, hostname: '127.0.0.1' },
 			services,
 			persistence: { modelEffects: effects },
 		});

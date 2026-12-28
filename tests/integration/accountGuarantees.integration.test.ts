@@ -32,10 +32,10 @@ import {
 	type TestUser,
 	useApplication,
 } from '../../src/bootstrap/testing';
-import { createInProcessHandler } from '../../src/bootstrap/web/server';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { userFields } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { inProcess } from '../helpers/openServer';
 import { createPostgresWireCounter } from '../helpers/postgresWireCounter';
 import { testDatabase } from '../helpers/testDatabase';
 
@@ -260,9 +260,9 @@ describe('the work of an answer does not depend on the address', () => {
 	}
 
 	test('a password reset request, which answers before the account is read', async () => {
-		const handle = createInProcessHandler({
+		const handle = inProcess({
 			routes: app.app.routes,
-			environment: app.environment,
+			env: app.environment,
 		});
 
 		const { email } = await app.user();

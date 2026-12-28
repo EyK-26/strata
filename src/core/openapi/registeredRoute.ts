@@ -149,8 +149,6 @@ interface RegisteredRoute {
 	readonly method: string;
 	readonly path: string;
 	readonly implicitHead?: boolean;
-	/** The status of a statically declared response, where the transport knows it. */
-	readonly responseStatus?: number;
 	/** The record's operation, with what the route map declared for it. */
 	readonly openApi?: Readonly<OpenApiOperation>;
 	/** Absent for what the kernel did not compose, such as a served file. */

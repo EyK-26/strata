@@ -82,7 +82,7 @@ test('package OIDC seals production PKCE and clears the matching cookie after su
 		const cookie = start.headers.get('set-cookie') ?? '';
 
 		expect(cookie.startsWith('__Host-oidc_pkce=v1.')).toBe(true);
-		expect(cookie).toContain('Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=600');
+		expect(cookie).toContain('Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure');
 		expect(cookie).not.toContain(fixture.handshake.nonce);
 		expect(cookie).not.toContain(fixture.handshake.codeVerifier);
 		const completed = await fixture.complete(state, cookie.split(';')[0] ?? '');
@@ -90,7 +90,7 @@ test('package OIDC seals production PKCE and clears the matching cookie after su
 		expect(completed.status).toBe(succeeds ? 200 : 400);
 		expect(fixture.exchanges()).toBe(1);
 		expect(completed.headers.get('set-cookie')).toBe(
-			'__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0',
+			'__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
 		);
 	}
 });
@@ -131,7 +131,7 @@ test('package OIDC rejects browser substitution, unprefixed cookies and SAML sta
 		expect(denied.status).toBe(403);
 		expect(fixture.exchanges()).toBe(0);
 		expect(denied.headers.get('set-cookie')).toBe(
-			'__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0',
+			'__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
 		);
 	}
 });

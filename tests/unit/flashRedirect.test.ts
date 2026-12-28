@@ -2,7 +2,6 @@
 import { expect, test } from 'bun:test';
 
 import { defineRoutes, get, post, redirect, view } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { absentAuth } from '#core/auth/authOutcome';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
@@ -12,6 +11,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -59,12 +59,12 @@ function application() {
 		pageResponses(async () => JSON.stringify(currentRequestMeta().flash ?? null)),
 	);
 
-	const handle = createInProcessHandler({
+	const handle = inProcess({
 		routes: moduleRoutes(dependencies, {
 			surfaces: ['api', 'web'],
 			modules: [{ name: 'application', routes: api, webRoutes: web }],
 		}),
-		environment: { FRONTEND_MODE: 'react' },
+		env: { FRONTEND_MODE: 'react' },
 	});
 
 	const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));

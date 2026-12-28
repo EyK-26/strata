@@ -10,6 +10,7 @@ import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { bunRoutes } from '../helpers/openServer';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -42,8 +43,7 @@ async function withModuleServer(
 		const server = Bun.serve({
 			hostname: '127.0.0.1',
 			port: 0,
-			// Bun's route handler type names its request; a compiled map's callbacks cannot.
-			routes: built as never,
+			routes: bunRoutes(built),
 			fetch: () => new Response('missing', { status: 404 }),
 		});
 

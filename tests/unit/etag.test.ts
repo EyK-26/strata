@@ -434,12 +434,9 @@ test('conditional JSON hashes the serialized representation once and preserves r
 	expect(await conflict.json()).toEqual({ error: 'conflict' });
 });
 
-test('conditional JSON rejects missing policy and values without a JSON representation', () => {
+test('conditional JSON rejects values without a JSON representation', () => {
 	const request = new Request('https://example.test/items/1');
 
-	expect(() => conditionalJsonResponse(request, {}, undefined as never)).toThrow(
-		'explicit etagEnabled boolean',
-	);
 	expect(() => conditionalJsonResponse(request, undefined, { etagEnabled: true })).toThrow(
 		TypeError,
 	);

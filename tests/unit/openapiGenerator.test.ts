@@ -52,11 +52,8 @@ function operation(
 }
 
 describe('generateOpenApiSpec', () => {
-	test('expands native methods and keeps statically declared response statuses', () => {
-		const spec = generateOpenApiSpec([
-			{ method: '*', path: '/status' },
-			{ method: 'OPTIONS', path: '/status', responseStatus: 204 },
-		]);
+	test('expands native methods', () => {
+		const spec = generateOpenApiSpec([{ method: '*', path: '/status' }]);
 
 		expect(Object.keys(spec.paths['/status'] ?? {})).toEqual([
 			'get',
@@ -68,9 +65,6 @@ describe('generateOpenApiSpec', () => {
 			'options',
 			'trace',
 		]);
-		expect(operation(spec, '/status', 'options')?.responses).toEqual({
-			204: { description: 'Declared response' },
-		});
 	});
 
 	test('documents CSRF session alternatives with their environment-specific cookies', () => {

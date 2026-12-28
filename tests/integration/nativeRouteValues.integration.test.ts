@@ -1,14 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import type { BunRequest, Server } from 'bun';
+import type { BunRequest } from 'bun';
 
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { asset, defineRoutes } from '#bootstrap/routes';
-import { createWebServer } from '#bootstrap/web/server';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { createApplication } from '#core/runtime/application';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -20,6 +18,7 @@ import {
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 import { kernelRoutes } from '../helpers/kernelRoutes';
+import { serve } from '../helpers/openServer';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -81,7 +80,7 @@ describe('native route values at the framework server boundary', () => {
 		).toThrow('Unsupported route method: inert');
 		const routes = kernelRoutes(dependencies, () => ({ '/partial': callbacks }));
 
-		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+		const server = serve({ port: 0, hostname: '127.0.0.1', routes });
 
 		try {
 			const rejected = await fetch(new URL('/partial', server.url), { method: 'POST' });
@@ -117,228 +116,10 @@ describe('native route values at the framework server boundary', () => {
 		}
 	});
 
-	test('static and mixed method values cannot bypass request admission', async () => {
-		const visits: string[] = [];
-
-		const dependencies = createMockDependencies(new ServiceContainer());
-
-		const moduleRoutes = kernelRoutes(dependencies, () => ({
-			'/module': new Response('protected static'),
-			'/mixed': { GET: new Response('protected method'), POST: () => new Response('write') },
-		}));
-
-		const server = createWebServer({
-			port: 0,
-			native: { hostname: '127.0.0.1' },
-			routes: moduleRoutes,
-			onRequest(request) {
-				visits.push(`${request.method} ${currentRequestMeta().routeTemplate}`);
-
-				if (!request.headers.has('x-admitted')) {
-					return new Response('denied', { status: 403 });
-				}
-			},
-		});
-
-		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
-
-		const csrfCookie = issued.cookie.split(';')[0] ?? '';
-
-		try {
-			for (const [path, method, text] of [
-				['/module', 'GET', 'protected static'],
-				['/module', 'POST', 'protected static'],
-				['/mixed', 'GET', 'protected method'],
-				['/mixed', 'POST', 'write'],
-			] as const) {
-				// Both requests pass the form check, which runs ahead of the hook.
-				const form = {
-					cookie: csrfCookie,
-					'x-csrf-token': decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)),
-					origin: server.url.origin,
-				};
-
-				const rejected = await fetch(new URL(path, server.url), { method, headers: form });
-
-				expect(rejected.status).toBe(403);
-				expect(await rejected.text()).toBe('denied');
-				const admitted = await fetch(new URL(path, server.url), {
-					method,
-					headers: { 'x-admitted': '1', ...form },
-				});
-
-				expect(admitted.headers.getSetCookie()).toEqual([]);
-				expect(await admitted.text()).toBe(text);
-			}
-
-			expect(visits).toEqual([
-				'GET /module',
-				'GET /module',
-				'POST /module',
-				'POST /module',
-				'GET /mixed',
-				'GET /mixed',
-				'POST /mixed',
-				'POST /mixed',
-			]);
-		} finally {
-			await server.stop(true);
-		}
-	});
-
-	test('a route keeps its native callback arguments', async () => {
-		const routes = {
-			'/wrapped/:id': {
-				GET: (request: BunRequest<'/wrapped/:id'>, native?: Server<unknown>) =>
-					Response.json({ id: request.params.id, port: native?.port }),
-			},
-		};
-
-		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
-
-		try {
-			expect(await (await fetch(new URL('/wrapped/12', server.url))).json()).toEqual({
-				id: '12',
-				port: server.port,
-			});
-		} finally {
-			await server.stop(true);
-		}
-	});
-
-	test('static responses support repeated native methods through request admission and CORS', async () => {
-		const response = new Response('static body', { status: 201, headers: { 'x-static': 'yes' } });
-
-		const seen: string[] = [];
-
-		const server = createWebServer({
-			port: 0,
-			env: { CORS_ALLOWED_ORIGINS: 'https://client.example' },
-			native: { hostname: '127.0.0.1' },
-			routes: { '/static': response },
-			onRequest(request) {
-				seen.push(`${request.method} ${currentRequestMeta().routeTemplate}`);
-
-				if (request.headers.has('x-reject')) {
-					return new Response('rejected', { status: 429 });
-				}
-			},
-		});
-
-		try {
-			for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'GET']) {
-				const result = await fetch(new URL('/static', server.url), { method });
-
-				expect(result.status).toBe(201);
-				expect(result.headers.get('x-static')).toBe('yes');
-				expect(await result.text()).toBe(method === 'HEAD' ? '' : 'static body');
-			}
-
-			const rejected = await fetch(new URL('/static', server.url), {
-				headers: { 'x-reject': '1' },
-			});
-
-			expect(rejected.status).toBe(429);
-			expect(await rejected.text()).toBe('rejected');
-			const options = await fetch(new URL('/static', server.url), {
-				method: 'OPTIONS',
-				headers: { origin: 'https://client.example', 'access-control-request-method': 'POST' },
-			});
-
-			expect(options.status).toBe(204);
-			expect(options.headers.get('access-control-allow-origin')).toBe('https://client.example');
-			expect(seen).toEqual([
-				'GET /static',
-				'HEAD /static',
-				'POST /static',
-				'PUT /static',
-				'DELETE /static',
-				'PATCH /static',
-				'GET /static',
-				'GET /static',
-				'OPTIONS /static',
-			]);
-			expect(response.bodyUsed).toBe(false);
-		} finally {
-			await server.stop(true);
-		}
-	});
-
-	test('method response values retain their method and explicit OPTIONS precedence', async () => {
-		const server = createWebServer({
-			port: 0,
-			native: { hostname: '127.0.0.1' },
-			routes: {
-				'/method': {
-					PATCH: new Response('patched', { status: 202 }),
-					OPTIONS: new Response('explicit options', { status: 203 }),
-				},
-			},
-		});
-
-		try {
-			for (let count = 0; count < 2; count++) {
-				const response = await fetch(new URL('/method', server.url), { method: 'PATCH' });
-
-				expect(response.status).toBe(202);
-				expect(await response.text()).toBe('patched');
-			}
-
-			const options = await fetch(new URL('/method', server.url), { method: 'OPTIONS' });
-
-			expect(options.status).toBe(203);
-			expect(await options.text()).toBe('explicit options');
-			const unsupported = await fetch(new URL('/method', server.url));
-
-			expect(unsupported.status).toBe(405);
-			expect(unsupported.headers.get('allow')).toContain('PATCH');
-		} finally {
-			await server.stop(true);
-		}
-	});
-
-	test('shorthand and method callbacks receive the original native request and server', async () => {
-		let admitted: Request | undefined;
-
-		const handler = (request: BunRequest<'/things/:id'>, native?: Server<unknown>) => {
-			expect(admitted).toBe(request);
-
-			return Response.json({
-				id: request.params.id,
-				port: native?.port,
-				peer: native?.requestIP(request)?.address,
-			});
-		};
-
-		const server = createWebServer({
-			port: 0,
-			native: { hostname: '127.0.0.1' },
-			onRequest(request) {
-				admitted = request;
-			},
-			routes: { '/things/:id': handler, '/posted/:id': { POST: handler } },
-		});
-
-		try {
-			for (const [path, method] of [
-				['/things/12', 'GET'],
-				['/posted/12', 'POST'],
-			] as const) {
-				expect(await (await fetch(new URL(path, server.url), { method })).json()).toEqual({
-					id: '12',
-					port: server.port,
-					peer: '127.0.0.1',
-				});
-			}
-		} finally {
-			await server.stop(true);
-		}
-	});
-
 	test('a route parameter is percent-decoded exactly once', async () => {
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1' },
+			hostname: '127.0.0.1',
 			routes: {
 				'/encoded/:id': (request: BunRequest<'/encoded/:id'>) =>
 					Response.json({ ...request.params }),
@@ -364,66 +145,9 @@ describe('native route values at the framework server boundary', () => {
 			await server.stop(true);
 		}
 	});
-
-	test('a static response admitted through an async request hook drains before infrastructure closes', async () => {
-		const lifecycle = new LifecycleCoordinator({ timeoutMs: 2000 });
-
-		let enter!: () => void;
-
-		let release!: () => void;
-
-		const entered = new Promise<void>((resolve) => {
-			enter = resolve;
-		});
-
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-
-		let hookFinished = false;
-
-		let closed = false;
-
-		const server = createWebServer({
-			port: 0,
-			lifecycle,
-			native: { hostname: '127.0.0.1' },
-			routes: { '/static': new Response('drained') },
-			async onRequest() {
-				enter();
-				await gate;
-				hookFinished = true;
-			},
-		});
-
-		lifecycle.register(
-			'infrastructure',
-			() => {
-				expect(hookFinished).toBe(true);
-				closed = true;
-			},
-			'close',
-		);
-		const result = fetch(new URL('/static', server.url));
-
-		try {
-			await entered;
-			const shutdown = lifecycle.shutdown('DEPLOYMENT');
-
-			await Bun.sleep(20);
-			expect(closed).toBe(false);
-			release();
-			expect((await shutdown).successful).toBe(true);
-			expect(await (await result).text()).toBe('drained');
-			expect(closed).toBe(true);
-		} finally {
-			release();
-			await server.stop(true);
-		}
-	});
 });
 
-test('public module route composition wraps actual native callbacks and static Responses without granting identity policy', async () => {
+test('public module route composition runs the module middleware around the handler it composes', async () => {
 	const { createHttpKernel } = await import('../../src/bootstrap/httpKernel');
 
 	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
@@ -432,7 +156,6 @@ test('public module route composition wraps actual native callbacks and static R
 
 	const phases: unknown[] = [];
 
-	// The table this test writes and reads lives in its own PostgreSQL database.
 	const isolated = await createIsolatedPostgres('route_values');
 
 	const application = createApplication({
@@ -460,9 +183,6 @@ test('public module route composition wraps actual native callbacks and static R
 
 	const kernel = createHttpKernel({ ...base, invoke });
 
-	await invoke({ kind: 'command' }, (ports) =>
-		ports.database.execute({ text: 'CREATE TABLE static_privilege_rows (id INTEGER)', params: [] }),
-	);
 	const middleware: import('#core/http/middleware').Middleware[] = [
 		async (request, next) =>
 			runWithRequestMeta({ ...currentRequestMeta(), userAgent: 'module-owned' }, async () => {
@@ -499,44 +219,7 @@ test('public module route composition wraps actual native callbacks and static R
 		'/static': kernel.route(() => new Response('static response', { status: 202 })),
 	};
 
-	let policyAttempts = 0;
-
-	let privilegedSQL = 0;
-
-	const server = createWebServer({
-		port: 0,
-		native: { hostname: '127.0.0.1' },
-		routes: wrapped,
-		onRequest: async (request, _server, ports) => {
-			if (new URL(request.url).pathname !== '/static') {
-				return;
-			}
-
-			expect(ports).toBeDefined();
-
-			if (!ports) {
-				throw new Error('Expected original business ports');
-			}
-
-			policyAttempts++;
-			await expect(
-				(async () =>
-					ports.policy.run(
-						ports.database,
-						{ kind: 'identifier', identifier: 'forbidden@example.test' },
-						async (child) => {
-							privilegedSQL++;
-							await child.execute({
-								text: 'INSERT INTO static_privilege_rows VALUES (1)',
-								params: [],
-							});
-
-							return undefined;
-						},
-					))(),
-			).rejects.toThrow('Business routes allow only their established tenant database policy.');
-		},
-	});
+	const server = serve({ routes: wrapped });
 
 	try {
 		const before = currentRequestMeta().userAgent;
@@ -561,14 +244,7 @@ test('public module route composition wraps actual native callbacks and static R
 
 		expect(staticResponse.status).toBe(202);
 		expect(await staticResponse.text()).toBe('static response');
-		expect(policyAttempts).toBe(1);
-		expect(privilegedSQL).toBe(0);
 		expect(phases.filter(Boolean)).toEqual(['metadata', 'business', 'metadata', 'business']);
-		expect(
-			await invoke({ kind: 'command' }, (ports) =>
-				ports.database.execute({ text: 'SELECT id FROM static_privilege_rows', params: [] }),
-			),
-		).toEqual([]);
 	} finally {
 		await server.stop(true);
 		await application.stop();

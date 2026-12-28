@@ -12,6 +12,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
+import { enterTransport } from '../helpers/enterTransport';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -283,7 +284,10 @@ test('HttpKernel uses explicit config for web and cookie API routes without an a
 
 	const handler = async () => new Response('validation', { status: 422 });
 
-	for (const route of [kernel.route(handler, { surface: 'web' }), kernel.route(handler)]) {
+	for (const route of [
+		enterTransport(kernel.route(handler, { surface: 'web' })),
+		enterTransport(kernel.route(handler)),
+	]) {
 		const response = await route(submission());
 
 		expect(response.status).toBe(422);

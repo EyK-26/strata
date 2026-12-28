@@ -1,9 +1,8 @@
 import type { AuthReader } from '#core/auth/authReader';
 import type { TransactionSession } from '#core/database/session';
-import type { Middleware, RouteHandler } from '#core/http/middleware';
+import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import type { RouteRequest } from '#core/http/route';
-import { withMiddleware } from '#core/http/routeMiddleware';
 import {
 	bindRecord as bindSecuredRecord,
 	type BoundRecord,
@@ -26,9 +25,9 @@ import { createHttpThrottles, type HttpThrottles } from './httpThrottles';
 import type { ComposedRouteHandler } from './ownedHttpRoute';
 import {
 	assertHttpHandler,
+	isServedRoute,
 	ownedHttpRoute,
 	ownedPublicHttpRoute,
-	readOwnedRouteDispatch,
 } from './ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
@@ -68,6 +67,8 @@ class HttpKernel {
 	private readonly responses: Readonly<Record<'json' | 'web', readonly Middleware[]>>;
 	private readonly persistence: ReturnType<typeof createHttpPersistence> | undefined;
 	private readonly beforeAuthentication: Middleware | undefined;
+	/** The response policy of a public answer, which opens no persistence. */
+	private readonly publicStack: (request: Request, work: RouteHandler) => Promise<Response>;
 	constructor(private readonly dependencies: AppDependencies) {
 		const http = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
 			? dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS)
@@ -108,6 +109,9 @@ class HttpKernel {
 			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
 			web: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'web')),
 		});
+		this.publicStack = composeMiddleware(...this.responses.web)(
+			(request: Request, work: RouteHandler) => work(request),
+		);
 
 		this.persistence = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
 			? createHttpPersistence(
@@ -198,10 +202,6 @@ class HttpKernel {
 		return this.throttles.scim(options);
 	}
 
-	globalMiddleware(errorFormat: 'json' | 'web' = 'json'): Middleware[] {
-		return [...this.responses[errorFormat]];
-	}
-
 	route<T extends Request = Request>(
 		handler: BusinessRouteHandler<T>,
 		options: HttpRouteOptions<T> = {},
@@ -218,7 +218,7 @@ class HttpKernel {
 	): ComposedRouteHandler<T> {
 		assertHttpHandler(handler);
 
-		if (readOwnedRouteDispatch(handler)) {
+		if (isServedRoute(handler)) {
 			throw new TypeError('A route is composed once: give its handler to the kernel, not a route.');
 		}
 
@@ -304,7 +304,7 @@ class HttpKernel {
 			verifiedTenant,
 		});
 
-		const enter = withMiddleware(
+		const enter = composeMiddleware(
 			...this.responses[format],
 			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
 			...(scim ?? []),
@@ -331,20 +331,6 @@ class HttpKernel {
 		return this.persistence;
 	}
 
-	run<T extends Request>(
-		request: T,
-		handler: BusinessRouteHandler<T>,
-		format: 'json' | 'web' = 'json',
-	): Promise<Response> {
-		assertHttpHandler(handler);
-
-		this.requirePersistence();
-
-		return Promise.resolve(
-			this.route(handler, { surface: format === 'web' ? 'web' : 'api' })(request),
-		);
-	}
-
 	/** Render the page no route serves for its visitor, so a signed-in visitor stays signed in. */
 	runMissingPage<T extends Request>(
 		request: T,
@@ -355,18 +341,18 @@ class HttpKernel {
 		);
 	}
 
-	runPublic<T extends Request>(request: T, handler: RouteHandler<T>): Promise<Response> {
-		return Promise.resolve(this.document(handler)(request));
+	/** A public answer of the transport: a file, a refusal or a missing page. */
+	respond(request: Request, work: RouteHandler): Promise<Response> {
+		return this.publicStack(request, work);
 	}
 
 	/** Public documents own response policy without opening persistence. */
 	document<T extends Request = Request>(handler: RouteHandler<T>): RouteHandler<T> {
 		assertHttpHandler(handler);
-		const serve = withMiddleware(...this.responses.web)((request: T, work: RouteHandler<T>) =>
-			work(request),
-		);
 
-		return ownedPublicHttpRoute(handler, async (request, work) => serve(request, work));
+		return ownedPublicHttpRoute(handler, (request, work) =>
+			this.publicStack(request, work as RouteHandler),
+		);
 	}
 }
 

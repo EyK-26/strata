@@ -129,7 +129,7 @@ test('HTTP startup rejects a failing module provider before socket admission and
 		const startup = app.boot({
 			mode: 'http',
 			environment,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed: (application) => {
 				owner = application;
 

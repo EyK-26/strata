@@ -8,6 +8,7 @@ import { SimpleCache } from '#core/cache/simpleCache';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
@@ -32,12 +33,14 @@ describe('web routes on the HTTP kernel', () => {
 		process.env.REGISTER_RATE_LIMIT_PER_WINDOW = '1';
 
 		try {
-			const handler = kernel().route(async () => new Response('registered'), {
-				surface: 'web',
-				throttle: 'register',
-				identity: true,
-				onThrottled: async () => new Response('html-slow', { status: 429 }),
-			});
+			const handler = enterTransport(
+				kernel().route(async () => new Response('registered'), {
+					surface: 'web',
+					throttle: 'register',
+					identity: true,
+					onThrottled: async () => new Response('html-slow', { status: 429 }),
+				}),
+			);
 
 			const get = (accept: string) =>
 				handler(new Request('http://example.test/register', { headers: { accept } }));
@@ -65,12 +68,14 @@ describe('web routes on the HTTP kernel', () => {
 		process.env.FRONTEND_MODE = 'react';
 
 		try {
-			const handler = kernel().route(async () => new Response('registered'), {
-				surface: 'web',
-				throttle: 'register',
-				identity: true,
-				onThrottled: async () => new Response('html-slow', { status: 429 }),
-			});
+			const handler = enterTransport(
+				kernel().route(async () => new Response('registered'), {
+					surface: 'web',
+					throttle: 'register',
+					identity: true,
+					onThrottled: async () => new Response('html-slow', { status: 429 }),
+				}),
+			);
 
 			const response = await handler(
 				new Request('http://example.test/register', { method: 'POST' }),

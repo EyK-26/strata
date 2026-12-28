@@ -2,7 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { type EnvRecord, isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
+import { purposeKey } from '../security/purposeKey';
 
 import { receiveBody } from './bodySizeLimitMiddleware';
 import { readRequestCookie } from './cookies.ts';
@@ -62,11 +63,12 @@ function tokensMatch(left: string, right: string): boolean {
 function createCsrfTokenCookie(options: CsrfTokenOptions): { token: string; cookie: string } {
 	const token = Bun.CSRF.generate(options.secret, { expiresIn: CSRF_TTL_MS });
 
-	const secure = options.production ? '; Secure' : '';
-
 	return {
 		token,
-		cookie: `${csrfCookieName(options)}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(CSRF_TTL_MS / 1000)}${secure}`,
+		cookie: cookieHeader(options.cookieName, encodeURIComponent(token), {
+			maxAge: Math.floor(CSRF_TTL_MS / 1000),
+			production: options.production,
+		}),
 	};
 }
 

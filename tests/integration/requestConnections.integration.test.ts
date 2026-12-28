@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import type { Server } from 'bun';
 
 import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
-import { createWebServer } from '#bootstrap/web/server';
 import { PolicyGate } from '#core/auth/policy';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
@@ -17,6 +16,7 @@ import { parseJsonBody } from '#core/http/validation';
 import { fileReader } from '#core/validation/uploads';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { serve } from '../helpers/openServer';
 import { Note, useRlsRequestApplication } from '../helpers/rlsRequestApplication';
 
 // How long a request keeps a database connection. The pool of this application holds one, so a
@@ -177,9 +177,9 @@ beforeAll(() => {
 		},
 	};
 
-	server = createWebServer({
+	server = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1', development: false },
+		hostname: '127.0.0.1',
 		logger: {
 			debug() {},
 			info: (message, context) => void logs.push({ message, context }),

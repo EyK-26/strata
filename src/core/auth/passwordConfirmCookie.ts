@@ -6,7 +6,8 @@ import { readRequestCookie } from '../http/cookies';
 import { readBasicCredentials, readBearerToken } from '../http/statelessAuth';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
+import { purposeKey } from '../security/purposeKey';
 
 import { isValidAuthVersion, matchesAuthVersion } from './accountState';
 import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
@@ -275,9 +276,10 @@ function createPasswordConfirmCookie(
 
 	const value = signProof(userId, authVersion, options, credential, Date.now());
 
-	const secure = options.production ? '; Secure' : '';
-
-	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${secure}`;
+	return cookieHeader(options.cookieName, encodeURIComponent(value), {
+		maxAge: options.ttlSeconds,
+		production: options.production === true,
+	});
 }
 
 export {

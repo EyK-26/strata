@@ -15,8 +15,10 @@ import { bindRecord } from '#core/http/securedRouteModelBinding';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
+import { enterTransport } from '../helpers/enterTransport';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { bunRoutes } from '../helpers/openServer';
 import { byId, byKey } from '../helpers/recordFinders';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -334,11 +336,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 						const server = Bun.serve({
 							hostname: '127.0.0.1',
 							port: 0,
-							routes: {
+							routes: bunRoutes({
 								'/numeric/:id': numericRoutes,
 								'/uuid/:key': keyedRoutes,
 								'/slug/:key': keyedRoutes,
-							},
+							}),
 						});
 
 						const send = (path: string, method: string, headers: Record<string, string> = {}) =>
@@ -573,8 +575,10 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 				},
 			);
 
+			const served = enterTransport(route);
+
 			const send = (tag: string) =>
-				route(
+				served(
 					Object.assign(
 						new Request('https://example.test/archive/1', {
 							method: 'DELETE',

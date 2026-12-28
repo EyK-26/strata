@@ -1,16 +1,12 @@
 import { resolve } from 'node:path';
 
-import type { HTMLBundle, Serve, Server } from 'bun';
+import type { HTMLBundle, Server } from 'bun';
 
-import type { AppRouteDeclarations } from '#core/contracts/di';
+import type { CleanupContext, ResourceSpec } from '#core/contracts/application';
+import type { AppRouteMap } from '#core/contracts/di';
 import { InternalServerError, NotFoundError } from '#core/errors/http';
 import { requestPrefersJson } from '#core/http/contentNegotiation';
-import {
-	type CorsOptions,
-	createCorsMiddleware,
-	resolveCorsConfig,
-} from '#core/http/corsMiddleware';
-import { NO_PROXY_TRUST, type ProxyTrust } from '#core/http/proxyTrust';
+import { createCorsMiddleware, resolveCorsConfig } from '#core/http/corsMiddleware';
 import {
 	currentRequestMeta,
 	type JsonErrorRenderer,
@@ -21,21 +17,15 @@ import {
 } from '#core/http/requestMetaContext';
 import { errorResponse } from '#core/http/response';
 import { requestLanguage } from '#core/language/language';
-import type {
-	LifecycleCoordinator,
-	ShutdownHandler,
-	ShutdownPhase,
-} from '#core/lifecycle/gracefulShutdown';
 import { appLogger, type LogWriter, runWithLogger } from '#core/logging/logger';
 import { notFoundHtmlResponse, type WebErrorView } from '#core/view/webErrorView';
 
 import type { AppNativeRouteValue } from '../contracts.ts';
-import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
-import { dispatchOwnedRoute, readOwnedRouteDispatch } from '../ownedHttpRoute';
-import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
+import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
+import { isServedRoute } from '../ownedHttpRoute';
 import { compileRoutes } from '../routeCompiler';
 import { routeRecord } from '../routeRecord';
-import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
+import { isBunFile, isDirectoryRoute, isHtmlBundle } from '../routeValues';
 
 import { assertIdleConnectionGrace, closeIdleConnections } from './idleConnections';
 import {
@@ -47,67 +37,6 @@ import {
 import { indexRoutes, UNDECODABLE } from './routeIndex';
 import { findPublicAsset, isPublicAsset, staticFileResponse } from './staticFileResponse';
 
-export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
-	websocket?: Bun.WebSocketHandler<T>;
-};
-
-// biome-ignore lint/suspicious/noConfusingVoidType: native request hooks may return no interception.
-type RequestInterception = Response | void;
-
-export interface WebServerOptions<T = unknown> {
-	port: number;
-	readonly maintenance?: { readonly retryAfter?: number };
-	logger?: LogWriter;
-	/** Default time to produce response headers. Defaults to 9 seconds. */
-	requestDeadlineMs?: number | false;
-	/**
-	 * How long a stopping server keeps connections that carry no request once no request,
-	 * handler or WebSocket is pending. Defaults to 2000; `false` leaves them to Bun's drain.
-	 */
-	idleConnectionGraceMs?: number | false;
-	/**
-	 * Settings the server resolves its response policy from when none is passed. Never the
-	 * live process environment: omitted, the framework defaults apply.
-	 */
-	env?: Readonly<Record<string, string | undefined>>;
-	/**
-	 * A policy the owner already resolved, such as boot's. The server then reads no
-	 * environment: CORS, body and upload limits, proxy trust and the production flag come from it.
-	 */
-	responsePolicy?: WebServerResponsePolicy;
-	enter?: (request: Request, handler: BusinessRouteHandler) => Promise<Response>;
-	/**
-	 * Render the page no route serves inside the visitor's identity scope. Used for a browser
-	 * page request that carries cookies; other misses answer without opening persistence.
-	 */
-	missingPage?: (
-		request: Request,
-		handler: (request: Request) => Response | Promise<Response>,
-	) => Promise<Response>;
-	/** Response policy for public assets and transport responses. */
-	respond?: (request: Request, handler: () => Response | Promise<Response>) => Promise<Response>;
-	handle?: (
-		request: Request,
-		server: Server<T>,
-		ports?: BusinessRequestPorts,
-	) => Promise<Response | null | undefined> | Response | null | undefined;
-	/** Bun transport options. Framework dispatch and route composition remain owned here. */
-	native?: NativeServerOptions<T>;
-	lifecycle?: Pick<LifecycleCoordinator, 'isShuttingDown' | 'register'>;
-	routes?: AppRouteDeclarations;
-	publicDir?: string;
-	/** Where the excerpts of the development error page are read from; the working directory. */
-	applicationRoot?: string;
-	/** Owned renderer for transport fallbacks, including missing public assets. */
-	errorView?: WebErrorView;
-	renderJsonError?: JsonErrorRenderer;
-	onRequest?: (
-		request: Request,
-		server: Server<T>,
-		ports?: BusinessRequestPorts,
-	) => Promise<RequestInterception> | RequestInterception;
-}
-
 /** What the server takes from a resolved HTTP response policy. */
 type WebServerResponsePolicy = Pick<
 	ReturnType<typeof resolveHttpResponsePolicy>,
@@ -117,43 +46,63 @@ type WebServerResponsePolicy = Pick<
 	readonly development?: boolean;
 };
 
-/** What openWebServer needs from an owner: it registers hooks and never unregisters them. */
-type LifecycleHooks = {
-	readonly isShuttingDown: boolean;
-	register(name: string, handler: ShutdownHandler, phase: ShutdownPhase): unknown;
-};
+/** What answers requests, over a socket or in process. */
+export interface HttpTransport {
+	/** Resolved by the owner: the server reads no environment of its own. */
+	readonly policy: WebServerResponsePolicy;
+	readonly routes?: AppRouteMap;
+	/** Response policy for public assets and transport responses. */
+	readonly respond?: (
+		request: Request,
+		work: () => Response | Promise<Response>,
+	) => Promise<Response>;
+	/**
+	 * Render the page no route serves inside the visitor's identity scope. Used for a browser
+	 * page request that carries cookies; other misses answer without opening persistence.
+	 */
+	readonly missingPage?: (
+		request: Request,
+		page: (request: Request) => Promise<Response>,
+	) => Promise<Response>;
+	readonly publicDirectory?: string;
+	/** Default time to produce response headers. Defaults to 9 seconds. */
+	readonly deadlineMs?: number | false;
+	readonly maintenance?: { readonly retryAfter?: number };
+	readonly logger?: LogWriter;
+	/** Owned renderer for transport fallbacks, including missing public assets. */
+	readonly errorView?: WebErrorView;
+	readonly renderJsonError?: JsonErrorRenderer;
+	/** Where the excerpts of the development error page are read from; the working directory. */
+	readonly applicationRoot?: string;
+}
 
-type TrackRequest = <T>(work: () => Promise<T>) => Promise<T>;
+export interface WebServerOptions extends HttpTransport {
+	readonly port: number;
+	readonly hostname?: string;
+	/**
+	 * How long a stopping server keeps connections that carry no request once no request or
+	 * handler is pending. Defaults to 2000; `false` leaves them to Bun's drain.
+	 */
+	readonly idleGraceMs?: number | false;
+}
 
-type BunRouteHandler<T = unknown> = (
-	request: Request,
-	server?: Server<T>,
-) => Response | Promise<Response>;
+type BunRouteHandler = (request: Request, server?: Server<unknown>) => Promise<Response>;
 
 /**
  * A route Bun serves itself: a file or directory as declared, or an HTML bundle inside a method
  * map that limits it to GET and HEAD.
  */
-type NativeBunRoute<T = unknown> =
-	| Exclude<AppNativeRouteValue, HTMLBundle>
-	| Readonly<Record<string, BunRouteHandler<T> | HTMLBundle>>;
+type NativeBunRoute =
+	Exclude<AppNativeRouteValue, HTMLBundle> | Readonly<Record<string, BunRouteHandler | HTMLBundle>>;
 
-type NativeRouteCallback<T> = (
-	request: Request,
-	server: Server<T> | undefined,
-	ports?: BusinessRequestPorts,
-) => unknown;
-
-/** What every entry path applies before application code: admission and transport metadata. */
-type TransportEntry<T> = {
-	validate(
-		request: Request,
-		server: Server<T> | undefined,
-	): Response | Promise<Response> | undefined;
-	proxyTrust: ProxyTrust;
-	/** Set by the server that owns the listening socket, never by an embedding host. */
-	socket?: true;
-	presentation?: Pick<
+/** What every request of one transport goes through, whichever route it takes. */
+type Entry = {
+	/** A refusal that comes before any application code. */
+	validate(request: Request): Promise<Response> | undefined;
+	proxyTrust: HttpTransport['policy']['proxyTrust'];
+	/** Whether a server owns the listening socket. */
+	socket: boolean;
+	presentation: Pick<
 		RequestMeta,
 		| 'viewsEnabled'
 		| 'webErrorsProduction'
@@ -161,7 +110,15 @@ type TransportEntry<T> = {
 		| 'jsonErrorRenderer'
 		| 'developmentErrors'
 	>;
-	logger?: LogWriter;
+	logger: LogWriter;
+	/** Keeps the work of a request in the set a shutdown waits for. */
+	track<T>(work: () => Promise<T>): Promise<T>;
+};
+
+/** What the transport knows of the route it enters. */
+type EnteredRoute = Pick<RequestMeta, 'scim' | 'errorFormat' | 'formMethod'> & {
+	budget: RequestBudget;
+	template?: string;
 };
 
 /** What a development application shows failures with; undefined everywhere else. */
@@ -172,17 +129,10 @@ function developmentErrors(
 	return policy.development ? { root: resolve(applicationRoot) } : undefined;
 }
 
-function socketAddress<T>(server: Server<T> | undefined, request: Request): string | null {
+function socketAddress(server: Server<unknown> | undefined, request: Request): string | null {
 	const address = server?.requestIP(request)?.address;
 
 	return address ? address.replace(/^::ffff:/i, '') : null;
-}
-
-function directTransport<T>(): TransportEntry<T> {
-	return {
-		validate: () => undefined,
-		proxyTrust: NO_PROXY_TRUST,
-	};
 }
 
 // Keep the original operation in the drain set, even after its socket is gone.
@@ -225,17 +175,13 @@ function unhandledErrorResponse(error: unknown, logger: LogWriter = appLogger): 
 	return response;
 }
 
-function enterTransportRequest<T, Result extends Response | undefined>(
+function enterTransportRequest(
+	entry: Entry,
+	route: EnteredRoute,
 	request: Request,
-	server: Server<T> | undefined,
-	track: TrackRequest,
-	transport: TransportEntry<T>,
-	budget: RequestBudget,
-	work: () => Promise<Result>,
-	path?: string,
-	refusals?: ReturnType<typeof refusalsOf>,
-	formMethod?: string,
-): Promise<Response | Result> {
+	server: Server<unknown> | undefined,
+	work: () => Promise<Response>,
+): Promise<Response> {
 	const receipt: NonNullable<RequestMeta['transport']> = {};
 
 	const started = performance.now();
@@ -244,7 +190,9 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 
 	const peer = socketAddress(server, request);
 
-	const { proxyTrust } = transport;
+	const { proxyTrust } = entry;
+
+	const { budget, formMethod, scim } = route;
 
 	const outer = requestMetaContext.getStore();
 
@@ -253,7 +201,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			// A nested dispatch of a different request owns a fresh presentation
 			// and token demand. Same-request wrappers can share their owner.
 			...(outer?.request && outer.request !== request ? undefined : outer),
-			...transport.presentation,
+			...entry.presentation,
 			peerAddress: peer,
 			ipAddress: proxyTrust.clientAddress(request.headers.get('x-forwarded-for'), peer),
 			forwardedHostTrusted: proxyTrust.trustsForwardedHost(peer),
@@ -261,12 +209,12 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			requestId,
 			transport: receipt,
 			logCorrelation: {},
-			routeTemplate: path,
+			routeTemplate: route.template,
 			formMethod,
 			// Decided before anything can refuse the request.
-			scim: refusals?.scim,
-			errorFormat: refusals?.errorFormat,
-			language: requestLanguage(request, refusals?.scim),
+			scim,
+			errorFormat: route.errorFormat,
+			language: requestLanguage(request, scim),
 			userAgent: request.headers.get('user-agent'),
 		},
 		async () => {
@@ -274,14 +222,14 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 
 			try {
 				const response = await runWithRequestBudget(request, server, budget, () =>
-					track(() =>
-						budget.limitBody<Response | Result>(
+					entry.track(() =>
+						budget.limitBody(
 							request,
 							() => {
-								const invalid = transport.validate(request, server);
+								const refused = entry.validate(request);
 
-								if (invalid) {
-									return Promise.resolve(invalid);
+								if (refused) {
+									return refused;
 								}
 
 								receipt.phase = 'handler';
@@ -289,18 +237,18 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 								return work();
 							},
 							// Only a socket has a peer: `server.fetch` passes the server without one.
-							transport.socket === true && peer !== null,
+							entry.socket && peer !== null,
 						),
 					),
 				);
 
-				status = response?.status ?? 101;
+				status = response.status;
 
 				// Every refusal of an over-limit body passes here. Closing the connection stops
 				// Bun from receiving the rest of it, however much the client still sends.
-				const close = response?.status === 413;
+				const close = status === 413;
 
-				if (response && (close || !response.headers.has('X-Request-Id'))) {
+				if (close || !response.headers.has('X-Request-Id')) {
 					const result = new Response(response.body, response);
 
 					if (close) {
@@ -327,7 +275,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 				if (receipt.log) {
 					receipt.log(receipt.status ?? status, durationMs, phase);
 				} else {
-					(transport.logger ?? appLogger).info('HTTP request completed', {
+					entry.logger.info('HTTP request completed', {
 						method: formMethod ?? request.method,
 						status: receipt.status ?? status,
 						durationMs,
@@ -340,7 +288,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 }
 
 /** How the route of a handler has its refusals written; SCIM has the shape of its protocol. */
-function refusalsOf(handler: unknown): Pick<RequestMeta, 'scim' | 'errorFormat'> | undefined {
+function refusalsOf(handler: unknown): Pick<EnteredRoute, 'scim' | 'errorFormat'> | undefined {
 	const record = routeRecord(handler);
 
 	return (
@@ -349,70 +297,6 @@ function refusalsOf(handler: unknown): Pick<RequestMeta, 'scim' | 'errorFormat'>
 			errorFormat: record.surface === 'web' ? 'web' : 'json',
 		}
 	);
-}
-
-function wrapRouteHandler<T>(
-	handler: NativeRouteCallback<T>,
-	path: string,
-	budget: RequestBudget,
-	onRequest?: WebServerOptions<T>['onRequest'],
-	track: TrackRequest = (work) => work(),
-	enter?: WebServerOptions<T>['enter'],
-	transport: TransportEntry<T> = directTransport(),
-	refusals = refusalsOf(handler),
-	formMethod?: string,
-): BunRouteHandler<T> {
-	const dispatch = readOwnedRouteDispatch(handler);
-
-	if (dispatch) {
-		return (request, server) =>
-			enterTransportRequest(
-				request,
-				server,
-				track,
-				transport,
-				budget,
-				() =>
-					dispatch(
-						request,
-						server && onRequest ? (ports) => onRequest(request, server, ports) : undefined,
-					),
-				path,
-				refusals,
-				formMethod,
-			);
-	}
-
-	return (request, server) =>
-		enterTransportRequest(
-			request,
-			server,
-			track,
-			transport,
-			budget,
-			async () => {
-				if (!server && handler.length > 1) {
-					throw new TypeError('In-process requests do not support native server callbacks.');
-				}
-
-				const work = async (_request: Request, ports?: BusinessRequestPorts) => {
-					const intercepted = server ? await onRequest?.(request, server, ports) : undefined;
-
-					if (intercepted instanceof Response) {
-						return intercepted;
-					}
-
-					const response = await handler(request, server, ports);
-
-					return (response as Response | null | undefined) ?? (await missingRouteResponse(request));
-				};
-
-				return enter ? enter(request, work) : work(request);
-			},
-			path,
-			refusals,
-			formMethod,
-		);
 }
 
 /** The verbs an HTML form cannot send, which it names in the query of its action. */
@@ -432,71 +316,54 @@ function namedVerb(url: string): string | null {
 	return query < 0 ? null : new URLSearchParams(url.slice(query)).get('_method');
 }
 
-/**
- * The callable routes of an application route map, for an embedding host or `Bun.serve`. Native
- * values (HTML bundles, files and directories) are left out: Bun serves them itself, and
- * `createWebServer` adds them.
- */
-function convertAppRoutesToBunRoutes<T = unknown>(
+function convertRoutes(
 	routes: Readonly<Record<string, unknown>>,
-	cors: CorsOptions = {},
-	onRequest?: WebServerOptions<T>['onRequest'],
-	track?: TrackRequest,
-	enter?: WebServerOptions<T>['enter'],
-	transport: TransportEntry<T> = directTransport(),
-	budgets = createRequestBudgets(),
-): Record<string, BunRouteHandler<T>> {
-	return convertRoutes(routes, cors, onRequest, track, enter, transport, budgets).handlers;
-}
-
-function convertRoutes<T>(
-	routes: Readonly<Record<string, unknown>>,
-	cors: CorsOptions | undefined,
-	onRequest: WebServerOptions<T>['onRequest'],
-	track: TrackRequest | undefined,
-	enter: WebServerOptions<T>['enter'],
-	transport: TransportEntry<T>,
+	cors: HttpTransport['policy']['cors'],
+	entry: Entry,
 	budgets: ReturnType<typeof createRequestBudgets>,
 ): {
-	handlers: Record<string, BunRouteHandler<T>>;
-	native: Record<string, NativeBunRoute<T>>;
+	handlers: Record<string, BunRouteHandler>;
+	native: Record<string, NativeBunRoute>;
 } {
-	const bunRoutes: Record<string, BunRouteHandler<T>> = Object.create(null);
+	const handlers: Record<string, BunRouteHandler> = Object.create(null);
 
-	const native: Record<string, NativeBunRoute<T>> = Object.create(null);
+	const native: Record<string, NativeBunRoute> = Object.create(null);
 
 	const middleware = createCorsMiddleware(cors);
 
 	const defaultBudget = budgets.resolve();
 
+	const serve =
+		(route: EnteredRoute, work: (request: Request) => Promise<Response>): BunRouteHandler =>
+		(request, server) =>
+			enterTransportRequest(entry, route, request, server, () => work(request));
+
+	/** A route of the map. Only what the kernel composed applies a response policy of its own. */
+	const enterRoute = (path: string, handler: unknown, formMethod?: string): BunRouteHandler => {
+		if (!isServedRoute(handler)) {
+			throw new TypeError(`Route ${path} has a handler the kernel did not compose.`);
+		}
+
+		const budget = budgets.resolve(handler);
+
+		return serve({ ...refusalsOf(handler), budget, template: path, formMethod }, handler);
+	};
+
 	for (const [path, handler] of Object.entries(routes)) {
-		const preflight = wrapRouteHandler<T>(
-			// The CORS middleware answers every OPTIONS request itself; the 404 is only its fallback.
-			(request) =>
-				budgets.present(request, () =>
-					middleware(request, missingRouteResponse.bind(undefined, request)),
-				),
-			path,
-			defaultBudget,
-			onRequest,
-			track,
-			undefined,
-			transport,
+		const plain: EnteredRoute = { budget: defaultBudget, template: path };
+
+		// The CORS middleware answers every OPTIONS request itself; the 404 is only its fallback.
+		const preflight = serve(plain, (request) =>
+			budgets.present(request, () =>
+				middleware(request, missingRouteResponse.bind(undefined, request)),
+			),
 		);
 
 		const methodNotAllowed = (allow: string, refusals?: ReturnType<typeof refusalsOf>) =>
-			wrapRouteHandler<T>(
-				(request) =>
-					budgets.present(request, () =>
-						edgeErrorResponse(request, 405, 'Method Not Allowed', { Allow: allow }),
-					),
-				path,
-				defaultBudget,
-				undefined,
-				track,
-				undefined,
-				transport,
-				refusals,
+			serve({ ...plain, ...refusals }, (request) =>
+				budgets.present(request, () =>
+					edgeErrorResponse(request, 405, 'Method Not Allowed', { Allow: allow }),
+				),
 			);
 
 		// Bun answers a bare HTML bundle for every method in production and only GET and HEAD in
@@ -527,17 +394,9 @@ function convertRoutes<T>(
 
 		// A wildcard fallback (`/prefix/*`), such as a catch-all 404, answers every method.
 		if (typeof handler === 'function' && path.endsWith('/*')) {
-			const dispatch = wrapRouteHandler(
-				handler as NativeRouteCallback<T>,
-				path,
-				budgets.resolve(handler),
-				onRequest,
-				track,
-				enter,
-				transport,
-			);
+			const dispatch = enterRoute(path, handler);
 
-			bunRoutes[path] = (request, server) =>
+			handlers[path] = (request, server) =>
 				request.method === 'OPTIONS' &&
 				request.headers.has('origin') &&
 				request.headers.has('access-control-request-method')
@@ -547,44 +406,22 @@ function convertRoutes<T>(
 			continue;
 		}
 
-		const methods = new Map<string, BunRouteHandler<T>>();
+		const methods = new Map<string, BunRouteHandler>();
 
 		/** The routes of this path that a form reaches with `?_method=`. */
-		const formRoutes = new Map<string, BunRouteHandler<T>>();
+		const formRoutes = new Map<string, BunRouteHandler>();
 
 		const addMethod = (method: string, methodHandler: unknown) => {
-			const callback =
-				methodHandler instanceof Response ? () => methodHandler.clone() : methodHandler;
+			const verb = method.toUpperCase();
 
-			if (typeof callback === 'function') {
-				const verb = method.toUpperCase();
+			methods.set(verb, enterRoute(path, methodHandler));
 
-				const wrap = (formMethod?: string) =>
-					wrapRouteHandler(
-						callback as NativeRouteCallback<T>,
-						path,
-						budgets.resolve(callback),
-						onRequest,
-						track,
-						enter,
-						transport,
-						undefined,
-						formMethod,
-					);
-
-				methods.set(verb, wrap());
-
-				if (FORM_VERBS.has(verb) && takesFormPost(callback)) {
-					formRoutes.set(verb, wrap(verb));
-				}
+			if (FORM_VERBS.has(verb) && takesFormPost(methodHandler)) {
+				formRoutes.set(verb, enterRoute(path, methodHandler, verb));
 			}
 		};
 
-		if (handler instanceof Response) {
-			for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH']) {
-				addMethod(method, handler);
-			}
-		} else if (typeof handler === 'function') {
+		if (typeof handler === 'function') {
 			// Any other bare handler serves GET and HEAD; TRACE, writes and extension methods get 405.
 			addMethod('GET', handler);
 		} else if (handler && typeof handler === 'object' && !Array.isArray(handler)) {
@@ -627,333 +464,225 @@ function convertRoutes<T>(
 		);
 
 		// Let Bun select the path and populate params before checking its allowed methods.
-		bunRoutes[path] = (request, server) =>
+		handlers[path] = (request, server) =>
 			(methods.get(request.method) ?? rejected)(request, server);
 	}
 
-	return { handlers: bunRoutes, native };
+	return { handlers, native };
 }
 
-export function createWebServer<T = unknown>(options: WebServerOptions<T>): Server<T> {
-	return openWebServer(options);
-}
+/**
+ * The routes of a transport as Bun takes them, and the handler of every other request. The
+ * server and the in-process handler are both made of this.
+ */
+export function createTransport(
+	options: HttpTransport,
+	owner: { socket: boolean; active: Set<Promise<unknown>>; isStopping(): boolean },
+) {
+	const { policy, respond, missingPage, errorView } = options;
 
-/** Private acquisition witness; no application callbacks run between return and capture. */
-function openWebServer<T>(
-	options: Omit<WebServerOptions<T>, 'lifecycle'> & { lifecycle?: LifecycleHooks },
-	ownership?: { acquired(server: Server<T>): void; bindRejected(): void },
-): Server<T> {
-	if (options.lifecycle?.isShuttingDown) {
-		throw new Error('Cannot start HTTP during shutdown.');
-	}
-
-	const { idleConnectionGraceMs } = options;
-
-	if (idleConnectionGraceMs !== undefined) {
-		assertIdleConnectionGrace(idleConnectionGraceMs);
-	}
-
-	const validate = (request: Request): Promise<Response> | undefined => {
-		if (options.lifecycle?.isShuttingDown) {
-			return edgeErrorResponse(request, 503, 'Service Unavailable', { 'Retry-After': '1' });
-		}
-
-		// Bun can expose a relative URL for a malformed wire Host. Reject it before
-		// application callbacks or middleware can interpret invalid transport metadata.
-		if (!URL.canParse(request.url)) {
-			return edgeErrorResponse(request, 400, 'Bad Request');
-		}
-
-		const retryAfter = options.maintenance?.retryAfter;
-
-		if (retryAfter !== undefined && new URL(request.url).pathname !== '/live') {
-			return edgeErrorResponse(request, 503, 'Service Unavailable', {
-				'Retry-After': String(retryAfter),
-				'Cache-Control': 'no-store',
-			});
-		}
-	};
-
-	const onRequest = options.onRequest;
-
-	// Defend ownership even when callers bypass TypeScript (JS/config spreads).
-	for (const field of ['fetch', 'routes', 'port', 'unix']) {
-		if (options.native && field in options.native) {
-			throw new TypeError(`native.${field} is owned by createWebServer.`);
-		}
-	}
-
-	const responsePolicy =
-		options.responsePolicy ?? resolveHttpResponsePolicy(Object.freeze({ ...options.env }));
-
-	// Resolution validated its own CORS settings; a supplied policy may come from untyped code.
-	if (options.responsePolicy) {
-		resolveCorsConfig(options.responsePolicy.cors);
-	}
-
-	const cors = responsePolicy.cors;
+	// A supplied policy may come from untyped code.
+	resolveCorsConfig(policy.cors);
 
 	const budgets = createRequestBudgets({
-		maxBodyBytes: responsePolicy.maxBodyBytes,
-		maxUploadBytes: responsePolicy.maxUploadBytes,
-		nativeMaxBodyBytes: options.native?.maxRequestBodySize,
-		nativeIdleTimeoutSeconds: options.native?.idleTimeout,
-		deadlineMs: options.requestDeadlineMs,
-		respond: options.respond,
+		maxBodyBytes: policy.maxBodyBytes,
+		maxUploadBytes: policy.maxUploadBytes,
+		deadlineMs: options.deadlineMs,
+		respond,
 	});
 
-	const fallbackBudget = budgets.resolve(options.handle);
+	const logger = options.logger ?? appLogger;
 
-	const renderError = options.errorView;
-
-	const active = new Set<Promise<unknown>>();
-
-	// Use the same logger scope for the entire handler.
-	const track: TrackRequest = options.lifecycle
-		? (work) => trackOperation(active, runWithLogger(options.logger ?? appLogger, work))
-		: (work) => runWithLogger(options.logger ?? appLogger, work);
-
-	const transport: TransportEntry<T> = {
-		socket: true,
-		validate,
-		logger: options.logger,
-		proxyTrust: responsePolicy.proxyTrust,
+	const entry: Entry = {
+		socket: owner.socket,
+		logger,
+		proxyTrust: policy.proxyTrust,
 		presentation: {
-			viewsEnabled:
-				options.responsePolicy || options.env?.FRONTEND_MODE
-					? responsePolicy.securityHeaders.frontendMode === 'react'
-					: renderError
-						? true
-						: undefined,
-			webErrorsProduction: responsePolicy.securityHeaders.production,
-			webErrorView: renderError,
+			viewsEnabled: policy.securityHeaders.frontendMode === 'react',
+			webErrorsProduction: policy.securityHeaders.production,
+			webErrorView: errorView,
 			jsonErrorRenderer: options.renderJsonError,
-			developmentErrors: developmentErrors(responsePolicy, options.applicationRoot),
+			developmentErrors: developmentErrors(policy, options.applicationRoot),
+		},
+		track: (work) => trackOperation(owner.active, runWithLogger(logger, work)),
+		validate(request) {
+			if (owner.isStopping()) {
+				return edgeErrorResponse(request, 503, 'Service Unavailable', { 'Retry-After': '1' });
+			}
+
+			// Bun can expose a relative URL for a malformed wire Host. Reject it before
+			// application callbacks or middleware can interpret invalid transport metadata.
+			if (!URL.canParse(request.url)) {
+				return edgeErrorResponse(request, 400, 'Bad Request');
+			}
+
+			const retryAfter = options.maintenance?.retryAfter;
+
+			if (retryAfter !== undefined && new URL(request.url).pathname !== '/live') {
+				return edgeErrorResponse(request, 503, 'Service Unavailable', {
+					'Retry-After': String(retryAfter),
+					'Cache-Control': 'no-store',
+				});
+			}
 		},
 	};
 
-	const publicDir = resolve(options.publicDir ?? './public');
+	const publicDirectory = resolve(options.publicDirectory ?? './public');
 
-	const respond = budgets.present;
+	const present = budgets.present;
 
-	const converted = options.routes
-		? convertRoutes(options.routes, cors, onRequest, track, options.enter, transport, budgets)
-		: undefined;
+	const unmatched: EnteredRoute = { budget: budgets.resolve() };
+
+	const { handlers, native } = convertRoutes(options.routes ?? {}, policy.cors, entry, budgets);
+
+	/** A request no registered route took: a public file, or the page no route serves. */
+	const unrouted = (
+		request: Request,
+		server: Server<unknown> | undefined,
+		undecodable: boolean,
+		parsed?: URL | null,
+	): Promise<Response> =>
+		enterTransportRequest(entry, unmatched, request, server, async () => {
+			if (undecodable) {
+				return present(request, () => edgeErrorResponse(request, 400, 'Bad Request'));
+			}
+
+			const url = parsed ?? new URL(request.url);
+
+			if (isPublicAsset(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+				const file = await findPublicAsset(publicDirectory, url.pathname);
+
+				if (file) {
+					return runWithRequestMeta({ ...currentRequestMeta(), staticFile: true }, () =>
+						present(request, () => staticFileResponse(request, file)),
+					);
+				}
+			}
+
+			if (
+				missingPage &&
+				request.method === 'GET' &&
+				request.headers.has('cookie') &&
+				request.headers.get('accept')?.includes('text/html')
+			) {
+				return missingPage(request, missingRouteResponse);
+			}
+
+			return present(request, () => missingRouteResponse(request));
+		});
+
+	return {
+		handlers,
+		native,
+		unrouted,
+		maxRequestBodySize: budgets.maxRequestBodySize(),
+	};
+}
+
+/** Bun's `fetch` over the routes it was not given, found in one lookup. */
+function indexedFetch(
+	select: Exclude<ReturnType<typeof indexRoutes<BunRouteHandler>>, string>,
+	unrouted: ReturnType<typeof createTransport>['unrouted'],
+) {
+	return (request: Request, server?: Server<unknown>): Promise<Response> => {
+		const url = URL.parse(request.url);
+
+		const matched = url ? select(request, url.pathname) : undefined;
+
+		return typeof matched === 'function'
+			? matched(request, server)
+			: unrouted(request, server, matched === UNDECODABLE, url);
+	};
+}
+
+/** The listening server, with what a shutdown asks of it. */
+export function openWebServer(options: WebServerOptions) {
+	const { idleGraceMs, policy, port } = options;
+
+	if (idleGraceMs !== undefined) {
+		assertIdleConnectionGrace(idleGraceMs);
+	}
+
+	const active = new Set<Promise<unknown>>();
+
+	let stopping = false;
+
+	let draining: Promise<void> | undefined;
+
+	const transport = createTransport(options, {
+		socket: true,
+		active,
+		isStopping: () => stopping,
+	});
+
+	const { handlers, native } = transport;
 
 	// Bun 1.5 spends seconds registering thousands of independent callbacks.
 	// Keep native asset precedence and Bun-specific patterns intact. Large
 	// callable maps can select the same wrapped handlers in one indexed lookup.
 	const index =
-		converted &&
-		!Object.keys(converted.native).length &&
-		Object.keys(converted.handlers).length >= 256
-			? indexRoutes(converted.handlers)
+		!Object.keys(native).length && Object.keys(handlers).length >= 256
+			? indexRoutes(handlers)
 			: undefined;
 
 	const select = typeof index === 'function' ? index : undefined;
 
-	const bunRoutes =
-		converted && !select ? { ...converted.native, ...converted.handlers } : undefined;
+	// A development server describes its failures, so only this machine may reach it.
+	// 127.0.0.1 also answers `localhost`: clients that try ::1 first fall back to it.
+	const hostname = options.hostname ?? (policy.development ? '127.0.0.1' : undefined);
 
-	const { websocket, ...native } = options.native ?? {};
-
-	const configuration = {
-		// The app environment decides the mode. Bun would otherwise run in production unless
-		// started with --hot or --watch.
-		development: !responsePolicy.securityHeaders.production,
-		// A development server describes its failures, so only this machine may reach it.
-		// 127.0.0.1 also answers `localhost`: clients that try ::1 first fall back to it.
-		...(responsePolicy.development ? { hostname: '127.0.0.1' } : {}),
-		...native,
-		error: native.error ?? ((error: Error) => unhandledErrorResponse(error, options.logger)),
-		maxRequestBodySize: budgets.maxRequestBodySize(),
-		port: options.port,
-		...(bunRoutes ? { routes: bunRoutes } : {}),
-		async fetch(request: Request, server: Server<T>) {
-			const selectedUrl = select ? URL.parse(request.url) : null;
-
-			const matched = select && selectedUrl ? select(request, selectedUrl.pathname) : undefined;
-
-			if (typeof matched === 'function') {
-				return matched(request, server);
-			}
-
-			return enterTransportRequest(request, server, track, transport, fallbackBudget, async () => {
-				if (matched === UNDECODABLE) {
-					return respond(request, () => edgeErrorResponse(request, 400, 'Bad Request'));
-				}
-
-				const url = selectedUrl ?? new URL(request.url);
-
-				let assetAdmission = false;
-
-				if (isPublicAsset(url.pathname)) {
-					const intercepted = await onRequest?.(request, server);
-
-					if (intercepted instanceof Response) {
-						return respond(request, () => intercepted);
-					}
-
-					assetAdmission = true;
-					const file =
-						request.method === 'GET' || request.method === 'HEAD'
-							? await findPublicAsset(publicDir, url.pathname)
-							: undefined;
-
-					if (file) {
-						return runWithRequestMeta({ ...currentRequestMeta(), staticFile: true }, () =>
-							respond(request, () => staticFileResponse(request, file)),
-						);
-					}
-				}
-
-				if (options.handle) {
-					const owned = await dispatchOwnedRoute(options.handle, request, (ports) =>
-						assetAdmission ? undefined : onRequest?.(request, server, ports),
-					);
-
-					if (owned) {
-						return owned;
-					}
-
-					if (websocket && !options.enter) {
-						const intercepted = assetAdmission ? undefined : await onRequest?.(request, server);
-
-						if (intercepted instanceof Response) {
-							return intercepted;
-						}
-
-						return (await options.handle(request, server)) ?? undefined;
-					}
-
-					const work = async (_request: Request, ports?: BusinessRequestPorts) => {
-						const intercepted = assetAdmission
-							? undefined
-							: await onRequest?.(request, server, ports);
-
-						if (intercepted instanceof Response) {
-							return intercepted;
-						}
-
-						return (
-							(await options.handle?.(request, server, ports)) ??
-							(await missingRouteResponse(request))
-						);
-					};
-
-					if (options.enter) {
-						return options.enter(request, work);
-					}
-
-					return await work(request);
-				}
-
-				if (
-					options.missingPage &&
-					request.method === 'GET' &&
-					request.headers.has('cookie') &&
-					request.headers.get('accept')?.includes('text/html')
-				) {
-					return options.missingPage(request, missingRouteResponse);
-				}
-
-				return respond(request, () => missingRouteResponse(request));
-			});
-		},
-	};
-
-	// Construct/spread user configuration before the native-only failure boundary.
-	const nativeOptions = websocket
-		? { ...configuration, websocket }
-		: {
-				...configuration,
-				async fetch(request: Request, server: Server<T>) {
-					return (
-						(await configuration.fetch(request, server)) ?? (await missingRouteResponse(request))
-					);
-				},
-			};
-
-	// Only scalar caller options establish that the native call cannot execute a
-	// nested accessor/coercion which spoofs listen metadata. TLS/WebSocket/callback
-	// configuration remains supported, but failed acquisition there stays unknown.
-	const provenScalarOptions =
-		typeof configuration.port === 'number' &&
-		Number.isSafeInteger(configuration.port) &&
-		configuration.port >= 0 &&
-		configuration.port <= 65535 &&
-		websocket === undefined &&
-		scalarNativeOptions(native);
-
-	let server: Server<T>;
+	let server: Server<unknown>;
 
 	try {
-		server = Bun.serve<T, string>(nativeOptions);
+		server = Bun.serve({
+			// The app environment decides the mode. Bun would otherwise run in production unless
+			// started with --hot or --watch.
+			development: !policy.securityHeaders.production,
+			...(hostname === undefined ? {} : { hostname }),
+			error: (error: Error) => unhandledErrorResponse(error, options.logger),
+			maxRequestBodySize: transport.maxRequestBodySize,
+			port,
+			...(select ? {} : { routes: { ...native, ...handlers } }),
+			fetch: select
+				? indexedFetch(select, transport.unrouted)
+				: (request: Request, server: Server<unknown>) => transport.unrouted(request, server, false),
+		});
 	} catch (error) {
-		if (provenScalarOptions && isNativeListenConflict(error)) {
-			ownership?.bindRejected();
-		}
-
 		if (isNativeListenConflict(error)) {
-			explainListenConflict(error, Reflect.get(nativeOptions, 'hostname'), configuration.port);
+			explainListenConflict(error, hostname, port);
 		}
 
 		throw error;
 	}
-	ownership?.acquired(server);
 
-	if (options.lifecycle) {
-		const lifecycle = options.lifecycle;
+	return {
+		server,
+		/** Stops accepting; the signal of the cleanup, once aborted, closes every connection. */
+		stop({ signal }: CleanupContext): void {
+			stopping = true;
 
-		const name = `http:${crypto.randomUUID()}`;
+			// A close that fails leaves the drain pending, which the application reports.
+			const force = () => void server.stop(true).catch(() => {});
 
-		let draining: Promise<void> | undefined;
+			if (signal.aborted) {
+				force();
+			} else {
+				signal.addEventListener('abort', force, { once: true });
+			}
 
-		lifecycle.register(
-			`${name}:stop`,
-			() => {
-				draining ??= server.stop(false);
-				void draining.catch(() => {});
-			},
-			'stop',
-		);
-		lifecycle.register(
-			`${name}:drain`,
-			async () => {
-				if (draining) {
-					await closeIdleConnections(server, active, draining, {
-						graceMs: idleConnectionGraceMs,
-					});
-				}
+			draining ??= server.stop(false);
+			void draining.catch(() => {});
+		},
+		async drain(): Promise<void> {
+			if (draining) {
+				await closeIdleConnections(server, active, draining, { graceMs: idleGraceMs });
+			}
 
-				// A disconnected socket does not imply its async business handler finished.
-				// Once admitted work settles, per-connection aborts must not block telemetry flush.
-				await Promise.allSettled([...active]);
-			},
-			'drain',
-		);
-		lifecycle.register(`${name}:force`, () => server.stop(true), 'force');
-	}
-
-	return server;
-}
-
-export { convertAppRoutesToBunRoutes };
-
-/**
- * `options` is the rest-spread snapshot taken in openWebServer: any caller accessor
- * already ran there, so every own key is a plain data property of an ordinary object.
- */
-function scalarNativeOptions(options: Readonly<Record<PropertyKey, unknown>>): boolean {
-	return Reflect.ownKeys(options).every((key) => {
-		const value = options[key];
-
-		return (
-			value === null ||
-			value === undefined ||
-			['string', 'number', 'boolean'].includes(typeof value)
-		);
-	});
+			// A disconnected socket does not imply its async business handler finished.
+			// Once admitted work settles, per-connection aborts must not block telemetry flush.
+			await Promise.allSettled([...active]);
+		},
+	};
 }
 
 /** Read only own data metadata: arbitrary errors may contain accessors/proxies. */
@@ -995,165 +724,66 @@ function explainListenConflict(error: unknown, hostname: unknown, port: unknown)
 }
 
 /** Native transport descriptor owned by the same Application journal as persistence. */
-export function webServerResource<T = unknown>(
-	options: Omit<WebServerOptions<T>, 'lifecycle'>,
-): import('#core/contracts/application').ResourceSpec<Server<T>> {
-	const hooks = new Map<ShutdownPhase, ShutdownHandler[]>();
-
-	let stopping = false;
-
-	const lifecycle: LifecycleHooks = {
-		get isShuttingDown() {
-			return stopping;
-		},
-		register(_name, handler, phase) {
-			hooks.set(phase, [...(hooks.get(phase) ?? []), handler]);
-		},
-	};
-
-	const run = async (
-		phase: ShutdownPhase,
-		context: import('#core/contracts/application').CleanupContext,
-	) => {
-		for (const hook of hooks.get(phase) ?? []) {
-			await hook(context);
-		}
-	};
+export function webServerResource(options: WebServerOptions): ResourceSpec<Server<unknown>> {
+	let web: ReturnType<typeof openWebServer> | undefined;
 
 	return {
 		name: 'http.server',
-		open: async () => {
-			let acquired: Server<T> | undefined;
-
-			let bindRejected = false;
-
+		open: () => {
 			try {
-				const server = openWebServer(
-					{ ...options, lifecycle },
-					{
-						acquired: (server) => {
-							acquired = server;
-						},
-						bindRejected: () => {
-							bindRejected = true;
-						},
-					},
-				);
-
-				return { ok: true, value: server };
+				web = openWebServer(options);
 			} catch (error) {
-				if (acquired) {
-					try {
-						await acquired.stop(true);
-
-						return { ok: false, error, disposition: 'cleaned' };
-					} catch (cleanupError) {
-						return { ok: false, error, disposition: 'unknown', cleanupErrors: [cleanupError] };
-					}
-				}
-
-				if (bindRejected) {
+				if (isNativeListenConflict(error)) {
 					return { ok: false, error, disposition: 'not-acquired' };
 				}
 
 				throw error;
 			}
+
+			return { ok: true, value: web.server };
 		},
-		stop: async (_server, context) => {
-			stopping = true;
-
-			// An application has no force phase: its deadline aborts the cleanup signal instead.
-			// A close that fails leaves the drain pending, which the application reports.
-			const force = () => void run('force', context).catch(() => {});
-
-			if (context.signal.aborted) {
-				force();
-			} else {
-				context.signal.addEventListener('abort', force, { once: true });
-			}
-
-			await run('stop', context);
-		},
-		drain: (_server, context) => run('drain', context),
-		close: (_server, context) => run('close', context),
+		stop: (_server, context) => web?.stop(context),
+		drain: () => web?.drain(),
+		close: () => {},
 	};
 }
 
 /**
- * Socket-free application dispatch shares the native transport's route/method wrappers.
- * File, directory, HTML bundle, WebSocket and server-dependent callbacks need native HTTP tests.
+ * Socket-free application dispatch: the routes, refusals and response policy of the server.
+ * A request that reaches a file, directory or HTML bundle route fails: Bun serves those.
  */
-export function createInProcessHandler(options: {
-	readonly routes: AppRouteDeclarations;
-	readonly environment: Readonly<Record<string, string | undefined>>;
-	readonly requestDeadlineMs?: number | false;
-	readonly renderJsonError?: JsonErrorRenderer;
-	/** Where the excerpts of the development error page are read from; the working directory. */
-	readonly applicationRoot?: string;
-}): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
-	const declarations = compileRoutes([{ name: 'routes', routes: options.routes }]);
-
-	for (const [path, value] of Object.entries(declarations)) {
-		if (isNativeRouteValue(value)) {
-			throw new TypeError('In-process requests do not support native asset routes: ' + path);
-		}
-	}
+export function createInProcessHandler(
+	options: HttpTransport,
+): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
+	const routes = compileRoutes([{ name: 'routes', routes: options.routes ?? {} }]);
 
 	const active = new Set<Promise<unknown>>();
 
-	const track: TrackRequest = (work) => trackOperation(active, work());
-
-	const policy = resolveHttpResponsePolicy(Object.freeze({ ...options.environment }));
-
-	const budgets = createRequestBudgets({
-		maxBodyBytes: policy.maxBodyBytes,
-		maxUploadBytes: policy.maxUploadBytes,
-		deadlineMs: options.requestDeadlineMs,
-	});
-
-	const routes = convertAppRoutesToBunRoutes(
-		declarations,
-		policy.cors,
-		undefined,
-		track,
-		undefined,
-		{
-			validate: () => undefined,
-			proxyTrust: NO_PROXY_TRUST,
-			presentation: {
-				viewsEnabled: policy.securityHeaders.frontendMode === 'react',
-				webErrorsProduction: policy.securityHeaders.production,
-				jsonErrorRenderer: options.renderJsonError,
-				developmentErrors: developmentErrors(policy, options.applicationRoot),
-			},
-		},
-		budgets,
+	const transport = createTransport(
+		{ ...options, routes },
+		{ socket: false, active, isStopping: () => false },
 	);
 
-	const select = indexRoutes(routes);
+	const assets = Object.keys(transport.native).map((path) => [
+		path,
+		async () => {
+			throw new TypeError('In-process requests do not support native asset routes: ' + path);
+		},
+	]);
+
+	const select = indexRoutes<BunRouteHandler>({
+		...transport.handlers,
+		...Object.fromEntries(assets),
+	});
 
 	if (typeof select === 'string') {
 		throw new TypeError('Unsupported in-process route pattern: ' + select);
 	}
 
-	const handle = async (request: Request): Promise<Response> => {
-		const selected = select(request, new URL(request.url).pathname);
+	const dispatch = indexedFetch(select, transport.unrouted);
 
-		const response =
-			typeof selected === 'function'
-				? await selected(request)
-				: await runWithRequestMeta(
-						{
-							...currentRequestMeta(),
-							language: requestLanguage(request),
-							viewsEnabled: policy.securityHeaders.frontendMode === 'react',
-							jsonErrorRenderer: options.renderJsonError,
-						},
-						() =>
-							selected === UNDECODABLE
-								? edgeErrorResponse(request, 400, 'Bad Request')
-								: missingRouteResponse(request),
-					);
+	const handle = async (request: Request): Promise<Response> => {
+		const response = await dispatch(request);
 
 		if (request.method !== 'HEAD') {
 			return response;

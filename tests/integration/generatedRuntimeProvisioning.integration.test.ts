@@ -186,7 +186,7 @@ if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
 if(process.env.TENANCY_DRIVER==="none")assert.equal(process.env.OPERATIONS_DATABASE_URL,undefined);
-const app=await bootApplication(definition,{mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
+const app=await bootApplication(definition,{mode:"http",server:{port:0,hostname:"127.0.0.1"}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
  const authServices=app.context.container.resolve(accountServices);

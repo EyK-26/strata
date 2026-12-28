@@ -9,6 +9,7 @@ import { createHttpKernel } from '#bootstrap/httpKernel';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 
+import { enterTransport } from '../helpers/enterTransport';
 import { testDatabase } from '../helpers/testDatabase';
 
 /** The account model the auth definition needs; no request here signs in. */
@@ -118,14 +119,16 @@ test('two applications in one process each verify signed requests with their own
 	// Both handlers are running at once before either answers.
 	const own = await Promise.all(
 		kernels.map(async (kernel, index) => {
-			const handle = kernel.route(
-				async (_request, ports) => {
-					entered[index]?.resolve();
-					await entered[1 - index]?.promise;
+			const handle = enterTransport(
+				kernel.route(
+					async (_request, ports) => {
+						entered[index]?.resolve();
+						await entered[1 - index]?.promise;
 
-					return Response.json({ tenant: ports.established.tenant });
-				},
-				{ signed: true },
+						return Response.json({ tenant: ports.established.tenant });
+					},
+					{ signed: true },
+				),
 			);
 
 			try {
@@ -145,13 +148,15 @@ test('two applications in one process each verify signed requests with their own
 	let handled = 0;
 
 	for (const [index, kernel] of kernels.entries()) {
-		const refused = await kernel.route(
-			() => {
-				handled++;
+		const refused = await enterTransport(
+			kernel.route(
+				() => {
+					handled++;
 
-				return new Response('entered');
-			},
-			{ signed: true },
+					return new Response('entered');
+				},
+				{ signed: true },
+			),
 		)(signed(labels[1 - index] ?? '', index + 1));
 
 		expect(refused.status).toBe(403);

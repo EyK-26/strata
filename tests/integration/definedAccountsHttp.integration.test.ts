@@ -10,13 +10,13 @@ import { defineApplication } from '../../src/bootstrap/application/definition';
 import { ENVIRONMENT_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
-import { createInProcessHandler } from '../../src/bootstrap/web/server';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 } from '../../src/core/http/csrfToken';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { inProcess } from '../helpers/openServer';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
@@ -130,7 +130,7 @@ test(
 					mode: 'http',
 					environment,
 					migrate: false,
-					server: { port: 0, native: { hostname: '127.0.0.1' } },
+					server: { port: 0, hostname: '127.0.0.1' },
 				});
 			};
 
@@ -383,7 +383,7 @@ test(
 
 					const booted = await sso.boot({ environment: settled, mode, migrate: false });
 
-					const dispatch = createInProcessHandler({ routes: booted.routes, environment: settled });
+					const dispatch = inProcess({ routes: booted.routes, env: settled });
 
 					try {
 						const csrf = createCsrfTokenCookie(

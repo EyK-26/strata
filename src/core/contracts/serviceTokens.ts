@@ -47,9 +47,6 @@ const NOTIFICATIONS_TOKEN = createServiceToken<Notifications>('core.notification
 
 const STORAGE_TOKEN = createServiceToken<Storage>('core.storage');
 
-const CORE_JSON_RESPONSE_POLICY_TOKEN =
-	createServiceToken<Readonly<{ etagEnabled: boolean }>>('core.jsonResponsePolicy');
-
 const FAILED_JOB_SERVICE_TOKEN = createServiceToken<QueueServices>('core.failedJobs');
 
 const QUEUE_TOKEN = createServiceToken<QueueDispatcher>('core.queue');
@@ -85,7 +82,6 @@ export {
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
-	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	LOGGER_TOKEN,
 	MAIL_TOKEN,
 	NOTIFICATIONS_TOKEN,

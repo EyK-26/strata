@@ -496,7 +496,7 @@ test.each([false, true])(
 		const http = await app.boot({
 			mode: 'http',
 			migrate: false,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -728,7 +728,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			mode: 'http',
 			environment,
 			migrate: false,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -979,7 +979,7 @@ test('every provider has booted before a controller is constructed', async () =>
 
 	const boot = await app.boot({
 		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		providers: [
 			{
 				setup() {},
@@ -1031,7 +1031,7 @@ test('each boot renders pages and errors of the application with its own setting
 				QUEUE_DRIVER: 'sync',
 				SESSION_SECRET: 'test-view-provider-secret-of-sufficient-length',
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -1134,7 +1134,7 @@ test('declared services are opened per boot from its environment, before its con
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_OWNER: owner,
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(application) {
 				owners.push(application);
 			},
@@ -1199,7 +1199,7 @@ test('a declared service that fails to start is cleaned up before route assembly
 		app.boot({
 			mode: 'http',
 			migrate: false,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(application) {
 				owners.push(application);
 			},
@@ -1296,7 +1296,7 @@ test('a consuming service shares the instance routes read and closes before it',
 			onConstructed(application) {
 				owners.push(application);
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 		});
 
 		ok(boot.server);
@@ -1364,7 +1364,7 @@ export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 	);
 	const boot = await app.boot({
 		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -1513,7 +1513,7 @@ const directoryBoot = (tokens = '1:fixture-directory-token') =>
 		},
 	}) satisfies BootstrapOptions;
 
-const SERVING = { mode: 'http', server: { port: 0, native: { hostname: '127.0.0.1' } } } as const;
+const SERVING = { mode: 'http', server: { port: 0, hostname: '127.0.0.1' } } as const;
 
 /** The directory of workspace 1 creates an account. */
 const provisionAccount = (url: URL) =>
@@ -1612,9 +1612,11 @@ test('without workspaces the events of a directory and of a workspace command ar
 
 	const command = await app.boot(directoryBoot());
 
-	await command.commandScope.withWorkspace('1', (db) =>
-		command.outbox.publish(db, 'account.created', 'a command'),
-	);
+	for (const id of ['7', '1']) {
+		await command.commandScope.withWorkspace(id, (db) =>
+			command.outbox.publish(db, 'account.created', `a command of workspace ${id}`),
+		);
+	}
 
 	const { outboxWorker } = await app.boot({ ...directoryBoot(), mode: 'outbox-worker' });
 
@@ -1630,8 +1632,14 @@ test('without workspaces the events of a directory and of a workspace command ar
 	await polling;
 	expect(delivered).toEqual([
 		['a directory', { id: 1, slug: 'default' }],
-		['a command', { id: 1, slug: 'default' }],
+		['a command of workspace 1', { id: 1, slug: 'default' }],
 	]);
+	// Without workspaces there is no workspace 7 to act for.
+	expect(
+		await connect(
+			database,
+		)`SELECT status, error_code FROM strata_outbox_delivery WHERE status <> 'completed'`,
+	).toEqual([{ status: 'failed', error_code: 'tenant_unresolved' }]);
 });
 
 test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
@@ -1696,7 +1704,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		mode: 'http',
 		environment,
 		migrate: false,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed,
 	});
 
@@ -1867,7 +1875,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	const http = await app.boot({
 		mode: 'http',
 		migrate: false,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed,
 	});
 
@@ -1961,7 +1969,7 @@ async function startPublicTenantServer(
 
 	const { server, context } = await app.boot({
 		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -2001,7 +2009,7 @@ test('starter guest metadata resolves the tenant directory through operations', 
 	const boot = await app.boot({
 		mode: 'http',
 		migrate: false,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed(owner) {
 			owners.push(owner);
 		},
@@ -2087,7 +2095,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
 				TENANT_DEV_HEADERS: 'false',
 			},
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -2319,7 +2327,7 @@ test('production metrics without a scrape token advertise only the unavailable r
 	const boot = await app.boot({
 		mode: 'http',
 		environment,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -2394,7 +2402,7 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 			app.boot({
 				mode: 'http',
 				environment,
-				server: { port: 0, native: { hostname: '127.0.0.1' } },
+				server: { port: 0, hostname: '127.0.0.1' },
 				onConstructed: (owner) => {
 					owners.push(owner);
 				},
@@ -2497,7 +2505,7 @@ test('entrypoint reports an unsuccessful owner shutdown through its installed si
 		const boot = await serveApplication(() =>
 			app.boot({
 				mode: 'http',
-				server: { port: 0, native: { hostname: '127.0.0.1' } },
+				server: { port: 0, hostname: '127.0.0.1' },
 				onConstructed: (owner) => {
 					owners.push(owner);
 				},
@@ -2578,7 +2586,7 @@ test('a server that cannot bind after startup still closes every application res
 	await expect(
 		app.boot({
 			mode: 'http',
-			server: { port: occupier.port, native: { hostname: '127.0.0.1' } },
+			server: { port: occupier.port, hostname: '127.0.0.1' },
 			onConstructed: (value) => {
 				owner = value;
 				owners.push(value);
@@ -2642,7 +2650,7 @@ test("module models and abilities join the application's without central edits",
 	await native.unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
 	const boot = await app.boot({
 		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -2758,7 +2766,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 	const boot = await app.boot({
 		mode: 'http',
 		migrate: false,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed(owner) {
 			owners.push(owner);
 		},
@@ -3130,7 +3138,7 @@ test.each(['default', 'replacement'] as const)(
 					},
 				},
 			],
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(owner) {
 				owners.push(owner);
 			},
@@ -3305,7 +3313,7 @@ export default {name:"module-policy",policies:[ModulePolicy]};`,
 	);
 	const boot = await app.boot({
 		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		onConstructed(owner) {
 			owners.push(owner);
 		},
@@ -3443,7 +3451,7 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 	const boot = await app.boot({
 		mode: 'http',
 		environment,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 	});
 
 	owners.push(boot.application);

@@ -7,10 +7,8 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 import * as view from '#core/view/webErrorView';
 
 import { fakePageRenderer } from '../helpers/fakePageRenderer';
+import { serve } from '../helpers/openServer';
 import { startViews } from '../helpers/startViews';
-
-/** A JavaScript route handler that resolves null, which the route map type rejects. */
-const resolvesNull = (async () => null) as never;
 
 const applications: Awaited<ReturnType<typeof startViews>>['application'][] = [];
 
@@ -147,26 +145,23 @@ test('missing and failed owned templates use escaped safe chrome without borrowi
 	}
 });
 
-test('two transports render their own missing assets and null routes with isolated safe defaults', async () => {
-	const { createWebServer } = await import('#bootstrap/web/server');
-
+test('two transports render their own missing assets and paths with isolated safe defaults', async () => {
 	const first = await owner('transport-first');
 
 	const second = await owner('transport-second');
 
 	const servers = [first, second, undefined].map((errorView) =>
-		createWebServer({
+		serve({
 			port: 0,
-			native: { hostname: '127.0.0.1' },
+			hostname: '127.0.0.1',
 			errorView,
-			routes: { '/gone': resolvesNull },
 		}),
 	);
 
 	try {
 		await Promise.all(
 			servers.flatMap((server, index) =>
-				['/gone', '/assets/missing.css', '/missing'].map(async (path) => {
+				['/assets/missing.css', '/missing'].map(async (path) => {
 					const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
 
 					expect(response.status).toBe(404);

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
-import { createWebServer } from '#bootstrap/web/server';
+import { serve } from '../helpers/openServer';
 
 const filenames = [
 	'café report.txt',
@@ -45,16 +45,14 @@ test('public files resolve encoded asset names without changing admission or tra
 
 	const calls: string[] = [];
 
-	const server = createWebServer({
+	const server = serve({
 		port: 0,
-		native: { hostname: '127.0.0.1', development: false },
-		publicDir,
-		onRequest(request) {
+		hostname: '127.0.0.1',
+		publicDirectory: publicDir,
+		async respond(request, work) {
 			calls.push(request.method);
 
-			if (request.headers.has('x-deny')) {
-				return new Response('denied', { status: 403 });
-			}
+			return request.headers.has('x-deny') ? new Response('denied', { status: 403 }) : work();
 		},
 	});
 

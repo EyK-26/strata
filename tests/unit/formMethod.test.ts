@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { CORE_HTTP_THROTTLES_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, del, get, match, patch, post, put } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { PolicyGate } from '#core/auth/policy';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { QueryFormRequest } from '#core/http/formRequest';
@@ -12,6 +11,7 @@ import { runWithLogger } from '#core/logging/logger';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { inProcess } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -65,7 +65,7 @@ function application() {
 		modules: [{ name: 'application', routes: api, webRoutes: web }],
 	});
 
-	const handle = createInProcessHandler({ routes, environment: { FRONTEND_MODE: 'react' } });
+	const handle = inProcess({ routes, env: { FRONTEND_MODE: 'react' } });
 
 	const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 

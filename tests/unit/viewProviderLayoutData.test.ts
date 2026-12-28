@@ -9,6 +9,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import type { RenderContext } from '../../src/bootstrap/react/renderer';
 import { pageRendererOptions } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 import { fakePageRenderer } from '../helpers/fakePageRenderer';
 import { startViews } from '../helpers/startViews';
 
@@ -186,13 +187,19 @@ test('web requests clear stale session cookies and default authenticated HTML to
 	const html = (headers?: Record<string, string>) =>
 		new Response('<h1>Account</h1>', { headers: { 'Content-Type': 'text/html', ...headers } });
 
-	const stale = await kernel.run(request('stale'), () => html(), 'web');
+	const run = (
+		incoming: Request,
+		handler: Parameters<typeof kernel.route>[0],
+		surface: 'api' | 'web' = 'api',
+	) => enterTransport(kernel.route(handler, { surface }))(incoming);
+
+	const stale = await run(request('stale'), () => html(), 'web');
 
 	expect(stale.status).toBe(200);
 	expect(stale.headers.getSetCookie()).toEqual(['fixture_session=; Path=/; Max-Age=0']);
 	expect(stale.headers.get('Cache-Control')).toBe('private, no-store');
 
-	const protectedResponse = await kernel.run(
+	const protectedResponse = await run(
 		request('stale'),
 		async (request, ports) => {
 			await ports.auth.requireUser(request);
@@ -206,34 +213,34 @@ test('web requests clear stale session cookies and default authenticated HTML to
 	expect(protectedResponse.headers.get('Location')).toBe('/login?redirect=%2Faccount');
 	expect(protectedResponse.headers.getSetCookie()).toContain('fixture_session=; Path=/; Max-Age=0');
 
-	const fresh = await kernel.run(
+	const fresh = await run(
 		request('stale'),
 		() => html({ 'Set-Cookie': 'fixture_session=fresh' }),
 		'web',
 	);
 
 	expect(fresh.headers.getSetCookie()).toEqual(['fixture_session=fresh']);
-	const unauthorized = await kernel.run(request('stale'), () => html(), 'json');
+	const unauthorized = await run(request('stale'), () => html(), 'api');
 
 	expect(unauthorized.status).toBe(401);
 
-	const active = await kernel.run(request('active'), () => html(), 'web');
+	const active = await run(request('active'), () => html(), 'web');
 
 	expect(active.headers.get('Cache-Control')).toBe('private, no-store');
 	expect(active.headers.get('Vary')).toContain('Cookie');
 	expect(active.headers.get('Vary')).toContain('Authorization');
-	const explicit = await kernel.run(
+	const explicit = await run(
 		request('active'),
 		() => html({ 'Cache-Control': 'private, max-age=60' }),
 		'web',
 	);
 
 	expect(explicit.headers.get('Cache-Control')).toBe('private, no-store');
-	const guest = await kernel.run(request(), () => html(), 'web');
+	const guest = await run(request(), () => html(), 'web');
 
 	expect(guest.headers.get('Cache-Control')).toBeNull();
 
-	const missing = await kernel.run(
+	const missing = await run(
 		request('active'),
 		() => {
 			throw new NotFoundError();

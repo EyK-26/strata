@@ -173,6 +173,8 @@ function fixture() {
 			await symlink(resolve(import.meta.dir, '../../node_modules'), join(root, 'node_modules'));
 			await writeFile(join(root, 'src/app.ts'), '');
 			await writeFile(join(root, 'resources/js/layout.tsx'), LAYOUT);
+			await mkdir(join(root, 'resources/js/pages/errors'), { recursive: true });
+			await writeFile(join(root, 'resources/js/pages/errors/error.tsx'), page({}));
 			for (const [page, contents] of Object.entries(PAGES)) {
 				await writeFile(join(root, `resources/js/pages/auth/${page}.tsx`), contents);
 			}
@@ -360,6 +362,17 @@ describe('account and members pages', () => {
 		expect(shown(await client.get('/account')).props.name).toBe('Mia Json');
 		(await client.patch('/api/v1/auth/name', { name: '' })).assertInvalid('name');
 		(await app.patch('/api/v1/auth/name', { name: 'Nobody' })).assertUnauthorized();
+	});
+
+	test('the page of an unknown address shows who is signed in', async () => {
+		const { member } = await workspace();
+
+		const missing = await app
+			.actingAs(member)
+			.get('/nowhere', { headers: { accept: 'text/html' } });
+
+		missing.assertStatus(404);
+		expect(layout(missing).currentUser?.name).toBe('Mia Member');
 	});
 
 	test('a new address is confirmed first, and refusals are on their fields', async () => {

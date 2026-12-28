@@ -9,6 +9,7 @@ import { currentTenant } from '#core/tenant/tenantContext';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { enterTransport } from '../helpers/enterTransport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -80,7 +81,7 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 
 		try {
 			await app.start();
-			const route = kernel.route(work);
+			const route = enterTransport(kernel.route(work));
 
 			const response = await route(
 				new Request('https://app.example.test/api/orders', {

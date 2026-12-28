@@ -86,11 +86,7 @@ function createTracingMiddleware(
 						span.setStatus({ code: SpanStatusCode.ERROR });
 					}
 
-					const result = new Response(response.body, {
-						status: response.status,
-						statusText: response.statusText,
-						headers: response.headers,
-					});
+					const result = new Response(response.body, response);
 
 					const headers = result.headers;
 

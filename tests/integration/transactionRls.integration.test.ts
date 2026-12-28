@@ -26,6 +26,7 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
 import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
+import { enterTransport } from '../helpers/enterTransport';
 import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createMockDependencies, defaultTestTenant } from '../unit/testHelpers';
@@ -294,8 +295,8 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					});
 				};
 
-				const json = kernel.route(business, { token: 'identity' }),
-					html = kernel.route(business, { surface: 'web', token: 'identity' });
+				const json = enterTransport(kernel.route(business, { token: 'identity' })),
+					html = enterTransport(kernel.route(business, { surface: 'web', token: 'identity' }));
 
 				const server = Bun.serve({
 					port: 0,

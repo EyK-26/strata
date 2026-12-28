@@ -66,7 +66,10 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 				).rejects.toBe(rollback);
 				expect(recorded).toHaveLength(2);
 				await database.transaction(async (tx) => {
-					const store = new CookieSessionStore(tx, policy, 'fixture-secret', {
+					const store = new CookieSessionStore({
+						selected: tx,
+						policy,
+						secret: 'fixture-secret',
 						production: false,
 						rls: false,
 					});
@@ -77,7 +80,10 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 				expect(recorded).toHaveLength(3);
 				await expect(
 					database.transaction(async (tx) => {
-						const store = new CookieSessionStore(tx, policy, 'fixture-secret', {
+						const store = new CookieSessionStore({
+							selected: tx,
+							policy,
+							secret: 'fixture-secret',
 							production: false,
 							rls: false,
 						});
@@ -86,7 +92,10 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 						throw rollback;
 					}),
 				).rejects.toBe(rollback);
-				const store = new CookieSessionStore(database, policy, 'fixture-secret', {
+				const store = new CookieSessionStore({
+					selected: database,
+					policy,
+					secret: 'fixture-secret',
 					production: false,
 					rls: false,
 				});
@@ -147,8 +156,16 @@ test('database sessions rotate, isolate devices and never renew past either dead
 
 				const config = { production: true, rls: false };
 
-				const make = (idle: number) =>
-					new CookieSessionStore(database, policy, 'secret', config, 'sid', 7200, undefined, idle);
+				const make = (idleSeconds: number) =>
+					new CookieSessionStore({
+						selected: database,
+						policy,
+						secret: 'secret',
+						...config,
+						cookieName: 'sid',
+						maxAgeSeconds: 7200,
+						idleSeconds,
+					});
 
 				expect(() => make(0)).toThrow();
 				expect(() => make(1.5)).toThrow();
@@ -167,14 +184,24 @@ test('database sessions rotate, isolate devices and never renew past either dead
 				const browser = (cookie: string) =>
 					new Request('https://example.test', { headers: { cookie: cookie.split(';')[0] ?? '' } });
 
-				const named = new CookieSessionStore(database, policy, 'secret', config, 'SecureShop');
+				const named = new CookieSessionStore({
+					selected: database,
+					policy,
+					secret: 'secret',
+					...config,
+					cookieName: 'SecureShop',
+				});
 
-				expect(named.cookieHeader(user, 'fixture')).toEndWith('; Secure');
+				expect(named.cookieHeader('fixture')).toEndWith('; Secure');
 				expect(named.clearCookieHeader()).toEndWith('; Secure');
 				const first = await auth.signIn(user);
 
 				expect(first.setCookie).toContain('HttpOnly; SameSite=Lax; Max-Age=7200; Secure');
 				const old = browser(first.setCookie);
+
+				// An id the column cannot hold fails the insert, which keeps the session it replaces.
+				await expect(auth.signIn({ ...user, id: 2 ** 31 }, { request: old })).rejects.toThrow();
+				expect((await store.read(old))?.id).toBe(1);
 
 				const next = await auth.signIn(user, { request: old });
 
@@ -204,7 +231,6 @@ test('database sessions rotate, isolate devices and never renew past either dead
 				).toEqual([{ fresh: true }]);
 
 				await sql("UPDATE sessions SET last_active_at = NOW() - INTERVAL '11 minutes'");
-				await store.touch(next.sessionId);
 				expect(await store.read(current)).toBeNull();
 				expect(await store.devices(1, current)).toEqual([]);
 

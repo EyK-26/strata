@@ -13,7 +13,6 @@ import {
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
-	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	FAILED_JOB_SERVICE_TOKEN,
 	LOGGER_TOKEN,
 	type SharedThrottleStore,
@@ -386,11 +385,6 @@ export function createFrameworkServices({
 	return [
 		valueService(HTTP_PERSISTENCE_OPTIONS, http),
 		valueService(APPLICATION_SETTINGS, createApplicationSettings(appConfig.appUrl, env)),
-		// Cached route reads use this; FEATURE_ETAG=false turns their ETags off.
-		valueService(
-			CORE_JSON_RESPONSE_POLICY_TOKEN,
-			Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' }),
-		),
 		...(publicTenancy ? [valueService(CORE_PUBLIC_TENANCY_TOKEN, publicTenancy)] : []),
 		...(definition.throttles
 			? [valueService(CORE_HTTP_THROTTLES_TOKEN, definition.throttles)]

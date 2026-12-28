@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createWebServer } from '#bootstrap/web/server';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { type serve, serveUnder } from '../helpers/openServer';
 
 const restricted = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
@@ -58,7 +58,7 @@ describe.skipIf(!restricted || !migration)(
 
 				const abort = new AbortController();
 
-				let server: ReturnType<typeof createWebServer> | undefined;
+				let server: ReturnType<typeof serve> | undefined;
 
 				try {
 					const [role] = await pool.unsafe<
@@ -77,10 +77,9 @@ describe.skipIf(!restricted || !migration)(
           ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
           CREATE POLICY scope ON ${table} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer);
           GRANT SELECT,INSERT ON ${table} TO "${role.role}"`);
-					server = createWebServer({
+					server = serveUnder(lifecycle, {
 						port: 0,
-						native: { hostname: '127.0.0.1' },
-						lifecycle,
+						hostname: '127.0.0.1',
 						routes: {
 							'/transaction': {
 								POST: async (request: Request) => {
@@ -166,9 +165,9 @@ describe.skipIf(!restricted || !migration)(
 test('a real signalled process enforces its hard deadline and does not report success or close live infrastructure', async () => {
 	const script = `
 import { LifecycleCoordinator, installGracefulShutdownSignals } from ${JSON.stringify(new URL('../../src/core/lifecycle/gracefulShutdown.ts', import.meta.url).href)};
-import { createWebServer } from ${JSON.stringify(new URL('../../src/bootstrap/web/server.ts', import.meta.url).href)};
+import { serveUnder } from ${JSON.stringify(new URL('../helpers/openServer.ts', import.meta.url).href)};
 const lifecycle = new LifecycleCoordinator({timeoutMs:100});
-const server = createWebServer({port:0,native:{hostname:"127.0.0.1"},lifecycle,handle:async()=>{console.log('admitted');return new Promise(()=>{});}});
+const server = serveUnder(lifecycle,{routes:{'/*':async()=>{console.log('admitted');return new Promise(()=>{});}}});
 lifecycle.register('database',()=>console.log('infra-closed'),'close');
 installGracefulShutdownSignals(undefined,lifecycle);
 void fetch(server.url).catch(()=>{});

@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError, PayloadTooLargeError } from '#core/errors/http';
-import {
-	parseMultipartUpload,
-	sanitizeUploadFileName,
-	validateUploadFile,
-} from '#core/http/parseMultipartUpload';
+import { parseMultipartUpload, validateUploadFile } from '#core/http/parseMultipartUpload';
+import { sanitizeUploadFileName } from '#core/http/streamingUpload';
 import { isAllowedMimeType, resolveMaxUploadBytes } from '#core/http/uploads';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';

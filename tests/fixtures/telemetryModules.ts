@@ -19,7 +19,7 @@ const app = await composeApplication(
 	{ root },
 ).boot({
 	mode: mode as BootMode,
-	server: { port: 0, native: { hostname: '127.0.0.1' } },
+	server: { port: 0, hostname: '127.0.0.1' },
 });
 
 const booted = loaded();

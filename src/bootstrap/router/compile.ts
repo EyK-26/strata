@@ -9,19 +9,12 @@ import { createHash } from 'node:crypto';
 import { currentCredentialSource } from '#core/auth/authContext';
 import type { RoutePolicy } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
-import {
-	CORE_JSON_RESPONSE_POLICY_TOKEN,
-	CORE_POLICY_GATE_TOKEN,
-	CORE_POLICY_REGISTRY_TOKEN,
-} from '#core/contracts/serviceTokens';
+import { CORE_POLICY_GATE_TOKEN, CORE_POLICY_REGISTRY_TOKEN } from '#core/contracts/serviceTokens';
 import { classifyPostgresFailure } from '#core/database/errors';
 import { pluralize } from '#core/database/inflection';
 import { type AnyModelClass, modelFieldKind, modelTable } from '#core/database/modelAuthoring';
 import { concealableRefusal } from '#core/errors/http';
-import {
-	conditionalJsonResponse,
-	snapshotJsonResponsePolicy,
-} from '#core/http/conditionalResponse';
+import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import { uniqueFieldError } from '#core/http/databaseError';
 import { declaredFields, recordFormFailure } from '#core/http/formState';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
@@ -168,11 +161,9 @@ function cookieOptions({ container }: AppDependencies) {
 
 /** The application's JSON response policy: ETags are sent unless it turned them off. */
 function responsePolicy({ container }: AppDependencies) {
-	return snapshotJsonResponsePolicy(
-		container.has(CORE_JSON_RESPONSE_POLICY_TOKEN)
-			? container.resolve(CORE_JSON_RESPONSE_POLICY_TOKEN)
-			: { etagEnabled: true },
-	);
+	const http = container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS);
+
+	return Object.freeze({ etagEnabled: http.features?.etagEnabled !== false });
 }
 
 /**

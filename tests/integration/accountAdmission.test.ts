@@ -226,11 +226,14 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 	};
 
 	await withPolicyPersistence(sql, async ({ database, policy }) => {
-		const store = new CookieSessionStore(database, policy, secret, {
+		const store = new CookieSessionStore({
+				selected: database,
+				policy,
+				secret,
 				production: false,
 				rls: false,
 			}),
-			request = cookieRequest(store.cookieHeader(user, 'fixture-session'));
+			request = cookieRequest(store.cookieHeader('fixture-session'));
 
 		const guard = new CookieSessionGuard(store, () => ({ isActive: true, authVersion: 0, id: 1 }));
 
@@ -245,26 +248,6 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 		active = true;
 		expect(await guard.resolve(request)).toMatchObject({ id: 1 });
 
-		const custom = new CookieSessionStore(
-			database,
-			policy,
-			secret,
-			{ production: false, rls: false },
-			undefined,
-			undefined,
-			async () => ({
-				...user,
-				is_active: false,
-			}),
-		);
-
-		expect(
-			await new CookieSessionGuard(custom, () => ({
-				isActive: true,
-				authVersion: 0,
-				id: 1,
-			})).resolve(request),
-		).toBeNull();
 		await expect(store.create({ ...user, is_active: false })).rejects.toThrow();
 		await expect(store.create({ ...user, auth_version: -1 })).rejects.toThrow();
 
@@ -295,35 +278,32 @@ test('native HTTP resolution rechecks live status across cookie, opaque and Basi
 			definition: {
 				main: UNOPENED_POSTGRES,
 			},
-			connection: { unsafe: async () => [] },
+			connection: {
+				// The session and account rows the store reads, with the live account state.
+				async unsafe<T>(query: string): Promise<T[]> {
+					const rows = query.includes('FROM sessions')
+						? [{ user_id: 1, auth_version: record.auth_version }]
+						: query.includes('FROM users')
+							? [record]
+							: [];
+
+					return rows as T[];
+				},
+			},
 		},
 		async (database, invoke, policy) => {
 			const makeStore = (selected: DatabaseSession, scoped: ScopedPolicy) =>
-				new CookieSessionStore(
+				new CookieSessionStore({
 					selected,
-					scoped,
+					policy: scoped,
 					secret,
-					{ production: false, rls: false },
-					undefined,
-					undefined,
-					async () => ({
-						auth_version: record.auth_version,
-						id: 1,
-						name: record.name,
-						email: record.email,
-						is_active: record.is_active,
-					}),
-				);
+					production: false,
+					rls: false,
+				});
 
 			const store = makeStore(database, policy);
 
-			const cookie =
-				store
-					.cookieHeader(
-						{ is_active: true, auth_version: 0, id: 1, name: record.name, email: record.email },
-						'fixture-session',
-					)
-					.split(';')[0] ?? '';
+			const cookie = store.cookieHeader('fixture-session').split(';')[0] ?? '';
 
 			const headers: Record<string, string>[] = [
 				{ cookie },
@@ -453,13 +433,14 @@ test('malformed session cookie encoding is denied through native HTTP', async ()
 				async fetch(request) {
 					return invoke(
 						async (database, policy) => {
-							const store = new CookieSessionStore(
-								database,
+							const store = new CookieSessionStore({
+								selected: database,
 								policy,
 								secret,
-								{ production: false, rls: false },
-								'malformed-fixture',
-							);
+								production: false,
+								rls: false,
+								cookieName: 'malformed-fixture',
+							});
 
 							return new Response(null, {
 								status: (await new CookieSessionGuard(store).resolve(request)) ? 200 : 401,
@@ -509,17 +490,15 @@ test('database cookie epochs fence stale rows independently of transaction-start
 	};
 
 	await withPolicyPersistence(sql, async ({ database, policy }) => {
-		const store = new CookieSessionStore(database, policy, secret, {
+		const store = new CookieSessionStore({
+			selected: database,
+			policy,
+			secret,
 			production: false,
 			rls: false,
 		});
 
-		const request = cookieRequest(
-			store.cookieHeader(
-				{ is_active: true, auth_version: 0, id: 1, name: 'Fixture', email: 'fixture@example.test' },
-				'fixture-session',
-			),
-		);
+		const request = cookieRequest(store.cookieHeader('fixture-session'));
 
 		expect(await store.read(request)).toMatchObject({ id: 1, auth_version: 3 });
 		sessionVersion = 2;

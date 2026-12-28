@@ -81,7 +81,7 @@ import { bootApplication } from '#bootstrap/application';
 import definition from './src/app.ts';
 
 const [mode, adminUrl] = process.argv.slice(2);
-const boot = await bootApplication(definition, { mode: 'http', server: { port: 0, native: { hostname: '127.0.0.1' } } });
+const boot = await bootApplication(definition, { mode: 'http', server: { port: 0, hostname: '127.0.0.1' } });
 const admin = new SQL(adminUrl);
 const origin = 'http://127.0.0.1:' + boot.server.port;
 const jar = new Map();

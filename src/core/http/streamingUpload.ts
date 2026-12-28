@@ -117,6 +117,15 @@ class UploadedFile {
 	}
 }
 
+/** The last path segment of a client's file name, in characters a file system takes. */
+function sanitizeUploadFileName(name: string): string {
+	const base = name.split(/[/\\]/).pop()?.trim() ?? 'upload';
+
+	const sanitized = base.replace(/[^\w.\-()+ ]+/g, '_').slice(0, 200);
+
+	return sanitized.length > 0 ? sanitized : 'upload';
+}
+
 /** One text, whether the request or the file in it is seen to be too large first. */
 function uploadTooLarge(maxBytes: number): PayloadTooLargeError {
 	return new PayloadTooLargeError(
@@ -529,11 +538,7 @@ async function parseMultipartUploadStream(
 				{ highWaterMark: 0 },
 			);
 
-			const name = header.fileName.split(/[/\\]/).pop()?.trim() ?? 'upload';
-
-			const safeName = name.replace(/[^\w.\-()+ ]+/g, '_').slice(0, 200) || 'upload';
-
-			return new UploadedFile(safeName, mimeType, stream);
+			return new UploadedFile(sanitizeUploadFileName(header.fileName), mimeType, stream);
 		}
 
 		throw new BadRequestError(
@@ -545,4 +550,4 @@ async function parseMultipartUploadStream(
 	}
 }
 
-export { parseMultipartUploadStream, UploadedFile };
+export { parseMultipartUploadStream, UploadedFile, sanitizeUploadFileName };

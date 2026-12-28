@@ -5,22 +5,15 @@ import { join } from 'node:path';
 
 import type { BunRequest, Server } from 'bun';
 
-import { ownedPublicHttpRoute } from '#bootstrap/ownedHttpRoute';
-import { createWebServer, webServerResource } from '#bootstrap/web/server';
+import { webServerResource } from '#bootstrap/web/server';
 import { createWebErrorView } from '#core/view/webErrorView';
+
+import { openServer, serve, type ServeOptions, serverOptions } from '../helpers/openServer';
 
 const servers: Server<unknown>[] = [];
 
-function serve(
-	options: Omit<Parameters<typeof createWebServer>[0], 'port' | 'native'> & {
-		native?: Parameters<typeof createWebServer>[0]['native'];
-	},
-) {
-	const server = createWebServer({
-		port: 0,
-		...options,
-		native: { hostname: '127.0.0.1', ...options.native },
-	});
+function started(options: ServeOptions = {}) {
+	const server = serve(options);
 
 	servers.push(server);
 
@@ -40,7 +33,7 @@ test('adding a transport request ID preserves status and distinct cookies withou
 
 	source.headers.append('Set-Cookie', 'a=one; Path=/');
 	source.headers.append('Set-Cookie', 'b=two; Path=/');
-	const server = serve({ routes: { '/raw': { GET: () => source } } });
+	const server = started({ routes: { '/raw': { GET: () => source } } });
 
 	const response = await get(server, '/raw');
 
@@ -52,163 +45,76 @@ test('adding a transport request ID preserves status and distinct cookies withou
 	expect(source.headers.has('x-request-id')).toBe(false);
 });
 
-describe('fallback handle dispatch', () => {
-	test('owned handle runs onRequest once, and not again after asset admission', async () => {
-		const intercepted: string[] = [];
-
-		const server = serve({
-			publicDir: './tests/fixtures/__no_public_dir__',
-			onRequest: (request) => {
-				intercepted.push(new URL(request.url).pathname);
-			},
-			handle: ownedPublicHttpRoute(
-				(request) => new Response(`owned ${new URL(request.url).pathname}`),
-				async (request, work) => await work(request),
-			),
-		});
-
-		expect(await (await get(server, '/page')).text()).toBe('owned /page');
-		expect(await (await get(server, '/assets/missing.css')).text()).toBe(
-			'owned /assets/missing.css',
-		);
-		expect(intercepted).toEqual(['/page', '/assets/missing.css']);
-	});
-
-	test('plain handle: onRequest may intercept, and a null response becomes the HTML 404', async () => {
-		const seen: string[] = [];
-
-		const server = serve({
-			publicDir: './tests/fixtures/__no_public_dir__',
-			onRequest: (request) => {
-				const path = new URL(request.url).pathname;
-
-				seen.push(path);
-
-				return path === '/blocked' ? new Response('blocked', { status: 403 }) : undefined;
-			},
-			handle: () => null,
-		});
-
-		const blocked = await get(server, '/blocked');
-
-		expect(blocked.status).toBe(403);
-		expect(await blocked.text()).toBe('blocked');
-
-		const missing = await get(server, '/assets/missing.js');
-
-		expect(missing.status).toBe(404);
-		expect(await missing.text()).toContain('Not Found');
-		expect(seen).toEqual(['/blocked', '/assets/missing.js']);
-	});
-
-	test('enter wraps the fallback handle', async () => {
-		const entered: string[] = [];
-
-		const server = serve({
-			enter: async (request, work) => {
-				entered.push(new URL(request.url).pathname);
-
-				// This entry adapter owns no persistence; the server forwards ports untouched.
-				return await work(request, undefined as never);
-			},
-			handle: () => new Response('entered'),
-		});
-
-		expect(await (await get(server, '/x')).text()).toBe('entered');
-		expect(entered).toEqual(['/x']);
-	});
-
-	test('websocket servers let onRequest intercept and skip it after asset admission', async () => {
-		const seen: string[] = [];
-
-		const server = serve({
-			publicDir: './tests/fixtures/__no_public_dir__',
-			native: { websocket: { message() {} } } as never,
-			onRequest: (request) => {
-				const path = new URL(request.url).pathname;
-
-				seen.push(path);
-
-				return path === '/blocked' ? new Response('blocked', { status: 403 }) : undefined;
-			},
-			handle: (request) => new Response(`ws ${new URL(request.url).pathname}`),
-		});
-
-		expect((await get(server, '/blocked')).status).toBe(403);
-		expect(await (await get(server, '/open')).text()).toBe('ws /open');
-		expect(await (await get(server, '/assets/missing.css')).text()).toBe('ws /assets/missing.css');
-		expect(seen).toEqual(['/blocked', '/open', '/assets/missing.css']);
-	});
-});
-
 describe('shutdown admission', () => {
-	test('refuses to start while the owner is shutting down', () => {
-		expect(() =>
-			createWebServer({
-				port: 0,
-				native: { hostname: '127.0.0.1' },
-				lifecycle: { isShuttingDown: true, register: () => () => {} },
-			}),
-		).toThrow('Cannot start HTTP during shutdown.');
-	});
-
-	test('answers 503 without running handlers once shutdown starts', async () => {
-		let shuttingDown = false;
-
+	test('answers 503 without running handlers once the server is stopping', async () => {
 		let calls = 0;
 
-		const server = serve({
-			lifecycle: {
-				get isShuttingDown() {
-					return shuttingDown;
-				},
-				register: () => () => {},
-			},
+		const release = Promise.withResolvers<void>();
+
+		const entered = Promise.withResolvers<void>();
+
+		const answer = () => {
+			calls++;
+
+			return new Response('handled');
+		};
+
+		const web = openServer({
+			env: { FRONTEND_MODE: 'api' },
 			routes: {
-				'/route': () => {
-					calls++;
+				'/route': answer,
+				'/slow': async () => {
+					entered.resolve();
+					await release.promise;
 
-					return new Response('route');
+					return new Response('slow');
 				},
-			},
-			handle: () => {
-				calls++;
-
-				return new Response('handled');
+				'/*': answer,
 			},
 		});
 
-		expect(await (await get(server, '/route')).text()).toBe('route');
-		shuttingDown = true;
+		servers.push(web.server);
 
-		for (const path of ['/route', '/other']) {
-			const response = await get(server, path);
+		const agent = new AbortController();
 
-			expect(response.status).toBe(503);
-			expect(response.headers.get('retry-after')).toBe('1');
-			expect(await response.json()).toEqual({
-				code: 'service_unavailable',
-				error: 'Service Unavailable',
-			});
+		const slow = get(web.server, '/slow');
+
+		await entered.promise;
+
+		// Held open, so that the socket still takes requests while the server is stopping.
+		const stop = spyOn(web.server, 'stop').mockImplementation(async () => {});
+
+		try {
+			web.stop({ signal: agent.signal, reason: 'test' });
+
+			for (const path of ['/route', '/other']) {
+				const response = await get(web.server, path);
+
+				expect(response.status).toBe(503);
+				expect(response.headers.get('retry-after')).toBe('1');
+				expect(await response.json()).toEqual({
+					code: 'service_unavailable',
+					error: 'Service Unavailable',
+				});
+			}
+
+			expect(calls).toBe(0);
+		} finally {
+			stop.mockRestore();
+			release.resolve();
+			await (await slow).text();
 		}
-
-		expect(calls).toBe(1);
 	});
 });
 
 describe('native acquisition failure classification', () => {
-	async function openWith(
-		thrown: unknown,
-		native: Record<string, unknown> = { hostname: '127.0.0.1' },
-	) {
+	async function openWith(thrown: unknown) {
 		const serveSpy = spyOn(Bun, 'serve').mockImplementation(() => {
 			throw thrown;
 		});
 
 		try {
-			return await webServerResource({ port: 0, native: native as never }).open(
-				new AbortController().signal,
-			);
+			return await webServerResource(serverOptions()).open(new AbortController().signal);
 		} catch (error) {
 			return { threw: error };
 		} finally {
@@ -216,7 +122,7 @@ describe('native acquisition failure classification', () => {
 		}
 	}
 
-	test('a genuine listen conflict with scalar options is not acquired', async () => {
+	test('a genuine listen conflict is not acquired', async () => {
 		const conflict = Object.assign(new Error('in use'), { code: 'EADDRINUSE', syscall: 'listen' });
 
 		expect(await openWith(conflict)).toEqual({
@@ -224,14 +130,6 @@ describe('native acquisition failure classification', () => {
 			error: conflict,
 			disposition: 'not-acquired',
 		});
-	});
-
-	test('symbol-keyed nonscalar options keep the conflict outcome unknown', async () => {
-		const conflict = Object.assign(new Error('in use'), { code: 'EADDRINUSE', syscall: 'listen' });
-
-		expect(
-			await openWith(conflict, { hostname: '127.0.0.1', [Symbol('extra')]: { nested: true } }),
-		).toEqual({ threw: conflict });
 	});
 
 	test('non-object and trap-throwing native errors stay unknown', async () => {
@@ -247,19 +145,10 @@ describe('native acquisition failure classification', () => {
 	});
 });
 
-test('registered callback admission preserves native request metadata through body cloning', async () => {
+test('a route keeps the native request metadata through body cloning', async () => {
 	const events: string[] = [];
 
-	const server = serve({
-		onRequest(request) {
-			const path = new URL(request.url).pathname;
-
-			events.push(`admit ${path}`);
-
-			if (path.endsWith('/disabled')) {
-				return new Response('disabled', { status: 403 });
-			}
-		},
+	const server = started({
 		routes: {
 			'/entries/:id': {
 				async POST(request: BunRequest<'/entries/:id'>) {
@@ -290,41 +179,22 @@ test('registered callback admission preserves native request metadata through bo
 
 	expect(accepted.status).toBe(200);
 	expect(await accepted.json()).toEqual({ id: '12', display: 'compact', text: 'entry draft' });
-	const refused = await send('/entries/disabled');
-
-	expect(refused.status).toBe(403);
-	expect(refused.headers.get('x-request-id')).toBe('entry-request');
-	expect(await refused.text()).toBe('disabled');
-	expect(events).toEqual(['admit /entries/12', 'handler 12', 'admit /entries/disabled']);
+	expect(events).toEqual(['handler 12']);
 });
 
-test('public file fallback applies the admission response and only serves file reads', async () => {
+test('a public file is served through the response policy, and only to a read', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-public-admission-'));
-
-	const events: string[] = [];
 
 	try {
 		await writeFile(join(root, 'robots.txt'), 'User-agent: *\n');
-		const server = serve({
-			publicDir: root,
-			onRequest(request) {
-				events.push(`admit ${request.method}`);
-
-				if (request.headers.has('x-maintenance')) {
-					return new Response('maintenance', { status: 503 });
-				}
-			},
+		const server = started({
+			publicDirectory: root,
 			async respond(_request, work) {
 				const response = await work();
 
 				response.headers.set('x-public-policy', 'applied');
 
 				return response;
-			},
-			handle(request) {
-				events.push(`fallback ${request.method}`);
-
-				return new Response('fallback', { status: 202 });
 			},
 		});
 
@@ -335,36 +205,13 @@ test('public file fallback applies the admission response and only serves file r
 		expect(read.status).toBe(200);
 		expect(read.headers.get('x-public-policy')).toBe('applied');
 		expect(await read.text()).toBe('User-agent: *\n');
-		const blocked = await fetch(url, { headers: { 'x-maintenance': '1' } });
-
-		expect(blocked.status).toBe(503);
-		expect(blocked.headers.get('x-public-policy')).toBe('applied');
-		expect(await blocked.text()).toBe('maintenance');
 		const write = await fetch(url, { method: 'POST' });
 
-		expect(write.status).toBe(202);
-		expect(await write.text()).toBe('fallback');
-		expect(events).toEqual(['admit GET', 'admit GET', 'admit POST', 'fallback POST']);
+		expect(write.status).toBe(404);
+		expect(write.headers.get('x-public-policy')).toBe('applied');
+		await write.text();
 	} finally {
 		await rm(root, { recursive: true, force: true });
-	}
-});
-
-test('rejects native options reserved for framework dispatch before Bun binds', () => {
-	const listen = spyOn(Bun, 'serve');
-
-	try {
-		for (const field of ['fetch', 'routes', 'port', 'unix']) {
-			const native = { hostname: '127.0.0.1', [field]: undefined };
-
-			expect(() => createWebServer({ port: 0, native })).toThrow(
-				`native.${field} is owned by createWebServer.`,
-			);
-		}
-
-		expect(listen).not.toHaveBeenCalled();
-	} finally {
-		listen.mockRestore();
 	}
 });
 
@@ -384,24 +231,23 @@ test.each([0, 256])(
 		const calls: string[] = [];
 
 		try {
-			const server = serve({
-				routes: Object.fromEntries(
-					Array.from({ length: size }, (_, i) => [
-						`/entries/${i}`,
-						() => {
-							calls.push('route');
+			const server = started({
+				routes: {
+					...Object.fromEntries(
+						Array.from({ length: size }, (_, i) => [
+							`/entries/${i}`,
+							() => {
+								calls.push('route');
 
-							return new Response('route');
-						},
-					]),
-				),
-				onRequest() {
-					calls.push('admission');
-				},
-				handle() {
-					calls.push('application');
+								return new Response('route');
+							},
+						]),
+					),
+					'/*': () => {
+						calls.push('application');
 
-					return new Response('allowed');
+						return new Response('allowed');
+					},
 				},
 			});
 
@@ -423,7 +269,7 @@ test.each([0, 256])(
 			expect(await denied.json()).toEqual({ code: 'bad_request', error: 'Bad Request' });
 			expect(calls).toEqual([]);
 			expect(await (await get(server, '/entries/0')).text()).toBe(size ? 'route' : 'allowed');
-			expect(calls).toEqual(['admission', size ? 'route' : 'application']);
+			expect(calls).toEqual([size ? 'route' : 'application']);
 		} finally {
 			listen.mockRestore();
 		}
@@ -433,7 +279,7 @@ test.each([0, 256])(
 test('a supplied error view renders HTML for an unmatched path with default settings', async () => {
 	const rendered: Array<{ status: number; path: string }> = [];
 
-	const server = serve({
+	const server = started({
 		errorView: createWebErrorView({
 			render({ status, request }) {
 				if (!request) {
@@ -459,7 +305,7 @@ test('a supplied error view renders HTML for an unmatched path with default sett
 test('unmatched browser pages with a cookie render through the missing page hook', async () => {
 	const seen: string[] = [];
 
-	const server = serve({
+	const server = started({
 		missingPage: async (request, handler) => {
 			seen.push(new URL(request.url).pathname);
 			const response = await handler(request);

@@ -206,7 +206,7 @@ async function main(): Promise<void> {
 		const bootstrapped = await bootGenerated({
 			mode: 'http',
 			migrate: true,
-			server: { port: listenPort, native: { hostname: '127.0.0.1' } },
+			server: { port: listenPort, hostname: '127.0.0.1' },
 			onConstructed(owner: ApplicationOwner) {
 				application = owner;
 

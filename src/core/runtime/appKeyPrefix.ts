@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { browserCookieName } from '../security/purposeKey';
+import { browserCookieName } from '../security/cookie';
 
 import { type EnvRecord, isProductionEnv } from './appEnv';
 

@@ -18,9 +18,9 @@ import { runWithTraceContext } from '#core/tracing/traceContext';
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationLogging, openLogSink } from '../../src/bootstrap/application/logging';
-import { createWebServer } from '../../src/bootstrap/web/server';
 import { deferred } from '../fixtures/applicationOwnershipSupport';
 import { applicationServices } from '../helpers/applicationServices';
+import { serve } from '../helpers/openServer';
 
 function output() {
 	const lines: string[] = [];
@@ -338,18 +338,20 @@ test('native HTTP requests keep owners isolated, canonical correlation and templ
 
 		const middleware = createRequestLoggingMiddleware(logger);
 
-		return createWebServer({
+		return serve({
 			env: { APP_ENV: 'production' },
 			port: 0,
-			native: { hostname: '127.0.0.1' },
+			hostname: '127.0.0.1',
 			logger,
-			handle: (request) =>
-				middleware(request, async () => {
-					await Promise.resolve();
-					appLogger.warn('handler', { requestId: 'forged' });
+			routes: {
+				'/*': (request: Request) =>
+					middleware(request, async () => {
+						await Promise.resolve();
+						appLogger.warn('handler', { requestId: 'forged' });
 
-					return Response.json({ requestId: currentRequestMeta().requestId });
-				}),
+						return Response.json({ requestId: currentRequestMeta().requestId });
+					}),
+			},
 		});
 	});
 

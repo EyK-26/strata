@@ -3,7 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appKeyPrefix } from '../runtime/appKeyPrefix';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
+import { purposeKey } from '../security/purposeKey';
 
 const TTL = 600;
 
@@ -58,7 +59,7 @@ function header(
 	ttl: number,
 	options: Pick<PendingMfaCookieOptions, 'cookieName' | 'production'>,
 ): string {
-	return `${browserName(options)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${options.production ? '; Secure' : ''}`;
+	return cookieHeader(browserName(options), value, { maxAge: ttl, production: options.production });
 }
 
 function createPendingMfaCookie(

@@ -1,4 +1,4 @@
-import type { AppRouteDeclarations } from '#core/contracts/di';
+import type { AppRouteMap } from '#core/contracts/di';
 /**
  * The browser account pages' routes and the single sign-on redirects. The pages themselves are
  * the application's: the controller renders `auth/<name>` through its view renderer.
@@ -46,7 +46,7 @@ export function accountBrowserRoutes(
 	services: AccountServices,
 	features: AccountRouteFeatures,
 	views: AccountViews,
-): AppRouteDeclarations {
+): AppRouteMap {
 	const { flash } = services;
 
 	if (!flash) {
@@ -78,7 +78,7 @@ export function accountBrowserRoutes(
 		identity: true,
 	});
 
-	const routes: { -readonly [K in keyof AppRouteDeclarations]: AppRouteDeclarations[K] } = {
+	const routes: { -readonly [K in keyof AppRouteMap]: AppRouteMap[K] } = {
 		'/login': {
 			GET: web(controller.showLogin, { auth: 'guest' }),
 			POST: web(controller.login, { identity: true }),
@@ -211,7 +211,7 @@ function singleSignOnRoutes(
 	route: BoundRoute,
 	sso: SingleSignOnController,
 	{ github, oidc, saml }: AccountRouteFeatures,
-): AppRouteDeclarations {
+): AppRouteMap {
 	// The browser surface has no request limit of its own, and these reach a provider.
 	const throttle = 'api';
 

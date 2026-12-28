@@ -6,14 +6,13 @@ import { resolveAbilityChecker } from '#core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
 import type { createCsrfCheck } from '#core/http/csrfProtection';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
-import type { Middleware } from '#core/http/middleware';
+import { composeMiddleware, type Middleware } from '#core/http/middleware';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 import { createRequireAuthMiddleware } from '#core/http/requireAuthMiddleware';
 import { createRequireGlobalAdminMiddleware } from '#core/http/requireGlobalAdminMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddleware';
 import { createRequireWebAuthMiddleware } from '#core/http/requireWebAuthMiddleware';
-import { withMiddleware } from '#core/http/routeMiddleware';
 import { createValidateSignatureMiddleware } from '#core/http/signedUrl';
 import type { RouteRecord, RouteRequestPolicy } from '#core/openapi/registeredRoute';
 
@@ -267,7 +266,7 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.passwordConfirm && passwordConfirmation) {
-		gate.push(createRequirePasswordConfirmMiddleware(passwordConfirmation));
+		gate.push(createRequirePasswordConfirmMiddleware(passwordConfirmation, intendedUrl));
 	}
 
 	if (options.admin) {
@@ -309,7 +308,7 @@ function compileHttpRoute<T extends Request>(
 		checks.push(...options.middleware);
 	}
 
-	const checked = withMiddleware(...checks);
+	const checked = composeMiddleware(...checks);
 
 	const work = checked(handler);
 
@@ -318,7 +317,7 @@ function compileHttpRoute<T extends Request>(
 	const { onThrottled } = options;
 
 	const behind = (middleware: readonly Middleware[], inner: RouteEntry<T>) =>
-		middleware.length ? withMiddleware(...middleware)(inner) : inner;
+		middleware.length ? composeMiddleware(...middleware)(inner) : inner;
 
 	const record = Object.freeze({
 		surface,

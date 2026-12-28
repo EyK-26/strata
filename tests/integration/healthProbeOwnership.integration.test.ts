@@ -10,10 +10,9 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
-import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
-import { createMockDependencies } from '../unit/testHelpers';
+import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 test('health deadlines cancel native root acquisition while a max-one pool is occupied', () =>
 	withIsolatedPostgres(async (database) => {
@@ -69,10 +68,22 @@ test('health deadlines cancel native root acquisition while a max-one pool is oc
 
 test('readiness turns unhealthy before native HTTP stop and closes the shared Redis owner once', () =>
 	withIsolatedPostgres(async (database) => {
-		let clients = 0,
-			pings = 0,
-			closes = 0,
-			invocations = 0;
+		let invocations = 0;
+
+		const redis = startScriptedRedis(([command]) => (command === 'PING' ? '+PONG\r\n' : '+OK\r\n'));
+
+		const pings = () => redis.commands.filter(([command]) => command === 'PING').length;
+
+		/** A closed connection is seen by the server a moment after the client closed it. */
+		const closed = () =>
+			bounded(
+				(async () => {
+					while (redis.connections.closed < 1) {
+						await Bun.sleep(1);
+					}
+				})(),
+				'closed Redis connection',
+			);
 
 		let server: ReturnType<typeof Bun.serve> | undefined;
 
@@ -90,23 +101,9 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 
 						return createPersistenceInvocation(app)(...args);
 					},
-					redisUrl: 'redis://owned.test',
+					redisUrl: redis.url,
 					timeoutMs: 5000,
 					intervalMs: 60_000,
-					createRedisClient: () => {
-						clients++;
-
-						return {
-							async ping() {
-								pings++;
-
-								return 'PONG';
-							},
-							close() {
-								closes++;
-							},
-						};
-					},
 				}),
 			],
 			transports: [
@@ -115,12 +112,7 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 					async setup(scope) {
 						const probes = scope.resolve(HEALTH_PROBES_TOKEN);
 
-						const invoke = createPersistenceInvocation(app);
-
-						const routes = createHealthRoutes(
-							createMockDependencies(new ServiceContainer(), undefined, undefined, invoke),
-							{ probes },
-						);
+						const routes = createHealthRoutes(probes, { debug: false });
 
 						await scope.acquire({
 							name: 'health-native-http.server',
@@ -138,7 +130,7 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 
 								expect(response.status).toBe(503);
 								expect(await response.json()).toMatchObject({ status: 'not_ready' });
-								expect(closes).toBe(1);
+								await closed();
 								observedBeforeNativeStop = true;
 								await owned.stop(false);
 							},
@@ -160,14 +152,17 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 
 			expect(response.status).toBe(200);
 			await response.text();
-			expect([clients, pings, invocations]).toEqual([1, 1, 1]);
+			expect([redis.connections.opened, pings(), invocations]).toEqual([1, 1, 1]);
 			const stopped = await bounded(app.stop(), 'health HTTP teardown', 5000);
 
 			expect(stopped.successful).toBe(true);
 			expect(observedBeforeNativeStop).toBe(true);
-			expect([clients, pings, closes, invocations]).toEqual([1, 1, 1, 1]);
+			expect([redis.connections.opened, pings(), redis.connections.closed, invocations]).toEqual([
+				1, 1, 1, 1,
+			]);
 			expect(stopped.snapshot.retainedResources).toEqual([]);
 		} finally {
 			await app.stop();
+			redis.stop();
 		}
 	}, 'health_stop'));

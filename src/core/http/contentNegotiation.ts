@@ -31,11 +31,7 @@ function requestPrefersJson(request?: Request): boolean {
 		return false;
 	}
 
-	if (accept.includes('application/json')) {
-		return true;
-	}
-
-	return false;
+	return accept.includes('application/json');
 }
 
 export { requestPrefersJson };

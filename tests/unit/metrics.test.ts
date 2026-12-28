@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createWebServer } from '#bootstrap/web/server';
 import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
 import { composeMiddleware } from '#core/http/middleware';
+import type { Middleware } from '#core/http/middleware';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry } from '#core/metrics/prometheus';
+
+import { enterTransport } from '../helpers/enterTransport';
+import { serve } from '../helpers/openServer';
 
 const prometheusRegistry = new PrometheusRegistry();
 
@@ -125,17 +128,26 @@ describe('bounded route metrics', () => {
 
 	test('unknown URLs share one series and thrown errors are observed', async () => {
 		prometheusRegistry.clear();
-		const handler = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(
-			() => new Response(null, { status: 404 }),
-		);
+		const unmatched: Middleware = (_request, next) => {
+			// A request that reaches no route has no registered template.
+			currentRequestMeta().routeTemplate = undefined;
+
+			return next();
+		};
+
+		const measured = composeMiddleware(unmatched, createMetricsMiddleware(prometheusRegistry));
+
+		const handler = enterTransport(measured(() => new Response(null, { status: 404 })));
 
 		for (let index = 0; index < 10_000; index += 1) {
 			await handler(new Request(`http://example.test/arbitrary-slug-${index}?token=secret`));
 		}
 
-		const failure = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(() => {
-			throw new Error('failure');
-		});
+		const failure = enterTransport(
+			measured(() => {
+				throw new Error('failure');
+			}),
+		);
 
 		await expect(failure(new Request('http://example.test/fail'))).rejects.toThrow('failure');
 		expect(prometheusRegistry.getStorageStats().series).toBe(2);
@@ -170,11 +182,10 @@ describe('bounded route metrics', () => {
 			() => new Response(null, { status: 404 }),
 		);
 
-		const server = createWebServer({
+		const server = serve({
 			port: 0,
-			native: { hostname: '127.0.0.1' },
-			routes,
-			handle: unmatched,
+			hostname: '127.0.0.1',
+			routes: { ...routes, '/*': unmatched },
 		});
 
 		try {

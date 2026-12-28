@@ -368,7 +368,7 @@ test('every framework and application token resolves wherever the application ru
 		environment,
 		migrate: false,
 		onConstructed,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 	});
 
 	const expected = boot.context.container.resolve(EVERYTHING);
@@ -657,7 +657,7 @@ test('a test replaces a service by its token, and an unknown token is refused', 
 
 	const boot = await app.boot({
 		mode: 'http',
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		environment: test,
 		onConstructed,
 		testing: {
@@ -712,7 +712,7 @@ test('every replaced service reaches the resolver, dependent services and jobs',
 			environment: testing,
 			migrate: false,
 			onConstructed,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			server: { port: 0, hostname: '127.0.0.1' },
 			testing: { services: [valueService(token as ServiceToken<unknown>, fake)] },
 		});
 
@@ -851,7 +851,7 @@ test("a replaced URL_TOKEN reaches an action's url and the application's", async
 		environment: testing,
 		migrate: false,
 		onConstructed,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		server: { port: 0, hostname: '127.0.0.1' },
 		testing: { services: [valueService(URL_TOKEN, replaced)] },
 	});
 

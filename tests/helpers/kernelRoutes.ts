@@ -1,10 +1,9 @@
 /** The transport and the kernel under a route map, without the declarations applications write. */
-import type { AppRouteDeclarations } from '#core/contracts/di';
 import type { OpenApiRouteMap } from '#core/openapi/registeredRoute';
 
 import type { AppDependencies, AppRouteMap } from '../../src/bootstrap/contracts';
 import { createHttpKernel, type HttpKernel } from '../../src/bootstrap/httpKernel';
-import { readOwnedRouteDispatch } from '../../src/bootstrap/ownedHttpRoute';
+import { isServedRoute } from '../../src/bootstrap/ownedHttpRoute';
 import type { BusinessRouteHandler } from '../../src/bootstrap/persistenceContracts';
 import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 
@@ -13,11 +12,11 @@ export function kernelHandlers(
 	kernel: HttpKernel,
 	routes: Readonly<Record<string, unknown>>,
 	surface: 'api' | 'web' = 'api',
-): AppRouteDeclarations {
+): AppRouteMap {
 	const entered: Record<string, unknown> = {};
 
 	const enter = (value: unknown): unknown => {
-		return typeof value === 'function' && !readOwnedRouteDispatch(value)
+		return typeof value === 'function' && !isServedRoute(value)
 			? kernel.route(value as BusinessRouteHandler, { surface })
 			: value;
 	};
@@ -33,12 +32,12 @@ export function kernelHandlers(
 	}
 
 	// What is no handler stays for the compiler to judge.
-	return entered as AppRouteDeclarations;
+	return entered as AppRouteMap;
 }
 
 export function kernelRoutes(
 	dependencies: AppDependencies,
-	declare: (kernel: HttpKernel) => AppRouteDeclarations,
+	declare: (kernel: HttpKernel) => AppRouteMap,
 	surface: 'api' | 'web' = 'api',
 	metadata?: OpenApiRouteMap,
 ): AppRouteMap {

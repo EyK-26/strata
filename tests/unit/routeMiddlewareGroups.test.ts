@@ -27,6 +27,8 @@ class ProjectPolicy extends Policy {
 	}
 }
 
+import { enterTransport } from '../helpers/enterTransport';
+
 import { createMockDependencies } from './testHelpers';
 
 function createKernelDependencies(): AppDependencies {
@@ -106,9 +108,11 @@ describe('HttpKernel policy routes', () => {
 
 		const kernel = createHttpKernel(dependencies);
 
-		const handler = kernel.route(async () => Response.json({ ok: true }), {
-			policy: { resource: 'projects', action: 'archiveAll' },
-		});
+		const handler = enterTransport(
+			kernel.route(async () => Response.json({ ok: true }), {
+				policy: { resource: 'projects', action: 'archiveAll' },
+			}),
+		);
 
 		const response = await handler(
 			new Request('http://example.test/projects/1', {

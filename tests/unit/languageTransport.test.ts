@@ -7,11 +7,11 @@ import { join } from 'node:path';
 import { installLanguages } from '#bootstrap/language';
 import { ownedHttpRoute } from '#bootstrap/ownedHttpRoute';
 import { writeRouteRecord } from '#bootstrap/routeRecord';
-import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 import { language, setLanguages, t } from '#core/language/language';
 import { Logger } from '#core/logging/logger';
 
+import { inProcess, serve } from '../helpers/openServer';
 import { record } from '../helpers/routeRules';
 
 const environment = { APP_ENV: 'test', APP_DEBUG: 'false', MAX_REQUEST_BODY_BYTES: '8' };
@@ -23,7 +23,7 @@ let arrived = 0;
 
 const meeting = Promise.withResolvers<void>();
 
-let inProcess: ReturnType<typeof createInProcessHandler>;
+let direct: ReturnType<typeof inProcess>;
 
 /** As the kernel records a SCIM route, which the transport reads. */
 function scimRoute<Handler extends (...args: never) => unknown>(handler: Handler): Handler {
@@ -48,7 +48,7 @@ const routes = {
 	'/post': { POST: async (request: Request) => new Response(await request.text()) },
 	'/outer': {
 		GET: async () => {
-			const inner = await inProcess(
+			const inner = await direct(
 				new Request('http://test.local/home', { headers: { 'accept-language': 'cs' } }),
 			);
 
@@ -83,29 +83,28 @@ afterAll(() => setLanguages());
 
 const german = { 'accept-language': 'de-AT' };
 
-describe.each(['createInProcessHandler', 'createWebServer'])('%s', (transport) => {
+describe.each(['in process', 'over a socket'])('%s', (transport) => {
 	let send: (path: string, init?: RequestInit) => Promise<Response>;
 
 	let close: () => Promise<unknown>;
 
 	beforeAll(() => {
-		if (transport === 'createWebServer') {
-			const server = createWebServer({
+		if (transport === 'over a socket') {
+			const server = serve({
 				routes,
 				env: environment,
 				port: 0,
 				logger,
 				renderJsonError,
-				native: { hostname: '127.0.0.1' },
+				hostname: '127.0.0.1',
 			});
 
-			inProcess = createInProcessHandler({ routes, environment });
 			send = (path, init) => fetch(new URL(path, server.url), init);
 			close = () => server.stop(true);
 		} else {
-			inProcess = createInProcessHandler({ routes, environment, renderJsonError });
-			send = (path, init) => inProcess(new Request(`http://test.local${path}`, init));
-			close = () => inProcess.drain();
+			direct = inProcess({ routes, env: environment, renderJsonError });
+			send = (path, init) => direct(new Request(`http://test.local${path}`, init));
+			close = () => direct.drain();
 		}
 	});
 
@@ -157,14 +156,14 @@ test('a text answer varies by the language header, a file of the public folder d
 
 	const secured = createSecurityHeadersMiddleware();
 
-	const server = createWebServer({
+	const server = serve({
 		routes,
 		env: environment,
 		port: 0,
 		logger,
-		publicDir,
+		publicDirectory: publicDir,
 		respond: (request, handler) => secured(request, async () => handler()),
-		native: { hostname: '127.0.0.1' },
+		hostname: '127.0.0.1',
 	});
 
 	try {

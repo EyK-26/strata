@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { createHttpKernel } from '#bootstrap/httpKernel';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { defineRoutes, get, group, post } from '#bootstrap/routes';
-import { createInProcessHandler } from '#bootstrap/web/server';
 import { absentAuth } from '#core/auth/guard';
 import { PolicyGate } from '#core/auth/policy';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
@@ -26,6 +25,8 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolic
 import { compileRoutes } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { enterTransport } from '../helpers/enterTransport';
+import { inProcess } from '../helpers/openServer';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 
@@ -133,7 +134,7 @@ function build(modules: readonly AppModule[], phases: string[] = []) {
 }
 
 function serve(modules: readonly AppModule[], phases: string[] = []) {
-	const handler = createInProcessHandler({ routes: build(modules, phases), environment });
+	const handler = inProcess({ routes: build(modules, phases), env: environment });
 
 	return (path: string, init?: RequestInit) => handler(new Request(`http://app.test${path}`, init));
 }
@@ -257,21 +258,23 @@ describe('the one limit of a route', () => {
 
 		const kernel = createHttpKernel(dependencies);
 
-		const route = kernel.route(() => new Response('done'), {
-			surface: 'web',
-			throttle: 'register',
-			identity: true,
-			auth: 'required',
-			ability: 'reports:read',
-			onThrottled: () => new Response('slow down', { status: 429 }),
-			middleware: [
-				async (_request, next) => {
-					ran.push('middleware');
+		const route = enterTransport(
+			kernel.route(() => new Response('done'), {
+				surface: 'web',
+				throttle: 'register',
+				identity: true,
+				auth: 'required',
+				ability: 'reports:read',
+				onThrottled: () => new Response('slow down', { status: 429 }),
+				middleware: [
+					async (_request, next) => {
+						ran.push('middleware');
 
-					return await next();
-				},
-			],
-		});
+						return await next();
+					},
+				],
+			}),
+		);
 
 		const visit = () =>
 			route(new Request('http://app.test/register', { headers: { 'x-session': '1' } }));
@@ -297,12 +300,14 @@ describe('the one limit of a route', () => {
 			}),
 		);
 
-		const route = kernel.route(() => new Response('done'), {
-			surface: 'web',
-			identity: true,
-			throttle: 'register',
-			onThrottled: () => new Response('slow down', { status: 429 }),
-		});
+		const route = enterTransport(
+			kernel.route(() => new Response('done'), {
+				surface: 'web',
+				identity: true,
+				throttle: 'register',
+				onThrottled: () => new Response('slow down', { status: 429 }),
+			}),
+		);
 
 		const response = await route(new Request('http://app.test/register'));
 
@@ -426,14 +431,14 @@ describe('the one limit of a route', () => {
 	});
 
 	test('an answer without a decision keeps the cookie of an ended session', async () => {
-		const handler = createInProcessHandler({
+		const handler = inProcess({
 			routes: moduleRoutes(
 				setUp([], {
 					store: { attempt: async () => 'unavailable' as const, dispose: () => undefined },
 				}),
 				{ modules: [forms], surfaces: ['api', 'web'] },
 			),
-			environment,
+			env: environment,
 		});
 
 		const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
@@ -455,7 +460,9 @@ describe('the one limit of a route', () => {
 	test('anonymous addresses filling a named limit leave a signed-in caller served', async () => {
 		const kernel = createHttpKernel(setUp([], { maxBuckets: 3 }));
 
-		const route = kernel.route(() => new Response('ok'), { auth: 'required', throttle: 'wide' });
+		const route = enterTransport(
+			kernel.route(() => new Response('ok'), { auth: 'required', throttle: 'wide' }),
+		);
 
 		const from = (ipAddress: string, headers: Record<string, string> = {}) =>
 			runWithRequestMeta({ ipAddress, userAgent: null }, async () =>

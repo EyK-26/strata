@@ -4,22 +4,9 @@ import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
-import { HttpError } from '#core/errors/http';
-import { errorResponse, jsonResponse } from '#core/http/response';
-
-import { APPLICATION_SETTINGS } from './config';
-import type { AppDependencies } from './contracts';
+import { jsonResponse } from '#core/http/response';
 
 type CheckStatus = 'ok' | 'error' | 'skipped';
-
-/** The probes answer reads only. */
-function methodNotAllowed(request: Request): Response {
-	const response = errorResponse(new HttpError(405, 'Method Not Allowed'), request, false);
-
-	response.headers.set('allow', 'GET, HEAD');
-
-	return response;
-}
 
 /** One run of the schema check: why it is not ready, or what it threw. */
 interface SchemaReport {
@@ -28,30 +15,16 @@ interface SchemaReport {
 	readonly error?: unknown;
 }
 
-type ExtraFields =
-	| Record<string, unknown>
-	| ((signal: AbortSignal) => Record<string, unknown> | Promise<Record<string, unknown>>);
-
 interface DependencyChecks {
 	readonly checks: Readonly<Record<string, CheckStatus>>;
 	readonly ready: boolean;
 }
 
-interface HealthRedisClient {
-	ping(): Promise<unknown>;
-	close(): void | Promise<void>;
-}
-
 interface HealthProbeOptions {
 	readonly invoke: PersistenceInvocation;
 	readonly redisUrl?: string;
-	/** Borrowed client; its owner retains close responsibility. */
-	readonly redisClient?: HealthRedisClient;
-	/** Optional owned adapter factory; called once, not once per probe. */
-	readonly createRedisClient?: (url: string) => HealthRedisClient;
 	/** `true` when the schema is ready; `false` or the reason it is not. */
 	readonly schemaCheck?: (signal: AbortSignal) => boolean | string | Promise<boolean | string>;
-	readonly extra?: ExtraFields;
 	readonly timeoutMs?: number;
 	readonly intervalMs?: number;
 	readonly signal?: AbortSignal;
@@ -65,7 +38,6 @@ interface HealthProbeRuntime {
 	schema(): Promise<boolean>;
 	/** The run `schema()` answers from, with what an operator needs to act on it. */
 	schemaReport(): Promise<SchemaReport>;
-	extra(): Promise<Record<string, unknown>>;
 	stop(): void;
 	drain(): Promise<void>;
 	close(): Promise<void>;
@@ -185,14 +157,6 @@ async function pingDatabase(invoke: PersistenceInvocation, signal?: AbortSignal)
 	}
 }
 
-async function checkRedis(client: Pick<HealthRedisClient, 'ping'>): Promise<boolean> {
-	try {
-		return (await client.ping()) === 'PONG';
-	} catch {
-		return false;
-	}
-}
-
 function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRuntime {
 	options = Object.freeze({ ...options });
 	const timeoutMs = duration(options.timeoutMs ?? 1000, 5000, 'Health timeoutMs');
@@ -201,87 +165,49 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 
 	const redisUrl = options.redisUrl?.trim();
 
-	const redisExpected = Boolean(options.redisClient || redisUrl);
-
-	let client = options.redisClient;
-
-	let ownsClient = false;
+	let client: RedisClient | undefined;
 
 	let stopped = false;
 
-	let nativeClosing: Promise<void> | undefined;
-
 	let closing: Promise<void> | undefined;
 
-	function closeOwnedClient(): void {
-		if (ownsClient && client && !nativeClosing) {
-			try {
-				nativeClosing = Promise.resolve(client.close());
-			} catch (error) {
-				nativeClosing = Promise.reject(error);
-			}
-			void nativeClosing.catch(() => {});
-		}
-	}
+	// A disconnected Bun client may keep its old endpoint after a container restart, so a
+	// failed one is dropped and the next scheduled probe resolves the URL again.
+	function disconnect(): void {
+		const current = client;
 
-	// A disconnected Bun client may keep its old endpoint after a container restart.
-	// Retain healthy connections and resolve the URL again on the next scheduled probe.
-	function retireTransport(): void {
-		if (!stopped && ownsClient && !options.createRedisClient && client instanceof RedisClient) {
-			const disconnected = client;
-
-			client = undefined;
-			ownsClient = false;
-			disconnected.close();
-		}
+		client = undefined;
+		current?.close();
 	}
 
 	const failed: DependencyChecks = {
-		checks: { database: 'error', redis: redisExpected ? 'error' : 'skipped' },
+		checks: { database: 'error', redis: redisUrl ? 'error' : 'skipped' },
 		ready: false,
 	};
+
+	async function pingRedis(url: string, signal: AbortSignal): Promise<CheckStatus> {
+		signal.addEventListener('abort', disconnect, { once: true });
+		try {
+			client ??= new RedisClient(url, { connectionTimeout: timeoutMs, autoReconnect: false });
+
+			if ((await client.ping()) === 'PONG') {
+				return 'ok';
+			}
+		} catch {
+			// Reported as the failed check below.
+		} finally {
+			signal.removeEventListener('abort', disconnect);
+		}
+		disconnect();
+
+		return 'error';
+	}
 
 	const dependencies = boundedProbe(
 		async (signal): Promise<DependencyChecks> => {
 			const database = pingDatabase(options.invoke, signal);
 
-			const redis = (async (): Promise<CheckStatus> => {
-				try {
-					if (!client && redisUrl) {
-						client = options.createRedisClient
-							? options.createRedisClient(redisUrl)
-							: new RedisClient(redisUrl, {
-									connectionTimeout: timeoutMs,
-									autoReconnect: false,
-								});
-						ownsClient = true;
-
-						if (stopped) {
-							closeOwnedClient();
-
-							return 'error';
-						}
-					}
-
-					if (!client) {
-						return 'skipped';
-					}
-
-					signal.addEventListener('abort', retireTransport, { once: true });
-
-					if (await checkRedis(client)) {
-						return 'ok';
-					}
-
-					retireTransport();
-
-					return 'error';
-				} catch {
-					return 'error';
-				} finally {
-					signal.removeEventListener('abort', retireTransport);
-				}
-			})();
+			const redis = redisUrl ? pingRedis(redisUrl, signal) : Promise.resolve('skipped' as const);
 
 			const [databaseReady, redisStatus] = await Promise.all([database, redis]);
 
@@ -312,19 +238,6 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 		intervalMs,
 	);
 
-	const extra = boundedProbe(
-		async (signal) => {
-			if (!options.extra) {
-				return {};
-			}
-
-			return typeof options.extra === 'function' ? await options.extra(signal) : options.extra;
-		},
-		{},
-		timeoutMs,
-		intervalMs,
-	);
-
 	const available = () => !stopped && !options.signal?.aborted && (options.available?.() ?? true);
 
 	const stop = () => {
@@ -335,13 +248,11 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 		stopped = true;
 		dependencies.stop();
 		schema.stop();
-		extra.stop();
-
-		closeOwnedClient();
+		disconnect();
 	};
 
 	const drain = async () => {
-		await Promise.all([dependencies.drain(), schema.drain(), extra.drain()]);
+		await Promise.all([dependencies.drain(), schema.drain()]);
 	};
 
 	if (options.signal?.aborted) {
@@ -359,7 +270,6 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 			available()
 				? schema.read()
 				: Promise.resolve({ ok: false, reason: 'The application is not available.' }),
-		extra: () => (available() ? extra.read() : Promise.resolve({})),
 		stop,
 		drain,
 		close() {
@@ -367,7 +277,6 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 			closing ??= (async () => {
 				try {
 					await drain();
-					await nativeClosing;
 				} finally {
 					options.signal?.removeEventListener('abort', stop);
 				}
@@ -402,13 +311,6 @@ function createHealthProbeBindings(
 	]);
 }
 
-interface CreateHealthRoutesOptions {
-	/** The checks of the application, shared by every request. */
-	readonly probes: HealthProbeRuntime;
-	readonly pingOnHealth?: boolean;
-	readonly healthFormat?: 'json' | 'text';
-}
-
 /** Cancelling one HTTP waiter never cancels the shared application probe. */
 async function observe<T>(
 	actual: Promise<T>,
@@ -438,134 +340,60 @@ async function observe<T>(
 	}
 }
 
-class HealthRoutes {
-	#probes: HealthProbeRuntime;
-	#options: CreateHealthRoutesOptions;
-	#debug: boolean;
+/**
+ * `/live` answers without a dependency; `/health` and `/ready` report one collection of the
+ * application's checks, `/ready` naming them when `debug` is on.
+ */
+function createHealthRoutes(probes: HealthProbeRuntime, { debug }: { readonly debug: boolean }) {
+	const unavailable: DependencyChecks = {
+		checks: { database: 'error', redis: 'error' },
+		ready: false,
+	};
 
-	constructor(dependencies: AppDependencies, options: CreateHealthRoutesOptions) {
-		this.#options = Object.freeze({ ...options });
+	async function readiness(signal: AbortSignal | undefined): Promise<DependencyChecks> {
+		const [result, schemaReady] = await Promise.all([
+			observe(probes.check(), signal, unavailable),
+			observe(probes.schema(), signal, false),
+		]);
 
-		const settings = dependencies.container.has(APPLICATION_SETTINGS)
-			? dependencies.container.resolve(APPLICATION_SETTINGS)
-			: undefined;
-
-		this.#probes = options.probes;
-		this.#debug = settings?.debug === true;
+		return {
+			ready: result.ready && schemaReady && probes.available() && !signal?.aborted,
+			checks: probes.hasSchema
+				? { ...result.checks, schema: schemaReady ? 'ok' : 'error' }
+				: result.checks,
+		};
 	}
 
-	'/live' = (request?: Request) => {
-		if (request && request.method !== 'GET' && request.method !== 'HEAD') {
-			return methodNotAllowed(request);
-		}
-
-		return new Response(request?.method === 'HEAD' ? null : 'ok', {
+	const plainText = (body: string, status = 200) =>
+		new Response(body, {
+			status,
 			headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' },
 		});
-	};
 
-	'/health' = async (request?: Request) => {
-		if (request && request.method !== 'GET' && request.method !== 'HEAD') {
-			return methodNotAllowed(request);
-		}
+	return Object.freeze({
+		'/live': () => plainText('ok'),
 
-		const headers = { 'cache-control': 'no-store' };
+		'/health': async (request?: Request) => {
+			const { ready } = await readiness(request?.signal);
 
-		const text = this.#options.healthFormat === 'text';
+			return plainText(ready ? 'ok' : 'degraded', ready ? 200 : 503);
+		},
 
-		const unavailable: DependencyChecks = {
-			checks: { database: 'error', redis: 'error' },
-			ready: false,
-		};
+		'/ready': async (request?: Request) => {
+			const { ready, checks } = await readiness(request?.signal);
 
-		if (!this.#options.pingOnHealth) {
-			const metadata = text ? {} : await observe(this.#probes.extra(), request?.signal, {});
-
-			return text
-				? new Response('ok', {
-						headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
-					})
-				: jsonResponse({ status: 'ok', ...metadata }, { headers });
-		}
-
-		const [result, schemaReady, metadata] = await Promise.all([
-			observe(this.#probes.check(), request?.signal, unavailable),
-			observe(this.#probes.schema(), request?.signal, false),
-			text ? Promise.resolve({}) : observe(this.#probes.extra(), request?.signal, {}),
-		]);
-
-		const checks = { ...result.checks };
-
-		if (this.#probes.hasSchema) {
-			checks.schema = schemaReady ? 'ok' : 'error';
-		}
-
-		const ready =
-			result.ready && schemaReady && this.#probes.available() && !request?.signal.aborted;
-
-		return text
-			? new Response(ready ? 'ok' : 'degraded', {
-					status: ready ? 200 : 503,
-					headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
-				})
-			: jsonResponse(
-					{ status: ready ? 'ok' : 'error', checks, ...metadata },
-					{
-						status: ready ? 200 : 503,
-						headers,
-					},
-				);
-	};
-
-	'/ready' = async (request?: Request) => {
-		if (request?.signal.aborted) {
 			return jsonResponse(
-				{ status: 'not_ready' },
-				{
-					status: 503,
-					headers: { 'cache-control': 'no-store' },
-				},
+				{ status: ready ? 'ready' : 'not_ready', ...(debug ? { checks } : {}) },
+				{ status: ready ? 200 : 503, headers: { 'cache-control': 'no-store' } },
 			);
-		}
-
-		const unavailable: DependencyChecks = {
-			checks: { database: 'error', redis: 'error' },
-			ready: false,
-		};
-
-		const [result, schemaReady, metadata] = await Promise.all([
-			observe(this.#probes.check(), request?.signal, unavailable),
-			observe(this.#probes.schema(), request?.signal, false),
-			this.#debug ? observe(this.#probes.extra(), request?.signal, {}) : Promise.resolve({}),
-		]);
-
-		const ready =
-			result.ready && schemaReady && this.#probes.available() && !request?.signal.aborted;
-
-		const checks = this.#probes.hasSchema
-			? { ...result.checks, schema: schemaReady ? 'ok' : 'error' }
-			: result.checks;
-
-		return jsonResponse(
-			{
-				status: ready ? 'ready' : 'not_ready',
-				...(this.#debug ? { checks, ...metadata } : {}),
-			},
-			{ status: ready ? 200 : 503, headers: { 'cache-control': 'no-store' } },
-		);
-	};
-}
-
-function createHealthRoutes(dependencies: AppDependencies, options: CreateHealthRoutesOptions) {
-	return new HealthRoutes(dependencies, options);
+		},
+	});
 }
 
 export type { HealthProbeOptions, HealthProbeRuntime };
 export {
-	checkRedis,
 	createHealthProbeBindings,
 	createHealthProbeRuntime,
 	createHealthRoutes,
 	HEALTH_PROBES_TOKEN,
-	pingDatabase,
 };

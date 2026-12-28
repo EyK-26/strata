@@ -1,7 +1,6 @@
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { withErrorHandling } from '#core/http/response';
 import type { RouteRequest } from '#core/http/route';
-import { withMiddleware } from '#core/http/routeMiddleware';
 
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { routeHandler } from '../helpers/routeHandler';
@@ -24,7 +23,7 @@ export function routeHandlerContracts(request: ItemRequest, plain: Request): voi
 
 	const wrapped = [
 		composeMiddleware(middleware)(handler),
-		withMiddleware(middleware)(handler),
+		composeMiddleware(middleware)(handler),
 		withJsonErrorHandling(handler),
 	] as const;
 
@@ -36,7 +35,7 @@ export function routeHandlerContracts(request: ItemRequest, plain: Request): voi
 		route(request);
 	}
 
-	const composed = withMiddleware(middleware)(handler);
+	const composed = composeMiddleware(middleware)(handler);
 
 	// @ts-expect-error Composition cannot erase required route parameters.
 	composed(plain);
@@ -46,45 +45,41 @@ export function routeMapContracts(
 	compiled: import('#core/contracts/di').AppRouteMap,
 	plain: Request,
 ) {
-	const declared: import('#core/contracts/di').AppRouteDeclarations = {
-		'/health': new Response('ok'),
-		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
+	const declared: import('#core/contracts/di').AppRouteMap = {
+		'/health': () => new Response('ok'),
 		'/assets/*': { dir: './public', statCache: true },
 		'/disabled': false,
 	};
 
-	// A compiled map is a declaration: it composes again and a module hook can return it.
-	const recomposed: import('#core/contracts/di').AppRouteDeclarations = compiled;
-
-	const notCompiled: import('#core/contracts/di').AppRouteMap = {
-		// @ts-expect-error a compiled map serves a bare Response as a method map.
-		'/health': new Response('ok'),
-	};
-
 	// @ts-expect-error an entry may be absent, a method map or a native value: read it with routeHandler.
-	void compiled['/native'](plain);
+	void compiled['/health'](plain);
 
 	const served: Promise<Response> = routeHandler(compiled, '/items', 'POST')(plain);
 
 	// @ts-expect-error routeHandler reads only executable methods.
 	routeHandler(compiled, '/items', 'TRACE');
 
-	void [declared, recomposed, notCompiled, served];
+	void [declared, served];
 
-	const unknownMethod: import('#core/contracts/di').AppRouteDeclarations = {
+	const unknownMethod: import('#core/contracts/di').AppRouteMap = {
 		// @ts-expect-error TRACE is not an executable route method.
 		'/items': { TRACE: () => new Response() },
 	};
 
-	const notAHandler: import('#core/contracts/di').AppRouteDeclarations = {
-		// @ts-expect-error a method entry must be a handler or a Response.
+	const notAHandler: import('#core/contracts/di').AppRouteMap = {
+		// @ts-expect-error a method entry must be a handler.
 		'/items': { GET: 'list' },
 	};
 
-	const noResponse: import('#core/contracts/di').AppRouteDeclarations = {
+	const staticReply: import('#core/contracts/di').AppRouteMap = {
+		// @ts-expect-error a route is a handler or a native value.
+		'/items': new Response('ok'),
+	};
+
+	const noResponse: import('#core/contracts/di').AppRouteMap = {
 		// @ts-expect-error a handler must produce a Response.
 		'/items': { GET: async () => 'list' },
 	};
 
-	void [unknownMethod, notAHandler, noResponse];
+	void [unknownMethod, notAHandler, staticReply, noResponse];
 }

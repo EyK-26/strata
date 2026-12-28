@@ -4,7 +4,6 @@ import { SQL } from 'bun';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { type Context, defineRoutes, get } from '#bootstrap/routes';
-import { createWebServer } from '#bootstrap/web/server';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import { valueService } from '#core/contracts/services';
@@ -19,6 +18,7 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { serve } from '../helpers/openServer';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -228,10 +228,10 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 										modules: [{ name: 'application', routes: declared }],
 									});
 
-						const server = createWebServer({
+						const server = serve({
 							port: 0,
-							native: { hostname: '127.0.0.1' },
-							publicDir: './public',
+							hostname: '127.0.0.1',
+							publicDirectory: './public',
 							routes,
 						});
 

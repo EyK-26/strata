@@ -2,27 +2,15 @@ import { applyConditionalGet, etagFromJsonText } from './etag';
 
 type JsonResponsePolicy = Readonly<{ etagEnabled: boolean }>;
 
-function snapshotJsonResponsePolicy(policy: JsonResponsePolicy): JsonResponsePolicy {
-	const descriptor = policy && Object.getOwnPropertyDescriptor(policy, 'etagEnabled');
-
-	if (!descriptor || !('value' in descriptor) || typeof descriptor.value !== 'boolean') {
-		throw new TypeError('JSON response policy requires an explicit etagEnabled boolean.');
-	}
-
-	return Object.freeze({ etagEnabled: descriptor.value });
-}
-
 function conditionalJsonResponse(
 	request: Request | undefined,
 	data: unknown,
 	policy: JsonResponsePolicy,
 	init: ResponseInit = {},
 ): Response {
-	const { etagEnabled } = snapshotJsonResponsePolicy(policy);
-
 	if (
 		!request ||
-		!etagEnabled ||
+		!policy.etagEnabled ||
 		(init.status ?? 200) !== 200 ||
 		!['GET', 'HEAD'].includes(request.method)
 	) {
@@ -49,4 +37,4 @@ function conditionalJsonResponse(
 }
 
 export type { JsonResponsePolicy };
-export { conditionalJsonResponse, snapshotJsonResponsePolicy };
+export { conditionalJsonResponse };

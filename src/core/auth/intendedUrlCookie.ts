@@ -3,7 +3,7 @@ import { readRequestCookie } from '../http/cookies';
 import { safeInternalRedirectPath, sanitizeInternalPath } from '../http/safeInternalPath';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName } from '../runtime/appKeyPrefix';
-import { browserCookieName } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
 
 const DEFAULT_INTENDED_URL_TTL_SECONDS = 10 * 60;
 
@@ -53,10 +53,6 @@ function intendedUrlTtlSeconds(env: Readonly<Record<string, string | undefined>>
 	return resolveEnv(intendedUrlEnvSchema, env).INTENDED_URL_TTL_SECONDS;
 }
 
-function cookieSecureFlag(options: IntendedUrlCookieOptions): string {
-	return options.production ? '; Secure' : '';
-}
-
 function pathnameOf(path: string): string {
 	const pathname = path.split('?')[0] ?? path;
 
@@ -90,7 +86,10 @@ function createIntendedUrlCookie(path: string, options: IntendedUrlCookieOptions
 		return null;
 	}
 
-	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(sanitized)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${cookieSecureFlag(options)}`;
+	return cookieHeader(options.cookieName, encodeURIComponent(sanitized), {
+		maxAge: options.ttlSeconds,
+		production: options.production,
+	});
 }
 
 function createIntendedUrlCookieFromRequest(
@@ -120,7 +119,7 @@ function readIntendedUrl(request: Request, options: IntendedUrlCookieOptions): s
 }
 
 function clearIntendedUrlCookie(options: IntendedUrlCookieOptions): string {
-	return `${browserCookieName(options.cookieName, options.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${cookieSecureFlag(options)}`;
+	return cookieHeader(options.cookieName, '', { maxAge: 0, production: options.production });
 }
 
 export {

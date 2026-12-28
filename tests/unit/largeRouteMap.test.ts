@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
+import { inProcess, serve } from '../helpers/openServer';
 
 test('large route tables and socket-free dispatch agree on precedence, parameters and methods', async () => {
 	const literal = () => new Response('literal');
@@ -20,12 +20,12 @@ test('large route tables and socket-free dispatch agree on precedence, parameter
 		'/files/:user/other': echo,
 	};
 
-	const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+	const server = serve({ port: 0, hostname: '127.0.0.1', routes });
 
-	const inProcess = createInProcessHandler({ environment: {}, routes });
+	const direct = inProcess({ env: {}, routes });
 
 	try {
-		for (const send of [(req: Request) => fetch(req), inProcess]) {
+		for (const send of [(req: Request) => fetch(req), direct]) {
 			const get = (path: string, method = 'GET') =>
 				send(new Request(new URL(path, server.url).href, { method }));
 
@@ -45,7 +45,7 @@ test('large route tables and socket-free dispatch agree on precedence, parameter
 			expect((await get('/nothing')).status).toBe(404);
 		}
 	} finally {
-		await inProcess.drain();
+		await direct.drain();
 		await server.stop(true);
 	}
 });

@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 
 import { composeMiddleware, type Middleware } from '#core/http/middleware';
 import type { RouteRequest } from '#core/http/route';
-import { withMiddleware } from '#core/http/routeMiddleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
+import { bunRoutes } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -46,9 +46,12 @@ test('typed composition retains native Bun params, request identity, order and s
 
 	const route = kernel.route(withJsonErrorHandling(composeMiddleware(outer, inner)(handler)));
 
-	const denied = withMiddleware(async () => new Response('denied', { status: 403 }))(handler);
+	const denied = composeMiddleware(async () => new Response('denied', { status: 403 }))(handler);
 
-	const server = Bun.serve({ port: 0, routes: { '/items/:id': route, '/denied/:id': denied } });
+	const server = Bun.serve({
+		port: 0,
+		routes: bunRoutes({ '/items/:id': route, '/denied/:id': denied }),
+	});
 
 	try {
 		const response = await fetch(`http://localhost:${server.port}/items/42`);

@@ -170,7 +170,7 @@ test('a boot refuses settings, declarations, Redis, migrations, the operations l
 					mode: 'http',
 					migrate,
 					environment: { ...environment, ...overrides },
-					server: { port: 0, native: { hostname: '127.0.0.1' } },
+					server: { port: 0, hostname: '127.0.0.1' },
 				})
 				.then(
 					async (boot) => {
@@ -247,7 +247,7 @@ test.each([
 			.boot({
 				mode: 'http',
 				environment,
-				server: { port: 0, native: { hostname: '127.0.0.1' } },
+				server: { port: 0, hostname: '127.0.0.1' },
 			})
 			.then(
 				async (boot) => {
@@ -379,7 +379,7 @@ test('whichever phase fails, all that the boot had opened is closed and its log 
 				message: String(occupied.port),
 				options: (base) => ({
 					...base,
-					server: { port: occupied.port ?? 0, native: { hostname: '127.0.0.1' } },
+					server: { port: occupied.port ?? 0, hostname: '127.0.0.1' },
 				}),
 				opened: true,
 			},
@@ -403,7 +403,7 @@ test('whichever phase fails, all that the boot had opened is closed and its log 
 						options({
 							mode: 'http',
 							environment: { ...environment, REDIS_URL: redis.url },
-							server: { port: 0, native: { hostname: '127.0.0.1' } },
+							server: { port: 0, hostname: '127.0.0.1' },
 						}),
 					),
 				).rejects.toThrow(message);

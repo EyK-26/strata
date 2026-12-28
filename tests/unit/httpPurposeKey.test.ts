@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { appCookieName } from '#core/runtime/appKeyPrefix';
 
-import { browserCookieName, purposeKey } from '../../src/core/security/purposeKey';
+import { browserCookieName } from '../../src/core/security/cookie';
+import { purposeKey } from '../../src/core/security/purposeKey';
 
 test('a shared application secret yields distinct stable HTTP purpose keys', () => {
 	const secret = 'fixture-master-secret-for-http-tests';

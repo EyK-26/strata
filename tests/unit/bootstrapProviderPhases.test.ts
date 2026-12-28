@@ -16,7 +16,9 @@ import {
 	createApplicationContext,
 } from '../../src/bootstrap/application/context';
 import { createHttpAssembly } from '../../src/bootstrap/application/http';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { HEALTH_PROBES_TOKEN, type HealthProbeRuntime } from '../../src/bootstrap/health';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 /** A context over an in-memory cache and storage, which every application publishes. */
 function context(definition: RuntimeDefinition, options: Partial<ApplicationContextOptions> = {}) {
@@ -166,7 +168,6 @@ test('metrics drain before any resource is flushed or closed', async () => {
 		check: async () => ({ checks: {}, ready: true }),
 		schema: async () => true,
 		schemaReport: async () => ({ ok: true }),
-		extra: async () => ({}),
 		stop() {},
 		drain: async () => {},
 		close: async () => {},
@@ -193,6 +194,7 @@ test('metrics drain before any resource is flushed or closed', async () => {
 			services: [
 				noted(events),
 				valueService(HEALTH_PROBES_TOKEN, probes),
+				valueService(APPLICATION_SETTINGS, runtimeSettings()),
 				valueService(CORE_HTTP_METRICS_TOKEN, new PrometheusRegistry()),
 			],
 		},

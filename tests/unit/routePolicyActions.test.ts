@@ -18,6 +18,7 @@ import {
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
+import { enterTransport } from '../helpers/enterTransport';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -99,7 +100,7 @@ describe('route policies decide without a record', () => {
 		});
 
 		for (const resource of ['granting', 'structural']) {
-			const list = kernel.route(ok, { policy: { resource, action: 'viewAny' } });
+			const list = enterTransport(kernel.route(ok, { policy: { resource, action: 'viewAny' } }));
 
 			expect((await list(member())).status).toBe(403);
 		}
@@ -110,10 +111,10 @@ describe('route policies decide without a record', () => {
 
 		const list = kernel.route(ok, { policy: { resource: 'notes', action: 'viewAny' } });
 
-		expect((await list(member())).status).toBe(200);
+		expect((await enterTransport(list)(member())).status).toBe(200);
 		expect(
 			(
-				await list(
+				await enterTransport(list)(
 					new Request('http://example.test/notes', {
 						headers: { 'x-authenticated-user-id': '8', 'x-authenticated-user-role': 'viewer' },
 					}),
@@ -128,7 +129,7 @@ describe('route policies decide without a record', () => {
 
 		const route = kernel.route(ok, { policy: { resource: 'notes', action: 'exportAll' } });
 
-		expect((await route(member())).status).toBe(200);
+		expect((await enterTransport(route)(member())).status).toBe(200);
 		expect(routeRecord(route)?.policy).toEqual({ resource: 'notes', action: 'exportAll' });
 	});
 

@@ -151,7 +151,7 @@ async function startOwned(
 		const app = await bootGenerated({
 			mode: 'http',
 			migrate: false,
-			server: { port, native: { hostname: '127.0.0.1' } },
+			server: { port, hostname: '127.0.0.1' },
 			onConstructed: (owner: Application) => {
 				owners.add(owner);
 			},

@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createWebServer } from '#bootstrap/web/server';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { CORE_AUTH_TOKEN, CORE_PUBLIC_TENANCY_TOKEN } from '#core/contracts/serviceTokens';
 import { HttpError } from '#core/errors/http';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { errorResponse } from '#core/http/response';
-import { withMiddleware } from '#core/http/routeMiddleware';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { normalizeTenantHostname } from '#core/tenant/publicTenantHost';
 import { currentTenant } from '#core/tenant/tenantContext';
@@ -18,6 +16,7 @@ import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { hostTenantMiddleware, type HostTenantOptions } from '../helpers/hostTenantMiddleware';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { serve } from '../helpers/openServer';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -187,35 +186,29 @@ describe('trusted public tenancy', () => {
 
 					const handler = async () => Response.json({ tenant: currentTenant()?.id });
 
-					const server = createWebServer({
+					const server = serve({
 						port: 0,
 						env: {
 							...process.env,
 							TRUSTED_PROXIES: '127.0.0.1,::1',
 							TRUST_FORWARDED_HOST: String(trusted),
 						},
-						native: { hostname: '127.0.0.1' },
+						hostname: '127.0.0.1',
 						routes: {
 							'/catalog': {
-								GET: withMiddleware(...kernel.globalMiddleware())(kernel.route(handler)),
+								GET: kernel.route(handler),
 							},
 							'/web': {
-								GET: withMiddleware(...kernel.globalMiddleware('web'))(
-									kernel.route(handler, {
-										surface: 'web',
-									}),
-								),
+								GET: kernel.route(handler, {
+									surface: 'web',
+								}),
 							},
 							'/private': {
-								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(handler, { auth: 'required' }),
-								),
+								GET: kernel.route(handler, { auth: 'required' }),
 							},
 							'/client': {
-								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(async () =>
-										Response.json({ ipAddress: currentRequestMeta().ipAddress }),
-									),
+								GET: kernel.route(async () =>
+									Response.json({ ipAddress: currentRequestMeta().ipAddress }),
 								),
 							},
 						},

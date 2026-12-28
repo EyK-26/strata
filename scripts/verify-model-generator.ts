@@ -507,6 +507,7 @@ console.log('seeder workflow passed');
 		await writeFile(
 			join(fixture.app, 'resource-contract.ts'),
 			`import assert from 'node:assert/strict';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import { ShopWidget } from './src/models/Shop/Widget.ts';
@@ -514,7 +515,7 @@ import { ShopWidget } from './src/models/Shop/Widget.ts';
 const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 try {
   const origin = 'http://localhost:3000';
-  const dispatch = createInProcessHandler({ routes: app.routes, environment: process.env });
+  const dispatch = createInProcessHandler({ routes: app.routes, policy: resolveHttpResponsePolicy(process.env) });
   const root = '/api/v1/shop-widgets';
   const auth = '/api/v1/auth';
   const cookies = new Map<string, string>();

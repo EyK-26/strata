@@ -5,11 +5,11 @@ import { join } from 'node:path';
 
 import type { BunRequest, Server } from 'bun';
 
-import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
 import { Logger } from '#core/logging/logger';
 
 import { indexRoutes, UNDECODABLE } from '../../src/bootstrap/web/routeIndex';
 import { compileMap } from '../helpers/compileRoutes';
+import { bunRoutes, serve } from '../helpers/openServer';
 
 const hostname = '127.0.0.1';
 
@@ -45,7 +45,7 @@ function declarations(size: number) {
 }
 
 function frameworkServer(
-	routes: Parameters<typeof createWebServer>[0]['routes'],
+	routes: NonNullable<Parameters<typeof serve>[0]>['routes'],
 	usesBunRoutes: boolean,
 ) {
 	const listen = spyOn(Bun, 'serve');
@@ -53,9 +53,9 @@ function frameworkServer(
 	let server: Server<unknown> | undefined;
 
 	try {
-		server = createWebServer({
+		server = serve({
 			port: 0,
-			native: { hostname },
+			hostname,
 			logger: new Logger('route-index-test', { level: 'error' }),
 			routes,
 		});
@@ -105,7 +105,7 @@ test.each([255, 256, 1_000, 4_000])(
 			const native = Bun.serve({
 				hostname,
 				port: 0,
-				routes: convertAppRoutesToBunRoutes(routes),
+				routes: bunRoutes(routes),
 				fetch: () => new Response(null, { status: 404 }),
 			});
 
@@ -167,7 +167,7 @@ test('a native file keeps a large callable map on Bun and wins over overlapping 
 			const native = Bun.serve({
 				hostname,
 				port: 0,
-				routes: { ...convertAppRoutesToBunRoutes(callable), ...asset },
+				routes: { ...bunRoutes(callable), ...asset },
 				fetch: () => new Response(null, { status: 404 }),
 			});
 

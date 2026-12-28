@@ -8,7 +8,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { currentAuthUser } from '../auth/authContext';
 import { ValidationError } from '../errors/http';
 import { visitorText } from '../language/language';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { browserCookieName, cookieHeader } from '../security/cookie';
+import { purposeKey } from '../security/purposeKey';
 import { currentTenant } from '../tenant/tenantContext';
 
 import { requestPrefersJson } from './contentNegotiation';
@@ -239,11 +240,10 @@ function sourcePage(request: Request): string | undefined {
 }
 
 function formCookie(options: FlashSessionOptions, value: string, maxAge: number): string {
-	const name = browserCookieName(`${options.cookieName}_form`, options.production);
-
-	const secure = options.production ? '; Secure' : '';
-
-	return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+	return cookieHeader(`${options.cookieName}_form`, value, {
+		maxAge,
+		production: options.production,
+	});
 }
 
 function seal(sealed: Sealed, options: FlashSessionOptions): string {

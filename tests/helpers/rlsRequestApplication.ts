@@ -25,6 +25,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 
 import { createAccountFlowSchema, User } from './accountFlowFixture';
 import { encryptionKeyring } from './encryptionKeyring';
+import { enterTransport } from './enterTransport';
 import { createIsolatedPostgres, type IsolatedPostgres } from './isolatedPostgres';
 import { ensurePostgresAppRole } from './postgresAppRole';
 import { createPostgresWireCounter } from './postgresWireCounter';
@@ -249,21 +250,25 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 		fixture.serve = (metadata) => {
 			const kernel = fixture.kernel(undefined, metadata);
 
-			const read = kernel.route(
-				async () =>
-					Response.json({ title: (await Note.query().where({ id: 1 }).first())?.get('title') }),
-				{ auth: 'required', token: 'identity' },
+			const read = enterTransport(
+				kernel.route(
+					async () =>
+						Response.json({ title: (await Note.query().where({ id: 1 }).first())?.get('title') }),
+					{ auth: 'required', token: 'identity' },
+				),
 			);
 
-			const write = kernel.route(
-				async (incoming) => {
-					const { title } = (await incoming.json()) as { title: string };
+			const write = enterTransport(
+				kernel.route(
+					async (incoming) => {
+						const { title } = (await incoming.json()) as { title: string };
 
-					const note = await Note.create({ tenant_id: 1, title });
+						const note = await Note.create({ tenant_id: 1, title });
 
-					return Response.json({ title: note.get('title') }, { status: 201 });
-				},
-				{ auth: 'required', token: 'identity' },
+						return Response.json({ title: note.get('title') }, { status: 201 });
+					},
+					{ auth: 'required', token: 'identity' },
+				),
 			);
 
 			return async (incoming: Request) =>
