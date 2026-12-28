@@ -160,7 +160,7 @@ describe('list', () => {
 		expect(named('make:listener')?.options).toContainEqual(
 			expect.objectContaining({ name: 'event', required: true }),
 		);
-		expect(named('outbox:replay')?.notes).toBe(definitions['outbox:replay']?.notes);
+		expect(named('outbox:retry')?.notes).toBe(definitions['outbox:retry']?.notes);
 		expect(
 			listData(
 				{
@@ -297,8 +297,8 @@ describe('help', () => {
 			expect(output.errors.at(-1)).toBe(`make:model requires <Name>.${usage}`);
 			expect(await run('make:model', 'Item', '--fields')).toBe(1);
 			expect(output.errors.at(-1)).toBe(`Missing value for make:model option --fields.${usage}`);
-			expect(await run('outbox:replay')).toBe(1);
-			expect(output.errors.at(-1)).toContain('outbox:replay requires <event-id> and <listener>.');
+			expect(await run('outbox:retry')).toBe(1);
+			expect(output.errors.at(-1)).toContain('outbox:retry requires <event-id> and <listener>.');
 		}));
 
 	test('suggestions stay close to what was typed', () => {

@@ -138,11 +138,6 @@ export interface ObserveOptions {
 	tail?: number;
 	/** Every decoded stdout chunk, in order. */
 	onStdout?: (chunk: string) => void;
-	/**
-	 * How SIGTERM and SIGKILL reach the child (for example its real worker PID or its process
-	 * group). Defaults to signalling the child itself while it has not exited.
-	 */
-	signal?: (signal: StopSignal) => void;
 }
 
 export interface StopOutcome {
@@ -192,8 +187,6 @@ export interface ChildSupervisorOptions {
 	failures: unknown[];
 	/** Milliseconds between the SIGTERM and the SIGKILL sent to owned children. Defaults to 10000. */
 	killAfterMs?: number;
-	/** Runs once on SIGTERM, after the signal aborts and before children are signalled. */
-	onTerminate?: () => void;
 	host?: SupervisorHost;
 }
 
@@ -265,11 +258,6 @@ export function createChildSupervisor(options: ChildSupervisorOptions): ChildSup
 	const terminate = () => {
 		host.exitCode = 143;
 		cancellation.abort(interruption);
-		try {
-			options.onTerminate?.();
-		} catch (error) {
-			failures.push(error);
-		}
 		signalEach('SIGTERM');
 
 		if (owned.size) {
@@ -411,21 +399,18 @@ export function createChildSupervisor(options: ChildSupervisorOptions): ChildSup
 				owner.error = (owner.error + value).slice(-tail);
 			}),
 		]);
-		const deliver =
-			observeOptions.signal ??
-			((value: StopSignal) => {
-				if (!hasExited(owner)) {
-					child.kill(value);
-				}
-			});
 
 		const process: OwnedProcess = {
 			signal(value) {
-				if (value === 'SIGTERM' && !hasExited(owner)) {
+				if (hasExited(owner)) {
+					return;
+				}
+
+				if (value === 'SIGTERM') {
 					owner.stopRequested = true;
 				}
 
-				deliver(value);
+				child.kill(value);
 			},
 		};
 

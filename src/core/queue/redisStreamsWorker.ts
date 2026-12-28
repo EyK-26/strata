@@ -53,13 +53,18 @@ function isGroupMissing(error: unknown): boolean {
 }
 
 /**
- * What is to happen to a message once its attempt is over. `finished` deletes it. `pending`
- * leaves it alone: it is delivered again, or its next attempt has already replaced it.
+ * What is to happen to a message once its attempt is over. `finished` deletes it. `unstarted`
+ * delivers it again without counting this delivery, because the job did not run. `pending` leaves
+ * it alone: its next attempt has already replaced it, or the worker no longer holds it.
  * `unstored` delivers it again too, but only up to the delivery limit, because the job's code may
  * have run and what came of it could not be stored.
  */
 type Settlement =
-	'finished' | 'pending' | 'unstored' | { readonly quarantine: QueueQuarantineReason };
+	| 'finished'
+	| 'unstarted'
+	| 'pending'
+	| 'unstored'
+	| { readonly quarantine: QueueQuarantineReason };
 
 /** A reservation whose lease a heartbeat keeps. */
 interface HeldLease {
@@ -222,13 +227,7 @@ class RedisStreamsWorker {
 		try {
 			const next = await this.reserveNext(this.owner);
 
-			if (!next || this.halted) {
-				return false;
-			}
-
-			await this.handle(next.key, next.reservation);
-
-			return true;
+			return next !== null && (await this.handle(next.key, next.reservation));
 		} finally {
 			this.processing = false;
 		}
@@ -301,15 +300,27 @@ class RedisStreamsWorker {
 
 		return null;
 	}
-	/** Runs the job of one reservation and settles its message at most once. */
-	private async handle(key: string, reservation: CountedStreamReservation): Promise<void> {
-		const envelope = parseQueueJobEnvelope(reservation.payload);
+	/**
+	 * Runs the job of one reservation and settles its message at most once. A worker that halted
+	 * while Redis answered gives the job back instead, and says so with false.
+	 */
+	private async handle(key: string, reservation: CountedStreamReservation): Promise<boolean> {
+		if (this.halted) {
+			await this.uncount(key, reservation);
 
-		if (!envelope) {
+			return false;
+		}
+
+		const stored = parseQueueJobEnvelope(reservation.payload);
+
+		if (!stored) {
 			await this.settle(key, reservation, { quarantine: 'QUEUE_ENVELOPE_INVALID' });
 
-			return;
+			return true;
 		}
+
+		// An earlier delivery that still counts was an attempt that its worker did not settle.
+		const envelope = { ...stored, attempts: stored.attempts + reservation.deliveries - 1 };
 
 		const lease = this.hold(key, reservation);
 
@@ -323,9 +334,20 @@ class RedisStreamsWorker {
 			await lease.release();
 		}
 
-		if (!lease.signal.aborted) {
+		if (settlement === 'unstarted') {
+			await this.uncount(key, reservation);
+		} else if (!lease.signal.aborted) {
 			await this.settle(key, reservation, settlement);
 		}
+
+		return true;
+	}
+	/**
+	 * Takes back a delivery whose job never started, so that it uses up none of the job's attempts.
+	 * Redis can be out of reach here, which the next poll reports; the delivery then counts.
+	 */
+	private async uncount(key: string, reservation: CountedStreamReservation): Promise<void> {
+		await this.update(key, reservation, 'uncount').catch(() => false);
 	}
 	/** Renews the lease of a reservation until it is released. */
 	private hold(key: string, reservation: CountedStreamReservation): HeldLease {
@@ -380,12 +402,16 @@ class RedisStreamsWorker {
 	private async attempt(lease: HeldLease, envelope: QueueJobEnvelope): Promise<Settlement> {
 		const { key, reservation, signal } = lease;
 
-		let unsettled: Settlement = 'pending';
+		let unsettled: Settlement = 'unstarted';
 
 		try {
 			const outcome = await runQueueAttempt(envelope, this.services, this.registry, {
 				retryPolicy: this.retryPolicy,
 				signal,
+				interrupted: reservation.deliveries > 1,
+				onStart: () => {
+					unsettled = 'pending';
+				},
 				longRunningMs: this.visibilityMs * LONG_RUNNING_VISIBILITY_WINDOWS,
 			});
 
@@ -433,7 +459,7 @@ class RedisStreamsWorker {
 	private async settle(
 		key: string,
 		reservation: CountedStreamReservation,
-		settlement: Settlement,
+		settlement: Exclude<Settlement, 'unstarted'>,
 	): Promise<void> {
 		if (settlement === 'finished') {
 			await this.update(key, reservation, 'ack');
@@ -522,7 +548,7 @@ class RedisStreamsWorker {
 	 * waits for the jobs that still run. Returns the failures.
 	 */
 	private async serve(): Promise<unknown[]> {
-		const attempts = new Map<number, Promise<void>>();
+		const attempts = new Map<number, Promise<unknown>>();
 
 		const failures: unknown[] = [];
 
@@ -559,7 +585,7 @@ class RedisStreamsWorker {
 				// One poller preserves priority/cursor order; each live slot owns a distinct consumer.
 				const next = await this.reserveNext(`${this.owner}:${slot}`);
 
-				if (next && !this.halted) {
+				if (next) {
 					const attempt = this.handle(next.key, next.reservation)
 						.catch(fail)
 						.finally(() => {

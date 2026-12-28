@@ -47,13 +47,13 @@ test('listing products costs one query', async () => {
 
 ## Capacity
 
-| Setting                        | Default         | Note                                                                                                                                                                                            |
-| ------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DB_POOL_MAX`                  | 5               | Per process. All processes together must stay below PostgreSQL's limit.                                                                                                                         |
-| `DATABASE_POOL_TIMEOUT`        | 3 seconds       | How long a request waits for a connection, opening one included; then it answers 503. Opening goes on for up to `DB_CONNECTION_TIMEOUT` (10 seconds), and a later request gets that connection. |
-| `QUEUE_CONCURRENCY`            | 1               | Raise with the pool.                                                                                                                                                                            |
-| `CACHE_DRIVER`, `QUEUE_DRIVER` | `array`, `sync` | Use `redis` for more than one process.                                                                                                                                                          |
-| `RATE_LIMIT_PER_MINUTE`        | 120             | Per caller, method and route.                                                                                                                                                                   |
+| Setting                                   | Default         | Note                                                                                                                                                                                            |
+| ----------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB_POOL_MAX`                             | 5               | Per process. All processes together must stay below PostgreSQL's limit.                                                                                                                         |
+| `DATABASE_POOL_TIMEOUT`                   | 3 seconds       | How long a request waits for a connection, opening one included; then it answers 503. Opening goes on for up to `DB_CONNECTION_TIMEOUT` (10 seconds), and a later request gets that connection. |
+| `QUEUE_CONCURRENCY`, `OUTBOX_CONCURRENCY` | 1               | Keep `DB_POOL_MAX` above it.                                                                                                                                                                    |
+| `CACHE_DRIVER`, `QUEUE_DRIVER`            | `array`, `sync` | Use `redis` for more than one process.                                                                                                                                                          |
+| `RATE_LIMIT_PER_MINUTE`                   | 120             | Per caller, method and route.                                                                                                                                                                   |
 
 More server processes use more cores and connections. Password hashing costs CPU on purpose, so sign-in is slower than other routes.
 

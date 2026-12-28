@@ -1,11 +1,21 @@
 import type { SelectedSession } from '../../contracts/persistence';
 import { PersistenceError } from '../../database/errors';
 import { assertOwnedSession, runOwnedSession } from '../../database/ormInternal';
+import type { TransactionSession } from '../../database/session';
 
 import { isDeliveryFailureCode } from './diagnostics';
 import type { OutboxContext } from './outboxContext';
-import { clock, identifier, rejected, sql } from './support';
-import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOwner } from './types';
+import { DATABASE_NOW, identifier, rejected, sql } from './support';
+import type {
+	FailedOutboxDelivery,
+	ForgottenOutboxDeliveries,
+	OutboxDeliverySnapshot,
+	SqlOutboxOwner,
+} from './types';
+import {
+	unregisteredDeliveries,
+	type UnregisteredOutboxDeliveries,
+} from './unregisteredDeliveries';
 
 const MAX_FAILED_OUTBOX_DELIVERIES = 100;
 
@@ -26,7 +36,48 @@ function deliveryAttempts(row: { attempts: number | string; max_attempts: number
 	return { attempts, maxAttempts };
 }
 
-/** Observation and operator commands: delivery status, failed list, prune and replay. */
+/** What one listener ($1) has still to handle, of one event ($2) or, with null, of all. */
+const UNFINISHED = `strata_outbox_delivery AS delivery
+	JOIN strata_outbox_event AS event ON event.id = delivery.event_id
+	WHERE delivery.listener_name = $1 AND ($2::text IS NULL OR delivery.event_id = $2)
+		AND delivery.status <> 'completed'`;
+
+/** A worker holds a live lease on the delivery. */
+const RUNNING = `(delivery.status = 'processing' AND COALESCE(delivery.lease_until, 0) > ${DATABASE_NOW})`;
+
+/**
+ * Deletes a batch of the deliveries that `forget` may delete; $3 is the event their listener is
+ * registered for, or null. The events are locked first, as `pruneCompleted` does, and read again
+ * after the deletion, so the last of two deliveries deleted at once takes the event with it.
+ */
+async function forgetBatch(db: TransactionSession, selection: readonly unknown[]): Promise<number> {
+	const chosen = await sql<{ event_id: string }>(
+		db,
+		`SELECT delivery.event_id FROM ${UNFINISHED} AND NOT ${RUNNING}
+			AND (delivery.status = 'failed' OR event.name IS DISTINCT FROM $3::text)
+		ORDER BY delivery.event_id LIMIT 1000 FOR UPDATE`,
+		selection,
+	);
+
+	const events = chosen.map(({ event_id }) => event_id);
+
+	await sql(
+		db,
+		'DELETE FROM strata_outbox_delivery WHERE listener_name = $1 AND event_id = ANY($2::text[])',
+		[selection[0], events],
+	);
+	await sql(
+		db,
+		`DELETE FROM strata_outbox_event AS event WHERE id = ANY($1::text[]) AND NOT EXISTS (
+			SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
+		)`,
+		[events],
+	);
+
+	return events.length;
+}
+
+/** Observation and operator commands: what failed or waits, retry, forget and prune. */
 class OutboxOperations {
 	constructor(private readonly context: OutboxContext) {}
 
@@ -159,31 +210,45 @@ class OutboxOperations {
 		}
 
 		return this.context.privileged('prune', async (db) => {
-			const cutoff = (await clock(db)) - retentionDays * 86_400_000;
-
 			const deleted = await sql<{ id: string }>(
 				db,
-				`WITH candidates AS (
+				`WITH age AS (
+          SELECT ${DATABASE_NOW} - $1::bigint AS cutoff
+        ), candidates AS (
           SELECT event.id FROM strata_outbox_event AS event
-          WHERE event.created_at < $1 AND EXISTS (
+          WHERE event.created_at < (SELECT cutoff FROM age) AND EXISTS (
             SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
           ) AND NOT EXISTS (
             SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
-              AND (delivery.status <> 'completed' OR delivery.completed_at IS NULL OR delivery.completed_at >= $1)
+              AND (delivery.status <> 'completed' OR delivery.completed_at IS NULL OR delivery.completed_at >= (SELECT cutoff FROM age))
           )
           ORDER BY event.created_at, event.id LIMIT $2 FOR UPDATE OF event SKIP LOCKED
         )
         DELETE FROM strata_outbox_event AS event USING candidates
         WHERE event.id = candidates.id RETURNING event.id`,
-				[cutoff, limit],
+				[retentionDays * 86_400_000, limit],
 			);
 
 			return deleted.length;
 		});
 	}
 
-	/** Operator operation: retains the event and atomically makes one failed delivery eligible. */
-	replay(eventId: string, listenerName: string): Promise<boolean> {
+	/** The due deliveries whose listener is not registered: no worker of this application takes them. */
+	listUnregistered(): Promise<readonly UnregisteredOutboxDeliveries[]> {
+		try {
+			this.context.assertIdle();
+		} catch (error) {
+			return rejected(error);
+		}
+
+		return unregisteredDeliveries(this.context);
+	}
+
+	/**
+	 * Operator operation: retains the event and atomically makes one failed delivery eligible.
+	 * Refuses a listener that is not registered for the event, since no worker would run it.
+	 */
+	retry(eventId: string, listenerName: string): Promise<boolean> {
 		try {
 			this.context.assertIdle();
 			identifier(eventId, 64);
@@ -192,30 +257,68 @@ class OutboxOperations {
 			return rejected(error);
 		}
 
-		const { coordinator } = this.context;
+		const { listeners } = this.context;
 
-		return coordinator.invoke(
-			{ kind: 'command', actor: { kind: 'system', policy: 'outbox.replay-operation' } },
-			(ports) => {
-				assertOwnedSession(coordinator, ports.database);
-				identifier(eventId, 64);
-				identifier(listenerName, 128);
+		return this.context.privileged('retry', async (db) => {
+			const [event] = await sql<{ name: string }>(
+				db,
+				'SELECT name FROM strata_outbox_event WHERE id = $1',
+				[eventId],
+			);
 
-				return this.context.privileged('replay', async (db) => {
-					const now = await clock(db);
+			if (event && listeners.get(listenerName)?.event !== event.name) {
+				throw new Error(
+					`No listener "${listenerName}" is registered for "${event.name}". Registered: ${[...listeners.keys()].join(', ') || 'none'}.`,
+				);
+			}
 
-					const changed = await sql<{ event_id: string }>(
-						db,
-						`UPDATE strata_outbox_delivery SET status = 'pending', attempts = 0, available_at = $1,
+			const changed = await sql(
+				db,
+				`UPDATE strata_outbox_delivery SET status = 'pending', attempts = 0, available_at = ${DATABASE_NOW},
         lease_token = NULL, lease_until = NULL, completed_at = NULL, error_code = NULL, error_message = NULL
-        WHERE event_id = $2 AND listener_name = $3 AND status = 'failed' RETURNING event_id`,
-						[now, eventId, listenerName],
-					);
+        WHERE event_id = $1 AND listener_name = $2 AND status = 'failed' RETURNING event_id`,
+				[eventId, listenerName],
+			);
 
-					return changed.length > 0;
-				});
-			},
+			return changed.length > 0;
+		});
+	}
+
+	/**
+	 * Operator operation: deletes what is left to deliver to one listener, of one event or of all,
+	 * then the events without a delivery. It keeps a delivery that a worker is running, and one of
+	 * a registered listener unless it has failed. Completed deliveries belong to `pruneCompleted`.
+	 */
+	async forget(listenerName: string, eventId?: string): Promise<ForgottenOutboxDeliveries> {
+		this.context.assertIdle();
+		identifier(listenerName, 128);
+
+		if (eventId !== undefined) {
+			identifier(eventId, 64);
+		}
+
+		const registeredFor = this.context.listeners.get(listenerName)?.event ?? null;
+
+		const selection = [listenerName, eventId ?? null];
+
+		let forgotten = 0;
+
+		for (let batch = -1; batch !== 0; forgotten += batch) {
+			batch = await this.context.privileged('forget', (db) =>
+				forgetBatch(db, [...selection, registeredFor]),
+			);
+		}
+
+		const [kept] = await this.context.privileged('forget', (db) =>
+			sql<{ running: number; registered: number }>(
+				db,
+				`SELECT count(*) FILTER (WHERE ${RUNNING})::integer AS running,
+					count(*) FILTER (WHERE NOT ${RUNNING})::integer AS registered FROM ${UNFINISHED}`,
+				selection,
+			),
 		);
+
+		return { forgotten, running: kept?.running ?? 0, registered: kept?.registered ?? 0 };
 	}
 }
 

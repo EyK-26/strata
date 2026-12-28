@@ -1747,10 +1747,12 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	const operations = command.outboxOperations;
 
 	expect(Object.keys(operations).sort()).toEqual([
+		'forget',
 		'getDelivery',
 		'listFailed',
+		'listUnregistered',
 		'pruneCompleted',
-		'replay',
+		'retry',
 	]);
 	expect(Object.isFrozen(operations)).toBe(true);
 	expect(command.context.container.resolve(OUTBOX_TOKEN)).toBe(command.outbox);
@@ -1774,7 +1776,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 		});
 	});
 	expect(await read()).toMatchObject({ status: 'failed', attempts: 5 });
-	await operations.replay(id, listener);
+	await operations.retry(id, listener);
 	expect(await read()).toMatchObject({ status: 'pending', attempts: 0 });
 	const http = await app.boot({
 		mode: 'http',

@@ -1,13 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { SQL } from 'bun';
-
 import { DB } from '#core/database/model';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DurableListener } from '#core/events/outbox/index';
 
-import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withOutboxes } from '../helpers/outboxApplication';
 
 const listener = (name: string, handle: DurableListener['handle']): DurableListener => ({
@@ -93,7 +89,7 @@ test('outbox stores safe diagnostics for a retryable failure and clears them aft
 			});
 			expect(failed?.error_message).toBe('Durable listener execution failed.');
 			expect(JSON.stringify(failed)).not.toContain(secret);
-			expect(await failing.replay('safe-diagnostics', 'receipt')).toBe(false);
+			expect(await failing.retry('safe-diagnostics', 'receipt')).toBe(false);
 			await fixture.db.unsafe('UPDATE strata_outbox_delivery SET available_at=0');
 			expect(await healthy.processNext()).toBe(true);
 			expect(
@@ -101,7 +97,7 @@ test('outbox stores safe diagnostics for a retryable failure and clears them aft
 					'SELECT status, error_code, error_message FROM strata_outbox_delivery',
 				),
 			).toEqual([{ status: 'completed', error_code: null, error_message: null }]);
-			expect(await healthy.replay('safe-diagnostics', 'receipt')).toBe(false);
+			expect(await healthy.retry('safe-diagnostics', 'receipt')).toBe(false);
 		},
 	);
 });
@@ -159,7 +155,32 @@ test('workers leave pending and expired deliveries for unregistered listener/eve
 	);
 });
 
-test('invalid stored payloads fail once and concurrent replay truthfully reports one transition', async () => {
+test('a worker recovers an expired lease before it takes a delivery that is due', async () => {
+	const delivered: string[] = [];
+
+	const receipt = listener('receipt', async ({ id }) => {
+		delivered.push(id);
+	});
+
+	await withOutboxes([{ listeners: [receipt] }], async (fixture) => {
+		const [worker] = fixture.outboxes;
+
+		if (!worker) {
+			throw new Error('Missing worker');
+		}
+
+		await fixture.publish(worker, 'due');
+		await fixture.publish(worker, 'expired');
+		await fixture.db.unsafe(
+			"UPDATE strata_outbox_delivery SET status = 'processing', attempts = 1, lease_until = 1 WHERE event_id = 'expired'",
+		);
+		expect(await worker.processNext()).toBe(true);
+		expect(await worker.processNext()).toBe(true);
+		expect(delivered).toEqual(['expired', 'due']);
+	});
+});
+
+test('invalid stored payloads fail once and concurrent retry truthfully reports one transition', async () => {
 	let handled = 0;
 
 	await withOutboxes(
@@ -179,7 +200,7 @@ test('invalid stored payloads fail once and concurrent replay truthfully reports
 				throw new Error('Missing fixture coordinator');
 			}
 
-			expect(await outbox.replay('absent', 'receipt')).toBe(false);
+			expect(await outbox.retry('absent', 'receipt')).toBe(false);
 			await fixture.publish(outbox, 'invalid-payload');
 			await fixture.db.unsafe('UPDATE strata_outbox_event SET payload=$1', ['{"secret":"not-json']);
 			expect(await outbox.processNext()).toBe(true);
@@ -191,12 +212,12 @@ test('invalid stored payloads fail once and concurrent replay truthfully reports
 				error_code: 'invalid_payload',
 			});
 			await fixture.db.unsafe("UPDATE strata_outbox_event SET payload='{}'");
-			const replayed = await Promise.all([
-				outbox.replay('invalid-payload', 'receipt'),
-				outbox.replay('invalid-payload', 'receipt'),
+			const retried = await Promise.all([
+				outbox.retry('invalid-payload', 'receipt'),
+				outbox.retry('invalid-payload', 'receipt'),
 			]);
 
-			expect(replayed.sort()).toEqual([false, true]);
+			expect(retried.sort()).toEqual([false, true]);
 			expect(
 				await fixture.db.unsafe(
 					'SELECT status, attempts, error_code, error_message FROM strata_outbox_delivery',
@@ -296,71 +317,6 @@ test('an idle worker can recover when a claim exhausts its transient retry budge
 		}
 	});
 });
-
-test('a worker rejects an admin event-name correction committed between eligibility and event reads', () =>
-	withIsolatedPostgres(async (database) => {
-		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
-
-		let handled = 0;
-
-		let corrected = false;
-
-		const receipt = listener('receipt', async () => {
-			handled++;
-		});
-
-		try {
-			await admin.unsafe(
-				`ALTER DATABASE "${database.name}" SET default_transaction_isolation TO 'read committed'`,
-			);
-			await withOutboxes(
-				[{ listeners: [receipt] }],
-				async (fixture) => {
-					const worker = fixture.outboxes[0];
-
-					if (!worker) {
-						throw new Error('Missing worker');
-					}
-
-					expect(
-						await fixture.db.unsafe(
-							"SELECT current_setting('default_transaction_isolation') AS isolation",
-						),
-					).toEqual([{ isolation: 'read committed' }]);
-					await fixture.publish(worker, 'corrected-event');
-					fixture.faults.afterExecute = async (policy, { text }, rows) => {
-						if (
-							!corrected &&
-							policy === 'outbox.claim' &&
-							rows.length === 1 &&
-							text.startsWith('SELECT event_id, listener_name') &&
-							text.includes("status = 'pending'")
-						) {
-							// A separate admin connection commits a real row update; observed rows stay native.
-							await admin.unsafe(
-								"UPDATE strata_outbox_event SET name='orders.corrected' WHERE id='corrected-event'",
-							);
-							corrected = true;
-						}
-
-						return undefined;
-					};
-					expect(await worker.processNext()).toBe(true);
-					expect(corrected).toBe(true);
-					expect(handled).toBe(0);
-					expect((await fixture.delivery())[0]).toMatchObject({
-						status: 'failed',
-						attempts: 1,
-						error_code: 'listener_unregistered',
-					});
-					expect(await worker.processNext()).toBe(false);
-				},
-				{ connection: isolatedConnection(database) },
-			);
-		} finally {
-			await admin.close();
-		}
-	}, 'outbox_correction'));
 
 test('a worker rejects a valid JSON payload above its own UTF-8 byte limit', async () => {
 	let handled = 0;

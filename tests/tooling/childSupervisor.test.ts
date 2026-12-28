@@ -23,7 +23,7 @@ class FakeHost extends EventEmitter implements SupervisorHost {
 
 const bun = process.execPath;
 
-function supervisor(options: { killAfterMs?: number; onTerminate?: () => void } = {}) {
+function supervisor(options: { killAfterMs?: number } = {}) {
 	const host = new FakeHost();
 
 	const failures: unknown[] = [];
@@ -176,13 +176,7 @@ describe('run', () => {
 
 describe('SIGTERM', () => {
 	test('interrupts the running child and every later step', async () => {
-		const hooks: string[] = [];
-
-		const { owner, host, failures } = supervisor({
-			onTerminate: () => {
-				hooks.push(owner.signal.aborted ? 'after abort' : 'before abort');
-			},
-		});
+		const { owner, host, failures } = supervisor();
 
 		let ready!: () => void;
 
@@ -212,7 +206,6 @@ describe('SIGTERM', () => {
 
 		await expect(running).rejects.toBe(owner.interruption);
 		expect(host.exitCode).toBe(143);
-		expect(hooks).toEqual(['after abort']);
 		expect(owner.interrupted).toBe(true);
 		expect(() => owner.check()).toThrow(owner.interruption);
 		expect(() => owner.fetch('http://127.0.0.1:9/never')).toThrow(owner.interruption);
@@ -265,24 +258,6 @@ describe('SIGTERM', () => {
 		expect(child.child.signalCode).toBe('SIGKILL');
 		owner.release();
 		expect(failures).toEqual([owner.interruption]);
-	});
-
-	test('records a failing termination hook and still signals children', async () => {
-		const hookFailure = new Error('hook');
-
-		const { owner, host, failures } = supervisor({
-			onTerminate: () => {
-				throw hookFailure;
-			},
-		});
-
-		const child = await sleepingChild(owner);
-
-		host.emit('SIGTERM');
-		await child.observation;
-		expect(child.child.signalCode).toBe('SIGTERM');
-		owner.release();
-		expect(failures).toEqual([hookFailure, owner.interruption]);
 	});
 
 	test('reports a failure to signal an owned process', async () => {
@@ -367,25 +342,6 @@ describe('stop', () => {
 		await first.owner.stop(child);
 		first.owner.release();
 		second.owner.release();
-	});
-
-	test('uses the signal function the caller supplied', async () => {
-		const { owner } = supervisor();
-
-		const signals: string[] = [];
-
-		const spawned = Bun.spawn(['sleep', '30'], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
-
-		const child = owner.observe(spawned, {
-			signal: (signal) => {
-				signals.push(signal);
-				spawned.kill(signal);
-			},
-		});
-
-		await owner.stop(child);
-		expect(signals).toEqual(['SIGTERM']);
-		owner.release();
 	});
 });
 

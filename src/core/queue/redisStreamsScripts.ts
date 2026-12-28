@@ -76,6 +76,10 @@ if ARGV[5] == 'renew' then
   local claimed = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
   return #claimed
 end
+if ARGV[5] == 'uncount' then
+  local claimed = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'RETRYCOUNT', pending[1][4] - 1, 'JUSTID')
+  return #claimed
+end
 if ARGV[5] == 'quarantine' then
   local minDeliveries = tonumber(ARGV[8])
   if minDeliveries and pending[1][4] < minDeliveries then return 0 end

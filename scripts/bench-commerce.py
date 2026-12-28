@@ -235,8 +235,7 @@ def summarize(rows):
                 values = list(map(metric, batch))
                 return None if None in values else round(median(values), 3)
             if name.startswith("outbox"):
-                info = {key: mid("outboxSql", key) for key in
-                        ("standaloneclockreads", "leasereads", "acknowledgements", "claimms", "ackms")}
+                info = {key: mid("outboxSql", key) for key in ("acknowledgements", "claimms", "ackms")}
                 if name == "outbox-steady":
                     info.update(eventToAckMs=mid("persistedEventToAckMs", "p50"),
                                 listenerMs=mid("listenerBodyMs", "p50"))

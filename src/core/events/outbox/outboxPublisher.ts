@@ -5,7 +5,7 @@ import { stringifyForStorage } from '../../runtime/storedValues';
 import { currentTraceparent } from '../../tracing/traceContext';
 
 import type { OutboxContext } from './outboxContext';
-import { clock, identifier, ownField, positiveInteger, rejected, sql } from './support';
+import { DATABASE_NOW, identifier, ownField, positiveInteger, rejected, sql } from './support';
 import type { EventRow } from './types';
 
 type Publication = {
@@ -107,13 +107,11 @@ class OutboxPublisher {
 
 		const token = crypto.randomUUID();
 
-		const now = await clock(db);
-
 		await sql(
 			db,
 			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, traceparent, created_at, publication_token)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)${upsertSuffix(['id'], [])}`,
-			[id, name, version, tenantId, serialized, options.traceparent, now, token],
+      VALUES ($1, $2, $3, $4, $5, $6, ${DATABASE_NOW}, $7)${upsertSuffix(['id'], [])}`,
+			[id, name, version, tenantId, serialized, options.traceparent, token],
 		);
 		const [existing] = await sql<EventRow>(db, `SELECT * FROM strata_outbox_event WHERE id = $1`, [
 			id,
@@ -139,7 +137,7 @@ class OutboxPublisher {
 				db,
 				`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
         VALUES ($1, $2, $3, $4, $5)`,
-				[id, listener.name, 'pending', this.context.maxAttempts, now],
+				[id, listener.name, 'pending', this.context.maxAttempts, existing.created_at],
 			);
 		}
 

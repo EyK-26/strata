@@ -8,10 +8,6 @@ const failures = {
 		permanent: true,
 	},
 	tenant_unresolved: { message: 'The event tenant could not be resolved.', permanent: true },
-	listener_unregistered: {
-		message: 'The delivery listener does not match the registered event.',
-		permanent: true,
-	},
 	lease_expired: { message: 'Outbox lease expired.', permanent: false },
 	lease_lost: { message: 'Outbox ownership lost.', permanent: false },
 	lease_renewal_failed: { message: 'Outbox lease renewal failed.', permanent: false },
@@ -36,9 +32,7 @@ function isDeliveryFailureCode(value: unknown): value is DeliveryFailureCode {
 class PermanentOutboxFailure extends Error {
 	readonly failure: DeliveryFailure;
 
-	constructor(
-		code: 'invalid_event' | 'invalid_payload' | 'tenant_unresolved' | 'listener_unregistered',
-	) {
+	constructor(code: 'invalid_event' | 'invalid_payload' | 'tenant_unresolved') {
 		const failure = deliveryFailure(code);
 
 		super(failure.message);

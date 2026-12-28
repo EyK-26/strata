@@ -4,6 +4,7 @@ import type { TransportDefinition } from '#core/contracts/application';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import type { ServiceToken } from '#core/contracts/token';
 import { createOutboxWorkerTransport, type SqlOutbox } from '#core/events/outbox/index';
+import { readOutboxConcurrency } from '#core/events/outbox/outboxConfig';
 import type { LogWriter } from '#core/logging/logger';
 import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 
@@ -77,7 +78,9 @@ const command: BootProfile<'command'> = {
 			outboxOperations: Object.freeze({
 				getDelivery: outbox.getDelivery.bind(outbox),
 				listFailed: outbox.listFailed.bind(outbox),
-				replay: outbox.replay.bind(outbox),
+				listUnregistered: outbox.listUnregistered.bind(outbox),
+				retry: outbox.retry.bind(outbox),
+				forget: outbox.forget.bind(outbox),
 				pruneCompleted: outbox.pruneCompleted.bind(outbox),
 			}),
 			...(operations ? { operations } : {}),
@@ -107,12 +110,19 @@ const worker: BootProfile<'worker'> = {
 
 const outboxWorker: BootProfile<'outbox-worker'> = {
 	mode: 'outbox-worker',
-	prepare: () => (parts) => {
-		const transport = createOutboxWorkerTransport(parts.outboxToken, { logger: parts.logger });
+	prepare(env) {
+		const concurrency = readOutboxConcurrency(env);
 
-		return {
-			transports: [transport.transport],
-			fields: () => ({ mode: 'outbox-worker', outboxWorker: transport }),
+		return (parts) => {
+			const transport = createOutboxWorkerTransport(parts.outboxToken, {
+				concurrency,
+				logger: parts.logger,
+			});
+
+			return {
+				transports: [transport.transport],
+				fields: () => ({ mode: 'outbox-worker', outboxWorker: transport }),
+			};
 		};
 	},
 };

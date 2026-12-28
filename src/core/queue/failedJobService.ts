@@ -29,6 +29,7 @@ const reasons = {
 	factory: 'Job construction failed',
 	handler: 'Job handler failed',
 	execution: 'Execution finalization failed',
+	interrupted: 'Worker did not record its last attempt',
 } as const;
 
 type FailureStage = keyof typeof reasons;

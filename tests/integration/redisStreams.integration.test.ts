@@ -11,7 +11,7 @@ import { createRedisQueueQuarantine } from '#core/queue/queueQuarantine';
 
 const jobRegistry = new JobRegistry();
 
-import { listen, RedisClient, SQL } from 'bun';
+import { RedisClient } from 'bun';
 
 import { Logger, runWithLogger } from '#core/logging/logger';
 import type { QueueServices } from '#core/queue/queueServices';
@@ -36,6 +36,7 @@ import { queueDepth } from '../helpers/queueDepth';
 import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';
 import { isScriptCommand } from '../helpers/redisScripts';
 import { promoteStreamRetries, reserveStreamJob } from '../helpers/redisStreams';
+import { refusedSqlError } from '../helpers/refusedSqlError';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -303,30 +304,6 @@ async function renewAgedLease(
 	expect(await pendingIdleMs(client, key)).toBeLessThan(aged);
 }
 
-/** A real Bun SQL connection-refused failure, from a loopback port that no longer listens. */
-async function refusedSqlError(): Promise<unknown> {
-	const peer = listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-
-	const port = peer.port;
-
-	peer.stop(true);
-	const sql = new SQL({
-		url: `postgres://synthetic:synthetic-db-password@127.0.0.1:${port}/db`,
-		connectionTimeout: 2,
-	});
-
-	try {
-		return await sql`SELECT 1`.then(
-			() => {
-				throw new Error('Expected a refused connection');
-			},
-			(error: unknown) => error,
-		);
-	} finally {
-		await sql.close({ timeout: 0 });
-	}
-}
-
 /** Collect the JSON lines a worker writes at the default `info` level. */
 function captureLogs() {
 	const lines: string[] = [];
@@ -410,7 +387,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					reason: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
 					payload: original[1][1],
 				});
-				expect(attempts).toBe(5);
+				// Storing is repeated, the job is not: it had the one attempt it may have.
+				expect(attempts).toBe(1);
 
 				await queue.dispatch(job, {});
 				await delivery();
@@ -729,7 +707,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					{
 						level: 'error',
 						message: 'Queue reservation could not settle',
-						attempt: 1,
+						attempt: 2,
 						...postgres,
 					},
 				]);
@@ -916,11 +894,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				override readonly maxAttempts = 1;
 				async handle() {
 					calls++;
-
-					if (calls === 1) {
-						await agePending(client, keys[1]);
-					}
-
+					await agePending(client, keys[1]);
 					throw new Error('terminal handler failure');
 				}
 			})();
@@ -943,8 +917,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 				expect(failures).toHaveLength(1);
 				expect(failures[0]?.job_id).toBe(id);
-				expect(failures[0]?.exception).toContain('terminal handler failure');
-				expect(calls).toBe(2);
+				expect(failures[0]?.exception).toStartWith('Worker did not record its last attempt\n');
+				expect(calls).toBe(1);
 				expect(await entries(client, keys[1])).toEqual([]);
 			} finally {
 				stale.close();
@@ -1039,7 +1013,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					await agePending(client, keys[1]);
 					expect(await peer.processNext()).toBe(true);
 					expect(await services.listRecent()).toMatchObject([
-						{ exception: expect.stringContaining('terminal handler failure') },
+						{ exception: expect.stringContaining('Worker did not record its last attempt') },
 					]);
 					expect(await entries(client, keys[1])).toEqual([]);
 				} finally {
@@ -1097,7 +1071,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 				expect(rows).toHaveLength(1);
 				expect(rows[0]?.id).toBe(originalRow);
-				expect(rows[0]?.exception).toContain('handler failure 2');
+				expect(rows[0]?.exception).toContain('Worker did not record its last attempt');
+				expect(calls).toBe(1);
 				expect(rows[0]?.payload).toEqual({ task: 1 });
 				expect(await entries(client, keys[1])).toEqual([]);
 				await queue.replay(job, { task: 1 }, id);
@@ -1534,15 +1509,15 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const job = new Failure();
 
 			tracked(job);
-			let records = 0;
-
 			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+			const recorded: { jobId: string; exception: string }[] = [];
 
 			const worker = createFixtureWorker(
 				redisUrl,
 				overrideQueueRecorder(persistence, {
-					recordFailure: async () => {
-						if (++records === 1) {
+					recordFailure: async (failure: { jobId: string; exception: string }) => {
+						if (recorded.push(failure) === 1) {
 							throw new Error('SQL unavailable');
 						}
 					},
@@ -1559,9 +1534,14 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				await agePending(client, key);
 				await worker.processNext();
 				expect(await entries(client, key)).toEqual([]);
-				expect(identities).toHaveLength(2);
-				expect(identities[0]).toBe(identities[1]);
-				expect(records).toBe(2);
+				expect(identities).toHaveLength(1);
+				expect(recorded).toMatchObject([
+					{ jobId: identities[0], exception: expect.stringContaining('business failure') },
+					{
+						jobId: identities[0],
+						exception: expect.stringContaining('Worker did not record its last attempt'),
+					},
+				]);
 				expect(
 					await client.send('XINFO', ['CONSUMERS', streamQueueKey(key), STREAM_GROUP]),
 				).toEqual([]);

@@ -89,6 +89,13 @@ interface QueueAttemptOptions {
 	/** Aborts once the job is no longer the caller's to settle. */
 	readonly signal?: AbortSignal;
 	/**
+	 * The attempt before this one started, and its worker never settled it. When it was the last
+	 * the job may have, the job fails without running again.
+	 */
+	readonly interrupted?: boolean;
+	/** Called once the attempt has started: from here on it counts, whatever becomes of it. */
+	readonly onStart?: () => void;
+	/**
 	 * The dispatcher waits for the job: a retry is due at once, and an execution that fails
 	 * around a handler that did not, on its commit for example, throws to the dispatcher.
 	 */
@@ -161,6 +168,7 @@ async function runQueueAttempt(
 			async (scoped, execution) => {
 				scoped.signal.throwIfAborted();
 				stage = 'factory';
+				options.onStart?.();
 				const job = registry.create(envelope.name);
 
 				if (!job) {
@@ -177,6 +185,14 @@ async function runQueueAttempt(
 				} = readJobLimits(job);
 
 				retries = { maxAttempts, backoffMs };
+
+				if (options.interrupted && attempt > maxAttempts) {
+					stage = 'interrupted';
+					throw new Error(
+						`The worker of attempt ${maxAttempts} of ${maxAttempts} ended, or lost its storage, before it could say what came of it.`,
+					);
+				}
+
 				stage = 'execution';
 				const context = { ...scoped, services: registry.services };
 
@@ -228,7 +244,11 @@ async function runQueueAttempt(
 			return { kind: 'retry', envelope: { ...envelope, attempts: attempt }, delayMs };
 		}
 
-		return { kind: 'failed', failure: { stage, error, envelope } };
+		// This delivery did not run an interrupted job: what failed is the last attempt it had.
+		const attempts =
+			stage === 'interrupted' && retries ? retries.maxAttempts - 1 : envelope.attempts;
+
+		return { kind: 'failed', failure: { stage, error, envelope: { ...envelope, attempts } } };
 	}
 
 	appLogger.debug('Queue job completed', {

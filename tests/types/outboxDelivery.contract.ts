@@ -8,9 +8,9 @@ export async function inspectDeliveryContract(outbox: SqlOutbox, selected: Datab
 		'listener',
 	);
 
-	const replayed: boolean = await outbox.replay('event', 'listener');
+	const retried: boolean = await outbox.retry('event', 'listener');
 
-	void replayed;
+	void retried;
 
 	if (delivery) {
 		const attempts: number = delivery.attempts;

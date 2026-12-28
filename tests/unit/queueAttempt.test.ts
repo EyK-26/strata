@@ -118,6 +118,55 @@ describe('queue attempt outcomes', () => {
 		).toMatchObject({ kind: 'failed' });
 	});
 
+	test('a job is not started again when its worker never settled its last attempt', async () => {
+		const error = new Error('handler failure');
+
+		const seen: unknown[] = [];
+
+		const registry = registryWith({
+			maxAttempts: 4,
+			handle: async (_payload, context) => {
+				seen.push(context?.attempt);
+				throw error;
+			},
+		});
+
+		const started: string[] = [];
+
+		const attempt = (attempts: number, interrupted: boolean) =>
+			runQueueAttempt({ ...envelope, attempts }, open, registry, {
+				retryPolicy,
+				interrupted,
+				onStart: () => started.push('attempt'),
+			});
+
+		expect(await attempt(2, true)).toMatchObject({ kind: 'retry', envelope: { attempts: 3 } });
+		expect(await attempt(3, true)).toEqual({
+			kind: 'failed',
+			failure: { stage: 'handler', error, envelope: { ...envelope, attempts: 3 } },
+		});
+		expect(seen).toEqual([3, 4]);
+
+		// Past its limit it is refused, however often it is delivered, and the failure names the last.
+		expect(await attempt(6, true)).toEqual({
+			kind: 'failed',
+			failure: {
+				stage: 'interrupted',
+				error: expect.objectContaining({ message: expect.stringContaining('attempt 4 of 4') }),
+				envelope: { ...envelope, attempts: 3 },
+			},
+		});
+		expect(seen).toEqual([3, 4]);
+		expect(started).toHaveLength(3);
+
+		// A limit that a deployment lowered does not make an interruption of a retry.
+		expect(await attempt(6, false)).toMatchObject({
+			kind: 'failed',
+			failure: { stage: 'handler' },
+		});
+		expect(seen).toEqual([3, 4, 7]);
+	});
+
 	test('an execution that fails around its handler is an execution failure', async () => {
 		const error = new Error('commit refused');
 

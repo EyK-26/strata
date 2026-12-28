@@ -19,7 +19,7 @@ The runner removes its generated projects, database, roles, prefixed Redis keys 
 
 ## Companion checks
 
-- `scripts/verify-starter-outbox.ts` exercises public event publication, committed delivery, worker interruption and leased recovery against a packed RLS application.
+- `tests/e2e/generatedOutbox.test.ts` exercises event publication, delivery, a stopped worker and the recovery of a killed one against a packed application with workspaces.
 - `scripts/verify-model-generator.ts` exercises installed model, migration, factory and seeder generation.
 - `scripts/verify-rls-resource-generator.ts` exercises generated CRUD, policy checks and workspace isolation using React sessions and API tokens against PostgreSQL.
 - `scripts/verify-starter-pairwise.ts` qualifies React and API-only shapes across tenancy, authentication and driver combinations.

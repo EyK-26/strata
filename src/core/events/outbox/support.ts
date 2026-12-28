@@ -3,6 +3,9 @@ import { canRetryPostgresFailure as retryable } from '../../database/errors';
 
 import type { DurableEvent, DurableListener } from './types';
 
+/** The database's time, in milliseconds. It is the one clock of leases, retries and retention. */
+const DATABASE_NOW = 'CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)';
+
 function positiveInteger(value: unknown, name: string): number {
 	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
 		throw new Error(`${name} must be a positive integer.`);
@@ -33,25 +36,6 @@ function sql<Row>(
 	params: readonly unknown[] = [],
 ): Promise<readonly Row[]> {
 	return selected.execute<Row>({ text, params });
-}
-
-async function clock(selected: SelectedSession): Promise<number> {
-	const [row] = await sql<{ now_ms: number }>(
-		selected,
-		`SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS now_ms`,
-	);
-
-	return clockMilliseconds(row?.now_ms);
-}
-
-function clockMilliseconds(value: unknown): number {
-	const now = Number(value);
-
-	if (!Number.isSafeInteger(now)) {
-		throw new Error('Database did not return a valid outbox clock.');
-	}
-
-	return now;
 }
 
 function ownField(value: object, key: string): unknown {
@@ -127,8 +111,7 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 }
 
 export {
-	clock,
-	clockMilliseconds,
+	DATABASE_NOW,
 	identifier,
 	listenerSnapshot,
 	ownField,

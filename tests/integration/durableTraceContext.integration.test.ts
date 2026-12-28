@@ -328,7 +328,7 @@ redisTest('the failure lines of a Streams job name the trace that dispatched it'
 	});
 });
 
-test('outbox preserves optional origin through retry and replay', async () => {
+test('outbox preserves optional origin through retries of the worker and an operator', async () => {
 	const seen: Array<{ id: string; parent: string | undefined }> = [];
 
 	let attempts = 0;
@@ -399,7 +399,7 @@ test('outbox preserves optional origin through retry and replay', async () => {
 			);
 
 			expect(JSON.stringify(diagnostics)).not.toContain('private-listener-secret');
-			await outbox.replay('retry', 'receipt');
+			await outbox.retry('retry', 'receipt');
 			await process();
 			expect(seen.filter((item) => item.id === 'retry')).toEqual([
 				{ id: 'retry', parent: sampled },

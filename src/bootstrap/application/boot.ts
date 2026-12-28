@@ -118,7 +118,7 @@ export interface CommandBootstrappedApp
 	): Promise<void>;
 	/** The database access a command or the tinker prompt is given. */
 	readonly commandScope: CommandScope;
-	/** Failed delivery inspection and replay. */
+	/** What failed or waits in the outbox, and what an operator does about it. */
 	readonly outboxOperations: OutboxCommandOperations;
 	/** The separately validated operations authority; present only with one (RLS). */
 	readonly operations?: PersistenceInvocation;
@@ -151,5 +151,8 @@ export type BootOptionsFor<M extends BootMode> = BootstrapOptions & { readonly m
 export type BootstrappedAppFor<M extends BootMode> = Extract<BootstrappedApp, { readonly mode: M }>;
 
 export type OutboxCommandOperations = Readonly<
-	Pick<SqlOutbox, 'getDelivery' | 'listFailed' | 'replay' | 'pruneCompleted'>
+	Pick<
+		SqlOutbox,
+		'getDelivery' | 'listFailed' | 'listUnregistered' | 'retry' | 'forget' | 'pruneCompleted'
+	>
 >;

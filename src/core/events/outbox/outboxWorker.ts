@@ -1,7 +1,7 @@
+import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
 import { databaseUnavailable } from '../../database/errors';
 import { assertOwnedSession, runSelectedModelSession } from '../../database/ormInternal';
-import type { TransactionSession } from '../../database/session';
 import { appLogger } from '../../logging/logger';
 import { failureDiagnostics } from '../../logging/transportErrorCodes';
 import { ApplicationStateError } from '../../runtime/application';
@@ -21,16 +21,95 @@ import {
 	permanentOutboxFailure,
 } from './diagnostics';
 import type { OutboxContext } from './outboxContext';
-import { clock, clockMilliseconds, positiveInteger, rejected, retryable, sql } from './support';
-import type { Claim, DurableEvent, DurableListener, EventRow } from './types';
+import { DATABASE_NOW, positiveInteger, rejected, retryable, sql } from './support';
+import type { ClaimedRow, DurableEvent, DurableListener } from './types';
+import { unregisteredDeliveries } from './unregisteredDeliveries';
+
+/** A leased delivery and the listener that is to handle it. */
+type Claim = ClaimedRow & { readonly listener: DurableListener };
+
+const deliveryFields = (claim: ClaimedRow) => ({
+	eventId: claim.id,
+	listener: claim.listener_name,
+	attempt: claim.attempts,
+	maxAttempts: Number(claim.max_attempts),
+});
+
+const EXHAUSTED = deliveryFailure('attempts_exhausted');
+
+/**
+ * Reads one delivery of an event that a listener of this worker is registered for. The comparison
+ * of the event's name is in a CASE because PostgreSQL expects a bare one to hold for hardly any
+ * row, and then sorts all that are due instead of taking the first from the index.
+ */
+const claimable = (condition: string, order: string) => `
+	SELECT event_id, listener_name, attempts >= max_attempts AS exhausted FROM strata_outbox_delivery
+	WHERE ${condition} AND listener_name = ANY($1::text[])
+		AND CASE WHEN (SELECT name FROM strata_outbox_event WHERE id = event_id)
+			= ($2::text[])[array_position($1::text[], listener_name::text)] THEN TRUE ELSE FALSE END
+	ORDER BY ${order}, event_id, listener_name LIMIT 1 FOR UPDATE SKIP LOCKED`;
+
+/**
+ * Leases one delivery, or fails it when its attempts are used up. An expired lease comes first, so
+ * that a constant stream of new events cannot hold up a recovery.
+ */
+const CLAIM_NEXT = `
+WITH clock AS (
+	SELECT ${DATABASE_NOW} AS now_ms
+), expired AS (${claimable("status = 'processing' AND lease_until <= (SELECT now_ms FROM clock)", 'lease_until')}
+), due AS (${claimable(
+	"NOT EXISTS (SELECT 1 FROM expired) AND status = 'pending' AND available_at <= (SELECT now_ms FROM clock)",
+	'available_at',
+)}
+)
+UPDATE strata_outbox_delivery AS delivery SET
+	status = CASE WHEN exhausted THEN 'failed' ELSE 'processing' END,
+	attempts = attempts + CASE WHEN exhausted THEN 0 ELSE 1 END,
+	lease_token = gen_random_uuid(),
+	lease_until = CASE WHEN NOT exhausted THEN (SELECT now_ms FROM clock) + $3::bigint END,
+	error_code = CASE WHEN exhausted THEN '${EXHAUSTED.code}' ELSE error_code END,
+	error_message = CASE WHEN exhausted THEN '${EXHAUSTED.message}' ELSE error_message END
+FROM (SELECT * FROM expired UNION ALL SELECT * FROM due) AS next
+JOIN strata_outbox_event AS event ON event.id = next.event_id
+WHERE delivery.event_id = next.event_id AND delivery.listener_name = next.listener_name
+RETURNING event.*, delivery.listener_name, delivery.attempts, delivery.max_attempts,
+	delivery.lease_token, delivery.status`;
+
+/**
+ * Changes a delivery whose lease is still this worker's. A wait for the row can use up the rest of
+ * the lease, so the time is read once the row is locked.
+ */
+const whileLeased = (change: string) => `
+WITH locked AS MATERIALIZED (
+	SELECT event_id, listener_name, lease_until FROM strata_outbox_delivery
+	WHERE event_id = $1 AND listener_name = $2 AND lease_token = $3 AND attempts = $4
+		AND status = 'processing'
+	FOR UPDATE
+), held AS MATERIALIZED (
+	SELECT event_id, listener_name, lease_until, ${DATABASE_NOW} AS now_ms FROM locked
+)
+UPDATE strata_outbox_delivery AS delivery SET ${change}
+FROM held
+WHERE delivery.event_id = held.event_id AND delivery.listener_name = held.listener_name
+	AND held.lease_until > now_ms
+RETURNING delivery.event_id`;
+
+const RENEW = whileLeased('lease_until = now_ms + $5::bigint');
+
+const FINISH = whileLeased(`
+	status = $5::varchar, available_at = now_ms + $6::bigint, lease_until = NULL,
+	completed_at = CASE WHEN $5::varchar = 'completed' THEN now_ms END, error_code = $7, error_message = $8`);
+
+/** A delivery that waits for longer than a release takes. */
+const UNREGISTERED_WARNING_AGE_MS = 3_600_000;
 
 const OUTAGE_WARNING_INTERVAL_MS = 30_000;
 
 const OUTAGE_BACKOFF_CAP_MS = 5_000;
 
 /**
- * One worker loop's view of database outages: a bounded backoff between polls while the
- * database is unreachable, and one rate-limited warning pair per outage.
+ * What the loops of one worker know of database outages: a bounded backoff between polls while
+ * the database is unreachable, and one rate-limited warning pair per outage.
  */
 class DatabaseOutages {
 	private outages = 0;
@@ -98,12 +177,13 @@ function pause(signal: AbortSignal, delayMs: number): Promise<void> {
 	});
 }
 
-type ProcessOptions = {
-	/** Once aborted nothing more is claimed; a claimed delivery still runs and is recorded. */
-	stop: AbortSignal | undefined;
-	/** Set by the polling loop, which waits out a claim that failed on a lost database. */
-	deferred?: (error: unknown) => void;
-};
+/** The application is stopping and admits nothing more. */
+function applicationStopping(error: unknown): boolean {
+	return (
+		error instanceof ApplicationStateError &&
+		(error.code === 'APPLICATION_NOT_READY' || error.code === 'APPLICATION_START_CANCELLED')
+	);
+}
 
 /**
  * One claimed delivery's lease: the heartbeat that renews it and aborts the listener once it is
@@ -161,74 +241,58 @@ class OutboxWorker {
 
 	/** Deliver one due event. Resolves false when none was taken. */
 	processNext(options: { signal?: AbortSignal } = {}): Promise<boolean> {
-		return this.processOwned({ stop: options.signal });
+		return this.enter('outbox.process', () => {
+			const { signal } = options;
+
+			signal?.throwIfAborted();
+
+			return async () => {
+				const claim = await this.claim(signal);
+
+				if (claim && claim !== 'exhausted') {
+					await this.process(claim);
+				}
+
+				return claim !== null;
+			};
+		});
 	}
 
-	/** Deliver due events until `signal` aborts; the delivery in hand ends first. */
-	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
-		try {
-			this.context.assertIdle();
-
-			const stop = options.signal;
+	/**
+	 * Deliver due events, up to `concurrency` at once, until `signal` aborts; the deliveries in
+	 * hand end first.
+	 */
+	work(options: { signal: AbortSignal; pollMs?: number; concurrency?: number }): Promise<void> {
+		return this.enter('outbox.worker', () => {
+			const { signal } = options;
 
 			const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
+
+			const concurrency = positiveInteger(options.concurrency ?? 1, 'concurrency');
+
+			return () => this.serve(signal, pollMs, concurrency);
+		});
+	}
+
+	/**
+	 * Admit one worker call. Stopping the application does not cancel it: the caller's signal ends
+	 * it. A call that cannot be made rejects.
+	 */
+	private enter<T>(policy: string, prepare: () => () => Promise<T>): Promise<T> {
+		try {
+			const run = prepare();
+
+			this.context.assertIdle();
 
 			const { coordinator } = this.context;
 
 			return coordinator.invoke(
-				{ kind: 'command', actor: { kind: 'system', policy: 'outbox.worker' } },
-				async (ports) => {
+				{ kind: 'command', actor: { kind: 'system', policy } },
+				(ports) => {
 					assertOwnedSession(coordinator, ports.database);
 
-					const outages = new DatabaseOutages(pollMs);
-
-					while (!stop.aborted) {
-						let unavailable: { error: unknown } | undefined;
-
-						let processed = false;
-
-						try {
-							processed = await this.processOwned({
-								stop,
-								deferred: (error) => {
-									if (databaseUnavailable(error)) {
-										unavailable = { error };
-									}
-								},
-							});
-						} catch (error) {
-							// A stopping application admits nothing more, not even the record of the
-							// delivery it cut off, which keeps its lease and is delivered again.
-							if (
-								error instanceof ApplicationStateError &&
-								(error.code === 'APPLICATION_NOT_READY' ||
-									error.code === 'APPLICATION_START_CANCELLED')
-							) {
-								break;
-							}
-
-							// Only a lost database is survivable, before and after the stop; other failures
-							// end the loop.
-							if (!databaseUnavailable(error)) {
-								throw error;
-							}
-
-							unavailable = { error };
-						}
-
-						if (unavailable) {
-							await pause(stop, outages.lost(unavailable.error));
-							continue;
-						}
-
-						outages.recovered();
-
-						if (!processed) {
-							await pause(stop, pollMs);
-						}
-					}
+					return run();
 				},
-				// Stopping the application does not cancel the loop: `signal` ends it.
 				{ drainOnStop: true },
 			);
 		} catch (error) {
@@ -236,64 +300,169 @@ class OutboxWorker {
 		}
 	}
 
-	private processOwned(options: ProcessOptions): Promise<boolean> {
-		try {
-			options.stop?.throwIfAborted();
-			this.context.assertIdle();
-		} catch (error) {
-			return rejected(error);
-		}
+	/**
+	 * Run `concurrency` loops that each claim, run and settle one delivery after another. The
+	 * failure that ends one stops the others too, once they have finished what they hold.
+	 */
+	private async serve(stop: AbortSignal, pollMs: number, concurrency: number): Promise<void> {
+		const failed = new AbortController();
 
-		const { coordinator } = this.context;
+		const ending = AbortSignal.any([stop, failed.signal]);
 
-		return coordinator.invoke(
-			{ kind: 'command', actor: { kind: 'system', policy: 'outbox.process' } },
-			(ports) => {
-				assertOwnedSession(coordinator, ports.database);
+		const outages = new DatabaseOutages(pollMs);
 
-				return this.processSelected(options);
-			},
-			{ drainOnStop: true },
+		let turn: Promise<unknown> = Promise.resolve();
+
+		// The loops wait for work in turn: an idle worker asks once per poll, however many it has.
+		const wait = (): Promise<Claim | null> => {
+			const claim = turn.then(() => this.poll(ending, outages, pollMs));
+
+			turn = claim.catch(() => {});
+
+			return claim;
+		};
+
+		const unregistered = this.reportUnregistered(ending);
+
+		const loops = await Promise.allSettled(
+			Array.from({ length: concurrency }, async () => {
+				try {
+					for (let claim = await wait(); claim;) {
+						await this.processOrWait(claim, ending, outages);
+
+						// Work may be due while another loop sleeps between two polls: look before waiting.
+						const found = await this.look(ending, outages, pollMs);
+
+						claim = typeof found === 'number' ? await wait() : found;
+					}
+				} catch (error) {
+					failed.abort(error);
+					throw error;
+				}
+			}),
 		);
+
+		await unregistered;
+
+		const failures = loops.flatMap((loop) => (loop.status === 'rejected' ? [loop.reason] : []));
+
+		if (failures.length) {
+			throw failures.length === 1
+				? failures[0]
+				: new AggregateError(failures, 'Outbox deliveries failed.');
+		}
+	}
+
+	/** Say once what no worker takes: a listener that was renamed or removed leaves its deliveries. */
+	private async reportUnregistered(stop: AbortSignal): Promise<void> {
+		const waiting = await unregisteredDeliveries(this.context, {
+			dueForMs: UNREGISTERED_WARNING_AGE_MS,
+			stop,
+		}).catch(() => []);
+
+		if (waiting.length > 0) {
+			appLogger.warn('Outbox deliveries wait for listeners that are not registered', {
+				listeners: waiting.map(({ listenerName, event, count }) => ({
+					listenerName,
+					event,
+					count,
+				})),
+			});
+		}
+	}
+
+	/** Wait for the next due delivery and claim it. Resolves null once the worker is to end. */
+	private async poll(
+		stop: AbortSignal,
+		outages: DatabaseOutages,
+		pollMs: number,
+	): Promise<Claim | null> {
+		for (;;) {
+			const found = await this.look(stop, outages, pollMs);
+
+			if (typeof found !== 'number') {
+				return found;
+			}
+
+			await pause(stop, found);
+		}
 	}
 
 	/**
-	 * Claim one due delivery, run its listener under a renewed lease, then record the outcome.
-	 * Resolves false when nothing was taken (or an idle poll deferred a failed claim).
+	 * Claim a due delivery. Resolves with how long to wait when none could be claimed, and null once
+	 * the worker is to end.
 	 */
-	private async processSelected({ stop, deferred }: ProcessOptions): Promise<boolean> {
-		let claim: Claim | 'exhausted' | null;
+	private async look(
+		stop: AbortSignal,
+		outages: DatabaseOutages,
+		pollMs: number,
+	): Promise<Claim | number | null> {
+		if (stop.aborted) {
+			return null;
+		}
 
 		try {
-			claim = await this.claim(stop);
-		} catch (error) {
-			// Only the idle polling loop can defer a failed claim. Delivery has not started yet.
-			if (deferred && retryable(error)) {
-				deferred(error);
+			const claim = await this.claim(stop);
 
-				return false;
+			if (claim === 'exhausted') {
+				return this.look(stop, outages, pollMs);
 			}
 
-			throw error;
+			if (claim) {
+				return claim;
+			}
+
+			outages.recovered();
+		} catch (error) {
+			if (applicationStopping(error) || (stop.aborted && error === stop.reason)) {
+				return null;
+			}
+
+			if (databaseUnavailable(error)) {
+				return outages.lost(error);
+			}
+
+			if (!retryable(error)) {
+				throw error;
+			}
 		}
 
-		if (!claim) {
-			return false;
+		return pollMs;
+	}
+
+	/**
+	 * Process one claim. A lost database leaves it to the next owner of its lease; every other
+	 * failure ends the worker.
+	 */
+	private async processOrWait(
+		claim: Claim,
+		stop: AbortSignal,
+		outages: DatabaseOutages,
+	): Promise<void> {
+		try {
+			await this.process(claim);
+			outages.recovered();
+		} catch (error) {
+			// A stopping application admits not even the record of the delivery it cut off.
+			if (applicationStopping(error)) {
+				return;
+			}
+
+			if (!databaseUnavailable(error)) {
+				throw error;
+			}
+
+			await pause(stop, outages.lost(error));
 		}
+	}
 
-		if (claim === 'exhausted') {
-			return true;
-		}
+	/** Run a claimed delivery's listener under a renewed lease, then record the outcome. */
+	private async process(claim: Claim): Promise<void> {
+		const lease = new DeliveryLease(this.context.leaseMs, () => this.renew(claim));
 
-		const leased = claim;
+		const outcome = await this.deliverUnderLease(claim, lease);
 
-		const lease = new DeliveryLease(this.context.leaseMs, () => this.renew(leased));
-
-		const outcome = await this.deliverUnderLease(leased, lease);
-
-		await this.settle(leased, lease, outcome);
-
-		return true;
+		await this.settle(claim, lease, outcome);
 	}
 
 	/** Run the listener; a failure becomes the delivery's diagnostic, never its message. */
@@ -317,21 +486,15 @@ class OutboxWorker {
 	}
 
 	private async deliver(claim: Claim, signal: AbortSignal): Promise<void> {
-		const { listener, event } = this.decode(claim);
+		const event = this.decode(claim);
 
 		const tenant = await this.listenerTenant(event);
 
-		await this.runListener(claim, listener, event, tenant, signal);
+		await this.runListener(claim, event, tenant, signal);
 	}
 
-	/** The registered listener and the event it receives; malformed rows fail permanently. */
-	private decode(claim: Claim): { listener: DurableListener; event: DurableEvent } {
-		const listener = this.context.listeners.get(claim.listener_name);
-
-		if (!listener || listener.event !== claim.name) {
-			throw new PermanentOutboxFailure('listener_unregistered');
-		}
-
+	/** The event a listener receives; a malformed row fails permanently. */
+	private decode(claim: Claim): DurableEvent {
 		const version = Number(claim.version);
 
 		const tenantId = claim.tenant_id === null ? null : Number(claim.tenant_id);
@@ -359,7 +522,7 @@ class OutboxWorker {
 			throw new PermanentOutboxFailure('invalid_payload');
 		}
 
-		return { listener, event: { id: claim.id, name: claim.name, version, tenantId, payload } };
+		return { id: claim.id, name: claim.name, version, tenantId, payload };
 	}
 
 	/** Resolver failures remain retryable; invalid returned tenant metadata does not. */
@@ -389,7 +552,6 @@ class OutboxWorker {
 	/** Tenant events run as that tenant on the runtime owner; others on the coordinator. */
 	private async runListener(
 		claim: Claim,
-		listener: DurableListener,
 		event: DurableEvent,
 		tenant: TenantContext | null,
 		signal: AbortSignal,
@@ -411,7 +573,7 @@ class OutboxWorker {
 					scope.signal.throwIfAborted();
 					const invoke = () =>
 						runWithTraceparent(claim.traceparent, () =>
-							listener.handle(
+							claim.listener.handle(
 								event,
 								{
 									signal: scope.signal,
@@ -450,10 +612,7 @@ class OutboxWorker {
 				: (lease.diagnostic ?? deliveryFailure('listener_failed'));
 
 		const fields = failure && {
-			eventId: claim.id,
-			listener: claim.listener_name,
-			attempt: claim.attempts,
-			maxAttempts: Number(claim.max_attempts),
+			...deliveryFields(claim),
 			reason: failure.code,
 			...failureDiagnostics(outcome.listenerFailure?.error ?? lease.renewalFailure?.error),
 		};
@@ -478,220 +637,82 @@ class OutboxWorker {
 		}
 	}
 
+	/** Take the next delivery, or record that its attempts are used up. Null when none is due. */
 	private async claim(stop: AbortSignal | undefined): Promise<Claim | 'exhausted' | null> {
-		if (this.context.listeners.size === 0) {
-			return null;
-		}
+		const listeners = [...this.context.listeners.values()];
 
-		const acquire = async (db: TransactionSession) => {
-			if (stop?.aborted) {
-				return null;
-			}
+		const params = [
+			listeners.map(({ name }) => name),
+			listeners.map(({ event }) => event),
+			this.context.leaseMs,
+		];
 
-			const now = await clock(db);
-
-			const listeners = [...this.context.listeners.values()];
-
-			const registered = listeners
-				.map(
-					(_listener, index) =>
-						`(strata_outbox_delivery.listener_name = $${index * 2 + 2} AND registered_event.name = $${index * 2 + 3})`,
-				)
-				.join(' OR ');
-
-			const eligible = ` AND EXISTS (SELECT 1 FROM strata_outbox_event AS registered_event
-        WHERE registered_event.id = strata_outbox_delivery.event_id AND (${registered}))`;
-
-			const claimParams = [
-				now,
-				...listeners.flatMap((listener) => [listener.name, listener.event]),
-			];
-
-			// Separate indexed scans avoid locking the entire due set during a filesort.
-			// Recover expired owners first so a constant arrival stream cannot starve recovery.
-			const columns = 'event_id, listener_name, attempts, max_attempts';
-
-			const [expired] = await sql<{
-				event_id: string;
-				listener_name: string;
-				attempts: number;
-				max_attempts: number;
-			}>(
-				db,
-				`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'processing' AND lease_until <= $1${eligible}
-        ORDER BY lease_until, event_id, listener_name LIMIT 1 FOR UPDATE SKIP LOCKED`,
-				claimParams,
-			);
-
-			const delivery =
-				expired ??
-				(
-					await sql<{
-						event_id: string;
-						listener_name: string;
-						attempts: number;
-						max_attempts: number;
-					}>(
-						db,
-						`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'pending' AND available_at <= $1${eligible}
-        ORDER BY available_at, event_id, listener_name LIMIT 1 FOR UPDATE SKIP LOCKED`,
-						claimParams,
-					)
-				)[0];
-
-			if (!delivery) {
-				return null;
-			}
-
-			const [event] = await sql<EventRow>(db, `SELECT * FROM strata_outbox_event WHERE id = $1`, [
-				delivery.event_id,
-			]);
-
-			if (!event) {
-				throw new Error('Outbox event missing for delivery.');
-			}
-
-			if (stop?.aborted) {
-				return null;
-			}
-
-			const candidate = { ...event, ...delivery };
-
-			const token = crypto.randomUUID();
-
-			const exhausted = Number(candidate.attempts) >= Number(candidate.max_attempts);
-
-			await sql(
-				db,
-				`UPDATE strata_outbox_delivery SET status = $1, lease_token = $2, lease_until = $3,
-        attempts = $4, error_code = ${exhausted ? "'attempts_exhausted'" : 'error_code'},
-        error_message = ${exhausted ? "'The delivery attempt limit was exhausted.'" : 'error_message'} WHERE event_id = $5 AND listener_name = $6 AND
-        ((status = 'pending' AND available_at <= $7) OR (status = 'processing' AND lease_until <= $8)) AND attempts = $9`,
-				[
-					exhausted ? 'failed' : 'processing',
-					token,
-					exhausted ? null : now + this.context.leaseMs,
-					Number(candidate.attempts) + (exhausted ? 0 : 1),
-					candidate.id,
-					candidate.listener_name,
-					now,
-					now,
-					candidate.attempts,
-				],
-			);
-			const [owner] = await sql<{ lease_token: string }>(
-				db,
-				`SELECT lease_token FROM strata_outbox_delivery WHERE event_id = $1 AND listener_name = $2 FOR UPDATE`,
-				[candidate.id, candidate.listener_name],
-			);
-
-			if (owner?.lease_token !== token) {
-				return null;
-			}
-
-			if (exhausted) {
-				return 'exhausted' as const;
-			}
-
-			return { ...candidate, attempts: Number(candidate.attempts) + 1, lease_token: token };
-		};
-
-		return this.context.privileged('claim', acquire, {
-			execution: { drainOnStop: true },
-			retrySignal: stop,
-		});
-	}
-
-	// A lock wait can consume the rest of the lease. Sample database time only after
-	// the row is ours, under the same transaction that will renew or finish it.
-	private async lockLiveLease(db: TransactionSession, claim: Claim): Promise<number | null> {
-		const [owner] = await sql<{ lease_until: number | string | null; now_ms: number | string }>(
-			db,
-			`WITH locked AS MATERIALIZED (
-        SELECT lease_until FROM strata_outbox_delivery WHERE event_id = $1
-        AND listener_name = $2 AND lease_token = $3 AND attempts = $4
-        AND status = 'processing' FOR UPDATE
-      ) SELECT lease_until, CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) AS now_ms FROM locked`,
-			[claim.id, claim.listener_name, claim.lease_token, claim.attempts],
+		const [claimed] = await this.context.privileged(
+			'claim',
+			(db) => sql<ClaimedRow & { status: string }>(db, CLAIM_NEXT, params),
+			{ drainOnStop: true, stop },
 		);
 
-		if (!owner) {
+		const listener = claimed && this.context.listeners.get(claimed.listener_name);
+
+		if (!listener) {
 			return null;
 		}
 
-		const now = clockMilliseconds(owner.now_ms);
+		if (claimed.status === 'failed') {
+			appLogger.error('Outbox delivery failed', {
+				...deliveryFields(claimed),
+				reason: EXHAUSTED.code,
+				nextDelayMs: null,
+			});
 
-		return Number(owner.lease_until) > now ? now : null;
+			return 'exhausted';
+		}
+
+		return { ...claimed, listener };
 	}
 
-	private async renew(claim: Claim): Promise<boolean> {
-		return this.context.privileged('renew', async (db) => {
-			const now = await this.lockLiveLease(db, claim);
-
-			if (now === null) {
-				return false;
-			}
-
-			const until = now + this.context.leaseMs;
-
-			const [renewed] = await sql<{ lease_until: number | string }>(
-				db,
-				`UPDATE strata_outbox_delivery SET lease_until = $1 WHERE event_id = $2
-        AND listener_name = $3 AND lease_token = $4 AND status = 'processing' AND lease_until > $5
-        RETURNING lease_until`,
-				[until, claim.id, claim.listener_name, claim.lease_token, now],
-			);
-
-			return Number(renewed?.lease_until) === until;
-		});
+	/** Extend the lease. Resolves false when it is no longer this worker's. */
+	private renew(claim: Claim): Promise<boolean> {
+		return this.changeLeased('renew', RENEW, claim, [this.context.leaseMs]);
 	}
 
+	/** Record the outcome. Resolves null when the lease is no longer this worker's. */
 	private async finish(claim: Claim, failure: DeliveryFailure | null) {
-		const success = failure === null;
+		const status = !failure
+			? 'completed'
+			: failure.permanent || claim.attempts >= Number(claim.max_attempts)
+				? 'failed'
+				: 'pending';
 
-		return this.context.privileged(
-			'finish',
-			async (db) => {
-				const now = await this.lockLiveLease(db, claim);
-
-				if (now === null) {
-					return;
-				}
-
-				const status = success
-					? 'completed'
-					: failure?.permanent || claim.attempts >= Number(claim.max_attempts)
-						? 'failed'
-						: 'pending';
-
-				const delay = Math.min(
-					this.context.retryDelayMs * 2 ** Math.min(claim.attempts - 1, 16),
-					300_000,
-				);
-
-				await sql(
-					db,
-					`UPDATE strata_outbox_delivery SET status = $1, available_at = $2, completed_at = $3,
-        error_code = $4, error_message = $10, lease_until = NULL WHERE event_id = $5 AND listener_name = $6
-        AND lease_token = $7 AND status = 'processing' AND lease_until > $8 AND attempts = $9`,
-					[
-						status,
-						now + delay,
-						success ? now : null,
-						failure?.code ?? null,
-						claim.id,
-						claim.listener_name,
-						claim.lease_token,
-						now,
-						claim.attempts,
-						failure?.message ?? null,
-					],
-				);
-
-				return { status, delay };
-			},
-			{ execution: { drainOnStop: true } },
+		const delay = Math.min(
+			this.context.retryDelayMs * 2 ** Math.min(claim.attempts - 1, 16),
+			300_000,
 		);
+
+		const recorded = await this.changeLeased(
+			'finish',
+			FINISH,
+			claim,
+			[status, delay, failure?.code ?? null, failure?.message ?? null],
+			{ drainOnStop: true },
+		);
+
+		return recorded ? { status, delay } : null;
+	}
+
+	private async changeLeased(
+		phase: string,
+		text: string,
+		claim: Claim,
+		changes: readonly unknown[],
+		execution?: ExecutionOptions,
+	): Promise<boolean> {
+		const params = [claim.id, claim.listener_name, claim.lease_token, claim.attempts, ...changes];
+
+		const rows = await this.context.privileged(phase, (db) => sql(db, text, params), execution);
+
+		return rows.length > 0;
 	}
 }
 

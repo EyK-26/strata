@@ -28,7 +28,8 @@ interface ApplicationRuntime {
 	readonly queueWork: StrataCommandLoader;
 	readonly outboxWork: StrataCommandLoader;
 	readonly outboxFailed: StrataCommandLoader;
-	readonly outboxReplay: StrataCommandLoader;
+	readonly outboxRetry: StrataCommandLoader;
+	readonly outboxForget: StrataCommandLoader;
 	readonly outboxPrune: StrataCommandLoader;
 	readonly queueFailed: StrataCommandLoader;
 	readonly queueRetry: StrataCommandLoader;
@@ -82,7 +83,8 @@ function applicationRuntime(application: StrataAppConfig): ApplicationRuntime {
 				boot: async () => (await load()).boot({ mode: 'outbox-worker' }),
 			}),
 		outboxFailed: async () => outboxFailed.outboxFailedCommand,
-		outboxReplay: async () => outboxFailed.outboxReplayCommand,
+		outboxRetry: async () => outboxFailed.outboxRetryCommand,
+		outboxForget: async () => outboxFailed.outboxForgetCommand,
 		outboxPrune: async () => outboxFailed.outboxPruneCommand,
 		queueFailed: async () => failed.queueFailedCommand,
 		queueRetry: async () => failed.queueRetryCommand,

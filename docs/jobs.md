@@ -99,7 +99,7 @@ Without `tenantScope`, use `context.withTenantDatabase(work)` for a short transa
 
 ## Failed jobs
 
-A job that uses up its attempts is stored in the `failed_job` table.
+A job that uses up its attempts is stored in the `failed_job` table. A run whose worker is killed is an attempt too.
 
 | Command                                                            | Does                                                                                                       |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -117,7 +117,7 @@ The logs show job name, id, attempt, error class and the `failed_job` row's id, 
 
 | Setting                                    | Meaning                                                                     |
 | ------------------------------------------ | --------------------------------------------------------------------------- |
-| `QUEUE_CONCURRENCY`                        | Jobs at once per process, 1 to 256. Default 1. Size `DB_POOL_MAX` to match. |
+| `QUEUE_CONCURRENCY`                        | Jobs at once per process, 1 to 256. Default 1. Keep `DB_POOL_MAX` above it. |
 | `QUEUE_VISIBILITY_MS`                      | A silent worker's job goes to another after this. Default 60000.            |
 | `QUEUE_COMMAND_TIMEOUT_MS`                 | Limit of one Redis call, 5000. A worker without a reply connects again.     |
 | `QUEUE_METRICS_PORT`, `QUEUE_METRICS_HOST` | Serve [metrics](observability.md).                                          |

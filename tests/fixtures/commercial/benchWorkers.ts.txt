@@ -102,14 +102,11 @@ async function outboxStatements(db: Database) {
 	const [row] = await db`SELECT
 		coalesce(sum(calls) FILTER (WHERE query ~* '^INSERT INTO strata_outbox_event'),0) AS events,
 		coalesce(sum(calls) FILTER (WHERE query ~* '^INSERT INTO strata_outbox_delivery'),0) AS deliveries,
-		coalesce(sum(calls) FILTER (WHERE query ~* '^SELECT event_id, listener_name, attempts, max_attempts'),0) AS claimProbes,
-		coalesce(sum(calls) FILTER (WHERE query ~* '^UPDATE strata_outbox_delivery SET status.+lease_token.+lease_until ='),0) AS claims,
-		coalesce(sum(calls) FILTER (WHERE query ~* '^UPDATE strata_outbox_delivery SET status.+available_at.+completed_at'),0) AS acknowledgements,
-		coalesce(sum(calls) FILTER (WHERE query ~* 'SELECT lease_until FROM strata_outbox_delivery WHERE event_id.*AND attempts ='),0) AS leaseReads,
-		coalesce(sum(calls) FILTER (WHERE query ~* '^SELECT .+clock_timestamp[(][)].+ AS now_ms'),0) AS standaloneClockReads,
+		coalesce(sum(calls) FILTER (WHERE query ~* 'UPDATE strata_outbox_delivery (AS delivery )?SET[[:space:]]+status.+lease_token.+lease_until ='),0) AS claims,
+		coalesce(sum(calls) FILTER (WHERE query ~* 'UPDATE strata_outbox_delivery (AS delivery )?SET[[:space:]]+status.+completed_at ='),0) AS acknowledgements,
 		coalesce(sum(total_exec_time) FILTER (WHERE query ~* '^INSERT INTO strata_outbox_'),0) AS insertionMs,
-		coalesce(sum(total_exec_time) FILTER (WHERE query ~* '^SELECT event_id, listener_name, attempts, max_attempts|^UPDATE strata_outbox_delivery SET status.+lease_token.+lease_until ='),0) AS claimMs,
-		coalesce(sum(total_exec_time) FILTER (WHERE query ~* '^UPDATE strata_outbox_delivery SET status.+available_at.+completed_at'),0) AS ackMs
+		coalesce(sum(total_exec_time) FILTER (WHERE query ~* 'UPDATE strata_outbox_delivery (AS delivery )?SET[[:space:]]+status.+lease_token.+lease_until ='),0) AS claimMs,
+		coalesce(sum(total_exec_time) FILTER (WHERE query ~* 'UPDATE strata_outbox_delivery (AS delivery )?SET[[:space:]]+status.+completed_at ='),0) AS ackMs
 	FROM observer.pg_stat_statements
 	WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
 	AND userid<>(SELECT usesysid FROM pg_user WHERE usename=current_user)`;

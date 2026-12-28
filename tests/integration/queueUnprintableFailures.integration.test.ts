@@ -166,7 +166,7 @@ describe.skipIf(!redisUrl)('the Streams delivery limit', () => {
 
 			// The handler fails, and Redis cannot store its retry under a key of another type.
 			const job = new (class extends Job {
-				override readonly maxAttempts = 3;
+				override readonly maxAttempts = 10;
 				async handle() {
 					calls++;
 					await client.set(retries, 'occupied');

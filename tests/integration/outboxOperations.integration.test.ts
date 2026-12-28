@@ -21,7 +21,6 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
-import { createOutboxTestClock } from '../helpers/outboxTestClock';
 
 const operationsSession = createServiceToken<DatabaseSession>('outbox.operations');
 
@@ -38,9 +37,10 @@ function contains(error: unknown, target: unknown): boolean {
 
 async function withOperations(
 	work: (fixture: Awaited<ReturnType<typeof operationsFixture>>) => Promise<void>,
+	leaseMs?: number,
 ) {
 	await withIsolatedPostgres(async (database) => {
-		const fixture = await operationsFixture(database.url);
+		const fixture = await operationsFixture(database.url, leaseMs);
 
 		try {
 			await work(fixture);
@@ -50,10 +50,8 @@ async function withOperations(
 	}, 'outbox_ops');
 }
 
-async function operationsFixture(url: string) {
+async function operationsFixture(url: string, leaseMs?: number) {
 	const admin = new SQL({ ...postgresUrlOptions(url), max: 2 });
-
-	const clock = createOutboxTestClock();
 
 	const suffix = crypto.randomUUID().replaceAll('-', '');
 
@@ -101,7 +99,7 @@ async function operationsFixture(url: string) {
 		operationsUrl.username = operationsRole;
 		operationsUrl.password = password;
 		const connections = {
-			main: { url: appUrl.href, max: 1 },
+			main: { url: appUrl.href, max: 2 },
 			operations: {
 				connection: { url: operationsUrl.href, max: 2 },
 				token: operationsSession,
@@ -156,7 +154,7 @@ async function operationsFixture(url: string) {
 			invoke: originalInvoke,
 			operations: selectedOperations,
 			tenancy: 'rls',
-			leaseMs: 300,
+			leaseMs,
 			retryDelayMs: 5,
 			maxAttempts: 2,
 			resolveTenant: async (database, id) => {
@@ -207,7 +205,6 @@ async function operationsFixture(url: string) {
 		application = createApplication({
 			providers: [],
 			services: [...bindings.services, ...databaseBindings],
-			overrides: [clock.operationsPool(databaseBindings)],
 			transports: [worker.transport],
 		});
 		await application.start();
@@ -237,7 +234,6 @@ async function operationsFixture(url: string) {
 
 		return {
 			admin,
-			clock,
 			owner,
 			invoke,
 			operations,
@@ -338,12 +334,14 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 		expect(
 			Array.from(await admin.unsafe('SELECT id FROM strata_outbox_event ORDER BY id')),
 		).toEqual(['failed', 'pending', 'processing', 'recent', 'unknown'].map((id) => ({ id })));
-		expect(await outbox.replay('failed', 'other')).toBe(true);
+		await expect(outbox.retry('failed', 'other')).rejects.toThrow(
+			'No listener "other" is registered for "created". Registered: effect.',
+		);
 	}));
 
 test('two-pool RLS outbox retains publication, observation and listener scopes', () =>
 	withOperations(async (fixture) => {
-		const { admin, clock, invoke, operations, outbox, publish, delivery } = fixture;
+		const { admin, invoke, operations, outbox, publish, delivery } = fixture;
 
 		await publish('tenant-first', 1);
 		await publish('tenant-second', 2);
@@ -383,14 +381,20 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 			await selectedInvoke({ kind: 'command' }, ({ database }) =>
 				database.transaction(async () => {
 					await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
-					await expect(outbox.replay('global', 'effect')).rejects.toThrow(
+					await expect(outbox.retry('global', 'effect')).rejects.toThrow(
 						'outside business transactions',
 					);
 					await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
 						'outside business transactions',
 					);
-					await expect(outbox.listFailed()).rejects.toThrow('outside business transactions');
-					await expect(outbox.pruneCompleted()).rejects.toThrow('outside business transactions');
+					for (const operation of [
+						() => outbox.listFailed(),
+						() => outbox.listUnregistered(),
+						() => outbox.forget('effect'),
+						() => outbox.pruneCompleted(),
+					]) {
+						await expect(operation()).rejects.toThrow('outside business transactions');
+					}
 				}),
 			);
 		}
@@ -402,13 +406,10 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 				).rejects.toThrow('scope');
 			}),
 		);
-		await clock.hold(admin, async () => {
-			for (let index = 0; index < 3; index++) {
-				expect(await outbox.processNext()).toBe(true);
-			}
+		for (const taken of [true, true, true, false]) {
+			expect(await outbox.processNext()).toBe(taken);
+		}
 
-			expect(await outbox.processNext()).toBe(false);
-		});
 		expect(await admin`SELECT event_id, tenant_id FROM effects ORDER BY event_id`).toEqual([
 			{ event_id: 'global', tenant_id: null },
 			{ event_id: 'tenant-first', tenant_id: 1 },
@@ -419,7 +420,66 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 		}
 	}));
 
-test('operations workers retry, replay and renew global listener leases without a bypass GUC', () =>
+test('deliveries that one worker runs at once each stay in their own workspace', () =>
+	withOperations(async ({ admin, outbox, publish, handling }) => {
+		const events = [
+			{ event_id: 'first', tenant_id: 1 },
+			{ event_id: 'none', tenant_id: null },
+			{ event_id: 'second', tenant_id: 2 },
+		];
+
+		const seen: unknown[] = [];
+
+		const allHeld = deferred();
+
+		let held = 0;
+
+		handling.run = async (event, { database }) => {
+			if (++held === events.length) {
+				allHeld.resolve();
+			}
+
+			await allHeld.promise;
+			const [scope] = await database.execute<{ tenant_id: string | null }>({
+				text: "SELECT NULLIF(current_setting('app.tenant_id', true), '') AS tenant_id",
+				params: [],
+			});
+
+			seen.push([event.id, event.tenantId, currentTenant()?.id ?? null, scope?.tenant_id]);
+			await database.execute({
+				text: 'INSERT INTO effects VALUES ($1, $2)',
+				params: [event.id, event.tenantId],
+			});
+		};
+
+		for (const { event_id, tenant_id } of events) {
+			await publish(event_id, tenant_id);
+		}
+
+		const stop = new AbortController();
+
+		const running = outbox.work({ signal: stop.signal, concurrency: events.length });
+
+		try {
+			await Promise.race([allHeld.promise, running]);
+		} finally {
+			allHeld.resolve();
+			stop.abort();
+			await running;
+		}
+
+		expect(seen.toSorted()).toEqual([
+			['first', 1, 1, '1'],
+			['none', null, null, null],
+			['second', 2, 2, '2'],
+		]);
+		expect(await admin`SELECT event_id, tenant_id FROM effects ORDER BY event_id`).toEqual(events);
+		expect(
+			await admin`SELECT status, attempts, count(*)::int FROM strata_outbox_delivery GROUP BY 1, 2`,
+		).toEqual([{ status: 'completed', attempts: 1, count: 3 }]);
+	}));
+
+test('operations workers retry, requeue and renew global listener leases without a bypass GUC', () =>
 	withOperations(async (fixture) => {
 		const { admin, outbox, publish, delivery, handling, worker } = fixture;
 
@@ -437,8 +497,8 @@ test('operations workers retry, replay and renew global listener leases without 
 		expect(await outbox.processNext()).toBe(true);
 		expect(await delivery('retry-global')).toMatchObject({ status: 'failed', attempts: 2 });
 		expect(await admin`SELECT event_id FROM effects`).toEqual([]);
-		expect(await outbox.replay('retry-global', 'effect')).toBe(true);
-		expect(await outbox.replay('retry-global', 'effect')).toBe(false);
+		expect(await outbox.retry('retry-global', 'effect')).toBe(true);
+		expect(await outbox.retry('retry-global', 'effect')).toBe(false);
 		const entered = deferred();
 
 		const release = deferred();
@@ -460,30 +520,18 @@ test('operations workers retry, replay and renew global listener leases without 
 				{ lease_until: string }[]
 			>`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
 
-			let renewed = false;
-
-			for (let index = 0; index < 100; index++) {
+			for (let until = initial?.lease_until; until === initial?.lease_until;) {
+				await Bun.sleep(5);
 				const [current] = await admin<
 					{ lease_until: string }[]
 				>`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
 
-				renewed = Number(current?.lease_until) > Number(initial?.lease_until);
-
-				if (renewed) {
-					break;
-				}
-
-				await Bun.sleep(5);
+				until = current?.lease_until;
 			}
 
-			expect(renewed).toBe(true);
 			expect(fixture.phases).toContain('outbox.renew');
 			release.resolve();
-			for (let index = 0; index < 100; index++) {
-				if ((await delivery('retry-global'))?.status === 'completed') {
-					break;
-				}
-
+			while ((await delivery('retry-global'))?.status === 'processing') {
 				await Bun.sleep(5);
 			}
 
@@ -498,7 +546,7 @@ test('operations workers retry, replay and renew global listener leases without 
 			await bounded(running);
 			await bounded(worker.completion);
 		}
-	}));
+	}, 3_000));
 
 test('operations reject foreign apps and pools, retaining tenant listener ownership', () =>
 	withOperations(async (fixture) => {
@@ -510,7 +558,7 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 		for (const selection of ['main', 'foreign'] as const) {
 			route.operations = selection;
 			await expect(outbox.processNext()).rejects.toThrow('scope');
-			await expect(outbox.replay('owned', 'effect')).rejects.toThrow('scope');
+			await expect(outbox.retry('owned', 'effect')).rejects.toThrow('scope');
 			await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow('scope');
 			expect(await delivery('owned')).toMatchObject({ status: 'pending', attempts: 0 });
 		}

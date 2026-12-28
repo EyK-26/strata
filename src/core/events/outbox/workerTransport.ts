@@ -8,7 +8,7 @@ interface OutboxWorkerTransport {
 	readonly transport: TransportDefinition;
 	/** Begin polling and return the completion promise, which settles when the worker exits. */
 	start(): Promise<void>;
-	/** Stop taking deliveries; settles once the delivery in hand has ended. */
+	/** Stop taking deliveries; settles once the deliveries in hand have ended. */
 	stop(): Promise<void>;
 	readonly completion: Promise<void>;
 }
@@ -16,14 +16,22 @@ interface OutboxWorkerTransport {
 /** One application resource owns actual polling; SQL/pins remain in the canonical graph. */
 function createOutboxWorkerTransport(
 	token: ServiceToken<SqlOutbox>,
-	options: Readonly<{ pollMs?: number; name?: string; logger?: LogWriter }> = {},
+	options: Readonly<{
+		pollMs?: number;
+		concurrency?: number;
+		name?: string;
+		logger?: LogWriter;
+	}> = {},
 ): OutboxWorkerTransport {
 	assertServiceToken(token);
 	const name = options.name ?? 'outbox.worker';
 
-	const pollMs = options.pollMs ?? 1000;
+	const { pollMs = 1000, concurrency = 1 } = options;
 
-	if (!name.trim() || !Number.isSafeInteger(pollMs) || pollMs < 1) {
+	if (
+		!name.trim() ||
+		[pollMs, concurrency].some((value) => !Number.isSafeInteger(value) || value < 1)
+	) {
 		throw new TypeError('Invalid outbox worker configuration.');
 	}
 
@@ -119,7 +127,7 @@ function createOutboxWorkerTransport(
 				controller.signal.aborted || applicationSignal?.aborted
 					? undefined
 					: runWithLogger(options.logger ?? appLogger, () =>
-							selected.work({ signal: controller.signal, pollMs }),
+							selected.work({ signal: controller.signal, pollMs, concurrency }),
 						),
 			);
 			void running.then(

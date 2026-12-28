@@ -452,15 +452,17 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'outbox:failed',
-		description: 'List failed deliveries',
-		arguments: [{ name: 'limit', description: 'How many rows to list', optional: true }],
+		description: 'List failed deliveries, and those whose listener is not registered',
+		arguments: [
+			{ name: 'limit', description: 'How many failed deliveries to list', optional: true },
+		],
 		examples: ['bun strata outbox:failed', 'bun strata outbox:failed 20'],
 		guide: 'events.md',
 		mode: 'application',
 		handler: (runtime) => runtime.outboxFailed,
 	},
 	{
-		name: 'outbox:replay',
+		name: 'outbox:retry',
 		description: 'Requeue one failed delivery',
 		arguments: [
 			{ name: 'event-id', description: 'The event of the delivery' },
@@ -468,13 +470,37 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		],
 		literalPositionals: true,
 		examples: [
-			'bun strata outbox:replay 41 invoice.send',
-			'bun strata outbox:replay -- -41 -listener',
+			'bun strata outbox:retry 41 invoice.send',
+			'bun strata outbox:retry -- -41 -listener',
 		],
 		notes: 'Arguments after -- are taken literally, even when they start with a dash.',
 		guide: 'events.md',
 		mode: 'application',
-		handler: (runtime) => runtime.outboxReplay,
+		handler: (runtime) => runtime.outboxRetry,
+	},
+	{
+		name: 'outbox:forget',
+		description: 'Delete deliveries that are not to run',
+		arguments: [
+			{ name: 'event-id', description: 'The event of the delivery', optional: true },
+			{ name: 'listener', description: 'The listener it was for', optional: true },
+		],
+		options: {
+			listener: {
+				type: 'string',
+				value: '<name>',
+				description: 'Delete the deliveries of every event for this listener.',
+			},
+		},
+		examples: [
+			'bun strata outbox:forget 41 invoice.send',
+			'bun strata outbox:forget --listener invoice.send',
+		],
+		notes:
+			'It keeps a delivery that a worker is running, and one of a registered listener unless it has failed. An event without a delivery is deleted too.',
+		guide: 'events.md',
+		mode: 'application',
+		handler: (runtime) => runtime.outboxForget,
 	},
 	{
 		name: 'outbox:prune',

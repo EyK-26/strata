@@ -186,7 +186,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 		run: handler,
 		'migrate:rollback': handler,
 		'make:model': handler,
-		'outbox:replay': handler,
+		'outbox:retry': handler,
 		'auth:provision-admin': handler,
 	});
 
@@ -195,7 +195,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 			['run', '--verbose', 'script.ts', '--help', '--verbose'],
 			['migrate:rollback', '--force'],
 			['make:model', 'Item', '-mfs', '--table=custom_items'],
-			['outbox:replay', '--', '--old-event', '-listener'],
+			['outbox:retry', '--', '--old-event', '-listener'],
 			['auth:provision-admin', '--password-stdin', '--email=a@b.test', '--name', '-h'],
 		]) {
 			expect(await runCli(argv, { cwd: root }), argv.join(' ')).toBe(0);

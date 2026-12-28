@@ -1,6 +1,6 @@
-import { describe, expect, jest, spyOn, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
-import { listen, SQL } from 'bun';
+import { SQL } from 'bun';
 
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import type { ApplicationConfig } from '#core/contracts/application';
@@ -15,6 +15,7 @@ import {
 import { Logger, runWithLogger } from '#core/logging/logger';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
+import { DATABASE_NOW } from '../../src/core/events/outbox/support';
 import { ownerBrand } from '../../src/core/events/outbox/types';
 import { currentTenant } from '../../src/core/tenant/tenantContext';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -24,6 +25,7 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
+import { refusedSqlError } from '../helpers/refusedSqlError';
 
 const tenant = { id: 42, slug: 'outbox', plan: 'free' as const, region: 'eu' as const };
 
@@ -47,6 +49,24 @@ async function expectNativeFailure(promise: Promise<unknown>, message: string) {
 	expect((native as Error).message).toContain(message);
 }
 
+/** Resolves once `signal` aborts. */
+function aborted(signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		signal.addEventListener('abort', () => resolve(), { once: true });
+
+		if (signal.aborted) {
+			resolve();
+		}
+	});
+}
+
+/** Resolves once the database shows what a test waits for. */
+async function until(reached: () => Promise<boolean>): Promise<void> {
+	while (!(await reached())) {
+		await Bun.sleep(10);
+	}
+}
+
 function occurrences(error: unknown): unknown[] {
 	return error instanceof AggregateError ? error.errors.flatMap(occurrences) : [error];
 }
@@ -67,31 +87,6 @@ async function loosenDeliveryCounters(db: OutboxFixture['db'], type: 'BIGINT' | 
 	);
 }
 
-/** A real Bun SQL connection-refused failure, from a loopback port that no longer listens. */
-async function refusedSqlError(): Promise<unknown> {
-	const peer = listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-
-	const port = peer.port;
-
-	peer.stop(true);
-	const sql = new SQL({
-		url: `postgres://synthetic:synthetic-db-password@127.0.0.1:${port}/db`,
-		connectionTimeout: 2,
-	});
-
-	try {
-		return await sql`SELECT 1`.then(
-			() => {
-				throw new Error('Expected a refused connection');
-			},
-			(error: unknown) => error,
-		);
-	} finally {
-		await sql.close({ timeout: 0 });
-	}
-}
-
-/** The outbox worker's own pause timers (not leases or transport timers), by their delay. */
 /** The server's reply to a wrong password (SQLSTATE 28P01), from the fixture's own server. */
 async function rejectedLoginError(): Promise<unknown> {
 	const url = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
@@ -111,6 +106,7 @@ async function rejectedLoginError(): Promise<unknown> {
 	}
 }
 
+/** The outbox worker's own pause timers (not leases or transport timers), by their delay. */
 function pauseDelays(timers: ReturnType<typeof spyOn<typeof globalThis, 'setTimeout'>>) {
 	return timers.mock.calls
 		.filter(([callback]) => typeof callback === 'function' && callback.name === 'done')
@@ -129,40 +125,6 @@ describe('durable SQL outbox', () => {
 				listeners: {} as never,
 			}),
 		).toThrow('Durable listeners must be an array.');
-	});
-
-	test('invalid clock and orphaned delivery observations fail before advancing a lease', async () => {
-		await withOutboxes(
-			[
-				{
-					listeners: [
-						listener(() => {
-							throw new Error('Malformed input must not reach a listener');
-						}),
-					],
-				},
-			],
-			async (fixture) => {
-				const [outbox] = fixture.outboxes;
-
-				if (!outbox) {
-					throw new Error('Missing fixture outbox');
-				}
-
-				await fixture.publish(outbox);
-				const original = await fixture.delivery();
-
-				for (const [query, rows, expected] of [
-					['AS now_ms', [{ now_ms: NaN }], 'Database did not return a valid outbox clock.'],
-					['SELECT * FROM strata_outbox_event', [], 'Outbox event missing for delivery.'],
-				] as const) {
-					fixture.faults.afterExecute = (policy, { text }, actual) =>
-						policy === 'outbox.claim' && text.includes(query) ? rows : actual;
-					await expect(outbox.processNext()).rejects.toThrow(expected);
-					expect(await fixture.delivery()).toEqual(original);
-				}
-			},
-		);
 	});
 
 	test('a conditional claim that never acquired its lease never invokes a listener', async () => {
@@ -202,7 +164,7 @@ describe('durable SQL outbox', () => {
 		);
 	});
 
-	test('a stop after finding a delivery and its event leaves the pending row unchanged', async () => {
+	test('a stop while a delivery is claimed leaves the pending row unchanged', async () => {
 		let deliveries = 0;
 
 		await withOutboxes(
@@ -227,8 +189,8 @@ describe('durable SQL outbox', () => {
 
 				const stop = new AbortController();
 
-				fixture.faults.afterExecute = (policy, { text }, rows) => {
-					if (policy === 'outbox.claim' && text.startsWith('SELECT * FROM strata_outbox_event')) {
+				fixture.faults.afterExecute = (policy, _statement, rows) => {
+					if (policy === 'outbox.claim') {
 						stop.abort();
 					}
 
@@ -266,12 +228,10 @@ describe('durable SQL outbox', () => {
 				}
 
 				await fixture.publish(outbox);
-				fixture.faults.afterExecute = (policy, { text }, rows) => {
-					if (policy === 'outbox.claim' && text.startsWith('SELECT lease_token')) {
+				fixture.faults.beforeCommit = (policy) => {
+					if (policy === 'outbox.claim') {
 						stop.abort();
 					}
-
-					return rows;
 				};
 
 				expect(await outbox.processNext({ signal: stop.signal })).toBe(true);
@@ -386,7 +346,7 @@ describe('durable SQL outbox', () => {
 			},
 		);
 	});
-	test('inspection observes terminal failure and replay without implementing replay itself', async () => {
+	test('inspection observes terminal failure and retry without implementing retry itself', async () => {
 		await withOutboxes(
 			[
 				{
@@ -414,7 +374,7 @@ describe('durable SQL outbox', () => {
 					attempts: 1,
 					maxAttempts: 1,
 				});
-				await outbox.replay('order:1', 'receipt');
+				await outbox.retry('order:1', 'receipt');
 				expect(await fixture.inspect(outbox, 'order:1', 'receipt')).toEqual({
 					status: 'pending',
 					attempts: 0,
@@ -536,7 +496,7 @@ describe('durable SQL outbox', () => {
 				).rejects.toThrow('nested');
 				await outbox.publish(selected, 'orders.created', 3, { tenantId: null });
 				await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
-				await expect(outbox.replay('order:1', 'receipt')).rejects.toThrow(
+				await expect(outbox.retry('order:1', 'receipt')).rejects.toThrow(
 					'outside business transactions',
 				);
 			});
@@ -643,7 +603,7 @@ describe('durable SQL outbox', () => {
 			},
 		);
 	});
-	test('failed listeners retain bounded errors and replay does not repeat completed listeners', async () => {
+	test('failed listeners retain bounded errors and retry does not repeat completed listeners', async () => {
 		let failing = true;
 
 		const calls: string[] = [];
@@ -705,8 +665,8 @@ describe('durable SQL outbox', () => {
 					['failed', 'listener_failed'],
 				]);
 				failing = false;
-				await outbox.replay('order:1', 'receipt');
-				await outbox.replay('order:1', 'second');
+				await outbox.retry('order:1', 'receipt');
+				await outbox.retry('order:1', 'second');
 				await outbox.processNext();
 				expect(calls).toEqual(['receipt', 'second']);
 			},
@@ -764,7 +724,7 @@ describe('durable SQL outbox', () => {
 		await withOutboxes(
 			[
 				{
-					retryDelayMs: 35,
+					retryDelayMs: 60_000,
 					listeners: [
 						listener(async () => {
 							throw new Error('retry');
@@ -780,38 +740,24 @@ describe('durable SQL outbox', () => {
 					throw Error('Missing fixture coordinator');
 				}
 
-				const { publish, delivery, faults, db } = fixture;
+				const { publish, delivery, db } = fixture;
 
 				await publish(outbox);
-				const deadline = async () => {
-					const [row] = await db.unsafe<{ available_at: number | string }>(
-						'SELECT available_at FROM strata_outbox_delivery',
-					);
+				const [before] = await db.unsafe<{ now: number }>(`SELECT ${DATABASE_NOW} AS now`);
 
-					return Number(row?.available_at);
-				};
-
-				// Both workers see the same database clock. Exercise the exact retry boundary
-				// without depending on the time needed to open a second connection.
-				const start = await deadline();
-
-				let now = start;
-
-				faults.afterExecute = (_policy, { text }, rows) =>
-					text.includes('AS now_ms')
-						? rows.map((row) => Object.assign({}, row, { now_ms: now }))
-						: rows;
 				expect(await outbox.processNext()).toBe(true);
-				expect((await delivery())[0]?.status).toBe('pending');
-				expect(await deadline()).toBe(start + 35);
+				const [due] = await db.unsafe<{ earliest: boolean; latest: boolean }>(
+					`SELECT available_at >= $1::bigint + 60000 AS earliest, available_at <= ${DATABASE_NOW} + 60000 AS latest
+					FROM strata_outbox_delivery`,
+					[before?.now],
+				);
 
-				now = start + 34;
+				expect(due).toEqual({ earliest: true, latest: true });
 				expect(await restarted.processNext()).toBe(false);
-				expect((await delivery())[0]?.attempts).toBe(1);
-				now = start + 35;
+				expect((await delivery())[0]).toMatchObject({ status: 'pending', attempts: 1 });
+				await db.unsafe('UPDATE strata_outbox_delivery SET available_at = available_at - 60000');
 				expect(await restarted.processNext()).toBe(true);
-				expect((await delivery())[0]?.status).toBe('completed');
-				expect((await delivery())[0]?.attempts).toBe(2);
+				expect((await delivery())[0]).toMatchObject({ status: 'completed', attempts: 2 });
 			},
 		);
 	});
@@ -831,146 +777,177 @@ describe('durable SQL outbox', () => {
 				await db.unsafe(
 					"UPDATE strata_outbox_delivery SET status='processing', attempts=1, lease_until=0, lease_token='dead'",
 				);
-				expect(await outbox.processNext()).toBe(true);
+				const logs: string[] = [];
+
+				const logger = new Logger('outbox', { sink: { write: (line) => void logs.push(line) } });
+
+				expect(await runWithLogger(logger, () => outbox.processNext())).toBe(true);
 				expect((await delivery())[0]?.error_code).toBe('attempts_exhausted');
-				await outbox.replay('order:1', 'receipt');
+				expect(logs.map((line) => JSON.parse(line))).toEqual([
+					expect.objectContaining({
+						level: 'error',
+						message: 'Outbox delivery failed',
+						eventId: 'order:1',
+						listener: 'receipt',
+						attempt: 1,
+						maxAttempts: 1,
+						reason: 'attempts_exhausted',
+						nextDelayMs: null,
+					}),
+				]);
+				await outbox.retry('order:1', 'receipt');
 				await outbox.processNext();
 				expect((await delivery())[0]?.status).toBe('completed');
 			},
 		);
 	});
-	for (const expires of [false, true]) {
-		const name = expires
-			? 'renewal cannot revive a lease that expired while waiting for the row lock'
-			: 'renewal keeps a slow listener owned while another worker polls';
+	test('renewal keeps a slow listener owned while another worker polls', async () => {
+		const release = deferred();
 
-		test(name, async () => {
-			const leaseMs = 1200;
+		await withOutboxes(
+			[
+				{ leaseMs: 3_000, listeners: [listener(() => release.promise)] },
+				{ listeners: [listener(async () => {})] },
+			],
+			async ({ outboxes, db, publish, delivery }) => {
+				const [owner, contender] = outboxes;
 
-			const entered = deferred();
+				if (!owner || !contender) {
+					throw Error('Missing fixture coordinator');
+				}
 
-			const release = deferred();
-
-			const locked = deferred();
-
-			await withOutboxes(
-				[
-					{
-						leaseMs,
-						listeners: [
-							listener(async () => {
-								entered.resolve();
-								await release.promise;
-							}),
-						],
-					},
-					{ listeners: [listener(async () => {})] },
-				],
-				async ({ outboxes, db, faults, publish, delivery }) => {
-					const [owner, contender] = outboxes;
-
-					if (!owner || !contender) {
-						throw Error('Missing fixture coordinator');
-					}
-
-					await publish(owner);
-					const [published] = await db.unsafe<{ available_at: number | string }>(
-						'SELECT available_at FROM strata_outbox_delivery',
+				const leases = () =>
+					db.unsafe<{ lease_until: string | null }>(
+						'SELECT lease_until FROM strata_outbox_delivery',
 					);
 
-					const start = Number(published?.available_at);
+				await publish(owner);
+				const running = owner.processNext();
 
-					const deadline = start + leaseMs;
+				try {
+					await until(async () => (await leases())[0]?.lease_until != null);
+					const first = Number((await leases())[0]?.lease_until);
 
-					let now = start;
+					await until(async () => Number((await leases())[0]?.lease_until) > first);
+					expect(await contender.processNext()).toBe(false);
+				} finally {
+					release.resolve();
+					await running;
+				}
+				expect((await delivery())[0]).toMatchObject({ status: 'completed', attempts: 1 });
+			},
+		);
+	});
 
-					// Run the real heartbeat and PostgreSQL writes. Advance only the clock reply
-					// to model a lock acquired halfway through the lease or exactly at expiry.
-					faults.afterExecute = (policy, { text }, rows) => {
-						if (policy === 'outbox.renew') {
-							now = Math.max(now, start + leaseMs / 2);
+	test('renewal cannot revive a lease that expired while waiting for the row lock', async () => {
+		const entered = deferred();
 
-							if (text.includes('FOR UPDATE')) {
-								if (expires) {
-									now = deadline;
-								}
-
-								locked.resolve();
-							}
-						}
-
-						return text.includes('AS now_ms')
-							? rows.map((row) => Object.assign({}, row, { now_ms: now }))
-							: rows;
-					};
-					const running = owner.processNext();
-
-					try {
-						await bounded(entered.promise, 'listener admission');
-						await bounded(locked.promise, 'outbox heartbeat');
-						// This read waits for the renewal transaction to release its row lock.
-						const [row] = await db.unsafe<{ lease_until: number | string }>(
-							'SELECT lease_until FROM strata_outbox_delivery FOR UPDATE',
-						);
-
-						expect(Number(row?.lease_until)).toBe(expires ? deadline : now + leaseMs);
-						now = deadline + 1;
-						expect(await contender.processNext()).toBe(expires);
-					} finally {
-						release.resolve();
-						await running;
-					}
-					expect((await delivery())[0]).toMatchObject({
-						status: 'completed',
-						attempts: expires ? 2 : 1,
-					});
-				},
-			);
-		});
-	}
-
-	test('lost ownership aborts the old handler and fences its acknowledgement', async () => {
-		let entered!: () => void;
-
-		const admission = new Promise<void>((resolve) => {
-			entered = resolve;
-		});
+		const release = deferred();
 
 		await withOutboxes(
 			[
 				{
-					leaseMs: 90,
+					leaseMs: 900,
 					listeners: [
 						listener(async (_, { signal }) => {
-							entered();
-							await new Promise<void>((resolve) =>
-								signal.addEventListener('abort', () => resolve(), { once: true }),
-							);
+							entered.resolve();
+							await Promise.race([aborted(signal), release.promise]);
 						}),
 					],
 				},
+				{ listeners: [listener(async () => {})] },
 			],
-			async (fixture) => {
-				const [outbox] = fixture.outboxes;
+			async ({ outboxes, db, transaction, publish, delivery }) => {
+				const [owner, contender] = outboxes;
 
-				if (!outbox) {
+				if (!owner || !contender) {
 					throw Error('Missing fixture coordinator');
 				}
 
-				const { db, publish, delivery } = fixture;
+				await publish(owner);
+				const running = owner.processNext();
 
-				await publish(outbox);
-				const processing = outbox.processNext();
+				await entered.promise;
+				const leases = 'SELECT lease_until FROM strata_outbox_delivery FOR UPDATE';
 
-				await admission;
-				await db.unsafe(
-					"UPDATE strata_outbox_delivery SET lease_token='new-owner', status='completed', lease_until=NULL",
-				);
-				await processing;
-				expect((await delivery())[0]?.status).toBe('completed');
+				let lease: unknown[] = [];
+
+				// Another session holds the row from before the renewal until after the lease has run out.
+				await transaction(async (selected) => {
+					const holder = sessionSql(selected);
+
+					lease = await holder.unsafe(leases);
+					await until(async () => {
+						const [state] = await holder.unsafe<{ expired: boolean }>(
+							`SELECT lease_until < ${DATABASE_NOW} AND EXISTS (
+								SELECT 1 FROM pg_stat_activity
+								WHERE datname = current_database() AND wait_event_type = 'Lock'
+							) AS expired FROM strata_outbox_delivery`,
+						);
+
+						return state?.expired === true;
+					});
+				});
+
+				try {
+					// This read waits for the renewal, which came first, to let go of the row.
+					expect(await db.unsafe(leases)).toEqual(lease);
+					// The owner looks once more before it gives up, and a claim passes over a locked row.
+					await until(() => contender.processNext());
+				} finally {
+					release.resolve();
+					await running;
+				}
+				expect((await delivery())[0]).toMatchObject({ status: 'completed', attempts: 2 });
 			},
 		);
 	});
+
+	test.each([
+		['stops its listener', { leaseMs: 90 }, (signal: AbortSignal) => aborted(signal)],
+		['cannot record its outcome', {}, (_signal: AbortSignal, taken: Promise<void>) => taken],
+	] as const)(
+		'a worker whose delivery another one took over %s, and leaves the row alone',
+		async (_name, options, end) => {
+			const entered = deferred();
+
+			const taken = deferred();
+
+			await withOutboxes(
+				[
+					{
+						...options,
+						listeners: [
+							listener(async (_, { signal }) => {
+								entered.resolve();
+								await end(signal, taken.promise);
+							}),
+						],
+					},
+				],
+				async ({ outboxes: [outbox], db, publish, delivery }) => {
+					if (!outbox) {
+						throw Error('Missing fixture coordinator');
+					}
+
+					await publish(outbox);
+					const processing = outbox.processNext();
+
+					await entered.promise;
+					// Retried by an operator and claimed again: the same attempt, with another token.
+					const owned = await db.unsafe(
+						`UPDATE strata_outbox_delivery SET lease_token = 'new-owner',
+							lease_until = lease_until + 3600000 RETURNING *`,
+					);
+
+					expect(owned).toMatchObject([{ status: 'processing', attempts: 1 }]);
+					taken.resolve();
+					await processing;
+					expect<unknown>(await delivery()).toEqual(owned);
+				},
+			);
+		},
+	);
 	test('captured tenant is resolved and missing/incorrect tenants fail closed', async () => {
 		const seen: number[] = [];
 
@@ -1197,7 +1174,7 @@ describe('durable SQL outbox', () => {
 
 				// Polls fail before any SQL, as when the database is down; then one reaches it again.
 				fixture.faults.beforeInvoke = (envelope) => {
-					if (envelope.actor?.kind !== 'system' || envelope.actor.policy !== 'outbox.process') {
+					if (envelope.actor?.kind !== 'system' || envelope.actor.policy !== 'outbox.claim') {
 						return;
 					}
 
@@ -1335,7 +1312,7 @@ describe('durable SQL outbox', () => {
 				if (
 					failing > 0 &&
 					envelope.actor?.kind === 'system' &&
-					envelope.actor.policy === 'outbox.process'
+					envelope.actor.policy === 'outbox.claim'
 				) {
 					failing--;
 					throw rejected;
@@ -1474,7 +1451,7 @@ describe('durable SQL outbox', () => {
 			const failure = new Error('not a connection failure');
 
 			fixture.faults.beforeInvoke = (envelope) => {
-				if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.process') {
+				if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.claim') {
 					throw failure;
 				}
 			};
@@ -1578,25 +1555,20 @@ describe('durable SQL outbox', () => {
 			: 'renewal SQL failure aborts cooperative effects and preserves the failed delivery';
 
 		test(scenario, async () => {
-			const leaseMs = 900;
+			let reason: unknown;
 
-			const entered = deferred();
-
-			let aborted: unknown;
+			let expire = async () => {};
 
 			await withOutboxes(
 				[
 					{
 						maxAttempts: 1,
-						leaseMs,
+						leaseMs: 1_500,
 						listeners: [
 							listener(async (_, { signal }) => {
-								entered.resolve();
-								await new Promise<void>((resolve) =>
-									signal.addEventListener('abort', () => resolve(), { once: true }),
-								);
-								aborted = signal.reason;
-								expect(signal.aborted).toBe(true);
+								await aborted(signal);
+								reason = signal.reason;
+								await expire();
 							}),
 						],
 					},
@@ -1608,63 +1580,35 @@ describe('durable SQL outbox', () => {
 						throw Error('Missing fixture coordinator');
 					}
 
-					const { db, publish, delivery, faults } = fixture;
+					const { db, publish, delivery } = fixture;
 
 					await db.unsafe(
 						"CREATE FUNCTION reject_renew() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'renew unavailable'; END $$",
 					);
 					await db.unsafe(
-						"CREATE TRIGGER reject_renew BEFORE UPDATE ON strata_outbox_delivery FOR EACH ROW WHEN (OLD.status='processing' AND NEW.status='processing') EXECUTE FUNCTION reject_renew()",
+						"CREATE TRIGGER reject_renew BEFORE UPDATE ON strata_outbox_delivery FOR EACH ROW WHEN (OLD.status='processing' AND NEW.lease_until > OLD.lease_until) EXECUTE FUNCTION reject_renew()",
 					);
 
-					await publish(outbox);
-					const [published] = await db.unsafe<{ available_at: number | string }>(
-						'SELECT available_at FROM strata_outbox_delivery',
-					);
-
-					const start = Number(published?.available_at);
-
-					let elapsed = 0;
-
-					// The trigger must reject a live renewal. Move settlement to either side
-					// of the database fence independently of the time spent waiting for SQL.
-					faults.afterExecute = (policy, { text }, rows) => {
-						if (!text.includes('AS now_ms')) {
-							return rows;
-						}
-
-						const now = policy === 'outbox.finish' ? leaseMs - (expires ? 0 : 1) : elapsed;
-
-						return rows.map((row) => Object.assign({}, row, { now_ms: start + now }));
-					};
-					jest.useFakeTimers();
-					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
-
-					try {
-						const processing = outbox.processNext();
-
-						await bounded(entered.promise);
-						elapsed = leaseMs / 3;
-						jest.advanceTimersByTime(elapsed);
-						expect(await bounded(processing)).toBe(true);
-					} finally {
-						clock.mockRestore();
-						jest.useRealTimers();
+					if (expires) {
+						expire = async () => {
+							await db.unsafe('UPDATE strata_outbox_delivery SET lease_until = 1');
+						};
 					}
 
-					expect(aborted).toEqual(new Error('Outbox lease renewal failed.'));
+					await publish(outbox);
+					expect(await outbox.processNext()).toBe(true);
+					expect(reason).toEqual(new Error('Outbox lease renewal failed.'));
 
 					if (expires) {
 						expect((await delivery())[0]?.status).toBe('processing');
-						elapsed = leaseMs;
 						expect(await outbox.processNext()).toBe(true);
 					}
 
-					const [row] = await delivery();
-
-					expect(row?.status).toBe('failed');
-					expect(row?.attempts).toBe(1);
-					expect(row?.error_code).toBe(expires ? 'attempts_exhausted' : 'lease_renewal_failed');
+					expect((await delivery())[0]).toMatchObject({
+						status: 'failed',
+						attempts: 1,
+						error_code: expires ? 'attempts_exhausted' : 'lease_renewal_failed',
+					});
 				},
 			);
 		});
@@ -1690,6 +1634,7 @@ describe('durable SQL outbox', () => {
 			for (const [options, message] of [
 				[{ signal, pollMs: 0 }, 'pollMs must be a positive integer'],
 				[{ signal, pollMs: 1.5 }, 'pollMs must be a positive integer'],
+				[{ signal, concurrency: 0 }, 'concurrency must be a positive integer'],
 				[unreadable, 'signal is unreadable'],
 			] as const) {
 				let work: Promise<void> | undefined;

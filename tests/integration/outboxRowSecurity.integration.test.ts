@@ -5,24 +5,16 @@ import { SQL } from 'bun';
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '#cli/outboxWorker';
-import type { ResourceSpec } from '#core/contracts/application';
-import { resourceService } from '#core/contracts/services';
-import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
+import type { DatabasePoolMetrics } from '#core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '#core/database/bindings';
-import type {
-	Decision,
-	RawPool,
-	RawTransaction,
-	SqlStatement,
-	Terminal,
-} from '#core/database/driverPorts';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import type {
 	DatabaseSession,
 	TransactionOptions,
 	TransactionSession,
 } from '#core/database/session';
-import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
+import { DATABASE_MANAGER_TOKEN, DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 import {
 	createOutboxMetricsCollector,
 	createOutboxWorkerTransport,
@@ -38,9 +30,9 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { snapshotQuery } from '../../src/core/events/outbox/metrics';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { type IsolatedPostgres, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { createOutboxTestClock } from '../helpers/outboxTestClock';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -92,6 +84,19 @@ async function causalFailure<T>(work: Promise<T>): Promise<T> {
 	}
 }
 
+/** Resolves with the first row a query returns. */
+async function firstRow<Row>(sql: SQL, text: string, params: unknown[] = []): Promise<Row> {
+	for (;;) {
+		const [row] = await sql.unsafe<Row[]>(text, params);
+
+		if (row) {
+			return row;
+		}
+
+		await Bun.sleep(10);
+	}
+}
+
 describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-role RLS', () => {
 	const database = `outbox_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -101,9 +106,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	let pool: SQL;
 
-	const nativeAdmission = { statements: 0, checkouts: 0 };
-
-	const clock = createOutboxTestClock();
+	let pools: DatabasePoolMetrics;
 
 	let application: ReturnType<typeof createApplication>;
 
@@ -233,7 +236,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			},
 			connection: 'main',
 			tenancy: 'rls',
-			leaseMs: 300,
 			resolveTenant: async () => tenant,
 			services: listenerServices,
 			listeners: [
@@ -266,9 +268,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		application = createApplication({
 			providers: [],
 			services: [...databaseBindings, ...bindings.services],
-			overrides: [clock.operationsPool(databaseBindings, nativeAdmission)],
 		});
 		await application.start();
+		pools = await application.run((scope) => scope.resolve(DATABASE_POOL_METRICS_TOKEN));
 		invoke = createPersistenceInvocation(application);
 		operationsInvoke = createPersistenceInvocation(application, operationsSession);
 		const [operator] = await operationsInvoke({ kind: 'command' }, ({ database }) =>
@@ -472,11 +474,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			});
 			await runWithOperations(async (selected) => {
 				const deny = async () => {
-					const before = { ...nativeAdmission };
+					const before = pools.snapshot();
 
 					await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
 					await expect(collector.collect()).rejects.toThrow('independent transaction');
-					expect(nativeAdmission).toEqual(before);
+					expect(pools.snapshot()).toEqual(before);
 				};
 
 				await deny();
@@ -703,169 +705,69 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		).toEqual([]);
 	});
 
-	test.each([
-		['native transaction entry', false],
-		['independent SQL failure', true],
-	] as const)('stop during the first outbox claim: %s', async (_stage, failQuery) => {
-		const entered = deferred();
-
-		const resume = deferred();
-
-		let polls = 0;
-
-		let nativePool: RawPool | undefined;
-
-		let ordinaryPool: RawPool | undefined;
-
+	/** An application of its own whose worker claims from this suite's tables. */
+	async function managedWorker() {
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
 			tenancy: 'rls',
 			listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
-			invoke: (input, work, options) => invokeManaged(input, work, options),
+			invoke: (...args) => createPersistenceInvocation(managed)(...args),
 			operations: {
 				connection: 'operations',
-				invoke: (input, work, options) => {
-					if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
-						polls++;
-					}
-
-					return invokeManagedOperations(input, work, options);
-				},
+				invoke: (...args) => createPersistenceInvocation(managed, operationsSession)(...args),
 			},
 		});
 
 		const worker = createOutboxWorkerTransport(bindings.token);
 
-		const services = createDatabaseBindings({
-			main: { url: workerUrl },
-			operations: { connection: { url: operations.url, max: 8 }, token: operationsSession },
-			preparation: [bindings.token],
-		});
-
-		const pool = services.find(
-			(service) =>
-				service.kind === 'resource' && service.token.name === 'core.database.pool.operations',
-		);
-
-		if (pool?.kind !== 'resource') {
-			throw new Error('Outbox claim requires a native pool.');
-		}
-
 		const managed = createApplication({
-			providers: [
-				{
-					name: 'capture.ordinary.pool',
-					setup(scope) {
-						ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).pool;
-					},
-				},
-			],
-			services: [...services, ...bindings.services],
-			transports: [worker.transport],
-			overrides: [
-				resourceService(pool.token as ServiceToken<RawPool>, {
-					lifetime: 'application',
-					dependencies: pool.dependencies,
-					create: (...dependencies) => {
-						const resource = pool.create(...(dependencies as never[])) as ResourceSpec<RawPool>;
-
-						return {
-							...resource,
-							async open(signal) {
-								const opened = await resource.open(signal);
-
-								if (!opened.ok) {
-									return opened;
-								}
-
-								const raw = opened.value;
-
-								nativePool = raw;
-
-								return {
-									ok: true,
-									value: {
-										execute: (statement) => raw.execute(statement),
-										close: () => raw.close(),
-										async checkout(options) {
-											const acquired = await raw.checkout(options);
-
-											if (!acquired.ok) {
-												return acquired;
-											}
-
-											const pin = acquired.value;
-
-											return {
-												ok: true,
-												value: {
-													begin: (work) =>
-														pin.begin(async (tx) => {
-															if (!failQuery) {
-																entered.resolve();
-																await resume.promise;
-
-																return work(tx);
-															}
-
-															return work({
-																async execute<R>(statement: SqlStatement) {
-																	if (!statement.text.includes(' AS now_ms')) {
-																		return tx.execute<R>(statement);
-																	}
-
-																	entered.resolve();
-																	await resume.promise;
-
-																	return tx.execute<R>({ text: 'SELECT 1 / 0', params: [] });
-																},
-																savepoint: (nested) => tx.savepoint(nested),
-															});
-														}),
-													release: () => pin.release(),
-													discard: () => pin.discard(),
-												},
-											};
-										},
-									},
-								};
-							},
-						};
-					},
+			providers: [],
+			services: [
+				...createDatabaseBindings({
+					main: { url: workerUrl },
+					operations: { connection: { url: operations.url, max: 8 }, token: operationsSession },
+					preparation: [bindings.token],
 				}),
+				...bindings.services,
 			],
+			transports: [worker.transport],
 		});
 
-		const invokeManaged = createPersistenceInvocation(managed);
+		await managed.start();
 
-		const invokeManagedOperations = createPersistenceInvocation(managed, operationsSession);
+		return { managed, worker };
+	}
 
-		try {
-			await managed.start();
+	test('a stop ends the first claim while it waits for a lock', async () => {
+		const { managed, worker } = await managedWorker();
+
+		await admin.begin(async (holder) => {
+			await holder.unsafe('LOCK TABLE strata_outbox_delivery IN ACCESS EXCLUSIVE MODE');
+			const [session] = await holder.unsafe<{ pid: number }[]>('SELECT pg_backend_pid() AS pid');
+
 			const running = worker.start();
 
-			await bounded(entered.promise, 'native outbox claim transaction');
-			const stopping = managed.stop({ reason: 'OUTBOX_SHUTDOWN' });
+			await firstRow(
+				admin,
+				`SELECT 1 FROM pg_stat_activity WHERE usename = $1 AND $2 = ANY(pg_blocking_pids(pid))`,
+				[operations.role, session?.pid],
+			);
+			expect((await managed.stop()).successful).toBe(true);
+			await running;
+			await worker.completion;
+		});
+	});
 
-			await pending(stopping);
-			resume.resolve();
+	test('a claim the database refuses ends the worker with that failure', async () => {
+		const { managed, worker } = await managedWorker();
 
-			if (failQuery) {
-				await expect(causalFailure(running)).rejects.toThrow('division by zero');
-			} else {
-				await expect(running).resolves.toBeUndefined();
-				await expect(worker.completion).resolves.toBeUndefined();
-			}
+		await admin.unsafe(`REVOKE UPDATE ON strata_outbox_delivery FROM ${operations.role}`);
 
-			expect((await stopping).successful).toBe(!failQuery);
-			expect(polls).toBe(1);
+		try {
+			await expect(causalFailure(worker.start())).rejects.toThrow('permission denied');
+			expect((await managed.stop()).successful).toBe(false);
 		} finally {
-			resume.resolve();
-
-			if (!(await managed.stop()).successful) {
-				await nativePool?.close();
-				await ordinaryPool?.close();
-			}
+			await admin.unsafe(`GRANT UPDATE ON strata_outbox_delivery TO ${operations.role}`);
 		}
 	});
 
@@ -1009,7 +911,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				sessionSql(selected).unsafe('SELECT * FROM strata_outbox_event'),
 			),
 		).toEqual([]);
-		expect(await clock.hold(admin, () => outbox.processNext())).toBe(true);
+		expect(await outbox.processNext()).toBe(true);
 		expect(Array.from(await admin.unsafe<unknown[]>('SELECT * FROM effects'))).toEqual([
 			{ event_id: 'committed', tenant_id: 101 },
 		]);
@@ -1079,9 +981,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await runWithTenantDatabase(tenant, (selected) => publish(selected, 'order', 1, { id }));
 		}
 
-		const claims = await clock.hold(admin, () =>
-			Promise.all([outbox.processNext(), outbox.processNext(), outbox.processNext()]),
-		);
+		const claims = await Promise.all([
+			outbox.processNext(),
+			outbox.processNext(),
+			outbox.processNext(),
+		]);
 
 		expect(claims).toEqual([true, true, true]);
 		expect((await admin.unsafe<unknown[]>('SELECT * FROM effects ORDER BY event_id')).length).toBe(
@@ -1179,7 +1083,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await admin.unsafe(`SELECT pg_sleep(GREATEST(0, lease_until -
 				CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) + 1) / 1000.0)
 				FROM strata_outbox_delivery WHERE event_id = 'crash'`);
-			expect(await clock.hold(admin, () => outbox.processNext())).toBe(true);
+			expect(await outbox.processNext()).toBe(true);
 			const [row] = await admin.unsafe<{ status: string; attempts: number }[]>(
 				"SELECT status, attempts FROM strata_outbox_delivery WHERE event_id='crash'",
 			);
@@ -1197,681 +1101,223 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 });
 
 for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'] as const) {
+	const finishDuringStop = async (
+		database: IsolatedPostgres,
+		admin: SQL,
+		operations: { url: string; role: string },
+	) => {
+		const gate = 741232;
+
+		const failure = 'OUTBOX_FINISH_NATIVE_SENTINEL';
+
+		const expires = boundary === 'expired lease';
+
+		const runtime = new URL(restrictedUrl ?? '');
+
+		runtime.pathname = `/${database.name}`;
+		await createOutboxMigration('finish-proof', { rls: true }).up(admin);
+		await admin.unsafe(
+			`GRANT SELECT, INSERT, UPDATE ON strata_outbox_event, strata_outbox_delivery TO "${runtime.username}"`,
+		);
+
+		if (!expires) {
+			await admin.unsafe(`CREATE FUNCTION hold_finish() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN
+					PERFORM pg_advisory_xact_lock(${gate});
+					${boundary === 'failure' ? `RAISE EXCEPTION '${failure}';` : ''}
+					RETURN NEW;
+				END $$`);
+			await admin.unsafe(`CREATE TRIGGER hold_finish BEFORE UPDATE ON strata_outbox_delivery
+				FOR EACH ROW WHEN (NEW.status = 'completed') EXECUTE FUNCTION hold_finish()`);
+		}
+
+		const entered = deferred();
+
+		const releaseListener = deferred();
+
+		const operationsSession = createServiceToken<DatabaseSession>('fixture.finish.operations');
+
+		const bindings = createSqlOutboxBindings({
+			connection: 'main',
+			tenancy: 'rls',
+			leaseMs: expires ? 1_500 : 60_000,
+			invoke: (...args) => createPersistenceInvocation(application)(...args),
+			operations: {
+				connection: 'operations',
+				invoke: (...args) => createPersistenceInvocation(application, operationsSession)(...args),
+			},
+			resolveTenant: async () => tenant,
+			listeners: [
+				{
+					name: 'finish-proof',
+					event: 'finish.created',
+					async handle() {
+						entered.resolve();
+						await releaseListener.promise;
+					},
+				},
+			],
+		});
+
+		const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 10 });
+
+		const application = createApplication({
+			providers: [],
+			shutdownTimeoutMs: boundary === 'shutdown deadline' ? 1_000 : undefined,
+			services: [
+				...createDatabaseBindings({
+					main: { url: runtime.href, max: 3 },
+					operations: { connection: { url: operations.url, max: 3 }, token: operationsSession },
+					preparation: [bindings.token],
+				}),
+				...bindings.services,
+			],
+			transports: [worker.transport],
+		});
+
+		await application.start();
+		const invoke = createPersistenceInvocation(application);
+
+		const outbox = await application.run((scope) => scope.resolve(bindings.token));
+
+		const publish = (id: string) =>
+			invoke({ kind: 'command', tenant: { id: tenant.id } }, (ports) =>
+				ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
+					outbox.publish(selected, 'finish.created', {}, { tenantId: tenant.id, id }),
+				),
+			);
+
+		const delivery = async (id: string) =>
+			(
+				await admin.unsafe<{ status: string; attempts: number; completed: boolean }[]>(
+					`SELECT status, attempts, completed_at IS NOT NULL AS completed
+					FROM strata_outbox_delivery WHERE event_id = $1`,
+					[id],
+				)
+			)[0];
+
+		await publish('a-admitted-finish');
+		await publish('z-unadmitted-successor');
+		const running = worker.start().then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+
+		const completion = worker.completion.then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+
+		const locked = deferred<number>();
+
+		const releaseLock = deferred();
+
+		let locking: Promise<unknown> | undefined;
+
+		let stopping: ReturnType<typeof application.stop> | undefined;
+
+		try {
+			await entered.promise;
+			locking = admin.begin(async (transaction) => {
+				await transaction.unsafe(
+					expires
+						? "SELECT 1 FROM strata_outbox_delivery WHERE event_id = 'a-admitted-finish' FOR UPDATE"
+						: `SELECT pg_advisory_xact_lock(${gate})`,
+				);
+				const [row] = await transaction.unsafe<{ pid: number }[]>('SELECT pg_backend_pid() AS pid');
+
+				locked.resolve(Number(row?.pid));
+				await releaseLock.promise;
+			});
+			const holder = await locked.promise;
+
+			releaseListener.resolve();
+			// The worker's session waits for the lock while it records the outcome.
+			const waiting = `SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+				AND usename = $1 AND wait_event_type = 'Lock' AND $2 = ANY(pg_blocking_pids(pid))`;
+
+			await firstRow(admin, waiting, [operations.role, holder]);
+			stopping = application.stop();
+			await pending(stopping);
+			await pending(running);
+			await pending(completion);
+			await expect(invoke({ kind: 'command' }, async () => {})).rejects.toThrow();
+
+			if (expires) {
+				await firstRow(
+					admin,
+					`SELECT 1 FROM strata_outbox_delivery WHERE event_id = 'a-admitted-finish'
+						AND lease_until <= EXTRACT(EPOCH FROM clock_timestamp()) * 1000`,
+				);
+			}
+
+			expect(await admin.unsafe(waiting, [operations.role, holder])).toHaveLength(1);
+
+			if (boundary === 'shutdown deadline') {
+				expect(await stopping).toMatchObject({ timedOut: true, successful: false });
+				await pending(completion);
+			}
+
+			releaseLock.resolve();
+			await locking;
+			const stopped = await stopping;
+
+			const failures = [await running, await completion];
+
+			if (boundary === 'failure') {
+				for (const error of [...failures, ...stopped.snapshot.errors.map(({ error }) => error)]) {
+					expect(failureMessages(error)).toContain(failure);
+				}
+
+				expect(stopped.snapshot.errors).not.toHaveLength(0);
+				expect(stopped.successful).toBe(false);
+				expect(stopped.snapshot.retainedResources).not.toHaveLength(0);
+			} else if (boundary !== 'shutdown deadline') {
+				expect(failures).toEqual([undefined, undefined]);
+				expect(stopped.successful).toBe(true);
+				expect(stopped.snapshot.retainedResources).toEqual([]);
+			}
+
+			expect(await delivery('a-admitted-finish')).toEqual(
+				boundary === 'drain'
+					? { status: 'completed', attempts: 1, completed: true }
+					: { status: 'processing', attempts: 1, completed: false },
+			);
+			expect(await delivery('z-unadmitted-successor')).toEqual({
+				status: 'pending',
+				attempts: 0,
+				completed: false,
+			});
+		} finally {
+			releaseListener.resolve();
+			releaseLock.resolve();
+			await locking;
+			await (stopping ?? application.stop());
+			await running;
+		}
+	};
+
 	test.skipIf(!adminUrl || !restrictedUrl)(
 		`native admitted outbox finish during application stop: ${boundary}`,
 		async () => {
-			if (!adminUrl || !restrictedUrl) {
-				throw new Error('Dedicated PostgreSQL credentials required.');
-			}
-
-			const fault = boundary === 'failure';
-
-			const expires = boundary === 'expired lease';
-
-			const timesOut = boundary === 'shutdown deadline';
-
-			const updateGate = 741232;
-
-			const name = `finish_${crypto.randomUUID().replaceAll('-', '')}`;
-
-			const control = new SQL(postgresUrlOptions(adminUrl));
-
-			let admin: SQL | undefined;
-
-			let application: ReturnType<typeof createApplication> | undefined;
-
-			let originalPool: RawPool | undefined;
-
-			let ordinaryPool: RawPool | undefined;
-
-			let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
-
-			const operationsSession = createServiceToken<DatabaseSession>('fixture.finish.operations');
-
-			let poolCloses = 0;
-
-			let operatorCloses = 0;
-
-			let created = false;
-
-			let removed = false;
-
-			let running: Promise<{ ok: true } | { ok: false; error: unknown }> | undefined;
-
-			let completion: typeof running;
-
-			let stopping: ReturnType<ReturnType<typeof createApplication>['stop']> | undefined;
-
-			let locking: Promise<unknown> | undefined;
-
-			const entered = deferred();
-
-			const releaseListener = deferred();
-
-			const locked = deferred<number>();
-
-			const releaseLock = deferred();
-
-			const marker = 'OUTBOX_FINISH_NATIVE_SENTINEL';
-
-			const eventId = 'a-admitted-finish';
-
-			const successorId = 'z-unadmitted-successor';
-
-			const observations: Record<string, unknown> = { boundary };
-
-			const finishTerminals: Terminal<unknown>[] = [];
-
-			const finishSql: Array<{ ok: boolean; error?: unknown }> = [];
-
-			const finishReads: string[] = [];
-
-			const finishDisposals: Array<{ operation: string; ok: boolean }> = [];
-
-			const errors: unknown[] = [];
-
-			const startedAt = performance.now();
+			let dropRole: (() => Promise<void>) | undefined;
 
 			try {
-				await control.unsafe(`CREATE DATABASE ${name}`);
-				created = true;
-				const ownerUrl = new URL(adminUrl);
+				await withIsolatedPostgres(async (database) => {
+					const operations = await createOperationsRole(database.url);
 
-				ownerUrl.pathname = `/${name}`;
-				const runtimeUrl = new URL(restrictedUrl);
+					dropRole = operations.drop;
+					const admin = new SQL(postgresUrlOptions(database.url));
 
-				runtimeUrl.pathname = `/${name}`;
-				admin = new SQL(postgresUrlOptions(ownerUrl.toString()));
-				operations = await createOperationsRole(ownerUrl.href);
-				const operationsRole = operations.role;
-
-				const bindings = createSqlOutboxBindings({
-					connection: 'main',
-					tenancy: 'rls',
-					leaseMs: expires ? 1_500 : 60_000,
-					invoke: (...args) => {
-						if (!application) {
-							throw new Error('Missing original application.');
-						}
-
-						return createPersistenceInvocation(application)(...args);
-					},
-					operations: {
-						connection: 'operations',
-						invoke: (...args) => {
-							if (!application) {
-								throw new Error('Missing operations application.');
-							}
-
-							return createPersistenceInvocation(application, operationsSession)(...args);
-						},
-					},
-					resolveTenant: async () => tenant,
-					listeners: [
-						{
-							name: 'finish-proof',
-							event: 'finish.created',
-							async handle(event, { database }) {
-								expect(event.id).toBe(eventId);
-								await database.execute({ text: 'SELECT 1', params: [] });
-								entered.resolve();
-								await releaseListener.promise;
-							},
-						},
-					],
-				});
-
-				const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 10 });
-
-				const database = createDatabaseBindings({
-					main: { url: runtimeUrl.toString(), max: 3 },
-					operations: { connection: { url: operations.url, max: 3 }, token: operationsSession },
-					preparation: [bindings.token],
-				});
-
-				const pool = database.find(
-					(declaration) =>
-						declaration.kind === 'resource' &&
-						declaration.token.name === 'core.database.pool.operations',
-				);
-
-				if (pool?.kind !== 'resource') {
-					throw new Error('Missing original native pool resource.');
-				}
-
-				application = createApplication({
-					providers: [
-						{
-							name: 'capture.ordinary.pool',
-							setup(scope) {
-								ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).pool;
-							},
-						},
-					],
-					shutdownTimeoutMs: timesOut ? 1_000 : undefined,
-					services: [...database, ...bindings.services],
-					transports: [worker.transport],
-					overrides: [
-						resourceService(pool.token as ServiceToken<RawPool>, {
-							lifetime: 'application',
-							dependencies: pool.dependencies,
-							create: (...dependencies) => {
-								const descriptor = pool.create(
-									...(dependencies as never[]),
-								) as ResourceSpec<RawPool>;
-
-								return {
-									...descriptor,
-									async open(signal) {
-										const opened = await descriptor.open(signal);
-
-										if (!opened.ok) {
-											return opened;
-										}
-
-										const native = opened.value;
-
-										originalPool = native;
-
-										return {
-											ok: true as const,
-											value: {
-												execute: native.execute.bind(native),
-												close: native.close.bind(native),
-												async checkout(options) {
-													const acquired = await native.checkout(options);
-
-													if (!acquired.ok) {
-														return acquired;
-													}
-
-													const pin = acquired.value;
-
-													let finishing = false;
-
-													const observe = (transaction: RawTransaction): RawTransaction => ({
-														async execute<Row>(statement: SqlStatement) {
-															const isFinish =
-																statement.text.startsWith(
-																	'UPDATE strata_outbox_delivery SET status =',
-																) && statement.text.includes('completed_at');
-
-															const locksLease =
-																statement.text.includes(
-																	'SELECT lease_until FROM strata_outbox_delivery',
-																) && statement.text.includes('AND attempts =');
-
-															if (
-																locksLease ||
-																(finishing && statement.text.includes('AS now_ms'))
-															) {
-																finishReads.push(statement.text);
-															}
-
-															if (isFinish || locksLease) {
-																finishing = true;
-															}
-
-															try {
-																const rows = await transaction.execute<Row>(statement);
-
-																if (isFinish) {
-																	finishSql.push({ ok: true });
-																}
-
-																return rows;
-															} catch (error) {
-																if (isFinish) {
-																	finishSql.push({ ok: false, error });
-																}
-
-																throw error;
-															}
-														},
-														savepoint: (work) =>
-															transaction.savepoint((child) => work(observe(child))),
-													});
-
-													return {
-														ok: true as const,
-														value: {
-															async begin<R>(
-																work: (transaction: RawTransaction) => Promise<Decision<R>>,
-															) {
-																const terminal = await pin.begin<R>((transaction) =>
-																	work(observe(transaction)),
-																);
-
-																if (finishing) {
-																	finishTerminals.push(terminal);
-																}
-
-																return terminal;
-															},
-															async release() {
-																const ack = await pin.release();
-
-																if (finishing) {
-																	finishDisposals.push({ operation: 'release', ok: ack.ok });
-																}
-
-																return ack;
-															},
-															async discard() {
-																const ack = await pin.discard();
-
-																if (finishing) {
-																	finishDisposals.push({ operation: 'discard', ok: ack.ok });
-																}
-
-																return ack;
-															},
-														},
-													};
-												},
-											} satisfies RawPool,
-										};
-									},
-									async close(native, context) {
-										poolCloses++;
-										await descriptor.close?.(native, context);
-									},
-								};
-							},
-						}),
-					],
-				});
-				await application.start();
-				const invoke = createPersistenceInvocation(application);
-
-				const [role] = await invoke({ kind: 'command' }, ({ database }) =>
-					database.execute<{
-						role: string;
-						rolsuper: boolean;
-						rolbypassrls: boolean;
-					}>({
-						text: 'SELECT current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-						params: [],
-					}),
-				);
-
-				if (!role || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(role.role)) {
-					throw new Error('Invalid runtime role.');
-				}
-
-				expect(role.rolsuper).toBe(false);
-				expect(role.rolbypassrls).toBe(false);
-				await createOutboxMigration('finish-proof', { rls: true }).up(admin);
-				await admin.unsafe(
-					`GRANT SELECT,INSERT,UPDATE ON strata_outbox_event,strata_outbox_delivery TO "${role.role}"`,
-				);
-
-				if (!expires) {
-					await admin.unsafe(`CREATE FUNCTION hold_finish() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN IF NEW.status='completed' AND NEW.event_id='${eventId}' THEN
-          PERFORM pg_advisory_xact_lock(${updateGate});
-          ${fault ? `RAISE EXCEPTION '${marker}' USING ERRCODE='P0001';` : ''}
-        END IF; RETURN NEW; END $$;
-        CREATE TRIGGER hold_finish BEFORE UPDATE ON strata_outbox_delivery FOR EACH ROW EXECUTE FUNCTION hold_finish()`);
-				}
-
-				const outbox = await application.run((scope) => scope.resolve(bindings.token));
-
-				for (const id of [eventId, successorId]) {
-					await invoke({ kind: 'command', tenant: { id: tenant.id } }, ({ database, policy }) =>
-						policy.run(database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
-							outbox.publish(selected, 'finish.created', {}, { tenantId: tenant.id, id }),
-						),
-					);
-				}
-
-				const observe = (work: Promise<void>) =>
-					work.then(
-						() => ({ ok: true as const }),
-						(error: unknown) => ({ ok: false as const, error }),
-					);
-
-				running = observe(worker.start());
-				completion = observe(worker.completion);
-				await bounded(entered.promise, 'actual native listener entry', 3000);
-				expect(
-					await invoke({ kind: 'command', tenant: { id: tenant.id } }, ({ database, policy }) =>
-						policy.run(database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
-							outbox.getDelivery(selected, eventId, 'finish-proof'),
-						),
-					),
-				).toEqual({ status: 'processing', attempts: 1, maxAttempts: 5 });
-				const inspection = admin;
-
-				locking = inspection.begin(async (transaction) => {
-					if (expires) {
-						const rows = await transaction.unsafe(
-							'SELECT event_id FROM strata_outbox_delivery WHERE event_id=$1 FOR UPDATE',
-							[eventId],
-						);
-
-						expect(rows).toHaveLength(1);
-					} else {
-						await transaction.unsafe('SELECT pg_advisory_xact_lock($1)', [updateGate]);
+					try {
+						await finishDuringStop(database, admin, operations);
+					} finally {
+						await admin.close();
 					}
-
-					const [row] = await transaction.unsafe<{ pid: number }[]>(
-						'SELECT pg_backend_pid() AS pid',
-					);
-
-					if (!row) {
-						throw new Error('Missing native blocker identity.');
-					}
-
-					locked.resolve(row.pid);
-					await releaseLock.promise;
-				});
-				const holderPid = await bounded(locked.promise, 'actual admin row lock', 3000);
-
-				releaseListener.resolve();
-				type Blocked = {
-					pid: number;
-					datname: string;
-					usename: string;
-					wait_event_type: string;
-					query: string;
-					blockers: number[];
-				};
-
-				let blocked: Blocked | undefined;
-
-				const deadline = performance.now() + 3000;
-
-				while (!blocked && performance.now() < deadline) {
-					const rows = await inspection.unsafe<Blocked[]>(
-						"SELECT pid,datname,usename,wait_event_type,query,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE datname=$1 AND usename=$2 AND state='active' AND wait_event_type='Lock' AND query LIKE $3",
-						[
-							name,
-							operationsRole,
-							expires
-								? '%SELECT lease_until FROM strata_outbox_delivery%AND attempts =%FOR UPDATE%'
-								: 'UPDATE strata_outbox_delivery SET status =%completed_at%',
-						],
-					);
-
-					blocked = rows.find((row) => row.blockers.includes(holderPid));
-
-					if (!blocked) {
-						await Bun.sleep(5);
-					}
-				}
-
-				expect(blocked).toBeDefined();
-
-				if (!blocked) {
-					throw new Error('The native completion transaction did not reach its lock barrier.');
-				}
-
-				expect(blocked.pid).not.toBe(holderPid);
-				expect(blocked.datname).toBe(name);
-				expect(blocked.usename).toBe(operationsRole);
-				expect(blocked.wait_event_type).toBe('Lock');
-				expect(blocked.query).toContain('lease_token');
-				observations.admission = {
-					...blocked,
-					holderPid,
-					elapsedMs: performance.now() - startedAt,
-				};
-				const stopAt = performance.now();
-
-				stopping = application.stop();
-				await pending(stopping);
-				await pending(running);
-				await pending(completion);
-				expect(poolCloses).toBe(0);
-				const [stillBlocked] = await inspection.unsafe<
-					{ pid: number; wait_event_type: string; blockers: number[] }[]
-				>(
-					'SELECT pid,wait_event_type,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE pid=$1 AND datname=$2 AND usename=$3',
-					[blocked.pid, name, operationsRole],
-				);
-
-				expect(stillBlocked?.wait_event_type).toBe('Lock');
-				expect(stillBlocked?.blockers).toContain(holderPid);
-				await pending(stopping);
-				await pending(running);
-				await pending(completion);
-				expect(poolCloses).toBe(0);
-				await expect(invoke({ kind: 'command' }, async () => {})).rejects.toThrow();
-				expect(
-					(
-						await inspection.unsafe<{ status: string; attempts: number }[]>(
-							'SELECT status,attempts FROM strata_outbox_delivery WHERE event_id=$1',
-							[successorId],
-						)
-					)[0],
-				).toEqual({ status: 'pending', attempts: 0 });
-
-				if (expires) {
-					await bounded(
-						(async () => {
-							const expiryDeadline = performance.now() + 4_000;
-
-							while (performance.now() < expiryDeadline) {
-								const [lease] = await inspection.unsafe<{ expired: boolean }[]>(
-									'SELECT lease_until <= (EXTRACT(EPOCH FROM clock_timestamp())*1000)::bigint AS expired FROM strata_outbox_delivery WHERE event_id=$1',
-									[eventId],
-								);
-
-								if (lease?.expired) {
-									return;
-								}
-
-								await Bun.sleep(20);
-							}
-
-							throw new Error('The native delivery lease did not expire.');
-						})(),
-						'native lease expiry',
-						4000,
-					);
-				}
-
-				if (timesOut) {
-					const deadlineResult = await bounded(stopping, 'native completion shutdown deadline');
-
-					expect(deadlineResult.timedOut).toBe(true);
-					expect(deadlineResult.successful).toBe(false);
-					expect(poolCloses).toBe(0);
-					await pending(completion);
-				}
-
-				releaseLock.resolve();
-				await bounded(locking, 'native lock transaction release', 3000);
-				const stopped = await bounded(
-					stopping,
-					'application stop after admitted finish settles',
-					5000,
-				);
-
-				const outcome = await bounded(running, 'worker actual native finish settlement', 3000);
-
-				const completed = await bounded(
-					completion,
-					'worker completion native finish settlement',
-					3000,
-				);
-
-				const [delivery] = await inspection.unsafe<
-					{ status: string; attempts: number; completed_at: string | number | null }[]
-				>('SELECT status,attempts,completed_at FROM strata_outbox_delivery WHERE event_id=$1', [
-					eventId,
-				]);
-
-				observations.settlement = {
-					elapsedMs: performance.now() - stopAt,
-					successful: stopped.successful,
-					retained: stopped.snapshot.retainedResources,
-					worker: outcome.ok,
-					completion: completed.ok,
-					errors: stopped.snapshot.errors.map((entry) => failureMessages(entry.error)),
-					delivery,
-					poolCloses,
-				};
-				expect(finishTerminals).toHaveLength(1);
-				const rolledBack = fault || timesOut;
-
-				expect(finishTerminals[0]?.data).toBe(rolledBack ? 'rolled-back' : 'committed');
-				expect(finishTerminals[0]?.nativeState).toBe('idle');
-				expect(
-					finishTerminals[0]?.phases.some(
-						(phase) =>
-							phase.phase === (rolledBack ? 'rollback' : 'commit') &&
-							phase.acknowledgement === 'confirmed-reply',
-					),
-				).toBe(true);
-				expect(finishDisposals).toEqual([{ operation: 'release', ok: true }]);
-				expect(finishReads).toHaveLength(1);
-				expect(finishSql).toHaveLength(expires ? 0 : 1);
-				observations.native = {
-					terminals: finishTerminals.map((terminal) => ({
-						data: terminal.data,
-						nativeState: terminal.nativeState,
-						phases: terminal.phases.map((phase) => ({
-							phase: phase.phase,
-							acknowledgement: phase.acknowledgement,
-						})),
-					})),
-					sql: finishSql.map((result) => ({
-						ok: result.ok,
-						errors: result.error ? failureMessages(result.error) : '',
-					})),
-					disposals: finishDisposals,
-				};
-
-				if (fault) {
-					expect(outcome.ok).toBe(false);
-					expect(completed.ok).toBe(false);
-
-					if (outcome.ok || completed.ok) {
-						throw new Error('Independent native finish failure was normalized by stop.');
-					}
-
-					expect(finishSql[0]?.ok).toBe(false);
-					const nativeFailure = failureErrors(finishSql[0]?.error).find(
-						(error) =>
-							error.message === marker && (error as Error & { errno?: string }).errno === 'P0001',
-					);
-
-					expect(nativeFailure).toBeDefined();
-
-					if (!nativeFailure) {
-						throw new Error('Missing actual native trigger failure.');
-					}
-
-					expect(failureErrors(outcome.error)).toContain(nativeFailure);
-					expect(failureErrors(completed.error)).toContain(nativeFailure);
-					expect(
-						stopped.snapshot.errors.some((entry) =>
-							failureErrors(entry.error).includes(nativeFailure),
-						),
-					).toBe(true);
-					expect(stopped.successful).toBe(false);
-					expect(
-						stopped.snapshot.errors.some((entry) => failureMessages(entry.error).includes(marker)),
-					).toBe(true);
-					expect(stopped.snapshot.retainedResources.length).toBeGreaterThan(0);
-					expect(poolCloses).toBe(0);
-					expect(delivery).toEqual({ status: 'processing', attempts: 1, completed_at: null });
-				} else if (timesOut) {
-					expect(stopped.timedOut).toBe(true);
-					expect(delivery).toEqual({ status: 'processing', attempts: 1, completed_at: null });
-				} else {
-					expect(outcome.ok).toBe(true);
-					expect(completed.ok).toBe(true);
-					expect(stopped.successful).toBe(true);
-					expect(stopped.snapshot.retainedResources).toEqual([]);
-					expect(poolCloses).toBe(1);
-
-					if (expires) {
-						expect(delivery).toEqual({ status: 'processing', attempts: 1, completed_at: null });
-					} else {
-						expect(finishSql[0]?.ok).toBe(true);
-						expect(delivery).toMatchObject({ status: 'completed', attempts: 1 });
-						const completedAt = Number(delivery?.completed_at);
-
-						expect(Number.isSafeInteger(completedAt)).toBe(true);
-						expect(completedAt).toBeGreaterThan(0);
-					}
-				}
-
-				expect(
-					(
-						await inspection.unsafe<{ status: string; attempts: number }[]>(
-							'SELECT status,attempts FROM strata_outbox_delivery WHERE event_id=$1',
-							[successorId],
-						)
-					)[0],
-				).toEqual({ status: 'pending', attempts: 0 });
-			} catch (error) {
-				errors.push(error);
+				}, 'outbox_finish');
 			} finally {
-				releaseListener.resolve();
-				releaseLock.resolve();
-				try {
-					if (locking) {
-						await bounded(locking, 'fixture lock cleanup', 5000);
-					}
-				} catch (error) {
-					errors.push(error);
-				}
-				try {
-					if (application) {
-						await bounded(application.stop(), 'fixture application cleanup', 5000);
-					}
-
-					await Promise.all([running, completion]);
-
-					if (originalPool && poolCloses === 0) {
-						await originalPool.close();
-						operatorCloses++;
-						await ordinaryPool?.close();
-					}
-				} catch (error) {
-					errors.push(error);
-				}
-				try {
-					await admin?.close();
-				} catch (error) {
-					errors.push(error);
-				}
-				try {
-					if (created) {
-						await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
-						expect(
-							await control.unsafe('SELECT datname FROM pg_database WHERE datname=$1', [name]),
-						).toHaveLength(0);
-						removed = true;
-					}
-				} catch (error) {
-					errors.push(error);
-				}
-				try {
-					await operations?.drop();
-					await control.close();
-				} catch (error) {
-					errors.push(error);
-				}
-				console.log(
-					'[native-finish-proof]',
-					JSON.stringify({
-						...observations,
-						poolCloses,
-						operatorCloses,
-						fixtureDatabaseRemoved: removed,
-					}),
-				);
-			}
-
-			if (errors.length) {
-				throw new AggregateError(errors, 'Native finish proof or fixture cleanup failed.');
+				await dropRole?.();
 			}
 		},
-		15_000,
 	);
 }

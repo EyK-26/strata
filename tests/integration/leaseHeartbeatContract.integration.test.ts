@@ -324,8 +324,8 @@ const outbox: HeartbeatUser = {
 	name: 'SQL outbox delivery',
 	...(process.env.MIGRATION_DATABASE_URL ? {} : { skip: 'needs PostgreSQL' }),
 	async run(plan) {
-		// In the controlled case only local time expires. PostgreSQL must accept the renewal.
-		const leaseMs = typeof plan === 'object' ? 60_000 : 90;
+		// Where the test steps local time, the lease in PostgreSQL stays live.
+		const leaseMs = typeof plan === 'object' || plan === 'healthy' ? 60_000 : 90;
 
 		const control = renewals(plan, leaseMs);
 
@@ -361,15 +361,9 @@ const outbox: HeartbeatUser = {
 
 				await fixture.publish(delivering);
 
-				// A healthy store answers before each deadline. Step both clocks on
-				// successful SQL replies so host scheduling cannot turn it into expiry.
+				// A healthy store answers before each deadline. Step local time on each
+				// renewal it accepts, so host scheduling cannot turn it into expiry.
 				if (plan === 'healthy') {
-					const [published] = await fixture.db.unsafe<{ available_at: number | string }>(
-						'SELECT available_at FROM strata_outbox_delivery',
-					);
-
-					const start = Number(defined(published).available_at);
-
 					let confirmed = 0;
 
 					jest.useFakeTimers();
@@ -381,12 +375,8 @@ const outbox: HeartbeatUser = {
 								await control.renew();
 							}
 						};
-						fixture.faults.afterExecute = (policy, { text }, rows) => {
-							if (text.includes('AS now_ms')) {
-								return rows.map((row) => Object.assign({}, row, { now_ms: start + elapsed }));
-							}
-
-							if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {
+						fixture.faults.afterExecute = (policy, _statement, rows) => {
+							if (policy === 'outbox.renew') {
 								expect(rows).toHaveLength(1);
 								confirmed++;
 
@@ -416,8 +406,8 @@ const outbox: HeartbeatUser = {
 				}
 
 				if (typeof plan === 'object') {
-					fixture.faults.afterExecute = async (policy, { text }, rows) => {
-						if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {
+					fixture.faults.afterExecute = async (policy, _statement, rows) => {
+						if (policy === 'outbox.renew') {
 							expect(rows).toHaveLength(1);
 							await control.renew();
 						}

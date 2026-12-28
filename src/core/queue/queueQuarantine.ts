@@ -28,11 +28,15 @@ const QUEUE_QUARANTINE_REASONS: readonly QueueQuarantineReason[] = Object.freeze
 ]);
 
 /**
- * What a worker does with a message it has reserved: extend the reservation, acknowledge it,
- * or set the message aside. Setting it aside always names the reason.
+ * What a worker does with a message it has reserved: extend the reservation, take back that it
+ * was delivered, acknowledge it, or set the message aside. Setting it aside always names the
+ * reason.
  */
 type QueueReservationAction =
-	'renew' | 'ack' | { readonly quarantine: QueueQuarantineReason; readonly minDeliveries?: number };
+	| 'renew'
+	| 'uncount'
+	| 'ack'
+	| { readonly quarantine: QueueQuarantineReason; readonly minDeliveries?: number };
 
 function isQueueQuarantineReason(value: unknown): value is QueueQuarantineReason {
 	return QUEUE_QUARANTINE_REASONS.some((reason) => reason === value);

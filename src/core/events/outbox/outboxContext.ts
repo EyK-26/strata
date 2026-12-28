@@ -85,17 +85,18 @@ class OutboxContext {
 
 	/**
 	 * One coordinator transaction under the `outbox.<phase>` system policy, retried a bounded
-	 * number of times on a retryable database failure unless `retrySignal` aborts.
+	 * number of times on a retryable database failure. `stop` ends the wait for a connection, a
+	 * statement and the next attempt; it rolls back what is not yet committing.
 	 */
 	async privileged<T>(
 		phase: string,
 		work: (selected: TransactionSession) => Promise<T>,
-		options?: Readonly<{ execution?: ExecutionOptions; retrySignal?: AbortSignal }>,
+		{ stop, ...execution }: ExecutionOptions & { readonly stop?: AbortSignal } = {},
 	): Promise<T> {
 		for (let attempt = 0; ; attempt++) {
 			try {
 				return await this.coordinator.invoke(
-					{ kind: 'command', actor: { kind: 'system', policy: `outbox.${phase}` } },
+					{ kind: 'command', actor: { kind: 'system', policy: `outbox.${phase}` }, signal: stop },
 					(ports) => {
 						assertOwnedSession(this.coordinator, ports.database);
 
@@ -108,13 +109,13 @@ class OutboxContext {
 							return result;
 						});
 					},
-					options?.execution,
+					execution,
 				);
 			} catch (error) {
 				if (attempt < 4 && retryable(error)) {
 					await Bun.sleep(10 * (attempt + 1));
 
-					if (!options?.retrySignal?.aborted) {
+					if (!stop?.aborted) {
 						continue;
 					}
 				}

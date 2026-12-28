@@ -458,7 +458,12 @@ test('stopping the application cuts off the delivery in hand, which keeps its le
 test('outbox worker validates configuration before acquisition and refuses polling outside its application lifetime', async () => {
 	const token = createServiceToken<SqlOutbox>('outbox.worker.invalid-options');
 
-	for (const options of [{ name: ' ' }, { pollMs: 0 }, { pollMs: Number.NaN }]) {
+	for (const options of [
+		{ name: ' ' },
+		{ pollMs: 0 },
+		{ pollMs: Number.NaN },
+		{ concurrency: 0 },
+	]) {
 		assert.throws(
 			() => createOutboxWorkerTransport(token, options),
 			/Invalid outbox worker configuration/,

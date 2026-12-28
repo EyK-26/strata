@@ -50,6 +50,8 @@ interface OutboxFaults {
 		rows: readonly unknown[],
 	) => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
 	unknownBegin?: (policy: string) => unknown;
+	/** Runs once the callback has decided to commit, before COMMIT is sent. */
+	beforeCommit?: (policy: string) => void;
 }
 
 interface OutboxFixture {
@@ -233,9 +235,19 @@ async function withOutboxes<T>(
 
 											const observe = faults.afterExecute;
 
+											const decide = async (transaction: RawTransaction) => {
+												const decision = await callback(transaction);
+
+												if (decision.finish === 'commit') {
+													faults.beforeCommit?.(actor);
+												}
+
+												return decision;
+											};
+
 											return observe
 												? pin.begin((transaction) =>
-														callback({
+														decide({
 															savepoint: transaction.savepoint.bind(transaction),
 															async execute<Row>(statement: SqlStatement) {
 																const rows = await transaction.execute<Row>(statement);
@@ -246,7 +258,7 @@ async function withOutboxes<T>(
 															},
 														}),
 													)
-												: pin.begin(callback);
+												: pin.begin(decide);
 										},
 										release: () => {
 											faults.disposal.releases++;

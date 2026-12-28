@@ -40,7 +40,7 @@ export async function bootModeResults(
 	] = [true, true, true, true, true, true, true];
 
 	const required = [
-		command.outboxOperations.replay,
+		command.outboxOperations.retry,
 		http.server.url,
 		worker.worker.start,
 		outbox.outboxWorker.start,

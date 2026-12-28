@@ -407,11 +407,15 @@ test('Redis loss during a heartbeat aborts the attempt and records one outage', 
 	});
 });
 
-test('a reservation reply after stop admits no handler or mutation', async () => {
+test('a reservation reply after stop starts no job and does not count as its attempt', async () => {
 	await withQueuePersistence(async ({ services }) => {
 		const poll = deferred<(reply: string) => void>();
 
 		const server = startScriptedRedis((command, respond) => {
+			if (reservationUpdate(command)) {
+				return ':1\r\n';
+			}
+
 			if (isScriptCommand(command[0])) {
 				poll.resolve(respond);
 
@@ -442,7 +446,9 @@ test('a reservation reply after stop admits no handler or mutation', async () =>
 			await bounded(running);
 			expect(constructed).toBe(0);
 			expect(worker.isRunning()).toBe(false);
-			expect(server.commands.filter((command) => isScriptCommand(command[0]))).toHaveLength(1);
+			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
+				{ id: '1-0', action: 'uncount' },
+			]);
 		} finally {
 			worker.close();
 			await running.catch(() => {});
@@ -450,6 +456,53 @@ test('a reservation reply after stop admits no handler or mutation', async () =>
 		}
 	});
 });
+
+test.each([
+	['takes the job back', ':1\r\n'],
+	['refuses it', '-ERR refused\r\n'],
+])(
+	'a job that waits to start when its lease is lost is given back once, and Redis %s',
+	async (_name, reply) => {
+		await withQueuePersistence(async ({ services }) => {
+			const server = startScriptedRedis((command) => {
+				const update = reservationUpdate(command);
+
+				if (update) {
+					return update.action === 'renew' ? '-ERR renewal refused\r\n' : reply;
+				}
+
+				return isScriptCommand(command[0]) ? reserved('waiting', '1-0') : '+OK\r\n';
+			});
+
+			const worker = new RedisStreamsWorker(
+				server.url,
+				{
+					...services,
+					runAttempt: (_envelope, { signal }) =>
+						new Promise((_, reject) => {
+							signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+						}),
+				},
+				new JobRegistry(),
+				0,
+				['waiting'],
+				undefined,
+				300,
+			);
+
+			try {
+				expect(await bounded(worker.processNext())).toBe(true);
+				expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
+					{ id: '1-0', action: 'renew' },
+					{ id: '1-0', action: 'uncount' },
+				]);
+			} finally {
+				worker.close();
+				server.stop();
+			}
+		});
+	},
+);
 
 test('a sibling failure fences a delayed poll reply and joins admitted work', async () => {
 	await withQueuePersistence(async ({ services }) => {
@@ -470,7 +523,13 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 		let joined = false;
 
 		const server = startScriptedRedis((command, respond) => {
-			if (reservationUpdate(command)) {
+			const update = reservationUpdate(command);
+
+			if (update?.action === 'uncount') {
+				return ':1\r\n';
+			}
+
+			if (update) {
 				refusing = true;
 				acknowledged.resolve(respond);
 
@@ -553,6 +612,7 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 			expect(worker.isRunning()).toBe(false);
 			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
 				{ id: '1-0', action: 'ack' },
+				{ id: '3-0', action: 'uncount' },
 			]);
 		} finally {
 			worker.close();

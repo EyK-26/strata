@@ -89,7 +89,7 @@ Run a worker to deliver them:
 bun strata outbox:work
 ```
 
-Delivery is at least once: make listeners safe to repeat. Publishing needs at least one durable listener for the name.
+Delivery is at least once and in no order: make listeners safe to repeat. Publishing needs at least one durable listener for the name. `OUTBOX_CONCURRENCY` (1 to 256, default 1) is how many deliveries one worker runs at once. Set `DB_POOL_MAX` above it: a delivery can hold one connection while its lease is renewed on another.
 
 A chain is the next event, published in the listener's transaction. An `id` makes an event happen once: publishing the same `id` again with the same content does nothing, and with other content throws. Here `order.invoiced` has a durable listener of its own.
 
@@ -120,11 +120,14 @@ The defaults give up after about 15 seconds. Raise them to cover an outage of th
 
 | Command                                 | Does                                                                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `outbox:failed [limit]`                 | Lists failed deliveries.                                                                                                   |
-| `outbox:replay <event-id> <listener>`   | Runs one again. Check that repeating it is safe.                                                                           |
+| `outbox:failed [limit]`                 | Lists failed deliveries, and those that wait for a listener that is not registered.                                        |
+| `outbox:retry <event-id> <listener>`    | Runs a failed one again. Check that repeating it is safe.                                                                  |
+| `outbox:forget <event-id> <listener>`   | Deletes one that is not to run. `--listener <name>` deletes them for every event.                                          |
 | `outbox:prune [retention-days] [limit]` | Deletes completed events older than `retention-days` (default 7, at least 1), at most `limit` (1000) per run. Schedule it. |
 
-After an event is pruned, the same event id can be published again. A script can do the same through `(await bootApplication(app)).outboxOperations`: `getDelivery`, `listFailed`, `replay`, `pruneCompleted`. With workspaces, replay acts across all of them: authorize the operator first.
+A worker leaves the deliveries of a listener you renamed or removed alone. Register it again under its name, or forget them. `outbox:forget` keeps a delivery that a worker is running, and one of a registered listener that has not failed.
+
+After an event is pruned or forgotten, the same event id can be published again. A script can do the same through `(await bootApplication(app)).outboxOperations`: `getDelivery`, `listFailed`, `listUnregistered`, `retry`, `forget`, `pruneCompleted`. With workspaces, these act across all of them: authorize the operator first.
 
 ## Observers
 

@@ -57,6 +57,18 @@ describe('boot profiles', () => {
 		}
 	});
 
+	test('an outbox worker boot takes a concurrency from 1 to 256 and refuses any other', () => {
+		for (const OUTBOX_CONCURRENCY of [undefined, '1', '256']) {
+			expect(() => BOOT_PROFILES['outbox-worker'].prepare({ OUTBOX_CONCURRENCY })).not.toThrow();
+		}
+
+		for (const OUTBOX_CONCURRENCY of ['0', '-1', '1.5', 'many', '257']) {
+			expect(() => BOOT_PROFILES['outbox-worker'].prepare({ OUTBOX_CONCURRENCY })).toThrow(
+				'OUTBOX_CONCURRENCY',
+			);
+		}
+	});
+
 	test('an HTTP boot whose transport opened no server has no result', () => {
 		const assembly = BOOT_PROFILES.http.prepare({})(parts());
 

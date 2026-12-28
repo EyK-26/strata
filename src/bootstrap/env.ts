@@ -4,6 +4,7 @@ import { passwordConfirmEnvSchema } from '#core/auth/passwordConfirmCookie';
 import { sessionEnvSchema } from '#core/auth/sessionCookie';
 import { cacheEnvSchema } from '#core/cache/createCacheStore';
 import { composeEnvSchemas, type EnvRule, type EnvSchema } from '#core/config/envSchema';
+import { outboxEnvSchema } from '#core/events/outbox/outboxConfig';
 import { bodySizeEnvSchema } from '#core/http/bodySizeLimitMiddleware';
 import { proxyTrustEnvSchema } from '#core/http/proxyTrust';
 import { uploadEnvSchema } from '#core/http/uploads';
@@ -56,6 +57,7 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	frontendModeEnvSchema,
 	flagRules,
 	queueEnvSchema,
+	outboxEnvSchema,
 	cacheEnvSchema,
 	storageEnvSchema,
 	mailEnvSchema,

@@ -1,3 +1,5 @@
+import { parseArgs } from 'node:util';
+
 import type { OutboxCommandOperations } from '#bootstrap/application';
 import type { Application } from '#core/contracts/application';
 import { MAX_FAILED_OUTBOX_DELIVERIES } from '#core/events/outbox/index';
@@ -10,6 +12,25 @@ interface OutboxCommandApplication {
 }
 
 type OutboxFailedBoot = () => OutboxCommandApplication | Promise<OutboxCommandApplication>;
+
+const IDENTIFIER_LETTERS = 'of letters, digits, "-", "_", "." and ":"';
+
+const isEventId = (value: string | undefined): value is string =>
+	/^[-\w.:]{1,64}$/.test(value ?? '');
+
+const isListenerName = (value: string | undefined): value is string =>
+	/^[-\w.:]{1,128}$/.test(value ?? '');
+
+/** The largest unit that fits: "3 d", "5 h" or "12 min". */
+function age(milliseconds: number): string {
+	const minutes = Math.floor(milliseconds / 60_000);
+
+	return minutes >= 1_440
+		? `${Math.floor(minutes / 1_440)} d`
+		: minutes >= 60
+			? `${Math.floor(minutes / 60)} h`
+			: `${minutes} min`;
+}
 
 async function withOutboxApplication(
 	boot: OutboxFailedBoot,
@@ -50,7 +71,8 @@ async function withOutboxApplication(
 
 function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 	outboxFailedCommand: StrataCommand;
-	outboxReplayCommand: StrataCommand;
+	outboxRetryCommand: StrataCommand;
+	outboxForgetCommand: StrataCommand;
 	outboxPruneCommand: StrataCommand;
 } {
 	return {
@@ -72,6 +94,8 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 			await withOutboxApplication(boot, async (operations) => {
 				const deliveries = await operations.listFailed(limit);
 
+				const waiting = await operations.listUnregistered();
+
 				if (!deliveries.length) {
 					console.log('No failed outbox deliveries.');
 				}
@@ -81,30 +105,78 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 						`${eventId} ${listenerName} (${attempts}/${maxAttempts} attempts) ${errorCode ?? 'unknown'}`,
 					);
 				}
+
+				if (waiting.length) {
+					console.log(
+						'Waiting for a listener that is not registered. Register it, or use outbox:forget:',
+					);
+				}
+
+				for (const { listenerName, event, count, oldestAgeMs } of waiting) {
+					console.log(`${listenerName} for ${event}: ${count}, oldest ${age(oldestAgeMs)}`);
+				}
 			});
 		},
 
-		async outboxReplayCommand(...args) {
+		async outboxRetryCommand(...args) {
 			const [eventId, listenerName] = args;
 
-			if (
-				args.length !== 2 ||
-				!eventId ||
-				!listenerName ||
-				!/^[-\w.:]{1,64}$/.test(eventId) ||
-				!/^[-\w.:]{1,128}$/.test(listenerName)
-			) {
+			if (args.length !== 2 || !isEventId(eventId) || !isListenerName(listenerName)) {
 				throw new Error(
-					'outbox:replay takes one event id and one listener name, of letters, digits, "-", "_", "." and ":".',
+					`outbox:retry takes one event id and one listener name, ${IDENTIFIER_LETTERS}.`,
 				);
 			}
 
 			await withOutboxApplication(boot, async (operations) => {
-				if (!(await operations.replay(eventId, listenerName))) {
+				if (!(await operations.retry(eventId, listenerName))) {
 					throw new Error('Failed outbox delivery not found.');
 				}
 
 				console.log(`Requeued ${eventId} for ${listenerName}.`);
+			});
+		},
+
+		async outboxForgetCommand(...args) {
+			const {
+				values: { listener },
+				positionals,
+			} = parseArgs({ args, allowPositionals: true, options: { listener: { type: 'string' } } });
+
+			const ofListener = listener !== undefined;
+
+			const [eventId, listenerName] = ofListener ? [undefined, listener] : positionals;
+
+			if (
+				positionals.length !== (ofListener ? 0 : 2) ||
+				!isListenerName(listenerName) ||
+				!(ofListener || isEventId(eventId))
+			) {
+				throw new Error(
+					`outbox:forget takes one event id and one listener name, or --listener and a name, ${IDENTIFIER_LETTERS}.`,
+				);
+			}
+
+			await withOutboxApplication(boot, async (operations) => {
+				const { forgotten, running, registered } = await operations.forget(listenerName, eventId);
+
+				const kept = [
+					...(running ? [`A worker is running ${running}.`] : []),
+					...(registered
+						? [`${registered} may still be delivered: "${listenerName}" is registered.`]
+						: []),
+				];
+
+				if (forgotten === 0) {
+					throw new Error(
+						['No outbox delivery was deleted.', ...(kept.length ? kept : ['None is left.'])].join(
+							' ',
+						),
+					);
+				}
+
+				console.log(
+					[`Deleted ${forgotten} outbox delivery(s) for ${listenerName}.`, ...kept].join(' '),
+				);
 			});
 		},
 

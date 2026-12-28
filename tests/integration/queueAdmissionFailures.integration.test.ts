@@ -75,6 +75,8 @@ interface Scenario {
 	/** The job says how often it may run with a value that is not a number. */
 	readonly unusableLimit?: boolean;
 	readonly terminalStorageFailure?: boolean;
+	/** Earlier deliveries whose job started and whose worker ended before it settled them. */
+	readonly interrupted?: number;
 	readonly maxAttempts?: number;
 	readonly expected: {
 		readonly outcome: Outcome;
@@ -216,6 +218,7 @@ const SCENARIOS: readonly Scenario[] = [
 		name: 'a terminal admission failure on the fifth delivery when SQL cannot store it',
 		message: signedFor('missing.job', { actor: SYSTEM }),
 		terminalStorageFailure: true,
+		interrupted: 4,
 		expected: { outcome: 'quarantined', reason: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE', lookups: 0 },
 	},
 	{
@@ -379,6 +382,31 @@ const SCENARIOS: readonly Scenario[] = [
 		startFailures: 1,
 		expected: { outcome: 'redelivered', lookups: 0 },
 	},
+	{
+		name: 'an execution that cannot start as often as its job may run',
+		message: signed({ actor: SYSTEM }),
+		startFailures: 2,
+		maxAttempts: 1,
+		expected: { outcome: 'redelivered', lookups: 0 },
+	},
+	{
+		name: 'a job whose worker ended during an attempt before its last',
+		message: signed({ actor: SYSTEM }),
+		interrupted: 1,
+		maxAttempts: 2,
+		expected: { outcome: 'handled', lookups: 0 },
+	},
+	{
+		name: 'a job whose worker ended during its last attempt',
+		message: signed({ actor: SYSTEM }),
+		interrupted: 2,
+		maxAttempts: 2,
+		expected: {
+			outcome: 'recorded',
+			failure: 'Worker did not record its last attempt\n',
+			lookups: 0,
+		},
+	},
 ];
 
 const VISIBILITY_MS = 300;
@@ -533,6 +561,9 @@ function admit(scenario: Scenario) {
 
 		if (scenario.terminalStorageFailure) {
 			await fixture.refuseFailedJobs();
+		}
+
+		if (scenario.interrupted) {
 			await ensureStreamGroup(redis, keys[1]);
 			const { reservation } = await reserveStreamJob(redis, keys[1], 'previous-worker');
 
@@ -549,7 +580,7 @@ function admit(scenario: Scenario) {
 				'IDLE',
 				String(VISIBILITY_MS),
 				'RETRYCOUNT',
-				'4',
+				String(scenario.interrupted),
 				'JUSTID',
 			]);
 		}
@@ -563,7 +594,7 @@ function admit(scenario: Scenario) {
 
 		const handledBeforeRedelivery = counts.handled;
 
-		if (scenario.startFailures) {
+		for (let pass = 0; pass < (scenario.startFailures ?? 0); pass++) {
 			// The reservation stays in place; the next worker pass reclaims it after its lease.
 			await Bun.sleep(VISIBILITY_MS + 200);
 			await worker.processNext();
@@ -601,7 +632,12 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					break;
 				case 'recorded':
 					expect(result.factories).toBe(
-						scenario.factoryFailure || scenario.missingService || scenario.unusableLimit ? 1 : 0,
+						scenario.factoryFailure ||
+							scenario.missingService ||
+							scenario.unusableLimit ||
+							scenario.interrupted
+							? 1
+							: 0,
 					);
 					expect(result.handled).toBe(0);
 					expect(result.failures).toHaveLength(1);
@@ -738,7 +774,8 @@ describe.skipIf(!redisUrl)('a worker goes on after every admission result', () =
 
 					expect(await quarantineReasons(keys)).toEqual(['QUEUE_FAILURE_STORAGE_UNAVAILABLE']);
 					expect(await services.listRecent()).toEqual([]);
-					expect(failures).toBe(delivery.scenario === 'a failing handler' ? 5 : 0);
+					// Storing is repeated, the job is not: it had the one attempt it may have.
+					expect(failures).toBe(delivery.scenario === 'a failing handler' ? 1 : 0);
 				});
 			});
 		}

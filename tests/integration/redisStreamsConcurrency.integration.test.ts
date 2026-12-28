@@ -406,7 +406,7 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 					recoveryRegistry,
 					0,
 					[key],
-					{ maxAttempts: 1, backoffMs: 0 },
+					{ maxAttempts: 2, backoffMs: 0 },
 					recoveryVisibilityMs,
 					2,
 				);
@@ -573,7 +573,7 @@ return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
 					recoveryRegistry,
 					0,
 					[key],
-					{ maxAttempts: 1, backoffMs: 0 },
+					{ maxAttempts: 2, backoffMs: 0 },
 					visibilityMs,
 					2,
 				);

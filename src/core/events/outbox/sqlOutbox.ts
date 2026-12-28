@@ -5,7 +5,13 @@ import { OutboxContext } from './outboxContext';
 import { MAX_FAILED_OUTBOX_DELIVERIES, OutboxOperations } from './outboxOperations';
 import { OutboxPublisher, type PublishOptions } from './outboxPublisher';
 import { OutboxWorker } from './outboxWorker';
-import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } from './types';
+import type {
+	FailedOutboxDelivery,
+	ForgottenOutboxDeliveries,
+	OutboxDeliverySnapshot,
+	SqlOutboxOptions,
+} from './types';
+import type { UnregisteredOutboxDeliveries } from './unregisteredDeliveries';
 
 /**
  * Opt-in SQL effects. Publishing writes only; workers execute listeners at least once.
@@ -55,8 +61,11 @@ class SqlOutbox {
 		return this.worker.processNext(options);
 	}
 
-	/** Stop admission on cancellation; handlers must observe the supplied signal to drain. */
-	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
+	/**
+	 * Deliver due events, up to `concurrency` at once, until `signal` aborts; the deliveries in
+	 * hand end first.
+	 */
+	work(options: { signal: AbortSignal; pollMs?: number; concurrency?: number }): Promise<void> {
 		return this.worker.work(options);
 	}
 
@@ -70,9 +79,26 @@ class SqlOutbox {
 		return this.operations.pruneCompleted(retentionDays, limit);
 	}
 
-	/** Operator operation: retains the event and atomically makes one failed delivery eligible. */
-	replay(eventId: string, listenerName: string): Promise<boolean> {
-		return this.operations.replay(eventId, listenerName);
+	/** The due deliveries whose listener is not registered: no worker of this application takes them. */
+	listUnregistered(): Promise<readonly UnregisteredOutboxDeliveries[]> {
+		return this.operations.listUnregistered();
+	}
+
+	/**
+	 * Operator operation: retains the event and atomically makes one failed delivery eligible.
+	 * Refuses a listener that is not registered for the event, since no worker would run it.
+	 */
+	retry(eventId: string, listenerName: string): Promise<boolean> {
+		return this.operations.retry(eventId, listenerName);
+	}
+
+	/**
+	 * Operator operation: deletes what is left to deliver to one listener, of one event or of all,
+	 * then the events without a delivery. It keeps a delivery that a worker is running, and one of
+	 * a registered listener unless it has failed. Completed deliveries belong to `pruneCompleted`.
+	 */
+	forget(listenerName: string, eventId?: string): Promise<ForgottenOutboxDeliveries> {
+		return this.operations.forget(listenerName, eventId);
 	}
 }
 

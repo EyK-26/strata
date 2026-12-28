@@ -12,6 +12,7 @@ export type {
 	DurableListener,
 	DurableListenerContext,
 	FailedOutboxDelivery,
+	ForgottenOutboxDeliveries,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
 	SqlOutboxBindingOptions,
@@ -19,5 +20,6 @@ export type {
 	SqlOutboxOptions,
 	SqlOutboxOwner,
 } from './types';
+export type { UnregisteredOutboxDeliveries } from './unregisteredDeliveries';
 export type { OutboxWorkerTransport } from './workerTransport';
 export { createOutboxWorkerTransport } from './workerTransport';

@@ -5,13 +5,15 @@ import { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from '#core/events/outbox/ind
 /** Every public member of SqlOutbox; adding or removing one must update this list. */
 const PUBLIC_API = [
 	'asPublisher',
+	'forget',
 	'getDelivery',
 	'hasListener',
 	'listFailed',
+	'listUnregistered',
 	'processNext',
 	'publish',
 	'pruneCompleted',
-	'replay',
+	'retry',
 	'work',
 ] as const satisfies readonly (keyof SqlOutbox)[];
 

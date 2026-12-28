@@ -10,7 +10,7 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 > = {
 	cli: {
 		'packages/strata-framework/cli/cli.ts': null,
-		'packages/strata-framework/cli/applicationCommands.ts': { funcs: 80.65, lines: 100 },
+		'packages/strata-framework/cli/applicationCommands.ts': { funcs: 81.25, lines: 100 },
 		// Runs only as the server process of `start` and `dev`.
 		'packages/strata-framework/cli/serveEntry.ts': null,
 		// The entrypoint block runs only in the subprocess that guards the compiler.

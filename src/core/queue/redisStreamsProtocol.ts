@@ -119,6 +119,10 @@ async function pollStreamPriorities(
 
 export type StreamReservation = { id: string; owner: string; payload: string };
 
+/**
+ * `deliveries` counts this one and the earlier ones whose job started, or whose worker ended before
+ * it could take the delivery back.
+ */
 type CountedStreamReservation = StreamReservation & { deliveries: number };
 
 async function ensureStreamGroup(client: RedisCommandClient, key: string): Promise<void> {

@@ -196,8 +196,8 @@ test('packaged outbox keeps its original application transaction and worker shut
 			await expect(cli.outboxFailedCommand('0')).rejects.toThrow(
 				'outbox:failed takes at most one limit',
 			);
-			await expect(cli.outboxReplayCommand('late-failure')).rejects.toThrow(
-				'outbox:replay takes one event id and one listener name',
+			await expect(cli.outboxRetryCommand('late-failure')).rejects.toThrow(
+				'outbox:retry takes one event id and one listener name',
 			);
 			expect(commandApps).toHaveLength(0);
 			await cli.outboxFailedCommand();
@@ -207,9 +207,9 @@ test('packaged outbox keeps its original application transaction and worker shut
 			);
 			expect(output).toHaveBeenCalledWith('early-failure example-listener (2/5 attempts) unknown');
 			expect(output.mock.calls.flat().join('\n')).not.toContain('private-');
-			await cli.outboxReplayCommand('late-failure', 'example-listener');
+			await cli.outboxRetryCommand('late-failure', 'example-listener');
 			expect(output).toHaveBeenCalledWith('Requeued late-failure for example-listener.');
-			await expect(cli.outboxReplayCommand('late-failure', 'example-listener')).rejects.toThrow(
+			await expect(cli.outboxRetryCommand('late-failure', 'example-listener')).rejects.toThrow(
 				'Failed outbox delivery not found.',
 			);
 			expect((await operations.listFailed()).map(({ eventId }) => eventId)).toEqual([

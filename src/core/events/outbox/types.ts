@@ -55,6 +55,15 @@ interface FailedOutboxDelivery extends Pick<OutboxDeliverySnapshot, 'attempts' |
 	readonly errorCode: DeliveryFailureCode | null;
 }
 
+/** What `forget` deleted, and what it kept of the same listener. */
+interface ForgottenOutboxDeliveries {
+	readonly forgotten: number;
+	/** A worker is running these. */
+	readonly running: number;
+	/** These wait for a listener that is registered. */
+	readonly registered: number;
+}
+
 const ownerBrand: unique symbol = Symbol('sql.outbox.owner');
 
 interface SqlOutboxOwner extends SessionOwnerIdentity {
@@ -105,7 +114,7 @@ interface EventRow {
 	publication_token: string;
 }
 
-interface Claim extends EventRow {
+interface ClaimedRow extends EventRow {
 	listener_name: string;
 	attempts: number;
 	max_attempts: number;
@@ -114,12 +123,13 @@ interface Claim extends EventRow {
 
 export { ownerBrand };
 export type {
-	Claim,
+	ClaimedRow,
 	DurableEvent,
 	DurableListener,
 	DurableListenerContext,
 	EventRow,
 	FailedOutboxDelivery,
+	ForgottenOutboxDeliveries,
 	OutboxDeliverySnapshot,
 	SqlOutboxBindingOptions,
 	SqlOutboxBindings,
