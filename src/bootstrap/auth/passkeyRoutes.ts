@@ -14,10 +14,9 @@ import type {
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRequestPorts } from '../persistenceContracts';
 
-import { deferAuthEffect } from './accountAccess';
+import { deferAuthEffect, MISSING_ACCOUNT_LOCK_ID } from './accountAccess';
 import type { AccountRecord } from './accountDirectory';
 import type { AccountRouteFeatures } from './accountRoutes';
-import { MISSING_ACCOUNT_LOCK_ID } from './accountWorkflows';
 import type { AccountServices } from './accounts';
 import { passkeyBrowserScript } from './passkeyBrowserScript';
 import { passkeyOrigin } from './passkeyOrigin';
@@ -315,7 +314,6 @@ export function passkeyRoutes(
 					const result = await services.workflows.authenticatePassword(
 						child,
 						record,
-						password,
 						body.mfa_code,
 						verification,
 					);

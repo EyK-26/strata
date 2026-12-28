@@ -151,11 +151,42 @@ async function persistAcceptedTotpStep(
 	}
 }
 
-export type { PasswordLoginResult };
+/** Runs `write` in a transaction that sees the row of one account. */
+type WithAccountRow = (
+	id: number,
+	write: (database: DatabaseSession | TransactionSession) => Promise<void>,
+) => Promise<void>;
+
+/** Spends the code an accepted second factor consumed, or throws when it was spent meanwhile. */
+async function persistConsumedFactor(
+	withAccount: WithAccountRow,
+	record: Pick<AuthUserRecord, 'id' | 'mfa_secret' | 'mfa_recovery_codes'>,
+	{
+		consumedRecoveryHash,
+		consumedTotpStep,
+	}: { readonly consumedRecoveryHash?: string; readonly consumedTotpStep?: number },
+): Promise<void> {
+	if (consumedRecoveryHash === undefined && consumedTotpStep === undefined) {
+		return;
+	}
+
+	await withAccount(record.id, async (database) => {
+		await persistConsumedRecoveryHash(
+			database,
+			record.id,
+			record.mfa_recovery_codes,
+			consumedRecoveryHash,
+		);
+		await persistAcceptedTotpStep(database, record.id, record.mfa_secret, consumedTotpStep);
+	});
+}
+
+export type { PasswordLoginResult, WithAccountRow };
 export {
 	completePasswordLogin,
 	parseRecoveryHashes,
 	persistAcceptedTotpStep,
 	persistConsumedRecoveryHash,
+	persistConsumedFactor,
 	preparePasswordVerification,
 };

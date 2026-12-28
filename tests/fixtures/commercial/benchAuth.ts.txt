@@ -219,7 +219,6 @@ export async function measureAuth(ctx: AuthBenchContext) {
 						const result = await workflows.authenticatePassword(
 							child,
 							record,
-							credentials.password,
 							undefined,
 							verification,
 						);

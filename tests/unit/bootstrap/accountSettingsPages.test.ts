@@ -141,7 +141,6 @@ test('a name is not saved for a session the account has ended', async () => {
 	const profile = createAccountProfile(
 		{} as never,
 		{} as never,
-		{} as never,
 		{
 			withAccount: async (
 				child: unknown,
@@ -149,7 +148,6 @@ test('a name is not saved for a session the account has ended', async () => {
 				work: (record: unknown, child: unknown) => unknown,
 			) => work({ is_active: true, auth_version: 2 }, child),
 		} as never,
-		{} as never,
 		{} as never,
 	);
 

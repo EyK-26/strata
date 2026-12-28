@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { createMetadataAuthManager } from '#bootstrap/auth/metadataAuthManager';
 import { roleAllows } from '#core/auth/accessControl';
 import {
 	absentAuth,
@@ -13,10 +12,8 @@ import {
 	invalidAuth,
 } from '#core/auth/guard';
 import { hasMinimumOrgRole, runWithMembershipSnapshot } from '#core/auth/membershipContext';
-import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 import { ApiTokenGuard } from '../helpers/apiTokenGuard';
-import { stubSessionGuard } from '../helpers/stubSessionGuard';
 
 const request = (authorization?: string) =>
 	new Request('https://auth.example.test/', {
@@ -270,51 +267,6 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 		error: thrown,
 	});
 	await expect(broken.resolve(request('Custom proof'))).rejects.toBe(thrown);
-});
-
-test('metadata dispatches native schemes and shares Basic verification', async () => {
-	let basic = 0;
-
-	let session = 0;
-
-	const auth = createMetadataAuthManager(
-		{
-			findByIdOrThrow: async (id) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
-			resolveUserFromToken: async (token) =>
-				token === 'opaque' ? { isActive: true, authVersion: 0, id: 2 } : null,
-			verifyCredentials: async (email, password) => {
-				basic++;
-
-				return email === 'member@example.test' && password === 'correct'
-					? { isActive: true, authVersion: 0, id: 3 }
-					: null;
-			},
-		},
-		{
-			mechanisms: ['api', 'basic', 'session'],
-			production: true,
-			allowDevHeaders: false,
-			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
-			sessionGuard: stubSessionGuard(() => {
-				session++;
-
-				return { id: 1, role: 'member', authVersion: 0, isActive: true };
-			}),
-			abilities: { admin: [], member: [] },
-			roleAbilities: () => [],
-		},
-		async () => false,
-	);
-
-	expect((await auth.resolve(request('Bearer opaque')))?.id).toBe(2);
-	const proof = request(`Basic ${btoa('member@example.test:correct')}`);
-
-	expect(await auth.check(proof)).toBe(true);
-	expect((await auth.requireUser(proof)).id).toBe(3);
-	expect(basic).toBe(1);
-	expect(session).toBe(0);
-	expect((await auth.resolve(request()))?.id).toBe(1);
-	expect(session).toBe(1);
 });
 
 test('membership context uses the same organization role ordering as direct authorization', () => {

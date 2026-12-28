@@ -25,7 +25,7 @@ import { renderTracingMetrics, type TracingRuntime } from '#core/tracing/tracing
 import type {
 	AccountMailDispatchSnapshot,
 	ObservedAccountMailDispatcher,
-} from './auth/accountWorkflows';
+} from './auth/mailDispatcher';
 
 function tokensMatch(left: string, right: string): boolean {
 	const leftBuffer = Buffer.from(left);

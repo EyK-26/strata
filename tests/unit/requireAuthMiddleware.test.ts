@@ -56,16 +56,16 @@ describe('createRequireAuthMiddleware', () => {
 	});
 });
 
-test('required-auth middleware accepts a check-only adapter and preserves operational failures', async () => {
+test('required-auth middleware asks only who is signed in and preserves operational failures', async () => {
 	const request = new Request('http://example.test');
 
 	let calls = 0;
 
 	const middleware = createRequireAuthMiddleware({
-		check: async (received) => {
+		resolve: async (received) => {
 			expect(received).toBe(request);
 
-			return ++calls === 1;
+			return ++calls === 1 ? { id: 1, isActive: true, authVersion: 0 } : null;
 		},
 	});
 
@@ -83,7 +83,7 @@ test('required-auth middleware accepts a check-only adapter and preserves operat
 	const error = new Error('authentication store unavailable');
 
 	const failing = createRequireAuthMiddleware({
-		check: async () => {
+		resolve: async () => {
 			throw error;
 		},
 	});

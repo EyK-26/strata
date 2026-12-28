@@ -1,16 +1,15 @@
 import { revokeUserSessions } from '#core/auth/oneTimeToken';
 import { hashPassword, verifyAccountPassword } from '#core/auth/password';
-import { isUniqueConstraintError } from '#core/database/errors';
-import { ConflictError, ValidationError } from '#core/errors/http';
+import { ConflictError } from '#core/errors/http';
+import type { MailMessage } from '#core/mail/mailer';
 import { rule, validateObject } from '#core/validation/rules';
 
 import {
+	addressTaken,
 	type createAccountAccess,
 	deferAuthEffect,
 	establishedTenantId,
-	runAuthTransaction,
 } from './accountAccess';
-import type { createAccountCredentials } from './accountCredentials';
 import { deliverAccountMail } from './accountDelivery';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
@@ -23,42 +22,16 @@ import type {
 } from './accountFlows';
 import type { createAccountMail } from './accountMail';
 import { assertNewPassword, isPasswordProof } from './accountPassword';
-import { registerAccount } from './accountWorkflows';
-
-const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
-	'id',
-	'name',
-	'email',
-	'email_lookup',
-	'password',
-	'is_admin',
-	'is_active',
-	'auth_version',
-	'tenant_id',
-	'mfa_enabled',
-	'mfa_secret',
-	'mfa_recovery_codes',
-	'mfa_last_totp_step',
-	'session_valid_after',
-	'email_verified_at',
-	'created_at',
-	'updated_at',
-]);
 
 export function createAccountProfile(
-	context: Pick<
-		AccountFlowContext,
-		'credentialAdmission' | 'dispatchAccountMail' | 'mail' | 'workspace'
-	> &
-		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
+	context: Pick<AccountFlowContext, 'credentialAdmission' | 'dispatchAccountMail' | 'mail'> &
+		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier' | 'newAccountColumns'> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
-	{ tenantColumn }: Pick<AccountDirectoryDefinition['schema'], 'tenantColumn'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
 		'recordSuccess' | 'reserveCredential' | 'runAuthWrite' | 'withAccount'
 	>,
-	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
 	mail: Pick<
 		ReturnType<typeof createAccountMail>,
 		'prepareRegistrationNotice' | 'prepareVerificationMail'
@@ -69,7 +42,7 @@ export function createAccountProfile(
 	/** No caller waits for the mail server, so its answer says nothing about the address. */
 	const mailAfterResponse = (
 		ports: AccountRequestPorts,
-		message: Parameters<typeof deliverAccountMail>[1],
+		message: MailMessage,
 		purpose: 'Registration verification' | 'Registration notice',
 	) =>
 		deferAuthEffect(ports, () =>
@@ -112,47 +85,26 @@ export function createAccountProfile(
 
 	return {
 		/**
-		 * Public registration creates an account. Applications can opt into invitations for a
-		 * public workspace or a detailed response for their own validated registration form.
-		 * Without that response a taken address answers like a free one, and its owner is told.
+		 * Public registration creates an account. A taken address answers like a free one, and its
+		 * owner is told.
 		 */
 		async register(
 			ports: AccountRequestPorts,
 			request: Request,
 			input: { readonly name: string; readonly email: string; readonly password: string },
-			options: {
-				readonly verificationLink?: string;
-				readonly workspace?: 'invite';
-				readonly profile?: Readonly<Record<string, unknown>>;
-				readonly outcome?: 'detailed';
-				/** Request an identity-only opaque token as part of the registration transaction. */
-				readonly token?: { readonly name?: string; readonly expiresInDays?: number };
-			} = {},
-		): Promise<
-			| { readonly status: 'disabled' | 'accepted' | 'duplicate' }
-			| {
-					readonly status: 'created';
-					readonly id: number;
-					readonly token?: string;
-					readonly expiresAt?: Date;
-			  }
-		> {
-			if (
-				!config.registrationEnabled ||
-				config.enterpriseSsoRequired(ports.established.tenant.id)
-			) {
-				return { status: 'disabled' };
-			}
+			{ verificationLink }: { readonly verificationLink?: string } = {},
+		): Promise<{ readonly status: 'disabled' | 'accepted' }> {
+			const tenantId = establishedTenantId(ports);
 
-			if (options.token && options.outcome !== 'detailed') {
-				throw new TypeError('Registration credentials require a detailed registration outcome.');
+			if (!config.registrationEnabled || config.enterpriseSsoRequired(tenantId)) {
+				return { status: 'disabled' };
 			}
 
 			assertNewPassword(input.password);
 
 			const { email, name } = input;
 
-			const hashed = await hashPassword(input.password);
+			const password = await hashPassword(input.password);
 
 			// Counted for a free address too: both answers take the same steps.
 			const limited = await context.credentialAdmission(
@@ -162,9 +114,30 @@ export function createAccountProfile(
 				'registration-notice',
 			);
 
-			const taken = async () => {
-				if (options.outcome === 'detailed') {
-					return { status: 'duplicate' } as const;
+			let verification: MailMessage | undefined;
+
+			try {
+				verification = await identity.runAuthWrite(
+					ports,
+					accounts.emailIdentifier(email),
+					async (child) => {
+						const created = await child.database
+							.model(User)
+							.create({}, { ...accounts.newAccountColumns(tenantId, email, name), password });
+
+						return verificationLink === undefined
+							? undefined
+							: mail.prepareVerificationMail(
+									child,
+									email,
+									verificationLink,
+									Number(created.get('id')),
+								);
+					},
+				);
+			} catch (error) {
+				if (!(await addressTaken(context, ports, email, error))) {
+					throw error;
 				}
 
 				if (!limited) {
@@ -173,92 +146,14 @@ export function createAccountProfile(
 					await mailAfterResponse(ports, notice, 'Registration notice');
 				}
 
-				return { status: 'accepted' } as const;
-			};
-
-			if (options.workspace === 'invite' && !context.workspace) {
-				throw new TypeError('Registration invitations require a workspace application.');
+				return { status: 'accepted' };
 			}
 
-			const { verificationLink } = options;
-
-			const registration = await registerAccount(ports, email, {
-				write: (selected, identifier, work) =>
-					identity.runAuthWrite(selected, accounts.emailIdentifier(identifier), work),
-				transaction: runAuthTransaction,
-				create: async (child) => {
-					const users = child.database.model(User);
-
-					const profile = { ...options.profile };
-
-					const fillable: unknown = Reflect.get(User, '$fillable');
-
-					if (
-						Object.keys(profile).some(
-							(field) =>
-								ACCOUNT_PROFILE_RESERVED_COLUMNS.has(field) ||
-								!Array.isArray(fillable) ||
-								!fillable.includes(field),
-						)
-					) {
-						throw new ValidationError('Registration profile contains an unsupported field.');
-					}
-
-					const created = await users.create(profile, {
-						name,
-						password: hashed,
-						...accounts.emailColumns(email),
-						is_admin: false,
-						...(tenantColumn ? { tenant_id: establishedTenantId(child) } : {}),
-					});
-
-					const id = Number(created.get('id'));
-
-					if (options.workspace === 'invite') {
-						await child.database.execute({
-							text: `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-								VALUES ($1, $2, 'member', 'invited')`,
-							params: [establishedTenantId(child), id],
-						});
-					}
-
-					const message =
-						verificationLink === undefined
-							? undefined
-							: await mail.prepareVerificationMail(child, email, verificationLink, id);
-
-					const issued = options.token
-						? await tokens.createApiToken(
-								child,
-								{ id },
-								{
-									name: options.token.name ?? 'Registration',
-									expiresInDays: options.token.expiresInDays,
-									abilities: [],
-								},
-							)
-						: undefined;
-
-					return { id, message, issued };
-				},
-				isUniqueViolation: isUniqueConstraintError,
-				accountExists: async (selected, address) =>
-					Boolean(await accounts.directory(selected).findByEmail(address)),
-			});
-
-			if (!registration) {
-				return taken();
+			if (verification) {
+				await mailAfterResponse(ports, verification, 'Registration verification');
 			}
 
-			const { id, message, issued } = registration;
-
-			if (message) {
-				await mailAfterResponse(ports, message, 'Registration verification');
-			}
-
-			return options.outcome === 'detailed'
-				? { status: 'created', id, ...issued }
-				: { status: 'accepted' };
+			return { status: 'accepted' };
 		},
 
 		/** Changes the account's name, which ends nothing: it is not a credential. */

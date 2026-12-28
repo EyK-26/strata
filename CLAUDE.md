@@ -14,8 +14,9 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 "Installed" means the published tarball in an application outside the repository; a test that runs
 the checkout never says installed. A behaviour has one owning level: unit for pure logic,
 integration for anything with a service, e2e only for an installed package, a real process or a
-browser. Never assert the text of a source file; assert behaviour, or let the compiler or linter
-refuse it.
+browser. A test enters where the product enters: a request, a command, a job, a public function.
+Never assert the text of a source file or of an SQL statement; assert behaviour, or let the
+compiler or linter refuse it.
 
 - `bun run validate:static`: types, format, lint, import boundaries, the cast ratchet, docs
   links, versions.

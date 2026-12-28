@@ -1,28 +1,21 @@
-import { BasicAuthGuard, type BasicAuthGuardOptions } from '#core/auth/basicAuthGuard';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import {
 	type AuthGuard,
 	AuthManager,
 	CompositeGuard,
 	DatabaseTokenGuard,
 	GuestGuard,
-	requireAuthCapability,
 } from '#core/auth/guard';
-import { persistAcceptedTotpStep, persistConsumedRecoveryHash } from '#core/auth/passwordLogin';
-import type {
-	AuthAccountLookup,
-	AuthBearerResolver,
-	AuthCredentialVerifier,
-	AuthEmailLookup,
-	AuthUserDirectory,
-	AuthUserRecord,
-} from '#core/contracts/authUserDirectory';
-import type { SelectedSession } from '#core/contracts/persistence';
+import type { WithAccountRow } from '#core/auth/passwordLogin';
+import type { AuthUserDirectory } from '#core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { CredentialAdmission } from '#core/http/throttleMiddleware';
 import type { AuthEvents } from '#core/security/securityEvents';
 
 export interface MetadataAuthOptions {
-	readonly mechanisms: readonly ('api' | 'basic' | 'session')[];
+	readonly apiTokens: boolean;
+	readonly basic: boolean;
+	/** With the session guard. */
 	readonly sessionGuard?: AuthGuard;
 	readonly production: boolean;
 	readonly allowDevHeaders: boolean;
@@ -39,87 +32,31 @@ export interface MetadataAuthOptions {
 
 /** Construct once for each metadata invocation, with invocation-bound narrow ports. */
 export function createMetadataAuthManager(
-	directory: Partial<AuthUserDirectory>,
+	directory: AuthUserDirectory,
 	options: MetadataAuthOptions,
-	persistRecovery: (record: AuthUserRecord, hash: string) => Promise<boolean>,
-	persistTotp?: (record: AuthUserRecord, step: number) => Promise<boolean>,
+	withAccount: WithAccountRow,
 ): AuthManager {
-	const enabled = new Set(options.mechanisms);
-
-	if ([...enabled].some((name) => !['api', 'basic', 'session'].includes(name))) {
-		throw new TypeError('Unknown authentication mechanism.');
-	}
-
 	const guards: AuthGuard[] = [];
 
-	if (enabled.has('api')) {
-		guards.push(
-			new DatabaseTokenGuard(
-				requireAuthCapability<AuthBearerResolver>(directory, ['resolveUserFromToken'], 'API token'),
-				options.apiTokenScheme,
-			),
-		);
+	if (options.apiTokens) {
+		guards.push(new DatabaseTokenGuard(directory, options.apiTokenScheme));
 	}
 
-	if (enabled.has('basic')) {
-		const accounts = requireAuthCapability<AuthAccountLookup>(
-			directory,
-			['findByIdOrThrow'],
-			'Basic account',
-		);
-
-		const emailLookup =
-			directory.findByEmail === undefined
-				? undefined
-				: requireAuthCapability<AuthEmailLookup>(directory, ['findByEmail'], 'Basic email lookup');
-
-		const credentials =
-			directory.verifyCredentials === undefined
-				? undefined
-				: requireAuthCapability<AuthCredentialVerifier>(
-						directory,
-						['verifyCredentials'],
-						'Basic credentials',
-					);
-
-		let basic: BasicAuthGuardOptions;
-
-		if (emailLookup) {
-			basic = {
-				accounts,
-				emailLookup,
-				credentials,
-				persistRecovery,
-				persistTotp,
-				mfaSecrets: options.mfaSecrets,
-				tokenPepper: options.tokenPepper,
-			};
-		} else if (credentials) {
-			basic = {
-				accounts,
-				credentials,
-				persistRecovery,
-				persistTotp,
-				mfaSecrets: options.mfaSecrets,
-				tokenPepper: options.tokenPepper,
-			};
-		} else {
-			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
-		}
-
+	if (options.basic) {
 		guards.push(
 			new BasicAuthGuard({
-				...basic,
+				emailLookup: directory,
+				withAccount,
+				mfaSecrets: options.mfaSecrets,
+				tokenPepper: options.tokenPepper,
 				credentialAdmission: options.credentialAdmission,
 				authEvents: options.authEvents,
 			}),
 		);
 	}
 
-	if (enabled.has('session')) {
-		guards.push(
-			requireAuthCapability<AuthGuard>(options.sessionGuard, ['authenticate'], 'session'),
-		);
+	if (options.sessionGuard) {
+		guards.push(options.sessionGuard);
 	}
 
 	if (!options.production && options.allowDevHeaders) {
@@ -130,30 +67,4 @@ export function createMetadataAuthManager(
 		roleAbilities: options.roleAbilities,
 		credentialCeiling: options.credentialCeiling,
 	});
-}
-
-/** Keep the application's identifier scope around both one-time proof writes. */
-export function createPersistentAuthManager(
-	directory: Partial<AuthUserDirectory>,
-	options: MetadataAuthOptions,
-	withAccount: (id: number, write: (database: SelectedSession) => Promise<void>) => Promise<void>,
-) {
-	return createMetadataAuthManager(
-		directory,
-		options,
-		async (record, hash) => {
-			await withAccount(record.id, (database) =>
-				persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash),
-			);
-
-			return true;
-		},
-		async (record, step) => {
-			await withAccount(record.id, (database) =>
-				persistAcceptedTotpStep(database, record.id, record.mfa_secret, step),
-			);
-
-			return true;
-		},
-	);
 }

@@ -280,9 +280,9 @@ async function client(
 
 	const statuses = () =>
 		Promise.all([
-			request('/api/user').then((r) => r.status),
+			request('/api/v1/auth/me').then((r) => r.status),
 			...bearers.map((bearer) =>
-				fetch(`${origin}/api/user`, {
+				fetch(`${origin}/api/v1/auth/me`, {
 					headers: { ...workspace, authorization: `Bearer ${bearer}` },
 				}).then((r) => r.status),
 			),
@@ -695,7 +695,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				// Development workspace selection supplies neither identity nor unscoped SQL access.
 				expect(
 					(
-						await fetch(`${origin}/api/user?tenant_id=3&bypass_rls=true`, {
+						await fetch(`${origin}/api/v1/auth/me?tenant_id=3&bypass_rls=true`, {
 							headers: { 'x-tenant-id': '3' },
 						})
 					).status,
@@ -913,7 +913,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					return body.abilities;
 				};
 
-				const unassured = await initial.request('/api/user');
+				const unassured = await initial.request('/api/v1/auth/me');
 
 				expect(unassured.status).toBe(200);
 				const unassuredAccount = await unassured.json();
@@ -948,7 +948,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const cookie = mergeCookies(session, csrf.cookie);
 
 				const visit = (tenant: number, token?: string) =>
-					fetch(`${origin}/api/user`, {
+					fetch(`${origin}/api/v1/auth/me`, {
 						headers: {
 							'x-tenant-id': String(tenant),
 							...(token ? { authorization: `Bearer ${token}` } : { cookie }),

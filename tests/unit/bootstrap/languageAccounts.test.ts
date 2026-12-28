@@ -11,8 +11,8 @@ import {
 } from '#bootstrap/auth/accountPassword';
 import { AccountSettingsController } from '#bootstrap/auth/accountSettingsController';
 import { AccountWebController } from '#bootstrap/auth/accountWebController';
-import { createAccountMailDispatcher } from '#bootstrap/auth/accountWorkflows';
 import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
+import { createAccountMailDispatcher } from '#bootstrap/auth/mailDispatcher';
 import { passkeyBrowserScript } from '#bootstrap/auth/passkeyBrowserScript';
 import type { BusinessRouteHandler } from '#bootstrap/persistenceContracts';
 import { createWorkspaceService } from '#bootstrap/workspaceService';
@@ -555,7 +555,6 @@ describe('mails', () => {
 						mail: { send: async (message: MailMessage) => void sent.push(message) },
 						workspaceOrigin: async () => new URL('https://acme.example.test'),
 					} as never,
-					{} as never,
 					{} as never,
 					{} as never,
 					{} as never,

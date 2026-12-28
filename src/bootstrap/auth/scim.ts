@@ -10,7 +10,7 @@ import type { AuthEvents } from '#core/security/securityEvents';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 
 import type { AccountDirectoryDefinition, AccountStore } from './accountDirectory';
-import { recordAuthEventAfterCommit } from './accountWorkflows';
+import { recordAuthEventAfterCommit } from './authEvents';
 import { scimOpenApi } from './scimContracts';
 import { revokeScimCredentials } from './scimLifecycle';
 import {
@@ -312,13 +312,11 @@ export function createScimHandler(options: {
 
 		return ports.database.transaction(async (database) => {
 			const user = await database.model(User).create(
-				{ name: scimDisplayName(data) },
+				{},
 				{
-					...accounts.emailColumns(data.email),
+					...accounts.newAccountColumns(tenantId, data.email, scimDisplayName(data)),
 					password: '',
-					is_admin: false,
 					is_active: data.active,
-					tenant_id: tenantId,
 				},
 			);
 

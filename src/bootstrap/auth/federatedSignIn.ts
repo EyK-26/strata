@@ -1,4 +1,5 @@
 import { isUniqueConstraintError } from '#core/database/errors';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 import { type createAccountAccess, establishedTenantId, runAuthTransaction } from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
@@ -10,11 +11,7 @@ import type {
 	SsoLoginOutcome,
 } from './accountFlows';
 import { recordAuthEventAfterCommit } from './authEvents';
-import {
-	type createBrowserSessions,
-	type EnterpriseLoginProof,
-	redirectTo,
-} from './browserSessions';
+import type { createBrowserSessions, EnterpriseLoginProof } from './browserSessions';
 import { enterpriseIdentityBinding, type EnterpriseMechanism } from './enterpriseIdentity';
 import { replaceCredentials } from './replaceCredentials';
 
@@ -26,13 +23,10 @@ const NO_PASSWORD = '';
 
 export function createFederatedSignIn(
 	context: Pick<AccountFlowContext, 'events' | 'pendingMfa' | 'workspace'> &
-		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
+		AccountQueries<'directory' | 'emailIdentifier' | 'newAccountColumns'> &
 		AccountSettings<'enterpriseConnection' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
-	{
-		passkeys,
-		tenantColumn,
-	}: Pick<AccountDirectoryDefinition['schema'], 'passkeys' | 'tenantColumn'>,
+	schema: Pick<AccountDirectoryDefinition['schema'], 'passkeys'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
 		'openInvitation' | 'recordSuccess' | 'runAuthWrite' | 'withAccount'
@@ -49,7 +43,7 @@ export function createFederatedSignIn(
 
 	/** Under the account lock: verify an unverified account and end its password and sessions. */
 	async function claimUnverifiedAccount(ports: AccountRequestPorts, record: AccountRecord) {
-		await replaceCredentials(ports, User, { passkeys }, record.id, NO_PASSWORD);
+		await replaceCredentials(ports, User, schema, record.id, NO_PASSWORD);
 
 		return accounts.directory(ports).findByIdOrThrow(record.id);
 	}
@@ -62,7 +56,7 @@ export function createFederatedSignIn(
 		proof?: EnterpriseLoginProof,
 	): Promise<SsoLoginOutcome> {
 		if (context.pendingMfa && record.mfa_enabled) {
-			const response = redirectTo('/login/mfa');
+			const response = redirectResponse('/login/mfa');
 
 			response.headers.append(
 				'set-cookie',
@@ -146,20 +140,18 @@ export function createFederatedSignIn(
 						transaction,
 						accounts.emailIdentifier(email),
 						async (child) => {
+							const name =
+								profile.name
+									.replace(/\p{Cc}/gu, '')
+									.trim()
+									.slice(0, 254) || email;
+
 							const user = await child.database.model(User).create(
+								{},
 								{
-									name:
-										profile.name
-											.replace(/\p{Cc}/gu, '')
-											.trim()
-											.slice(0, 254) || email,
-								},
-								{
-									...accounts.emailColumns(email),
+									...accounts.newAccountColumns(workspaceId, email, name),
 									password: NO_PASSWORD,
-									is_admin: false,
 									email_verified_at: new Date().toISOString(),
-									...(tenantColumn ? { tenant_id: workspaceId } : {}),
 								},
 							);
 
@@ -258,13 +250,11 @@ export function createFederatedSignIn(
 				try {
 					await identity.runAuthWrite(ports, accounts.emailIdentifier(email), async (child) => {
 						await child.database.model(User).create(
-							{ name: profile.name },
+							{},
 							{
-								...accounts.emailColumns(email),
+								...accounts.newAccountColumns(establishedTenantId(child), email, profile.name),
 								password: NO_PASSWORD,
-								is_admin: false,
 								email_verified_at: new Date().toISOString(),
-								...(tenantColumn ? { tenant_id: establishedTenantId(child) } : {}),
 							},
 						);
 					});

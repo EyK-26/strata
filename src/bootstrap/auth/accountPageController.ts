@@ -9,10 +9,6 @@ import type { BusinessRouteHandler } from '../persistenceContracts';
 
 import type { AccountPersistence } from './accountDirectory';
 
-export function redirectTo(path: string, status = 302): Response {
-	return new Response(null, { status, headers: { location: path } });
-}
-
 export function validateFields<T>(
 	fields: Record<string, string>,
 	parse: (fields: Record<string, string>) => T,

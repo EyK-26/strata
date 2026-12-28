@@ -1,6 +1,5 @@
 import type { AuthUser } from '#core/auth/authContext';
 import { hashPassword } from '#core/auth/password';
-import { isUniqueConstraintError } from '#core/database/errors';
 import { ConflictError, NotFoundError } from '#core/errors/http';
 import { API_PREFIX } from '#core/http/apiPrefix';
 import { absoluteTemporarySignedUrl, hasValidSignature } from '#core/http/signedUrl';
@@ -20,10 +19,10 @@ import {
 } from '../membershipService';
 
 import {
+	addressTaken,
 	type createAccountAccess,
 	deferAuthEffect,
 	establishedTenantId,
-	runAuthTransaction,
 } from './accountAccess';
 import { deliverAccountMail, logWithoutFailing } from './accountDelivery';
 import { type AccountDirectoryDefinition, readStored } from './accountDirectory';
@@ -35,7 +34,6 @@ import type {
 	AccountSettings,
 } from './accountFlows';
 import { assertNewPassword } from './accountPassword';
-import { registerAccount } from './accountWorkflows';
 import type { createBrowserSessions } from './browserSessions';
 
 /** The page an invitation link names. Its signature also serves the sign-up and JSON routes. */
@@ -56,15 +54,14 @@ export function createAccountInvitations(
 	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace' | 'workspaceOrigin'> &
 		AccountQueries<
 			| 'directory'
-			| 'emailColumns'
 			| 'storedEmailColumns'
 			| 'emailIdentifier'
+			| 'newAccountColumns'
 			| 'revealEmail'
 			| 'revealName'
 		> &
 		AccountSettings<'enterpriseSsoRequired' | 'registrationEnabled' | 'signatureSecret'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
-	{ tenantColumn }: Pick<AccountDirectoryDefinition['schema'], 'tenantColumn'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
 		'openInvitation' | 'recordSuccess' | 'runAuthWrite' | 'withAccount'
@@ -150,20 +147,16 @@ export function createAccountInvitations(
 
 			const tenantId = establishedTenantId(ports);
 
-			const id = await registerAccount(ports, email, {
-				write: (selected, address, work) =>
-					identity.runAuthWrite(selected, accounts.emailIdentifier(address), work),
-				transaction: runAuthTransaction,
-				create: async (child) => {
+			let id: number;
+
+			try {
+				id = await identity.runAuthWrite(ports, accounts.emailIdentifier(email), async (child) => {
 					const created = await child.database.model(User).create(
 						{},
 						{
-							name: input.name,
+							...accounts.newAccountColumns(tenantId, email, input.name),
 							password,
-							...accounts.emailColumns(email),
 							email_verified_at: new Date().toISOString(),
-							is_admin: false,
-							...(tenantColumn ? { tenant_id: tenantId } : {}),
 						},
 					);
 
@@ -183,17 +176,18 @@ export function createAccountInvitations(
 					}
 
 					return userId;
-				},
-				isUniqueViolation: isUniqueConstraintError,
-				accountExists: async (selected, address) =>
-					Boolean(await accounts.directory(selected).findByEmail(address)),
-			});
+				});
+			} catch (error) {
+				if (!(await addressTaken(context, ports, email, error))) {
+					throw error;
+				}
 
-			if (id !== undefined) {
-				identity.recordSuccess(ports, 'email-verification', 'signed-link');
+				return { status: 'duplicate' };
 			}
 
-			return id === undefined ? { status: 'duplicate' } : { status: 'joined', id };
+			identity.recordSuccess(ports, 'email-verification', 'signed-link');
+
+			return { status: 'joined', id };
 		},
 
 		/** Signs the browser in to the account a sign-up has just created. */

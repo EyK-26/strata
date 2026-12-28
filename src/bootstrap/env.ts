@@ -16,8 +16,8 @@ import { storageEnvSchema } from '#core/storage/storage';
 import { tracingEnvSchema } from '#core/tracing/tracingMiddleware';
 
 import { applicationEnvSchema } from './application/config';
-import { accountMailEnvSchema } from './auth/accountWorkflows';
 import { enterpriseSessionEnvSchema } from './auth/enterpriseConfig';
+import { accountMailEnvSchema } from './auth/mailDispatcher';
 import { rateLimitEnvSchema } from './rateLimit';
 
 /**

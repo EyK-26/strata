@@ -9,6 +9,7 @@ import { parseFormBody } from '#core/http/parseFormBody';
 import { sanitizeInternalPath } from '#core/http/safeInternalPath';
 import { assertValidSignature } from '#core/http/signedUrl';
 import { frameworkText } from '#core/language/language';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
@@ -17,7 +18,6 @@ import {
 	AccountPageController,
 	type AccountRecords,
 	type AccountViews,
-	redirectTo,
 	type Shown,
 	validateFields,
 } from './accountPageController';
@@ -25,7 +25,7 @@ import {
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
 	parseRegisterCredentials,
-} from './accountWorkflows';
+} from './accountRequests';
 import type { AccountServices } from './accounts';
 import { passkeyOrigin } from './passkeyOrigin';
 
@@ -137,7 +137,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 			if (outcome.status === 'changed') {
 				return flashResponse(
-					redirectTo('/login'),
+					redirectResponse('/login'),
 					{ level: 'success', message: 'Your email is changed. Sign in with it.' },
 					authServices.flash,
 				);
@@ -145,7 +145,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 			if (outcome.status === 'invalid') {
 				return flashResponse(
-					redirectTo('/email/verify'),
+					redirectResponse('/email/verify'),
 					{
 						level: 'error',
 						message:
@@ -164,7 +164,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 			const next = readIntendedUrl(request, authServices.intendedUrl);
 
-			const response = redirectTo(invited ? '/invitation' : (next ?? '/'));
+			const response = redirectResponse(invited ? '/invitation' : (next ?? '/'));
 
 			response.headers.append('set-cookie', clearIntendedUrlCookie(authServices.intendedUrl));
 
@@ -192,7 +192,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		}
 
 		return flashResponse(
-			redirectTo('/email/verify'),
+			redirectResponse('/email/verify'),
 			{
 				level: 'info',
 				message: 'A link is on its way to your current address, unless it is verified already.',
@@ -298,7 +298,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 	/** The invitation page of the request's link. */
 	private invitationPage(request: Request) {
-		return redirectTo(`/invitation${new URL(request.url).search}`);
+		return redirectResponse(`/invitation${new URL(request.url).search}`);
 	}
 
 	readonly showRegistration: BusinessRouteHandler = (request, ports) =>
@@ -363,7 +363,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			);
 
 			return flashResponse(
-				redirectTo('/login'),
+				redirectResponse('/login'),
 				{
 					level: 'success',
 					message: this.options.emailVerification
@@ -417,7 +417,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		}
 
 		return flashResponse(
-			redirectTo('/forgot-password'),
+			redirectResponse('/forgot-password'),
 			{
 				level: 'success',
 				message: 'If that account exists, a reset link is on its way.',
@@ -464,7 +464,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		}
 
 		return flashResponse(
-			redirectTo('/login'),
+			redirectResponse('/login'),
 			{ level: 'success', message: 'Password updated. Sign in.' },
 			authServices.flash,
 		);
@@ -528,7 +528,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		}
 
 		return flashResponse(
-			redirectTo('/'),
+			redirectResponse('/'),
 			{ level: 'success', message: 'You joined the workspace.' },
 			authServices.flash,
 		);
@@ -553,7 +553,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 	readonly showMfaChallenge: BusinessRouteHandler = async (request, ports) => {
 		if (!(await this.authServices.workflows.hasPendingMfa(ports, request))) {
-			return redirectTo('/login');
+			return redirectResponse('/login');
 		}
 
 		return this.show('mfa-challenge', {}, { request, title: 'MFA' });
@@ -617,7 +617,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		const user = await ports.auth.user(request);
 
 		if (!user) {
-			return redirectTo('/login');
+			return redirectResponse('/login');
 		}
 
 		const fields = await parseFormBody(request);
@@ -635,7 +635,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			// A page has no header to keep a token proof in.
 			case 'issued':
 			case 'changed':
-				return redirectTo('/login');
+				return redirectResponse('/login');
 			case 'incorrect':
 				return this.renderPasswordConfirmation(
 					request,
@@ -645,7 +645,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 				);
 		}
 
-		const confirmed = redirectTo(
+		const confirmed = redirectResponse(
 			sanitizeInternalPath(
 				new URL(request.url).searchParams.get('redirect') ?? '/account/mfa',
 				'/account/mfa',
@@ -692,13 +692,13 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 		const user = await ports.auth.user(request);
 
 		if (!user) {
-			return redirectTo('/login');
+			return redirectResponse('/login');
 		}
 
 		const fields = await parseFormBody(request);
 
 		if (fields.cancel) {
-			const cancelled = redirectTo('/');
+			const cancelled = redirectResponse('/');
 
 			cancelled.headers.append('set-cookie', authServices.workflows.discardMfaProposal());
 
@@ -714,9 +714,9 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			case 'refused':
 				return outcome.response;
 			case 'unconfirmed':
-				return redirectTo('/confirm-password');
+				return redirectResponse('/confirm-password');
 			case 'already-enrolled':
-				return redirectTo('/account/mfa');
+				return redirectResponse('/account/mfa');
 			case 'invalid-code':
 				return this.renderMfaSetup(
 					request,

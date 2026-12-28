@@ -5,7 +5,7 @@ import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import type { ExecutionEnvelope } from '#core/contracts/application';
-import type { AuthUserDirectory, AuthUserRecord } from '#core/contracts/authUserDirectory';
+import type { AuthUserRecord } from '#core/contracts/authUserDirectory';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createDatabaseBindings } from '#core/database/bindings';
@@ -28,6 +28,7 @@ import type {
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { authDirectory } from '../helpers/authDirectory';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	createIsolatedPostgres,
@@ -81,7 +82,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		metadata(ports) {
 			const find = async () => {
 				const rows = await ports.database.execute<AuthUserRecord>({
-					text: 'SELECT id, email, role, password, mfa_enabled, mfa_recovery_codes, TRUE AS is_active, 0 AS auth_version FROM identity_rows WHERE id=1',
+					text: 'SELECT id, email, role, password, mfa_enabled, mfa_recovery_codes, TRUE AS is_active, 0 AS auth_version FROM users WHERE id=1',
 					params: [],
 				});
 
@@ -90,16 +91,11 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				return { ...record, mfa_enabled: true };
 			};
 
-			const directory: AuthUserDirectory = {
-				resolveUserFromToken: async () => null,
-				findByIdOrThrow: find,
-				findByEmail: find,
-			};
-
 			const manager = createMetadataAuthManager(
-				directory,
+				authDirectory({ findByEmail: find }),
 				{
-					mechanisms: ['api', 'basic', 'session'],
+					apiTokens: true,
+					basic: true,
 					mfaSecrets: createMfaSecretCodec({
 						APP_ENV: 'test',
 						KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
@@ -121,20 +117,10 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					abilities: { admin: ['*'], member: [] },
 					roleAbilities: () => ['*'],
 				},
-				async (record, hash) => {
+				async (id, write) => {
 					consumption++;
-					const previous = present(record.mfa_recovery_codes);
-
-					const next = JSON.stringify(
-						(JSON.parse(previous) as string[]).filter((value) => value !== hash),
-					);
-
-					const rows = await ports.database.execute({
-						text: 'UPDATE identity_rows SET mfa_recovery_codes=$1 WHERE id=$2 AND mfa_recovery_codes=$3 RETURNING id',
-						params: [next, record.id, previous],
-					});
-
-					return rows.length === 1;
+					assert.equal(id, 1);
+					await ports.database.transaction(write);
 				},
 			);
 
@@ -178,11 +164,11 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			await db.execute({
-				text: 'CREATE TABLE identity_rows (id INTEGER PRIMARY KEY, email TEXT, role TEXT, password TEXT, mfa_enabled INTEGER, mfa_recovery_codes TEXT)',
+				text: 'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, role TEXT, password TEXT, mfa_enabled INTEGER, mfa_recovery_codes TEXT)',
 				params: [],
 			});
 			await db.execute({
-				text: "INSERT INTO identity_rows VALUES (1,'test@example.test','admin',$1,1,$2)",
+				text: "INSERT INTO users VALUES (1,'test@example.test','admin',$1,1,$2)",
 				params: [
 					password,
 					JSON.stringify([hashRecoveryCode(recovery, resolveTokenPepper(process.env))]),
@@ -860,7 +846,7 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 test('established auth user and membership snapshots restore through nested and competing HTTP requests', async () => {
 	const { establishedAuthReader } = await import('#core/auth/authReader');
 
-	const { currentOrganizationIds, currentOrgRole } = await import('#core/auth/membershipContext');
+	const { currentOrgRole } = await import('#core/auth/membershipContext');
 
 	const { bounded, deferred } = await import('../fixtures/applicationOwnershipSupport');
 
@@ -907,7 +893,6 @@ test('established auth user and membership snapshots restore through nested and 
 			const assertOwned = async () => {
 				assert.equal(await establishedAuthReader.user(), snapshot);
 				assert.equal(await ports.auth.user(request), snapshot);
-				assert.deepEqual(currentOrganizationIds(), [id * 10]);
 				assert.equal(currentOrgRole(id * 10), 'member');
 				await assert.rejects(ports.auth.user(new Request(request.url)), /scope mismatch/);
 			};
@@ -956,7 +941,7 @@ test('established auth user and membership snapshots restore through nested and 
 			[1, 2, 11, 12],
 		);
 		await assert.rejects(establishedAuthReader.user(), /scope mismatch/);
-		assert.deepEqual(currentOrganizationIds(), []);
+		assert.equal(currentOrgRole(10), null);
 	} finally {
 		entered.resolve();
 		await fixture.close();
@@ -1148,8 +1133,8 @@ test('owned HTTP business admission carries detached principal claims and never 
 	}
 });
 
+import { DEFAULT_TENANT } from '#core/tenant/requestTenant';
 import { currentTenant } from '#core/tenant/tenantContext';
-import { DEFAULT_TENANT } from '#core/tenant/tenantMiddleware';
 
 import { csrfOptionsFromEnvironment } from '../helpers/csrf';
 import { openingRoute } from '../helpers/openingRoute';

@@ -8,11 +8,12 @@ import type {
 	OpenApiResponse,
 	OpenApiSchema,
 } from '#core/openapi/registeredRoute';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
-import { type AccountViews, redirectTo } from './accountPageController';
+import type { AccountViews } from './accountPageController';
 import type { AccountRouteFeatures } from './accountRoutes';
 import { AccountSettingsController } from './accountSettingsController';
 import { AccountWebController } from './accountWebController';
@@ -72,7 +73,10 @@ export function accountBrowserRoutes(
 		kernel.route(handler, { surface: 'web', ...options });
 
 	// A refused form leaves its own path in the address bar, so reading it goes to the page.
-	const toAccount = web(async () => redirectTo('/account'), { auth: 'required', identity: true });
+	const toAccount = web(async () => redirectResponse('/account'), {
+		auth: 'required',
+		identity: true,
+	});
 
 	const routes: { -readonly [K in keyof AppRouteDeclarations]: AppRouteDeclarations[K] } = {
 		'/login': {

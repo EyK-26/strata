@@ -11,106 +11,6 @@
     }
   ],
   "paths": {
-    "/api/user": {
-      "get": {
-        "summary": "Read the current account",
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "name": {
-                      "type": ["string", "null"]
-                    },
-                    "email": {
-                      "type": ["string", "null"],
-                      "format": "email"
-                    },
-                    "platformRole": {
-                      "type": "string"
-                    },
-                    "abilities": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "workspace": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "integer",
-                          "minimum": 1
-                        },
-                        "slug": {
-                          "type": "string"
-                        },
-                        "role": {
-                          "type": ["string", "null"]
-                        },
-                        "effectiveRole": {
-                          "type": ["string", "null"]
-                        }
-                      },
-                      "required": ["id", "slug", "role", "effectiveRole"],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "email",
-                    "platformRole",
-                    "abilities",
-                    "workspace"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "basicAuth": []
-          },
-          {
-            "sessionCookieDevelopment": []
-          },
-          {
-            "sessionCookieProduction": []
-          }
-        ],
-        "x-strata-token-access": "identity",
-        "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:identity",
-          "authenticated",
-          "identity"
-        ]
-      }
-    },
     "/api/v1/auth/confirm-password": {
       "post": {
         "summary": "Confirm the current account password",
@@ -861,7 +761,14 @@
         "summary": "Sign out the current credential",
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Signed out",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -5171,10 +5078,6 @@
   },
   "components": {
     "securitySchemes": {
-      "bearerAuth": {
-        "type": "http",
-        "scheme": "bearer"
-      },
       "basicAuth": {
         "type": "http",
         "scheme": "basic"
@@ -5184,12 +5087,6 @@
         "in": "cookie",
         "name": "contract_session",
         "description": "Development browser session."
-      },
-      "sessionCookieProduction": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "__Host-contract_session",
-        "description": "Production browser session."
       },
       "csrfCookieDevelopment": {
         "type": "apiKey",
@@ -5203,11 +5100,21 @@
         "name": "x-csrf-token",
         "description": "Submit the application CSRF token with the CSRF cookie and same-origin Origin header."
       },
+      "sessionCookieProduction": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-contract_session",
+        "description": "Production browser session."
+      },
       "csrfCookieProduction": {
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-contract_csrf",
         "description": "Production browser CSRF cookie."
+      },
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
       },
       "signedUrlAuth": {
         "type": "apiKey",

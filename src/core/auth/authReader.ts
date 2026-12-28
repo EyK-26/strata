@@ -15,7 +15,6 @@ export interface AuthReader {
 		request?: Request,
 	): Promise<{ user: AuthUser | null; credentialSource: CredentialSource }>;
 	requireUser(request?: Request): Promise<AuthUser>;
-	check(request?: Request): Promise<boolean>;
 	user(request?: Request): Promise<AuthUser | null>;
 }
 
@@ -58,9 +57,6 @@ export const establishedAuthReader: AuthReader = Object.freeze({
 	},
 	async user(request?: Request) {
 		return establishedAuthReader.resolve(request);
-	},
-	async check(request?: Request) {
-		return (await establishedAuthReader.resolve(request)) !== null;
 	},
 	async requireUser(request?: Request) {
 		const user = await establishedAuthReader.resolve(request);

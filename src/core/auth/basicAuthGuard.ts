@@ -1,35 +1,24 @@
-import type {
-	AuthAccountLookup,
-	AuthCredentialVerifier,
-	AuthEmailLookup,
-	AuthUserRecord,
-} from '../contracts/authUserDirectory';
+import type { AuthEmailLookup } from '../contracts/authUserDirectory';
 import type { MfaSecretCodec } from '../crypto/mfaSecret';
 import { UnprocessableEntityError } from '../errors/http';
 import { authorizationScheme, readBasicCredentials } from '../http/statelessAuth';
 import type { CredentialAdmission } from '../http/throttleMiddleware';
 import type { AuthEvents } from '../security/securityEvents';
 
-import { isAccountActive, isAccountId, isAuthUserActive } from './accountState';
 import type { AuthUser } from './authContext';
 import { authenticateProof, type AuthOutcome, authUserFromOutcome } from './authOutcome';
 import type { AuthGuard } from './guard';
-import { verifyAccountPassword, verifyPassword } from './password';
-import { completePasswordLogin } from './passwordLogin';
-import { requireAuthCapability } from './requireAuthCapability';
+import { verifyAccountPassword } from './password';
+import { completePasswordLogin, persistConsumedFactor, type WithAccountRow } from './passwordLogin';
 
-type BasicAuthGuardOptions = {
-	accounts: AuthAccountLookup;
-	mfaSecrets: MfaSecretCodec;
-	tokenPepper?: string;
-	credentialAdmission?: CredentialAdmission;
-	authEvents?: AuthEvents;
-	persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean>;
-	persistTotp?(record: AuthUserRecord, step: number): Promise<boolean>;
-} & (
-	| { emailLookup: AuthEmailLookup; credentials?: AuthCredentialVerifier }
-	| { emailLookup?: AuthEmailLookup; credentials: AuthCredentialVerifier }
-);
+interface BasicAuthGuardOptions {
+	readonly emailLookup: AuthEmailLookup;
+	readonly mfaSecrets: MfaSecretCodec;
+	readonly tokenPepper?: string;
+	readonly credentialAdmission?: CredentialAdmission;
+	readonly authEvents?: AuthEvents;
+	readonly withAccount: WithAccountRow;
+}
 
 class CredentialAdmissionError extends Error {
 	constructor(readonly response: Response) {
@@ -40,73 +29,7 @@ class CredentialAdmissionError extends Error {
 class BasicAuthGuard implements AuthGuard {
 	readonly schemes = Object.freeze(['basic']);
 
-	constructor(private readonly options: BasicAuthGuardOptions) {
-		requireAuthCapability<AuthAccountLookup>(
-			options.accounts,
-			['findByIdOrThrow'],
-			'Basic account',
-		);
-		requireAuthCapability<Pick<BasicAuthGuardOptions, 'persistRecovery'>>(
-			options,
-			['persistRecovery'],
-			'Basic recovery',
-		);
-		requireAuthCapability<MfaSecretCodec>(
-			options.mfaSecrets,
-			['revealMfaSecret'],
-			'Basic MFA codec',
-		);
-
-		if (options.emailLookup !== undefined) {
-			requireAuthCapability<AuthEmailLookup>(
-				options.emailLookup,
-				['findByEmail'],
-				'Basic email lookup',
-			);
-		}
-
-		if (options.credentials !== undefined) {
-			requireAuthCapability<AuthCredentialVerifier>(
-				options.credentials,
-				['verifyCredentials'],
-				'Basic credentials',
-			);
-		}
-
-		if (!options.emailLookup && !options.credentials) {
-			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
-		}
-	}
-
-	private async persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean> {
-		try {
-			return (await this.options.persistRecovery(record, hash)) === true;
-		} catch (error) {
-			if (error instanceof UnprocessableEntityError && error.code === 'mfa_invalid') {
-				return false;
-			}
-
-			throw error;
-		}
-	}
-
-	private async persistTotp(record: AuthUserRecord, step: number): Promise<boolean> {
-		const persistence = requireAuthCapability<Required<Pick<BasicAuthGuardOptions, 'persistTotp'>>>(
-			this.options,
-			['persistTotp'],
-			'Basic TOTP persistence',
-		);
-
-		try {
-			return (await persistence.persistTotp(record, step)) === true;
-		} catch (error) {
-			if (error instanceof UnprocessableEntityError && error.code === 'mfa_invalid') {
-				return false;
-			}
-
-			throw error;
-		}
-	}
+	constructor(private readonly options: BasicAuthGuardOptions) {}
 
 	async authenticate(request: Request): Promise<AuthOutcome> {
 		const outcome = await authenticateProof('basic', authorizationScheme(request) === 'basic', () =>
@@ -134,7 +57,14 @@ class BasicAuthGuard implements AuthGuard {
 	async resolve(request: Request): Promise<AuthUser | null> {
 		return authUserFromOutcome(await this.authenticate(request));
 	}
+
+	/**
+	 * Every address takes one lookup and one password verification, whether or not it belongs to
+	 * an account that may sign in. The attempt is given back once the whole proof is accepted.
+	 */
 	private async resolveUser(request: Request): Promise<AuthUser | null> {
+		const { emailLookup, mfaSecrets, tokenPepper, credentialAdmission, withAccount } = this.options;
+
 		const credentials = readBasicCredentials(request);
 
 		if (!credentials) {
@@ -143,134 +73,50 @@ class BasicAuthGuard implements AuthGuard {
 
 		let refund: (() => Promise<void>) | undefined;
 
-		const refusal = await this.options.credentialAdmission?.(
-			request,
-			credentials.username,
-			(release) => {
-				refund = release;
-			},
-		);
+		const refusal = await credentialAdmission?.(request, credentials.username, (release) => {
+			refund = release;
+		});
 
 		if (refusal) {
 			throw new CredentialAdmissionError(refusal);
 		}
 
-		const record = this.options.emailLookup
-			? await this.options.emailLookup.findByEmail(credentials.username)
-			: null;
+		const record = await emailLookup.findByEmail(credentials.username);
 
-		if (record && !isAccountActive(record)) {
-			return await this.rejectWithUniformCost(credentials.password);
+		if (!(await verifyAccountPassword(credentials.password, record?.password)) || !record) {
+			return null;
 		}
 
-		if (record?.password) {
-			if (!(await verifyPassword(credentials.password, record.password))) {
-				return null;
-			}
+		const proof = completePasswordLogin(
+			record,
+			{ mfaCode: request.headers.get('x-mfa-code') },
+			mfaSecrets,
+			tokenPepper,
+		);
 
-			const mfa = completePasswordLogin(
-				record,
-				{
-					mfaCode: request.headers.get('x-mfa-code'),
-				},
-				this.options.mfaSecrets,
-				this.options.tokenPepper,
-			);
-
-			if (!mfa.ok) {
-				return null;
-			}
-
-			if (mfa.consumedTotpStep !== undefined) {
-				if (!(await this.persistTotp(record, mfa.consumedTotpStep))) {
-					return null;
-				}
-			}
-
-			if (mfa.consumedRecoveryHash) {
-				if (!(await this.persistRecovery(record, mfa.consumedRecoveryHash))) {
-					return null;
-				}
-			}
-
-			await refund?.();
-
-			return {
-				id: record.id,
-				role: record.role,
-				isActive: true,
-				authVersion: record.auth_version,
-				emailVerifiedAt: record.email_verified_at ?? null,
-			};
+		if (!proof.ok) {
+			return null;
 		}
 
-		if (this.options.credentials) {
-			const user = await this.options.credentials.verifyCredentials(
-				credentials.username,
-				credentials.password,
-			);
-
-			if (!user || !isAuthUserActive(user)) {
+		try {
+			await persistConsumedFactor(withAccount, record, proof);
+		} catch (error) {
+			if (error instanceof UnprocessableEntityError && error.code === 'mfa_invalid') {
 				return null;
 			}
 
-			const userId = user.id;
-
-			// Checked before the directory is asked for this id.
-			if (!isAccountId(userId)) {
-				return null;
-			}
-
-			let record = this.options.emailLookup
-				? await this.options.emailLookup.findByEmail(credentials.username)
-				: null;
-
-			if (!record) {
-				record = await this.options.accounts.findByIdOrThrow(userId);
-			}
-
-			if (record.id !== userId) {
-				return null;
-			}
-
-			const mfa = completePasswordLogin(
-				record,
-				{
-					mfaCode: request.headers.get('x-mfa-code'),
-				},
-				this.options.mfaSecrets,
-				this.options.tokenPepper,
-			);
-
-			if (!mfa.ok) {
-				return null;
-			}
-
-			if (mfa.consumedTotpStep !== undefined) {
-				if (!(await this.persistTotp(record, mfa.consumedTotpStep))) {
-					return null;
-				}
-			}
-
-			if (mfa.consumedRecoveryHash) {
-				if (!(await this.persistRecovery(record, mfa.consumedRecoveryHash))) {
-					return null;
-				}
-			}
-
-			await refund?.();
-
-			return user;
+			throw error;
 		}
 
-		return await this.rejectWithUniformCost(credentials.password);
-	}
+		await refund?.();
 
-	/** Spend a full password check before rejecting, so timing does not reveal accounts. */
-	private async rejectWithUniformCost(password: string): Promise<null> {
-		await verifyAccountPassword(password, null);
-
-		return null;
+		return {
+			id: record.id,
+			role: record.role,
+			isActive: true,
+			authVersion: record.auth_version,
+			emailVerifiedAt: record.email_verified_at ?? null,
+		};
 	}
 }
 

@@ -11,11 +11,9 @@ import {
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { runWithAuthContext } from '#core/auth/authContext';
 import { verifyPassword } from '#core/auth/password';
-import { hashApiToken } from '#core/auth/tokenHash';
 import type { ExecutionPersistence } from '#core/contracts/persistence';
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { PersistenceError } from '#core/database/errors';
-import { defineModel, field } from '#core/database/modelAuthoring';
 import {
 	ConflictError,
 	ForbiddenError,
@@ -34,20 +32,12 @@ import {
 	ApiToken,
 	AuthOneTimeToken,
 	createAccountFlowSchema,
-	userFields,
+	User,
 } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
-
-class ProfileUser extends defineModel({
-	table: 'users',
-	fields: { ...userFields, nickname: field.nullable(field.string()) },
-}) {
-	static $fillable = ['name', 'nickname'] as const;
-	static $timestamps = false;
-}
 
 const secret = 'account-transitions-test-signing-secret';
 
@@ -63,7 +53,7 @@ const request = new Request(app);
 
 const directory = {
 	encryptEmail: true,
-	model: ProfileUser,
+	model: User,
 	tokenModel: ApiToken,
 	oneTimeTokenModel: AuthOneTimeToken,
 	rls: true,
@@ -218,16 +208,16 @@ function accountFixture(
 	);
 
 	async function register(address = email) {
-		const created = await run((ports) =>
-			tokens.workflows.register(
-				ports,
-				request,
-				{ ...login, email: address },
-				{ outcome: 'detailed' },
-			),
+		expect(
+			await run((ports) => tokens.workflows.register(ports, request, { ...login, email: address })),
+		).toEqual({ status: 'accepted' });
+
+		const [created] = await admin.unsafe<{ id: number }[]>(
+			'SELECT id FROM users WHERE email_lookup = $1',
+			[tokens.accounts.emailIdentifier(address)],
 		);
 
-		if (created.status !== 'created') {
+		if (!created) {
 			throw new Error('Expected fixture account.');
 		}
 
@@ -239,7 +229,6 @@ function accountFixture(
 			{
 				email: string;
 				email_lookup: string;
-				nickname: string | null;
 				password: string;
 				auth_version: number;
 				is_admin: boolean;
@@ -301,13 +290,12 @@ async function withAccounts(work: (fixture: Fixture) => Promise<void>, encryptEm
 		target.password = rolePassword;
 		try {
 			await createAccountFlowSchema(admin);
-			await admin.unsafe('ALTER TABLE users ADD COLUMN nickname TEXT');
 			await ensurePostgresAppRole(admin, { database: database.name, role, password: rolePassword });
 			const owner = await createNativePersistenceApplication({
 				main: { url: target.href },
-				models: [ProfileUser, ApiToken, AuthOneTimeToken],
+				models: [User, ApiToken, AuthOneTimeToken],
 				accountEmails: {
-					model: ProfileUser,
+					model: User,
 					encrypted: encryptEmail,
 					where: (email) =>
 						(encryptEmail ? accounts : plainAccounts).bindEmails(keys).emailWhere(email),
@@ -370,86 +358,28 @@ test('a verification link verifies for the signed-in account it names alone', as
 	});
 });
 
-test('detailed registration atomically issues an identity credential and a verified workspace invitation', async () => {
-	await withAccounts(async ({ admin, run, account, mailLink, mails, tokens, single }) => {
+test('a verified account joins the workspace that waits for it, and a link names one workspace', async () => {
+	await withAccounts(async ({ admin, run, account, register, mailLink, mails, tokens, single }) => {
 		const flows = tokens.workflows;
 
-		const invite = {
-			outcome: 'detailed',
-			workspace: 'invite',
-			verificationLink: '/verify-email',
-			profile: { nickname: 'Pat' },
-			token: { expiresInDays: 2 },
-		} as const;
+		const user = await register();
 
-		await expect(
-			run((ports) => flows.register(ports, request, login, { token: {} })),
-		).rejects.toThrow('detailed');
-		await expect(
-			run((ports) => single.workflows.register(ports, request, login, invite)),
-		).rejects.toThrow('workspace application');
-		for (const profile of [{ is_admin: true }, { arbitrary: 'Unsupported' }]) {
-			await expect(
-				run((ports) => flows.register(ports, request, login, { ...invite, profile })),
-			).rejects.toBeInstanceOf(ValidationError);
-		}
-
-		await expect(
-			run((ports) =>
-				flows.register(ports, request, login, { ...invite, token: { expiresInDays: 8 } }),
-			),
-		).rejects.toThrow('token expiry');
-		expect(await admin.unsafe('SELECT id FROM users')).toEqual([]);
-		expect(await admin.unsafe('SELECT user_id FROM workspace_memberships')).toEqual([]);
-		expect(await admin.unsafe('SELECT id FROM auth_one_time_tokens')).toEqual([]);
-		expect(await admin.unsafe('SELECT id FROM api_tokens')).toEqual([]);
-		expect(mails).toEqual([]);
-
-		const created = await run(
-			(ports) => flows.register(ports, request, login, invite),
+		// What a first sign-in through the workspace's identity provider leaves.
+		await admin.unsafe(
+			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				VALUES (1, $1, 'member', 'invited')`,
+			[user.id],
+		);
+		await run(
+			(ports) => flows.sendVerification(ports, request, user, { link: '/verify-email' }),
 			1,
 			'community.example.test',
 		);
-
-		expect(created.status).toBe('created');
-
-		if (created.status !== 'created' || !created.token) {
-			throw new Error('Expected registration token.');
-		}
-
-		const user = { id: created.id, authVersion: 0 };
-
 		expect(await account(user.id)).toMatchObject({
-			nickname: 'Pat',
 			is_admin: false,
 			auth_version: 0,
 			email_verified_at: null,
 		});
-		expect(
-			await admin.unsafe(
-				'SELECT name, tenant_id, abilities, token_hash, expires_at FROM api_tokens',
-			),
-		).toEqual([
-			{
-				name: 'Registration',
-				tenant_id: null,
-				abilities: '[]',
-				token_hash: hashApiToken(created.token, secret),
-				expires_at: created.expiresAt,
-			},
-		]);
-		expect(
-			await run((ports) =>
-				tokens.metadata(ports).authenticate(
-					new Request(app, {
-						headers: { authorization: `Bearer ${created.token}` },
-					}),
-				),
-			),
-		).toMatchObject({ user: { id: user.id, authVersion: 0, abilities: [] } });
-		expect(
-			await admin.unsafe('SELECT tenant_id, user_id, role, status FROM workspace_memberships'),
-		).toEqual([{ tenant_id: 1, user_id: user.id, role: 'member', status: 'invited' }]);
 		await expect(
 			run((ports) => single.workflows.acceptWorkspaceInvitation(ports, request, user)),
 		).rejects.toThrow('workspace application');
@@ -483,9 +413,6 @@ test('detailed registration atomically issues an identity credential and a verif
 		expect(
 			await admin.unsafe('SELECT tenant_id, user_id, role, status FROM workspace_memberships'),
 		).toEqual([{ tenant_id: 1, user_id: user.id, role: 'member', status: 'active' }]);
-		expect(await run((ports) => flows.register(ports, request, login, invite))).toEqual({
-			status: 'duplicate',
-		});
 	});
 });
 
@@ -729,18 +656,21 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 
 		const other = await register('other@example.test');
 
-		const registered = await run((ports) =>
-			flows.register(ports, request, login, {
-				outcome: 'detailed',
-				token: { name: 'Initial token' },
+		const registered = await register();
+
+		const initial = await run((ports) =>
+			flows.issueToken(ports, request, {
+				...login,
+				tokenName: 'Initial token',
+				abilities: [],
 			}),
 		);
 
-		if (registered.status !== 'created' || !registered.token) {
+		if (initial.status !== 'issued') {
 			throw new Error('Expected initial identity credential.');
 		}
 
-		const priorRequest = bearerRequest(registered.token);
+		const priorRequest = bearerRequest(initial.token);
 
 		const principal = await run(
 			async (ports) => (await tokens.metadata(ports).authenticate(priorRequest)).user,
@@ -1103,7 +1033,7 @@ test('browser confirmation is bound to the current session when managing enrolle
 test('enterprise provisioning propagates database failures without creating a partial identity', async () => {
 	await withAccounts(async ({ admin, run, browser, events }) => {
 		await admin.unsafe(
-			'ALTER TABLE users ADD CONSTRAINT nickname_required CHECK (nickname IS NOT NULL)',
+			"ALTER TABLE users ADD CONSTRAINT refused_name CHECK (name <> 'Provider account')",
 		);
 		const profile = {
 			email,
@@ -1121,7 +1051,7 @@ test('enterprise provisioning propagates database failures without creating a pa
 		expect(await admin.unsafe('SELECT user_id FROM sessions')).toEqual([]);
 		expect(events).toEqual([]);
 
-		await admin.unsafe('ALTER TABLE users DROP CONSTRAINT nickname_required');
+		await admin.unsafe('ALTER TABLE users DROP CONSTRAINT refused_name');
 		const retried = await run((ports) =>
 			browser.workflows.completeSsoLogin(ports, request, profile, 'oidc'),
 		);

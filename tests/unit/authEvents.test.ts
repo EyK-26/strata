@@ -1,8 +1,11 @@
 import { expect, mock, test } from 'bun:test';
 
 import { BasicAuthGuard, CredentialAdmissionError } from '#core/auth/basicAuthGuard';
+import { hashPassword } from '#core/auth/password';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { AuthEvents } from '#core/security/securityEvents';
+
+import { noAccountWrites } from '../helpers/authDirectory';
 
 test('auth events use the injected logger with only fixed labels', () => {
 	const info = mock((_message: string, _context?: Record<string, unknown>) => {});
@@ -33,14 +36,17 @@ test('one Basic credential attempt records one decision, even with multiple read
 	const events = new AuthEvents({ info, warn });
 
 	const guard = new BasicAuthGuard({
-		accounts: {
-			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
-		},
-		credentials: {
-			verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
+		emailLookup: {
+			findByEmail: async () => ({
+				id: 7,
+				role: 'member',
+				is_active: true,
+				auth_version: 0,
+				password: await hashPassword('password'),
+			}),
 		},
 		mfaSecrets: createMfaSecretCodec({}, { required: false }),
-		persistRecovery: async () => true,
+		withAccount: noAccountWrites,
 		authEvents: events,
 	});
 
@@ -64,12 +70,9 @@ test('a failed logging sink cannot replace an authentication outcome', async () 
 	};
 
 	const guard = new BasicAuthGuard({
-		accounts: {
-			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
-		},
-		credentials: { verifyCredentials: async () => null },
+		emailLookup: { findByEmail: async () => null },
 		mfaSecrets: createMfaSecretCodec({}, { required: false }),
-		persistRecovery: async () => true,
+		withAccount: noAccountWrites,
 		authEvents: new AuthEvents({ info: failure, warn: failure }),
 	});
 
@@ -87,17 +90,14 @@ test('Basic logging distinguishes a rejected quota from unavailable authenticati
 
 	const failure = new Error('private credential backend failure');
 
-	const verifyCredentials = mock(async () => {
+	const findByEmail = mock(async () => {
 		throw failure;
 	});
 
 	const guard = new BasicAuthGuard({
-		accounts: {
-			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
-		},
-		credentials: { verifyCredentials },
+		emailLookup: { findByEmail },
 		mfaSecrets: createMfaSecretCodec({}, { required: false }),
-		persistRecovery: async () => true,
+		withAccount: noAccountWrites,
 		authEvents: new AuthEvents({ info, warn }),
 		credentialAdmission: async (request) => {
 			const path = new URL(request.url).pathname;
@@ -130,7 +130,7 @@ test('Basic logging distinguishes a rejected quota from unavailable authenticati
 		}
 	}
 
-	expect(verifyCredentials).not.toHaveBeenCalled();
+	expect(findByEmail).not.toHaveBeenCalled();
 	const backend = await guard.authenticate(
 		new Request('https://example.test/backend', {
 			headers: { authorization: `Basic ${btoa('private@example.test:password')}` },
@@ -138,7 +138,7 @@ test('Basic logging distinguishes a rejected quota from unavailable authenticati
 	);
 
 	expect(backend).toMatchObject({ status: 'error', error: failure });
-	expect(verifyCredentials).toHaveBeenCalledTimes(1);
+	expect(findByEmail).toHaveBeenCalledTimes(1);
 	expect(info).not.toHaveBeenCalled();
 	expect(warn.mock.calls).toEqual([
 		['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],

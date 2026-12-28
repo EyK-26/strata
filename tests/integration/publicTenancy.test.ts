@@ -8,8 +8,8 @@ import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaCo
 import { errorResponse } from '#core/http/response';
 import { withMiddleware } from '#core/http/routeMiddleware';
 import { isProductionEnv } from '#core/runtime/appEnv';
+import { normalizeTenantHostname } from '#core/tenant/publicTenantHost';
 import { currentTenant } from '#core/tenant/tenantContext';
-import { normalizeTenantHostname } from '#core/tenant/tenantMiddleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';

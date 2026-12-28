@@ -19,8 +19,8 @@ import {
 	csrfResponse,
 	issuedApiToken,
 } from './accountApiController';
+import { accountRequestContracts } from './accountRequests';
 import type { AccountRouteFeatures } from './accountRoutes';
-import { accountRequestContracts } from './accountWorkflows';
 import type { AccountServices } from './accounts';
 
 type Kernel = ReturnType<typeof createHttpKernel>;
@@ -274,15 +274,29 @@ export function accountApiRoutes(
 		};
 	}
 
-	const showUser = () =>
-		kernel.route(controller.showUser, {
+	const anyCredential = token ? { token: 'identity' as const } : {};
+
+	routes[`${API_PREFIX}/auth/me`] = {
+		GET: kernel.route(controller.showUser, {
 			auth: 'required',
 			identity: true,
-			...(token ? { token: 'identity' as const } : {}),
+			...anyCredential,
 			openApi: { summary: 'Read the current account', resource: controller.accountProfile },
-		});
-
-	routes[`${API_PREFIX}/auth/me`] = { GET: showUser() };
+		}),
+	};
+	routes[`${API_PREFIX}/auth/logout`] = {
+		POST: kernel.route(controller.logout, {
+			identity: true,
+			...anyCredential,
+			openApi: {
+				summary: 'Sign out the current credential',
+				resource: accountOkResponse,
+				...(cookie
+					? { responses: { 200: { description: 'Signed out', headers: setCookieHeader } } }
+					: {}),
+			},
+		}),
+	};
 
 	if (token) {
 		routes[cookie ? `${API_PREFIX}/auth/tokens` : `${API_PREFIX}/auth/login`] = {
@@ -297,25 +311,6 @@ export function accountApiRoutes(
 						403: { description: 'Active workspace membership required' },
 						429: { description: 'Too many authentication attempts' },
 					},
-				},
-			}),
-		};
-		routes['/api/user'] = { GET: showUser() };
-		routes[`${API_PREFIX}/auth/logout`] = {
-			POST: kernel.route(controller.logoutBearer, {
-				identity: true,
-				token: 'identity',
-				openApi: { summary: 'Sign out the current credential', resource: accountOkResponse },
-			}),
-		};
-	} else {
-		routes[`${API_PREFIX}/auth/logout`] = {
-			POST: kernel.route(controller.logoutCookie, {
-				identity: true,
-				openApi: {
-					summary: 'Sign out the browser session',
-					resource: accountOkResponse,
-					responses: { 200: { description: 'Session signed out', headers: setCookieHeader } },
 				},
 			}),
 		};

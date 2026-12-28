@@ -14,7 +14,6 @@ describe('AuthManager', () => {
 	test('GuestGuard always resolves null without dev headers', async () => {
 		const auth = new AuthManager(new GuestGuard(guestGuardOptions()));
 
-		expect(await auth.check()).toBe(false);
 		expect(await auth.user()).toBeNull();
 	});
 
@@ -136,7 +135,7 @@ describe('AuthManager', () => {
 	});
 });
 
-// Basic one-time proofs must survive repeated user/check/requireUser calls on one Request.
+// Basic one-time proofs must survive repeated user/resolve/requireUser calls on one Request.
 describe('Basic request resolution', () => {
 	const request = () =>
 		new Request('http://fixture.test', {
@@ -167,13 +166,13 @@ describe('Basic request resolution', () => {
 
 		const req = request();
 
-		const results = Promise.all([auth.user(req), auth.check(req), auth.requireUser(req)]);
+		const results = Promise.all([auth.user(req), auth.resolve(req), auth.requireUser(req)]);
 
 		expect(calls).toBe(1);
 		release();
 		expect(await results).toEqual([
 			{ isActive: true, authVersion: 0, id: 1 },
-			true,
+			{ isActive: true, authVersion: 0, id: 1 },
 			{ isActive: true, authVersion: 0, id: 1 },
 		]);
 		expect(await auth.user(request())).toEqual({ isActive: true, authVersion: 0, id: 2 });

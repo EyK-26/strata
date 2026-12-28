@@ -226,7 +226,6 @@ test('role grants are refreshed outside the cached one-use Basic proof', async (
 	expect((await auth.resolve(req))?.abilities).toEqual(['first:read']);
 	grants = ['second:read'];
 	expect((await auth.requireUser(req)).abilities).toEqual(['second:read']);
-	expect(await auth.check(req)).toBe(true);
 	expect(proofs).toBe(1);
 	await auth.resolve(request('Basic'));
 	expect(proofs).toBe(2);

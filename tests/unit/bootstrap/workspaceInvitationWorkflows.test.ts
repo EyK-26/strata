@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { createTenantRunner } from '#bootstrap/auth/accountWorkflows';
+import { createTenantRunner } from '#bootstrap/auth/mailDispatcher';
 import {
 	acceptWorkspaceInvite,
 	listWorkspaceInvitations,
@@ -145,7 +145,6 @@ function workflows(
 			unused as Invitations[1],
 			unused as Invitations[2],
 			unused as Invitations[3],
-			unused as Invitations[4],
 		),
 		mailed,
 		delayed,
@@ -458,9 +457,8 @@ test('the invitation page is told nothing for a session the account has moved pa
 	const invitations = createAccountInvitations(
 		{} as Invitations[0],
 		unused as Invitations[1],
-		unused as Invitations[2],
-		identity as unknown as Invitations[3],
-		unused as Invitations[4],
+		identity as unknown as Invitations[2],
+		unused as Invitations[3],
 	);
 
 	await expect(
@@ -542,9 +540,8 @@ test('a link to an address the running keys cannot read is closed', async () => 
 			},
 		} as unknown as Invitations[0],
 		{} as Invitations[1],
-		{} as Invitations[2],
-		identity as unknown as Invitations[3],
-		{} as Invitations[4],
+		identity as unknown as Invitations[2],
+		{} as Invitations[3],
 	);
 
 	const signed = temporarySignedUrl('/invitation', 60, { invitation: INVITATION }, SECRET, {
@@ -571,9 +568,8 @@ test('a browser is not signed in to an account that is gone', async () => {
 	const invitations = createAccountInvitations(
 		{} as Invitations[0],
 		{} as Invitations[1],
-		{} as Invitations[2],
-		identity as unknown as Invitations[3],
-		{} as Invitations[4],
+		identity as unknown as Invitations[2],
+		{} as Invitations[3],
 	);
 
 	await expect(
@@ -592,9 +588,8 @@ test('a workspace that requires single sign-on serves no password sign-up', asyn
 			},
 		} as unknown as Invitations[0],
 		{} as Invitations[1],
-		{} as Invitations[2],
-		{ openInvitation: async () => 'new@example.test' } as unknown as Invitations[3],
-		{} as Invitations[4],
+		{ openInvitation: async () => 'new@example.test' } as unknown as Invitations[2],
+		{} as Invitations[3],
 	);
 
 	const ports = { established: { tenant: { id: 3 } } } as unknown as AccountRequestPorts;
@@ -611,22 +606,23 @@ test('a sign-up through a link records the verification once, and only when it c
 
 	let outcome: () => Promise<number> = async () => 9;
 
+	let account: { readonly id: number } | null = { id: 4 };
+
 	const invitations = createAccountInvitations(
 		{
 			accounts: {
 				emailIdentifier: (email: string) => email,
-				directory: () => ({ findByEmail: async () => ({ id: 4 }) }),
+				directory: () => ({ findByEmail: async () => account }),
 			},
 		} as unknown as Invitations[0],
 		{} as Invitations[1],
-		{} as Invitations[2],
 		{
 			runAuthWrite: () => outcome(),
 			recordSuccess: (_ports: unknown, action: string, mechanism: string) => {
 				recorded.push([action, mechanism]);
 			},
-		} as unknown as Invitations[3],
-		{} as Invitations[4],
+		} as unknown as Invitations[2],
+		{} as Invitations[3],
 	);
 
 	const signUp = () =>
@@ -649,6 +645,10 @@ test('a sign-up through a link records the verification once, and only when it c
 	};
 
 	expect(await signUp()).toEqual({ status: 'duplicate' });
+
+	// Another unique value was taken: no account has the address.
+	account = null;
+	await expect(signUp()).rejects.toThrow(PersistenceError);
 	expect(recorded).toHaveLength(1);
 });
 
@@ -685,7 +685,6 @@ test('joining through the link of an unproven address records its verification',
 			},
 		} as unknown as Invitations[0],
 		{} as Invitations[1],
-		{} as Invitations[2],
 		{
 			openInvitation: async () => 'new@example.test',
 			withAccount: (_ports: unknown, _id: number, work: (...args: unknown[]) => unknown) =>
@@ -693,8 +692,8 @@ test('joining through the link of an unproven address records its verification',
 			recordSuccess: (_ports: unknown, action: string, mechanism: string) => {
 				recorded.push([action, mechanism]);
 			},
-		} as unknown as Invitations[3],
-		{} as Invitations[4],
+		} as unknown as Invitations[2],
+		{} as Invitations[3],
 	);
 
 	const signed = temporarySignedUrl('/invitation', 60, { invitation: INVITATION }, SECRET, {

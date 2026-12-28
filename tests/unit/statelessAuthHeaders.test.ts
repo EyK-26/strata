@@ -25,5 +25,8 @@ describe('readBasicCredentials', () => {
 		expect(readBasicCredentials(withAuthorization(`Bearer ${encode('a:b')}`))).toBeNull();
 		expect(readBasicCredentials(withAuthorization(`Basic ${encode('no-separator')}`))).toBeNull();
 		expect(readBasicCredentials(withAuthorization('Basic !!!'))).toBeNull();
+		for (const proof of [':password', '  :password', 'ada\0:password']) {
+			expect(readBasicCredentials(withAuthorization(`Basic ${encode(proof)}`))).toBeNull();
+		}
 	});
 });

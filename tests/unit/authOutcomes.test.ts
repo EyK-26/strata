@@ -12,17 +12,10 @@ import {
 	invalidAuth,
 	validatedAuthOutcome,
 } from '#core/auth/guard';
-import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { AuthAccountNotFoundError } from '#core/contracts/authUserDirectory';
-import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 import { ApiTokenGuard } from '../helpers/apiTokenGuard';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
-
-const mfaSecrets = createMfaSecretCodec({
-	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-});
 
 const request = (authorization?: string) =>
 	new Request('http://example.test/', {
@@ -221,37 +214,4 @@ test('malformed supplied browser cookies cannot downgrade to a development princ
 	});
 
 	expect((await auth.authenticate(unrelated)).status).toBe('authenticated');
-});
-
-test('recovery adapters must return exact true before authentication grants', async () => {
-	const { BasicAuthGuard } = await import('#core/auth/basicAuthGuard');
-
-	const { hashRecoveryCode } = await import('#core/security/recoveryCodes');
-
-	const code = '1111-2222-3333-4444-5555-6666-7777-8888';
-
-	const basic = new BasicAuthGuard({
-		mfaSecrets,
-		tokenPepper: resolveTokenPepper(process.env),
-		accounts: {
-			findByIdOrThrow: async () => ({
-				is_active: true,
-				auth_version: 0,
-				id: 1,
-				role: 'member',
-				mfa_enabled: true,
-				mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
-				mfa_recovery_codes: JSON.stringify([
-					hashRecoveryCode(code, resolveTokenPepper(process.env)),
-				]),
-			}),
-		},
-		credentials: { verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 1 }) },
-		persistRecovery: async () => 'true' as never,
-	});
-
-	const proof = request(`Basic ${btoa('user:password')}`);
-
-	proof.headers.set('x-mfa-code', code);
-	expect(await basic.authenticate(proof)).toEqual(invalidAuth('basic'));
 });

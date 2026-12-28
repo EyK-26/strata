@@ -5,20 +5,20 @@ import {
 	type MetadataAuthOptions,
 } from '#bootstrap/auth/metadataAuthManager';
 import { assertProductionSecrets } from '#bootstrap/secretsGuard';
-import type { AuthUser } from '#core/auth/authContext';
 import { createOidcClient } from '#core/auth/oauth/oidcIdToken';
-import { hashPassword, verifyPassword } from '#core/auth/password';
-import { AuthAccountNotFoundError, type AuthUserRecord } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 import { createScimTokenResolver } from '#core/security/scimTenantTokens';
 
+import { authDirectory, noAccountWrites } from '../helpers/authDirectory';
+
 const secret = 'auth-boundary-regression-signing-secret-at-least-32-bytes';
 
 function authOptions(overrides: Partial<MetadataAuthOptions> = {}): MetadataAuthOptions {
 	return {
-		mechanisms: ['basic'],
+		apiTokens: false,
+		basic: false,
 		production: true,
 		allowDevHeaders: false,
 		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
@@ -28,91 +28,7 @@ function authOptions(overrides: Partial<MetadataAuthOptions> = {}): MetadataAuth
 	};
 }
 
-/** A credentials-only adapter: password verification and account lookup remain independent. */
-class PasswordDirectory {
-	private readonly record: AuthUserRecord = {
-		id: 41,
-		role: 'member',
-		is_active: true,
-		auth_version: 0,
-	};
-
-	constructor(
-		private readonly passwordHash: string,
-		private readonly principal: AuthUser = {
-			isActive: true,
-			authVersion: 0,
-			id: 41,
-			role: 'member',
-		},
-	) {}
-
-	async verifyCredentials(email: string, password: string): Promise<AuthUser | null> {
-		const valid = await verifyPassword(password, this.passwordHash);
-
-		return email === 'member@example.test' && valid ? this.principal : null;
-	}
-
-	async findByIdOrThrow(id: number): Promise<AuthUserRecord> {
-		if (id !== this.record.id) {
-			throw new AuthAccountNotFoundError();
-		}
-
-		return this.record;
-	}
-}
-
-function basicRequest(password: string): Request {
-	return new Request('https://app.example.test/account', {
-		headers: { authorization: `Basic ${btoa(`member@example.test:${password}`)}` },
-	});
-}
-
 describe('authentication boundary regressions', () => {
-	test('credentials-only Basic rejects malformed principal roles', async () => {
-		const passwordHash = await hashPassword('boundary-password');
-
-		const auth = createMetadataAuthManager(
-			new PasswordDirectory(passwordHash),
-			authOptions(),
-			async () => false,
-		);
-
-		expect(await auth.resolveWithSource(basicRequest('boundary-password'))).toEqual({
-			user: { isActive: true, authVersion: 0, id: 41, role: 'member', abilities: ['profile:read'] },
-			credentialSource: 'basic',
-		});
-		expect(await auth.authenticate(basicRequest('wrong-password'))).toEqual({
-			status: 'invalid',
-			user: null,
-			credentialSource: 'basic',
-		});
-
-		const malformed = createMetadataAuthManager(
-			new PasswordDirectory(
-				passwordHash,
-				JSON.parse('{"id":41,"role":true,"isActive":true,"authVersion":0}'),
-			),
-			authOptions(),
-			async () => false,
-		);
-
-		const outcome = await malformed.authenticate(basicRequest('boundary-password'));
-
-		expect(outcome.status).toBe('error');
-		expect(outcome.user).toBeNull();
-		expect(outcome.credentialSource).toBe('basic');
-
-		if (outcome.status !== 'error') {
-			throw new Error('Malformed principal role was admitted.');
-		}
-
-		expect(outcome.error).toEqual(new TypeError('Invalid principal role.'));
-		await expect(malformed.resolve(basicRequest('boundary-password'))).rejects.toThrow(
-			'Invalid principal role.',
-		);
-	});
-
 	test('metadata development headers establish identity only when explicitly enabled', async () => {
 		const request = new Request('https://app.example.test/account', {
 			headers: {
@@ -127,9 +43,9 @@ describe('authentication boundary regressions', () => {
 			[true, true, 'absent'],
 		] as const) {
 			const auth = createMetadataAuthManager(
-				{},
-				authOptions({ mechanisms: [], production, allowDevHeaders }),
-				async () => false,
+				authDirectory(),
+				authOptions({ production, allowDevHeaders }),
+				noAccountWrites,
 			);
 
 			const outcome = await auth.authenticate(request);

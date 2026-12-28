@@ -6,6 +6,7 @@ import {
 	revokeUserSessions,
 } from '#core/auth/oneTimeToken';
 import { hashPassword } from '#core/auth/password';
+import { ConflictError } from '#core/errors/http';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 import { frameworkText, visitorText } from '#core/language/language';
 import type { FrameworkText } from '#core/language/translate';
@@ -22,13 +23,16 @@ import type {
 	Refused,
 } from './accountFlows';
 import { isNewPassword, newPasswordRule } from './accountPassword';
-import {
-	completeAccountToken,
-	deliverPasswordResetMail,
-	prepareAccountMail,
-	requestAccountMail,
-} from './accountWorkflows';
 import { replaceCredentials } from './replaceCredentials';
+
+const LINK_TTL_SECONDS = 3600;
+
+/** The account a link is for, and the address it proves: for a verification, the mailed one. */
+interface LinkClaim {
+	readonly userId: number;
+	readonly address: string;
+	readonly changed: boolean;
+}
 
 export function createAccountMail(
 	context: Pick<
@@ -90,50 +94,48 @@ export function createAccountMail(
 		purpose: string,
 		userId: number,
 	) {
-		const tenant = context.workspace ? ports.established.tenant : undefined;
+		const { origin } = await originOf(ports);
 
-		const origin = await originOf(ports);
+		const verification = purpose === AUTH_ONE_TIME_PURPOSES.emailVerify;
 
-		return prepareAccountMail(
-			ports,
-			{
-				to,
-				subject,
-				path,
+		const token = generateOneTimeToken(pepper);
+
+		await identity.runAuthWrite(ports, userId, async ({ database }) => {
+			const tokens = database.model(OneTimeToken);
+
+			await database.table(tokens.definition.table).where({ user_id: userId, purpose }).delete();
+			await tokens.create({
 				purpose,
-				userId,
-				...(purpose === AUTH_ONE_TIME_PURPOSES.emailVerify
-					? {
-							extra: { id: String(userId), address: hashOneTimeToken(to, pepper) },
-							note: 'Sign in to your account first, then use this link.',
-						}
-					: { extra: { email: to } }),
-			},
+				user_id: userId,
+				token_hash: token.hash,
+				expires_at: new Date(Date.now() + LINK_TTL_SECONDS * 1000).toISOString(),
+				// What a verification link proves, and a change of address sets.
+				...(verification ? { email: accounts.storedEmailColumns(to).email } : {}),
+			});
+		});
+
+		const link = absoluteTemporarySignedUrl(
+			path,
+			LINK_TTL_SECONDS,
 			{
-				issue: () => generateOneTimeToken(pepper),
-				store: (selected, token) =>
-					identity.runAuthWrite(selected, token.userId, async (child) => {
-						await child.database
-							.table(child.database.model(OneTimeToken).definition.table)
-							.where({ user_id: token.userId, purpose: token.purpose })
-							.delete();
-						await child.database.model(OneTimeToken).create({
-							purpose: token.purpose,
-							user_id: token.userId,
-							token_hash: token.hash,
-							expires_at: token.expiresAt.toISOString(),
-							// What a verification link proves, and a change of address sets.
-							...(purpose === AUTH_ONE_TIME_PURPOSES.emailVerify
-								? { email: accounts.storedEmailColumns(to).email }
-								: {}),
-						});
-					}),
-				sign: (link, ttl, parameters) =>
-					absoluteTemporarySignedUrl(link, ttl, parameters, origin.href, config.signatureSecret, {
-						workspace: tenant?.id,
-					}),
+				...(verification
+					? { id: String(userId), address: hashOneTimeToken(to, pepper) }
+					: { email: to }),
+				token: token.plain,
 			},
+			origin,
+			config.signatureSecret,
+			{ workspace: context.workspace ? ports.established.tenant.id : undefined },
 		);
+
+		// Made now, in the language of the request: delivery may come after it.
+		const title = frameworkText(subject);
+
+		const note = verification
+			? `${frameworkText('Sign in to your account first, then use this link.')}\n\n`
+			: '';
+
+		return { to, subject: title, body: `${title}\n\n${note}${link}\n` };
 	}
 
 	/** A link that proves `to` for the account, and makes it the account's address. */
@@ -152,12 +154,11 @@ export function createAccountMail(
 			userId,
 		);
 
-	/** The account a link is for, and the address it proves: for a verification, the mailed one. */
-	async function consumeSignedAuthToken(
+	async function claimLink(
 		ports: AccountRequestPorts,
 		request: Request,
 		purpose: string,
-	): Promise<{ userId: number; address: string; changed: boolean } | null> {
+	): Promise<LinkClaim | null> {
 		const parameters = new URL(request.url).searchParams;
 
 		const token = parameters.get('token');
@@ -202,6 +203,24 @@ export function createAccountMail(
 					return userId === null ? null : { userId, address, changed };
 				},
 			);
+		});
+	}
+
+	/** Spends a link and makes the change it proves together: a failed change leaves it good. */
+	function completeLink(
+		ports: AccountRequestPorts,
+		request: Request,
+		purpose: string,
+		change: (child: AccountRequestPorts, claim: LinkClaim) => Promise<void>,
+	): Promise<LinkClaim | null> {
+		return runAuthTransaction(ports, async (selected) => {
+			const claim = await claimLink(selected, request, purpose);
+
+			if (claim) {
+				await identity.runAuthWrite(selected, claim.userId, (child) => change(child, claim));
+			}
+
+			return claim;
 		});
 	}
 
@@ -258,7 +277,7 @@ export function createAccountMail(
 					);
 
 					if (message) {
-						await deliverPasswordResetMail(context.mail, message);
+						await deliverAccountMail(context.mail, message, 'Password reset');
 					}
 				});
 
@@ -311,18 +330,11 @@ export function createAccountMail(
 
 				const hashed = await hashPassword(password);
 
-				const completed = await completeAccountToken(
+				const completed = await completeLink(
 					ports,
 					request,
 					AUTH_ONE_TIME_PURPOSES.passwordReset,
-					{
-						transaction: runAuthTransaction,
-						consume: consumeSignedAuthToken,
-						update: (selected, { userId }) =>
-							identity.runAuthWrite(selected, userId, (child) =>
-								replaceCredentials(child, User, schema, userId, hashed),
-							),
-					},
+					(child, { userId }) => replaceCredentials(child, User, schema, userId, hashed),
 				);
 
 				if (completed) {
@@ -351,28 +363,23 @@ export function createAccountMail(
 					return { status: 'other-account' };
 				}
 
-				const completed = await completeAccountToken(
+				const completed = await completeLink(
 					ports,
 					request,
 					AUTH_ONE_TIME_PURPOSES.emailVerify,
-					{
-						transaction: runAuthTransaction,
-						consume: consumeSignedAuthToken,
-						update: (selected, { userId, address, changed }) =>
-							identity.runAuthWrite(selected, userId, async (child) => {
-								const account = await child.database.model(User).findOrFail(userId);
+					async (child, { userId, address, changed }) => {
+						const account = await child.database.model(User).findOrFail(userId);
 
-								await account
-									.mergeAttributes({
-										...(changed ? accounts.emailColumns(address) : {}),
-										email_verified_at: new Date().toISOString(),
-									})
-									.save();
+						await account
+							.mergeAttributes({
+								...(changed ? accounts.emailColumns(address) : {}),
+								email_verified_at: new Date().toISOString(),
+							})
+							.save();
 
-								if (changed) {
-									await revokeUserSessions(child.database, userId);
-								}
-							}),
+						if (changed) {
+							await revokeUserSessions(child.database, userId);
+						}
 					},
 				);
 
@@ -417,21 +424,32 @@ export function createAccountMail(
 				user: AccountPrincipal,
 				options: { readonly link: string },
 			): Promise<Refused | { readonly status: 'accepted' }> {
-				const refused = await requestAccountMail<AccountRequestPorts>(request, user, {
-					admit: context.credentialAdmission,
-					// Only an email target looks the account up; a principal names its id.
-					lookup: accounts.directory(ports).findByEmail,
-					lock: (id, work) => identity.withAccount(ports, id, work),
-					issue: async (child, id, email) => {
-						const message = await prepareVerificationMail(child, email, options.link, id);
+				return identity.withAccount(ports, user.id, async (account, child) => {
+					if (!account?.is_active || !account.email || account.auth_version !== user.authVersion) {
+						throw new ConflictError('Account changed. Sign in again.');
+					}
+
+					const refused = await context.credentialAdmission(request, account.email);
+
+					if (refused) {
+						return { status: 'refused', response: refused };
+					}
+
+					if (!account.email_verified_at) {
+						const message = await prepareVerificationMail(
+							child,
+							account.email,
+							options.link,
+							account.id,
+						);
 
 						await deferAuthEffect(child, async () => {
 							await deliverAccountMail(context.mail, message, 'Verification resend');
 						});
-					},
-				});
+					}
 
-				return refused ? { status: 'refused', response: refused } : { status: 'accepted' };
+					return { status: 'accepted' };
+				});
 			},
 		},
 	};

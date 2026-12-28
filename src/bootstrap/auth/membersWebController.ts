@@ -4,16 +4,12 @@ import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
 import type { FrameworkText } from '#core/language/translate';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 import { parseWorkspaceChange, type WorkspaceCommand } from '../membershipService';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
-import {
-	AccountPageController,
-	type Ports,
-	redirectTo,
-	type Refusal,
-} from './accountPageController';
+import { AccountPageController, type Ports, type Refusal } from './accountPageController';
 import type { AccountServices } from './accounts';
 
 type MembersServices = Required<Pick<AccountServices, 'workflows' | 'flash'>>;
@@ -108,7 +104,7 @@ export class MembersWebController extends AccountPageController<MembersServices>
 		}
 
 		return flashResponse(
-			redirectTo('/members'),
+			redirectResponse('/members'),
 			{ level: 'success', message: DONE[command.action] },
 			this.authServices.flash,
 		);

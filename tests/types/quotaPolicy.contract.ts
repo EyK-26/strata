@@ -2,8 +2,8 @@ import { defineApplication } from '#bootstrap/application';
 /** Checked against source and packed packages; never executed. */
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import type { ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
+import type { TenantResolver } from '#core/tenant/requestTenant';
 import type { TenantContext } from '#core/tenant/tenantContext';
-import type { TenantResolver } from '#core/tenant/tenantMiddleware';
 
 export function quotaContracts(): void {
 	const tenant: TenantContext = {

@@ -3,8 +3,8 @@ import { expect, spyOn, test } from 'bun:test';
 import { AccountApiController } from '#bootstrap/auth/accountApiController';
 import type { createAccountInvitations } from '#bootstrap/auth/accountInvitations';
 import type { AccountViews } from '#bootstrap/auth/accountPageController';
+import * as parsers from '#bootstrap/auth/accountRequests';
 import { AccountWebController } from '#bootstrap/auth/accountWebController';
-import * as parsers from '#bootstrap/auth/accountWorkflows';
 import type { AccountFlows } from '#bootstrap/auth/accounts';
 import { createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';
 import { acceptWorkspaceInvite } from '#bootstrap/membershipService';
@@ -297,18 +297,12 @@ test('API identity exposes only documented account fields and clears the credent
 		properties: { workspace: { type: 'object' } },
 	});
 	expect(profile.headers.get('cache-control')).toBe('private, no-store');
-	expect((await invoke(api.logoutCookie, page())).headers.getSetCookie()).toEqual([
-		revokedCookie,
-		'csrf=rotated',
-	]);
-	expect((await invoke(api.logoutBearer, page())).headers.getSetCookie()).toEqual([
+	expect((await invoke(api.logout, page())).headers.getSetCookie()).toEqual([
 		revokedCookie,
 		'csrf=rotated',
 	]);
 	expect(
-		(
-			await invoke(api.logoutBearer, page(), 'bearer', { ...user, tokenId: 5 })
-		).headers.getSetCookie(),
+		(await invoke(api.logout, page(), 'bearer', { ...user, tokenId: 5 })).headers.getSetCookie(),
 	).toEqual([]);
 	expect(tokenRevocations).toBe(1);
 	expect(await (await invoke(api.csrf, page())).json()).toEqual({ token: expect.any(String) });
@@ -334,7 +328,7 @@ test('API registration hides disabled and SSO-required registrations and issues 
 					expect(input).toEqual(credentials);
 					expect(options?.verificationLink).toBe(cookie ? verify : undefined);
 
-					return { status: 'duplicate' };
+					return { status: 'accepted' };
 				},
 				requestPasswordReset: async (_ports, _request, email, options) => {
 					expect(email).toBe(credentials.email);
@@ -1035,7 +1029,7 @@ test('browser enrollment registration and password reset use neutral flash messa
 				expect(inputs).toEqual(credentials);
 				expect(emailOptions).toEqual({ verificationLink: '/email/verify' });
 
-				return { status: 'duplicate' };
+				return { status: 'accepted' };
 			},
 			requestPasswordReset: async (_ports, _request, email, options) => {
 				expect(email).toBe(credentials.email);

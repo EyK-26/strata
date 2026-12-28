@@ -6,7 +6,7 @@ import {
 } from '#core/cache/createCacheStore';
 import { resolveEnv } from '#core/config/envSchema';
 import { appKeyPrefix } from '#core/runtime/appKeyPrefix';
-import { isTenancyEnabled } from '#core/tenant/tenancyConfig';
+import { isRlsTenancy } from '#core/tenant/tenancyConfig';
 
 /**
  * The application cache options an environment selects, shared by every construction path.
@@ -20,9 +20,9 @@ function cacheStoreOptionsFromEnvironment(
 	overrides: Readonly<{ tenantScoped?: boolean }> = {},
 ): Readonly<CreateCacheStoreOptions> {
 	// Read first: an invalid tenancy driver is reported before an unknown cache driver.
-	const tenancyEnabled = isTenancyEnabled(env);
+	const rls = isRlsTenancy(env);
 
-	const tenantScoped = overrides.tenantScoped ?? tenancyEnabled;
+	const tenantScoped = overrides.tenantScoped ?? rls;
 
 	const values = resolveEnv(cacheEnvSchema, env);
 

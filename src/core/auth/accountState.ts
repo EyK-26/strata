@@ -13,8 +13,8 @@ function isAccountActive(record: Pick<AuthUserRecord, 'is_active' | 'auth_versio
 
 /**
  * A principal admits only with `isActive === true` and a valid credential epoch. Guards and
- * resolvers must project both from the account's live state; a principal from a custom guard,
- * resolver or credential verifier without them, or with values of another type, fails closed.
+ * resolvers must project both from the account's live state; a principal from a custom guard
+ * or resolver without them, or with values of another type, fails closed.
  */
 function isAuthUserActive(user: Pick<AuthUser, 'isActive' | 'authVersion'>): boolean {
 	return user.isActive === true && isValidAuthVersion(user.authVersion);

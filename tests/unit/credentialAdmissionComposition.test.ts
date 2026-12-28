@@ -18,6 +18,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { applicationCredentialAdmission } from '../../src/bootstrap/httpThrottles';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { noAccountWrites } from '../helpers/authDirectory';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 
@@ -171,18 +172,10 @@ describe('Basic credential denial through composed API routes', () => {
 
 			const findByEmail = mock(async () => null);
 
-			const verifyCredentials = mock(async () => null);
-
 			const guard = new BasicAuthGuard({
-				accounts: {
-					async findByIdOrThrow() {
-						throw new Error('Unexpected account lookup.');
-					},
-				},
 				emailLookup: { findByEmail },
-				credentials: { verifyCredentials },
 				mfaSecrets: createMfaSecretCodec({}, { required: false }),
-				persistRecovery: async () => true,
+				withAccount: noAccountWrites,
 				credentialAdmission: applicationCredentialAdmission(dependencies.container, POLICY),
 			});
 
@@ -214,7 +207,6 @@ describe('Basic credential denial through composed API routes', () => {
 			expect(phases).toEqual(['metadata']);
 			expect(attempts).toEqual(['credential-v3-ip']);
 			expect(findByEmail).not.toHaveBeenCalled();
-			expect(verifyCredentials).not.toHaveBeenCalled();
 			expect(business).not.toHaveBeenCalled();
 			expect(store.dispose).not.toHaveBeenCalled();
 		});

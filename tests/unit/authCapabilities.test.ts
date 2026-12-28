@@ -4,256 +4,155 @@ import {
 	createMetadataAuthManager,
 	type MetadataAuthOptions,
 } from '#bootstrap/auth/metadataAuthManager';
-import type { AuthUser } from '#core/auth/authContext';
-import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
-import { DatabaseTokenGuard } from '#core/auth/guard';
+import { hashPassword } from '#core/auth/password';
+import type { AuthUserDirectory } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
+import { authDirectory, noAccountWrites } from '../helpers/authDirectory';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { stubSessionGuard } from '../helpers/stubSessionGuard';
 
-const accounts = {
-	findByIdOrThrow: async (id: number) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
-};
+const member = { id: 41, role: 'member', is_active: true, auth_version: 0 };
 
-const email = { findByEmail: async () => null };
-
-const recover = async () => false;
-
-function options(mechanisms: MetadataAuthOptions['mechanisms']): MetadataAuthOptions {
-	return {
-		mechanisms,
-		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
-		production: true,
-		allowDevHeaders: false,
-		abilities: { admin: ['*'], member: [] },
-		roleAbilities: () => [],
-	};
+function manager(directory: AuthUserDirectory, selected: Partial<MetadataAuthOptions>) {
+	return createMetadataAuthManager(
+		directory,
+		{
+			apiTokens: false,
+			basic: false,
+			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
+			production: true,
+			allowDevHeaders: false,
+			abilities: { admin: ['*'], member: [] },
+			roleAbilities: (role) => (role === 'member' ? ['profile:read'] : []),
+			...selected,
+		},
+		noAccountWrites,
+	);
 }
 
-describe('selected authentication capabilities', () => {
-	test('rejects unknown mechanism names from untyped configuration', () => {
-		expect(() =>
-			createMetadataAuthManager(accounts, options(['api', 'oauth'] as never), recover),
-		).toThrow(new TypeError('Unknown authentication mechanism.'));
-	});
+const request = (authorization?: string) =>
+	new Request('http://example.test/', { headers: authorization ? { authorization } : {} });
 
-	test("requires each selected mechanism's adapter at assembly", () => {
-		for (const mechanism of ['api', 'basic', 'session'] as const) {
-			expect(() => createMetadataAuthManager({}, options([mechanism]), recover)).toThrow(TypeError);
+const basic = (email: string, password: string) => `Basic ${btoa(`${email}:${password}`)}`;
+
+describe('selected authentication mechanisms', () => {
+	test('without a mechanism every credential is refused and nobody is signed in', async () => {
+		const auth = manager(authDirectory(), {});
+
+		expect((await auth.authenticate(request())).status).toBe('absent');
+		for (const authorization of ['Bearer opaque', basic('a@example.test', 'password')]) {
+			expect((await auth.authenticate(request(authorization))).status).toBe('invalid');
 		}
-
-		expect(() => createMetadataAuthManager(accounts, options(['basic']), recover)).toThrow(
-			TypeError,
-		);
 	});
 
-	test('validates selected optional ports and recovery persistence instead of silently disabling them', () => {
-		expect(() =>
-			createMetadataAuthManager({ ...accounts, ...email }, options(['basic']), undefined as never),
-		).toThrow(TypeError);
-		expect(() =>
-			createMetadataAuthManager(
-				{ ...accounts, ...email, verifyCredentials: 'invalid' as never },
-				options(['basic']),
-				recover,
-			),
-		).toThrow(TypeError);
-		expect(() =>
-			createMetadataAuthManager(
-				{},
-				{ ...options(['session']), sessionGuard: {} as never },
-				recover,
-			),
-		).toThrow(TypeError);
-		expect(() => createMetadataAuthManager(accounts, options(['session']), recover)).toThrow(
-			TypeError,
-		);
-	});
-
-	test('does not require capabilities for disabled mechanisms or a custom session guard', async () => {
-		const empty = createMetadataAuthManager({}, options([]), recover);
-
-		expect(await empty.resolve(new Request('http://example.test/'))).toBeNull();
-		const custom = createMetadataAuthManager(
-			{},
-			{
-				...options(['session']),
-				sessionGuard: {
-					authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: 11 }),
-				},
+	test('a session guard signs in alone', async () => {
+		const auth = manager(authDirectory(), {
+			sessionGuard: {
+				authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: 11 }),
 			},
-			recover,
-		);
+		});
 
-		expect(await custom.resolve(new Request('http://example.test/'))).toEqual({
+		expect(await auth.resolve(request())).toEqual({
 			isActive: true,
 			authVersion: 0,
 			id: 11,
 			abilities: [],
 		});
-		const basic = createMetadataAuthManager(
-			{ ...accounts, verifyCredentials: async () => null },
-			options(['basic']),
-			recover,
-		);
-
-		expect(
-			await basic.authenticate(
-				new Request('http://example.test/', {
-					headers: { authorization: `Basic ${btoa('a@example.test:wrong')}` },
-				}),
-			),
-		).toMatchObject({ status: 'invalid', credentialSource: 'basic' });
 	});
 
-	test('a minimal bearer resolver retains its private receiver and needs no account lookup', async () => {
-		class Tokens {
+	test('a bearer resolver keeps its private receiver and needs no account lookup', async () => {
+		class Tokens implements AuthUserDirectory {
 			#token = 'opaque-fixture';
+			findByEmail = authDirectory().findByEmail;
+			findByIdOrThrow = authDirectory().findByIdOrThrow;
 			async resolveUserFromToken(token: string) {
 				return token === this.#token ? { id: 12, isActive: true, authVersion: 0 } : null;
 			}
 		}
 
-		const auth = createMetadataAuthManager(new Tokens(), options(['api']), recover);
+		const auth = manager(new Tokens(), { apiTokens: true });
 
-		const request = new Request('http://example.test/', {
-			headers: { authorization: 'Bearer opaque-fixture' },
-		});
-
-		expect(await auth.resolveWithSource(request)).toEqual({
+		expect(await auth.resolveWithSource(request('Bearer opaque-fixture'))).toEqual({
 			user: { authVersion: 0, id: 12, isActive: true, abilities: [] },
 			credentialSource: 'bearer',
 		});
 	});
 
-	test('supplied invalid bearer and Basic credentials never fall through to a valid session', async () => {
-		let sessionReads = 0;
+	test('each scheme reaches its own guard, and one request verifies Basic once', async () => {
+		const password = await hashPassword('correct');
 
-		const auth = createMetadataAuthManager(
-			{ ...accounts, ...email, resolveUserFromToken: async () => null },
+		let lookups = 0;
+
+		let sessions = 0;
+
+		const auth = manager(
+			authDirectory({
+				findByEmail: async (email) => {
+					lookups++;
+
+					return email === 'member@example.test' ? { ...member, password } : null;
+				},
+				resolveUserFromToken: async (token) =>
+					token === 'opaque' ? { isActive: true, authVersion: 0, id: 2 } : null,
+			}),
 			{
-				...options(['api', 'basic', 'session']),
+				apiTokens: true,
+				basic: true,
 				sessionGuard: stubSessionGuard(() => {
-					sessionReads++;
+					sessions++;
 
-					return { id: 1, role: 'member', isActive: true, authVersion: 0 };
+					return { id: 1, role: 'member', authVersion: 0, isActive: true };
 				}),
 			},
-			recover,
 		);
 
-		for (const authorization of ['Bearer invalid', `Basic ${btoa('unknown:invalid')}`]) {
-			expect(
-				await auth.resolve(new Request('http://example.test/', { headers: { authorization } })),
-			).toBeNull();
+		expect((await auth.resolve(request('Bearer opaque')))?.id).toBe(2);
+		const proof = request(basic('member@example.test', 'correct'));
+
+		expect(await auth.resolveWithSource(proof)).toEqual({
+			user: {
+				isActive: true,
+				authVersion: 0,
+				id: 41,
+				role: 'member',
+				emailVerifiedAt: null,
+				abilities: ['profile:read'],
+			},
+			credentialSource: 'basic',
+		});
+		expect((await auth.requireUser(proof)).id).toBe(41);
+		expect(lookups).toBe(1);
+
+		// A refused credential never falls through to the session.
+		for (const authorization of ['Bearer invalid', basic('member@example.test', 'wrong')]) {
+			expect((await auth.authenticate(request(authorization))).status).toBe('invalid');
 		}
 
-		expect(sessionReads).toBe(0);
+		expect(sessions).toBe(0);
+		expect((await auth.resolve(request()))?.id).toBe(1);
+		expect(sessions).toBe(1);
 	});
 
-	test('Basic checks MFA only for the exact account authenticated by the verifier', async () => {
-		let consumed = 0;
-
-		const record = { id: 2, role: 'admin', is_active: true, auth_version: 0, mfa_enabled: false };
-
-		const accounts = { findByIdOrThrow: async () => record };
-
-		const credentials = {
-			verifyCredentials: async () => ({ id: 1, role: 'admin', isActive: true, authVersion: 0 }),
-		};
-
-		const request = new Request('http://example.test/', {
-			headers: { authorization: `Basic ${btoa('user:password')}` },
-		});
-
-		const persistRecovery = async () => {
-			consumed++;
-
-			return true;
-		};
-
-		const byId = new BasicAuthGuard({
-			mfaSecrets: createMfaSecretCodec({ ...process.env }, { required: false }),
-			accounts,
-			credentials,
-			persistRecovery,
-		});
-
-		const byEmail = new BasicAuthGuard({
-			mfaSecrets: createMfaSecretCodec({ ...process.env }, { required: false }),
-			accounts,
-			credentials,
-			emailLookup: { findByEmail: async () => record },
-			persistRecovery,
-		});
-
-		expect(await byId.resolve(request)).toBeNull();
-		expect(await byEmail.resolve(request)).toBeNull();
-		expect(consumed).toBe(0);
-		for (const id of ['invalid', '', '7', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-			let lookups = 0;
-
-			const guard = new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec({ ...process.env }, { required: false }),
-				accounts: {
-					findByIdOrThrow: async () => {
-						lookups++;
-
-						return record;
-					},
-				},
-				credentials: {
-					verifyCredentials: async () => ({ isActive: true, authVersion: 0, id }) as AuthUser,
-				},
-				persistRecovery,
-			});
-
-			expect(await guard.resolve(request)).toBeNull();
-			expect(lookups).toBe(0);
-		}
-	});
-
-	test('direct guards reject missing or malformed explicitly selected ports before requests', () => {
-		expect(
-			() =>
-				new BasicAuthGuard({
-					accounts,
-					credentials: { verifyCredentials: async () => null },
-					persistRecovery: recover,
-					mfaSecrets: undefined as never,
+	test('an account whose role is not a string is not admitted', async () => {
+		const auth = manager(
+			authDirectory({
+				findByEmail: async () => ({
+					...member,
+					...JSON.parse('{"role":true}'),
+					password: await hashPassword('correct'),
 				}),
-		).toThrow('Basic MFA codec');
+			}),
+			{ basic: true },
+		);
 
-		for (const tokens of [undefined, {}, { resolveUserFromToken: true }]) {
-			expect(() => new DatabaseTokenGuard(tokens as never)).toThrow(TypeError);
-		}
-
-		expect(
-			() =>
-				new BasicAuthGuard({
-					mfaSecrets: createMfaSecretCodec({ ...process.env }, { required: false }),
-					accounts,
-					persistRecovery: recover,
-				} as never),
-		).toThrow(TypeError);
-		expect(
-			() =>
-				new BasicAuthGuard({
-					mfaSecrets: createMfaSecretCodec({ ...process.env }, { required: false }),
-					accounts,
-					emailLookup: {} as never,
-					persistRecovery: recover,
-				}),
-		).toThrow(TypeError);
-		expect(
-			() =>
-				new BasicAuthGuard({
-					mfaSecrets: createMfaSecretCodec({ ...process.env }, { required: false }),
-					accounts,
-					credentials: {} as never,
-					persistRecovery: recover,
-				}),
-		).toThrow(TypeError);
+		expect(await auth.authenticate(request(basic('member@example.test', 'correct')))).toMatchObject(
+			{
+				status: 'error',
+				user: null,
+				credentialSource: 'basic',
+				error: new TypeError('Invalid principal role.'),
+			},
+		);
 	});
 });

@@ -1,12 +1,13 @@
 /** Compiled contracts; not executed. */
 
+import { defineAuth } from '#bootstrap/auth/accounts';
 import type { AuthReader } from '#core/auth/authReader';
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import { DatabaseTokenGuard } from '#core/auth/guard';
+import type { WithAccountRow } from '#core/auth/passwordLogin';
 import type {
 	AuthAccountLookup,
 	AuthBearerResolver,
-	AuthCredentialVerifier,
 	AuthEmailLookup,
 } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
@@ -16,36 +17,27 @@ export function authCapabilityContracts(
 	accounts: AuthAccountLookup,
 	tokens: AuthBearerResolver,
 	emailLookup: AuthEmailLookup,
-	credentials: AuthCredentialVerifier,
+	withAccount: WithAccountRow,
 ) {
-	const persistRecovery = async () => false;
+	const mfaSecrets = createMfaSecretCodec(process.env);
 
 	new DatabaseTokenGuard(tokens);
-	new BasicAuthGuard({
-		mfaSecrets: createMfaSecretCodec(process.env),
-		accounts,
-		emailLookup,
-		persistRecovery,
-	});
-	new BasicAuthGuard({
-		mfaSecrets: createMfaSecretCodec(process.env),
-		accounts,
-		credentials,
-		persistRecovery,
-	});
+	new BasicAuthGuard({ mfaSecrets, emailLookup, withAccount });
 	// @ts-expect-error An account lookup is not a bearer resolver.
 	new DatabaseTokenGuard(accounts);
-	// @ts-expect-error Basic requires at least one credential lookup capability.
-	new BasicAuthGuard({ mfaSecrets: createMfaSecretCodec(process.env), accounts, persistRecovery });
+	// @ts-expect-error Basic looks an account up by its email.
+	new BasicAuthGuard({ mfaSecrets, withAccount });
+	// @ts-expect-error Basic stores the one-time code it accepts.
+	new BasicAuthGuard({ mfaSecrets, emailLookup });
 }
 
 /** Custom middleware adapters need only the capability their middleware consumes. */
 export function middlewareCapabilityContracts(
 	authenticator: Pick<AuthReader, 'authenticate'>,
-	checker: Pick<AuthReader, 'check'>,
+	reader: Pick<AuthReader, 'resolve'>,
 ) {
-	createRequireAuthMiddleware(checker);
-	// @ts-expect-error Authentication outcomes do not replace the boolean check capability.
+	createRequireAuthMiddleware(reader);
+	// @ts-expect-error An authentication outcome is not a user.
 	createRequireAuthMiddleware(authenticator);
 }
 

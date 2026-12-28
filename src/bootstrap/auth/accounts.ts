@@ -54,7 +54,6 @@ import {
 	createAccountFlows,
 	type PendingMfaProof,
 } from './accountFlows';
-import type { AccountMailDispatcher, TenantRunner } from './accountWorkflows';
 import {
 	type CapabilitySwitch,
 	checkAuthSelection,
@@ -62,13 +61,14 @@ import {
 	SWITCHABLE,
 	type SwitchableCapability,
 } from './authSelection';
-import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
+import type { AccountMailDispatcher, TenantRunner } from './mailDispatcher';
+import { createMetadataAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
 import { createScimHandler } from './scim';
 
 export type AccountServicesOptions = Omit<
 	MetadataAuthOptions,
-	'mechanisms' | 'sessionGuard' | 'mfaSecrets'
+	'apiTokens' | 'basic' | 'sessionGuard' | 'mfaSecrets'
 > & {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly sessionSecret?: string;
@@ -170,7 +170,7 @@ export function defineAuth(config: AuthFeatureSelection) {
 export type AccountRuntime = ReturnType<typeof createAuthRuntimeConfig>;
 
 export type AccountConfig = AuthRuntimeFeatures & {
-	readonly guards: MetadataAuthOptions['mechanisms'];
+	readonly guards: readonly AccountGuard[];
 	readonly workspaceGrants?: WorkspaceGrants;
 	readonly tenantTable: boolean;
 	readonly serverViews: boolean;
@@ -367,7 +367,7 @@ export function createAccountServices(
 			return authConfig.token && readBearerToken(request, tokenScheme) !== null;
 		};
 
-		const auth = createPersistentAuthManager(
+		const auth = createMetadataAuthManager(
 			store.directory(reading),
 			{
 				...snapshot,
@@ -378,8 +378,9 @@ export function createAccountServices(
 				tokenPepper: config.tokenPepper,
 				credentialAdmission,
 				mfaSecrets,
-				mechanisms: config.basicEnabled ? [...authConfig.guards, 'basic'] : authConfig.guards,
-				...(sessions ? { sessionGuard: sessions } : {}),
+				apiTokens: authConfig.token,
+				basic: config.basicEnabled,
+				sessionGuard: sessions,
 			},
 			(id, write) => withAuthIdentifier(ports, id, write),
 		);

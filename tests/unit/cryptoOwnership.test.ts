@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { hashPassword } from '#core/auth/password';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { generateTotp } from '#core/security/totp';
 
@@ -69,6 +70,8 @@ test("Basic authentication receives each application's captured MFA codec despit
 		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('22'.repeat(32)) }),
 	];
 
+	const password = await hashPassword('password');
+
 	const guards = codecs.map((mfaSecrets, index) => {
 		const record = {
 			id: index + 1,
@@ -77,16 +80,13 @@ test("Basic authentication receives each application's captured MFA codec despit
 			auth_version: 0,
 			mfa_enabled: true,
 			mfa_secret: mfaSecrets.protectMfaSecret(secret),
+			password,
 		};
 
 		return new BasicAuthGuard({
 			mfaSecrets,
-			accounts: { findByIdOrThrow: async () => record },
-			credentials: {
-				verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: record.id }),
-			},
-			persistRecovery: async () => false,
-			persistTotp: async () => true,
+			emailLookup: { findByEmail: async () => record },
+			withAccount: async () => {},
 		});
 	});
 

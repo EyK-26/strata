@@ -9,8 +9,8 @@ import type { AuthEvents } from '#core/security/securityEvents';
 
 import type { IdentityLinking } from '../auth/accountCreation';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
-import type { AccountMailDispatcher, TenantRunner } from '../auth/accountWorkflows';
 import type { AccountCapabilityFlags, AccountServicesOptions } from '../auth/accounts';
+import type { AccountMailDispatcher, TenantRunner } from '../auth/mailDispatcher';
 import type { AppDependencies, AppModule } from '../contracts';
 import type { HttpKernel } from '../httpKernel';
 import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';

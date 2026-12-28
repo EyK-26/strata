@@ -1,4 +1,5 @@
 import { refusalResponse } from '#core/http/response';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 import { type createAccountAccess, deferAuthEffect } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
@@ -12,8 +13,8 @@ import type {
 	Refused,
 } from './accountFlows';
 import { isPasswordProof } from './accountPassword';
-import { grantTokenAbilities } from './accountWorkflows';
-import { type createBrowserSessions, redirectTo } from './browserSessions';
+import { grantTokenAbilities } from './accountRequests';
+import type { createBrowserSessions } from './browserSessions';
 
 type LoginCredentials = {
 	readonly email: string;
@@ -29,8 +30,7 @@ export function createPasswordSignIn(
 		ReturnType<typeof createAccountAccess>,
 		| 'authenticatePassword'
 		| 'checkSecondFactor'
-		| 'persistRecovery'
-		| 'persistTotp'
+		| 'persistSecondFactor'
 		| 'recordAuthRefusal'
 		| 'recordSuccess'
 		| 'reserveCredential'
@@ -96,7 +96,6 @@ export function createPasswordSignIn(
 				const result = await identity.authenticatePassword(
 					child,
 					candidate,
-					password,
 					mfa_code,
 					verification,
 				);
@@ -248,7 +247,7 @@ export function createPasswordSignIn(
 					if (context.pendingMfa && record && denial.error === 'mfa_required') {
 						const destination = sessions.requestedLoginDestination(request);
 
-						const response = redirectTo(
+						const response = redirectResponse(
 							destination ? `/login/mfa?redirect=${encodeURIComponent(destination)}` : '/login/mfa',
 						);
 
@@ -313,14 +312,14 @@ export function createPasswordSignIn(
 			if (!pending || !admitPendingMfa(ports, pending.scope, enterprise)) {
 				events.record('login', 'denied', 'mfa');
 
-				return { status: 'restart', response: redirectTo('/login') };
+				return { status: 'restart', response: redirectResponse('/login') };
 			}
 
 			return identity.withAccount(ports, pending.userId, async (record, child) => {
 				if (!record?.is_active || record.auth_version !== pending.authVersion) {
 					events.record('login', 'denied', 'mfa');
 
-					const response = redirectTo('/login');
+					const response = redirectResponse('/login');
 
 					response.headers.append('set-cookie', proofs.clearCookie());
 
@@ -343,18 +342,7 @@ export function createPasswordSignIn(
 					return { status: 'invalid-code' } as const;
 				}
 
-				await identity.persistTotp(
-					child,
-					pending.userId,
-					record.mfa_secret,
-					result.consumedTotpStep,
-				);
-				await identity.persistRecovery(
-					child,
-					pending.userId,
-					record.mfa_recovery_codes,
-					result.consumedRecoveryHash,
-				);
+				await identity.persistSecondFactor(child, record, result);
 				const response = await sessions.signInBrowserSession(
 					request,
 					child,

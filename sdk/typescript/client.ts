@@ -448,10 +448,6 @@ export function createClient(options: ClientOptions = {}) {
 	return {
 		/** Send any request with the client's base URL, credentials and CSRF handling. */
 		request,
-		/** Read the current account */
-		async user(options?: CallOptions): Promise<Success<200, { "id": number; "name": string | null; "email": string | null; "platformRole": string; "abilities": (string)[]; "workspace": { "id": number; "slug": string; "role": string | null; "effectiveRole": string | null } }> | Failure<401, ErrorResponse> | OtherFailure<401>> {
-			return $call(request, { method: "GET", path: "/api/user", options, expect: { 200: "json" } });
-		},
 		async health(options?: CallOptions): Promise<Success<200, string> | Failure<503, string> | OtherFailure<503>> {
 			return $call(request, { method: "GET", path: "/health", options, expect: { 200: "text" } });
 		},

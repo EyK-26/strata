@@ -21,7 +21,6 @@ import {
 	type RegisteredAuthGuard,
 	registerGuardDelegate,
 } from './guardResolution';
-import { requireAuthCapability } from './requireAuthCapability';
 import {
 	catalogAbilities,
 	type RoleAbilityResolver,
@@ -97,7 +96,6 @@ class DatabaseTokenGuard implements AuthGuard {
 		private readonly tokens: AuthBearerResolver,
 		scheme?: string,
 	) {
-		requireAuthCapability<AuthBearerResolver>(tokens, ['resolveUserFromToken'], 'API token');
 		this.scheme = apiTokenScheme(scheme);
 		this.schemes = Object.freeze([this.scheme]);
 	}
@@ -277,9 +275,6 @@ class AuthManager {
 	user(request?: Request): Promise<AuthUser | null> {
 		return this.resolve(request);
 	}
-	async check(request?: Request): Promise<boolean> {
-		return (await this.resolve(request)) !== null;
-	}
 	async requireUser(request?: Request): Promise<AuthUser> {
 		const user = await this.resolve(request);
 
@@ -314,6 +309,5 @@ export {
 	DatabaseTokenGuard,
 	GuestGuard,
 	invalidAuth,
-	requireAuthCapability,
 	validatedAuthOutcome,
 };

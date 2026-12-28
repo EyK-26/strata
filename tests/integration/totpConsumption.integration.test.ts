@@ -79,6 +79,20 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 					{ id: 1, step: String(step + 1) },
 					{ id: 2, step: null },
 				]);
+				// Without a step nothing is written; without a secret or with a step no clock gives, nothing is accepted.
+				await persistAcceptedTotpStep(database, 1, null, undefined);
+				for (const [held, claimed] of [
+					...[undefined, null, ''].map((none) => [none, step + 2] as const),
+					...[-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1].map(
+						(claim) => [stored, claim] as const,
+					),
+				]) {
+					await expect(persistAcceptedTotpStep(database, 1, held, claimed)).rejects.toMatchObject({
+						status: 422,
+						code: 'mfa_invalid',
+					});
+				}
+
 				const rotated = secrets.protectMfaSecret('GEZDGNBVGY3TQOJQ');
 
 				await database.execute({

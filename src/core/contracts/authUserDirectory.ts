@@ -48,21 +48,12 @@ interface AuthEmailLookup {
 	findByEmail(email: string): Promise<AuthUserRecord | null>;
 }
 
-interface AuthCredentialVerifier {
-	verifyCredentials(email: string, password: string): Promise<AuthUser | null>;
-}
-
-/** Adapter composition surface. Guards depend on the individual selected capabilities. */
-interface AuthUserDirectory
-	extends
-		AuthAccountLookup,
-		AuthBearerResolver,
-		Partial<AuthEmailLookup & AuthCredentialVerifier> {}
+/** Everything the guards and account flows ask of the accounts. Each guard takes only its part. */
+interface AuthUserDirectory extends AuthAccountLookup, AuthBearerResolver, AuthEmailLookup {}
 
 export type {
 	AuthAccountLookup,
 	AuthBearerResolver,
-	AuthCredentialVerifier,
 	AuthEmailLookup,
 	AuthUserDirectory,
 	AuthUserRecord,

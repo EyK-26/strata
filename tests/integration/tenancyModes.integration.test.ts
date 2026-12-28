@@ -5,7 +5,7 @@ import { SQL } from 'bun';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
 import { generatedRlsBootstrapSql, POSTGRES_APP_ROLE_PASSWORD } from '#core/tenant/enableTenantRls';
-import { isRlsTenancy, isTenancyEnabled, readTenancyDriver } from '#core/tenant/tenancyConfig';
+import { isRlsTenancy, readTenancyDriver } from '#core/tenant/tenancyConfig';
 import { currentTenantId } from '#core/tenant/tenantContext';
 
 import { defineApplication } from '../../src/bootstrap/application/definition';
@@ -29,7 +29,7 @@ const unavailable: PersistenceInvocation = async () => {
 test('an unknown tenancy is rejected at environment and programmatic entry points', () => {
 	const environment = { TENANCY_DRIVER: 'shared' };
 
-	for (const read of [readTenancyDriver, isTenancyEnabled, isRlsTenancy]) {
+	for (const read of [readTenancyDriver, isRlsTenancy]) {
 		expect(() => read(environment)).toThrow('TENANCY_DRIVER must be one of rls, none');
 	}
 
@@ -67,7 +67,6 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 		const environment = { TENANCY_DRIVER: tenancy };
 
 		expect(readTenancyDriver(environment)).toBe(tenancy);
-		expect(isTenancyEnabled(environment)).toBe(tenancy === 'rls');
 		expect(isRlsTenancy(environment)).toBe(tenancy === 'rls');
 		expect(cacheStoreOptionsFromEnvironment(environment).tenantScoped).toBe(tenancy === 'rls');
 		expect(

@@ -21,14 +21,10 @@ function readTenancyDriver(env: Record<string, string | undefined>): TenancyDriv
 	);
 }
 
-function isTenancyEnabled(env: Record<string, string | undefined>): boolean {
-	return readTenancyDriver(env) !== 'none';
-}
-
-/** Postgres `SET LOCAL` / `set_config` for row-level security. */
+/** Whether row-level security keeps the workspaces apart. */
 function isRlsTenancy(env: Record<string, string | undefined>): boolean {
 	return readTenancyDriver(env) === 'rls';
 }
 
 export type { TenancyDriver };
-export { isRlsTenancy, isTenancyEnabled, readTenancyDriver };
+export { isRlsTenancy, readTenancyDriver };

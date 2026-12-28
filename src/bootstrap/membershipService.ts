@@ -155,13 +155,13 @@ const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 export const WORKSPACE_INVITATION_DAYS = 7;
 
 /** The window in which one address is mailed at most once. */
-export const WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS = 3600;
+const WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS = 3600;
 
 /** How long an address waits after a delivery that failed. */
-export const WORKSPACE_INVITATION_MAIL_RETRY_SECONDS = 300;
+const WORKSPACE_INVITATION_MAIL_RETRY_SECONDS = 300;
 
 /** The addresses one workspace can mail within the window. */
-export const WORKSPACE_INVITATION_MAIL_LIMIT = 50;
+const WORKSPACE_INVITATION_MAIL_LIMIT = 50;
 
 const emailSchema = Object.freeze({ type: 'string', format: 'email', maxLength: 254 });
 

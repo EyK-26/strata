@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { HttpError } from '#core/errors/http';
 import { errorResponse } from '#core/http/response';
+import { DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/requestTenant';
 import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
-import { DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/tenantMiddleware';
 
 import { hostTenantMiddleware, type HostTenantOptions } from '../helpers/hostTenantMiddleware';
 

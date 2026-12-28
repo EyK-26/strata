@@ -10,7 +10,7 @@ import type { Notifications } from '../notifications/types';
 import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
-import type { PublicTenancyOptions } from '../tenant/tenantMiddleware';
+import type { PublicTenancyOptions } from '../tenant/publicTenantHost';
 import type { TracingRuntime } from '../tracing/otel';
 
 import { createServiceToken } from './token';

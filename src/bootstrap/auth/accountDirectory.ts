@@ -1,6 +1,4 @@
 import { isValidAuthVersion } from '#core/auth/accountState';
-import type { AuthUser } from '#core/auth/authContext';
-import { verifyAccountPassword } from '#core/auth/password';
 import { hashApiToken, readApiToken } from '#core/auth/tokenHash';
 import {
 	AuthAccountNotFoundError,
@@ -362,28 +360,6 @@ export function defineAccountDirectory({
 			findByIdOrThrow: findUserById,
 
 			findByEmail: findUserByEmail,
-
-			async verifyCredentials(email: string, password: string): Promise<AuthUser | null> {
-				const user = await findUserByEmail(email);
-
-				const verified = await verifyAccountPassword(password, user?.password);
-
-				if (!user?.is_active || !verified) {
-					return null;
-				}
-
-				if ('mfa_enabled' in user && user.mfa_enabled) {
-					return null;
-				}
-
-				return {
-					id: user.id,
-					isActive: user.is_active,
-					authVersion: user.auth_version,
-					role: user.role,
-					emailVerifiedAt: user.email_verified_at ?? null,
-				};
-			},
 		} satisfies AuthUserDirectory;
 	}
 
@@ -441,7 +417,14 @@ export function defineAccountDirectory({
 
 		return Object.freeze({
 			...emailsThrough(cipher),
-			/** The account directory of these ports: lookups, token resolution and credentials. */
+			/** The columns every new account starts with, whichever way it comes in. */
+			newAccountColumns: (tenantId: number, email: string, name: string) => ({
+				name,
+				...emailColumns(email, cipher),
+				is_admin: false,
+				...(tenantColumn ? { tenant_id: tenantId } : {}),
+			}),
+			/** The account directory of these ports: lookups and token resolution. */
 			directory: (ports: AccountPersistence) => createAccountDirectory(ports, tokenPepper, cipher),
 			withAuthIdentifier,
 			runWithLockedAuthUser,

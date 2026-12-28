@@ -29,7 +29,7 @@ import {
 	accountMailMaxPending,
 	createAccountMailDispatcher,
 	type ObservedAccountMailDispatcher,
-} from '../auth/accountWorkflows';
+} from '../auth/mailDispatcher';
 import { bootRefusal } from '../bootRefusal';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import { resolveDatabaseOptions } from '../databaseCommands';

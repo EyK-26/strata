@@ -7,17 +7,13 @@ import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import { AuthManager, CompositeGuard, DatabaseTokenGuard } from '#core/auth/guard';
 import { hashPassword } from '#core/auth/password';
 import { completePasswordLogin } from '#core/auth/passwordLogin';
-import type {
-	AuthCredentialVerifier,
-	AuthEmailLookup,
-	AuthUserDirectory,
-	AuthUserRecord,
-} from '#core/contracts/authUserDirectory';
+import type { AuthUserDirectory, AuthUserRecord } from '#core/contracts/authUserDirectory';
 import type { ScopedPolicy } from '#core/contracts/persistence';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { DatabaseSession } from '#core/database/session';
 
 import { ApiTokenGuard } from '../helpers/apiTokenGuard';
+import { noAccountWrites } from '../helpers/authDirectory';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -38,30 +34,11 @@ afterEach(() => {
 	Object.assign(process.env, original);
 });
 function basic(directory: AuthUserDirectory) {
-	const persistRecovery = async () => {
-		throw new Error('No recovery proof may be consumed by these account admission fixtures.');
-	};
-
-	const emailLookup = directory.findByEmail ? (directory as AuthEmailLookup) : undefined;
-
-	const credentials = directory.verifyCredentials
-		? (directory as AuthCredentialVerifier)
-		: undefined;
-
-	return emailLookup
-		? new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
-				accounts: directory,
-				emailLookup,
-				credentials,
-				persistRecovery,
-			})
-		: new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
-				accounts: directory,
-				credentials: credentials as AuthCredentialVerifier,
-				persistRecovery,
-			});
+	return new BasicAuthGuard({
+		mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
+		emailLookup: directory,
+		withAccount: noAccountWrites,
+	});
 }
 
 function cookieRequest(header: string) {
@@ -143,19 +120,6 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 	});
 
 	expect(await basic(directoryFor(record)).resolve(request)).toBeNull();
-	// Exercise verifyCredentials fallback as well as the stored-password path.
-	const fallback = directoryFor({ ...record, password: null });
-
-	delete fallback.findByEmail;
-	let fallbackCalls = 0;
-
-	fallback.verifyCredentials = async () => {
-		fallbackCalls++;
-
-		return { isActive: true, authVersion: 0, id: 1, role: 'member' };
-	};
-	expect(await basic(fallback).resolve(request)).toBeNull();
-	expect(fallbackCalls).toBe(1);
 	expect(
 		completePasswordLogin(
 			{ auth_version: 0, is_active: false, mfa_enabled: false },
@@ -193,20 +157,7 @@ test('password sign-in and Basic refuse a record without valid account state', a
 				createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 			),
 		).toEqual({ ok: false, error: 'account_inactive' });
-		// Basic through the email lookup and stored password.
 		expect(await basic(directoryFor(record)).resolve(request)).toBeNull();
-
-		// Basic through a credential verifier, with the account read back by id.
-		const verified = directoryFor({ ...record, password: null });
-
-		delete verified.findByEmail;
-		verified.verifyCredentials = async () => ({
-			isActive: true,
-			authVersion: 0,
-			id: 1,
-			role: 'member',
-		});
-		expect(await basic(verified).resolve(request)).toBeNull();
 	}
 });
 
@@ -393,7 +344,7 @@ test('native HTTP resolution rechecks live status across cookie, opaque and Basi
 								]),
 							);
 
-							return new Response(null, { status: (await auth.check(request)) ? 200 : 401 });
+							return new Response(null, { status: (await auth.resolve(request)) ? 200 : 401 });
 						},
 						{ kind: 'request' },
 					);

@@ -2,7 +2,7 @@ import { afterAll, beforeAll } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountWorkflows';
+import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountRequests';
 import {
 	type AccountServicesOptions,
 	createAccountServices,

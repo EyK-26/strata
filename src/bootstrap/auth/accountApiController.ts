@@ -26,7 +26,7 @@ import {
 	parseLoginCredentials,
 	parseRegisterCredentials,
 	parseTokenCredentials,
-} from './accountWorkflows';
+} from './accountRequests';
 import type { AccountRuntime } from './accounts';
 
 const workspaceProfile = defineJsonResource<EstablishedRequest>()({
@@ -300,30 +300,20 @@ export class AccountApiController {
 		return privateJsonResponse(issuedApiToken(outcome));
 	};
 
-	readonly logoutCookie: BusinessRouteHandler = async (request, ports) => {
-		const { authServices } = this;
-
-		const payload = privateJsonResponse(accountOkResponse(true));
-
-		payload.headers.append('set-cookie', await authServices.workflows.signOut(ports, request));
-
-		return authServices.workflows.rotateBrowserCsrf(payload);
-	};
-
-	readonly logoutBearer: BusinessRouteHandler = async (request, ports) => {
-		const { authServices } = this;
+	/** Revokes the presented API token, or ends the browser session. A browser without one is cleared. */
+	readonly logout: BusinessRouteHandler = async (request, ports) => {
+		const { csrf, workflows } = this.authServices;
 
 		const { user, credentialSource } = await ports.auth.resolveWithSource(request);
 
-		if (credentialSource === 'bearer') {
-			await authServices.workflows.revokeBearerToken(ports, user);
-		}
-
 		const payload = privateJsonResponse(accountOkResponse(true));
 
-		if (authServices.csrf && credentialSource === 'session') {
-			payload.headers.append('set-cookie', await authServices.workflows.signOut(ports, request));
-			authServices.workflows.rotateBrowserCsrf(payload);
+		if (credentialSource === 'bearer') {
+			await workflows.revokeBearerToken(ports, user);
+		} else if (csrf && credentialSource !== 'basic') {
+			payload.headers.append('set-cookie', await workflows.signOut(ports, request));
+
+			return workflows.rotateBrowserCsrf(payload);
 		}
 
 		return payload;

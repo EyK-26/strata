@@ -18,9 +18,9 @@ import type { AccountDirectoryDefinition, AccountStore } from './accountDirector
 import { createAccountInvitations } from './accountInvitations';
 import { createAccountMail } from './accountMail';
 import { createAccountProfile } from './accountProfile';
-import type { AccountMailDispatcher, TenantRunner } from './accountWorkflows';
 import { createBrowserSessions } from './browserSessions';
 import { createFederatedSignIn } from './federatedSignIn';
+import type { AccountMailDispatcher, TenantRunner } from './mailDispatcher';
 import { createMfaEnrollment } from './mfaEnrollment';
 import { createPasswordSignIn } from './passwordSignIn';
 import type { createAuthRuntimeConfig } from './runtimeConfig';
@@ -177,7 +177,6 @@ export function createAccountFlows(context: AccountFlowContext) {
 			config,
 		},
 		context.definition.models,
-		context.definition.schema,
 		identity,
 		sessions,
 	);
@@ -187,14 +186,11 @@ export function createAccountFlows(context: AccountFlowContext) {
 			credentialAdmission: context.credentialAdmission,
 			dispatchAccountMail: context.dispatchAccountMail,
 			mail: context.mail,
-			workspace: context.workspace,
 			accounts,
 			config,
 		},
 		context.definition.models,
-		context.definition.schema,
 		identity,
-		tokens,
 		mail,
 	);
 

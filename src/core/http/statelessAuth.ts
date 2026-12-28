@@ -33,14 +33,14 @@ function readBasicCredentials(request: Request): { username: string; password: s
 
 	const separator = decoded.indexOf(':');
 
-	if (separator < 0) {
+	const username = decoded.slice(0, Math.max(separator, 0));
+
+	// A name that is empty or holds a control character is no account's address.
+	if (!username.trim() || /\p{Cc}/u.test(username)) {
 		return null;
 	}
 
-	return {
-		username: decoded.slice(0, separator),
-		password: decoded.slice(separator + 1),
-	};
+	return { username, password: decoded.slice(separator + 1) };
 }
 
 export { authorizationScheme, readBasicCredentials, readBearerToken };

@@ -287,7 +287,7 @@ function fixture(rls = true, emailLookup = false, encryptEmail = false) {
 	return { ports, accounts, account, token, scopes, writes, child };
 }
 
-test('administrators require both assurance factors, and password checks cannot bypass enrollment', async () => {
+test('administrators require both assurance factors', async () => {
 	const { ports, accounts, account, child, writes } = fixture(false);
 
 	const plaintext = accounts.bindAccounts({}, secret);
@@ -303,12 +303,6 @@ test('administrators require both assurance factors, and password checks cannot 
 		}
 	}
 
-	expect(await directory.verifyCredentials(' P@example.test ', 'test-password')).toBeNull();
-	account.mfa_enabled = false;
-	expect((await directory.verifyCredentials('p@example.test', 'test-password'))?.role).toBe(
-		'member',
-	);
-	expect(await directory.verifyCredentials('p@example.test', 'wrong')).toBeNull();
 	expect(await directory.findByEmail('unknown')).toBeNull();
 	await expect(directory.findByIdOrThrow(6)).rejects.toThrow();
 	await plaintext.runWithLockedAuthUser(ports, 7, async (user, selected) => {

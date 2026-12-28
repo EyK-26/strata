@@ -25,7 +25,7 @@ import {
 	WORKSPACES_TOKEN,
 } from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
-import type { ObservedAccountMailDispatcher } from '../auth/accountWorkflows';
+import type { ObservedAccountMailDispatcher } from '../auth/mailDispatcher';
 import { createDatabaseReadinessBindings, createTenantSchemaCheck } from '../databaseReadiness';
 import { LISTENER_SERVICES_TOKEN } from '../eventBusToken';
 import { createHealthProbeBindings } from '../health';

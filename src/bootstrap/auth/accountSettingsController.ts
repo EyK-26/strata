@@ -4,6 +4,7 @@ import { flashResponse } from '#core/http/flashSession';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
 import { frameworkText } from '#core/language/language';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
@@ -12,11 +13,10 @@ import {
 	type AccountRecords,
 	type AccountViews,
 	type Ports,
-	redirectTo,
 	type Refusal,
 	validateFields,
 } from './accountPageController';
-import { parseAccountName, parseChangeEmail, parseChangePassword } from './accountWorkflows';
+import { parseAccountName, parseChangeEmail, parseChangePassword } from './accountRequests';
 import type { AccountServices } from './accounts';
 
 type AccountSettingsServices = Required<Pick<AccountServices, 'workflows' | 'flash'>> & {
@@ -80,7 +80,11 @@ export class AccountSettingsController extends AccountPageController<AccountSett
 	}
 
 	private done(message: string, path = '/account') {
-		return flashResponse(redirectTo(path), { level: 'success', message }, this.authServices.flash);
+		return flashResponse(
+			redirectResponse(path),
+			{ level: 'success', message },
+			this.authServices.flash,
+		);
 	}
 
 	readonly showAccount: BusinessRouteHandler = (request, ports) =>

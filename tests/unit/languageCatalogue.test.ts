@@ -217,9 +217,8 @@ async function scanSources(): Promise<Scan> {
  * that hold only such texts are in PROGRAM_SOURCES instead.
  */
 const ENGLISH_ON_PURPOSE: readonly string[] = [
-	// Refusals of tokens and API clients, and of fields a form of the framework never sends.
+	// Refusals of tokens and API clients.
 	'The token expiry exceeds the application limit.',
-	'Registration profile contains an unsupported field.',
 	'Expected an array of up to 64 token abilities.',
 	'Expected a named token ability.',
 	'Expected a positive whole number of days for token expiry.',

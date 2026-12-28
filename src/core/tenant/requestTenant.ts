@@ -84,7 +84,5 @@ async function resolveHostTenant(
 	throw new ForbiddenError('Tenant not found.');
 }
 
-export type { PublicTenancyOptions } from './publicTenantHost';
-export { normalizeTenantHostname } from './publicTenantHost';
 export type { TenantResolver };
 export { DEFAULT_TENANT, namesDevelopmentTenant, resolveHostTenant };

@@ -7,6 +7,7 @@ import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createCredentialAdmission, type ThrottleStore } from '#core/http/throttleMiddleware';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
+import { noAccountWrites } from '../helpers/authDirectory';
 import {
 	assertCredentialReservations,
 	assertSeparateCredentialPurposes,
@@ -148,18 +149,10 @@ test('a failed store refuses before credential verification', async () => {
 test('Basic admission is opt-in and runs before account lookup and password verification', async () => {
 	const findByEmail = mock(async () => null);
 
-	const verifyCredentials = mock(async () => null);
-
 	const options = {
-		accounts: {
-			async findByIdOrThrow() {
-				throw new Error('Unexpected account lookup');
-			},
-		},
 		mfaSecrets: createMfaSecretCodec({}, { required: false }),
-		persistRecovery: async () => true,
+		withAccount: noAccountWrites,
 		emailLookup: { findByEmail },
-		credentials: { verifyCredentials },
 	};
 
 	const request = new Request('https://api.test/basic', {
@@ -194,8 +187,6 @@ test('Basic admission is opt-in and runs before account lookup and password veri
 		expect.any(Function),
 	);
 	expect(findByEmail).not.toHaveBeenCalled();
-	expect(verifyCredentials).not.toHaveBeenCalled();
 	expect((await new BasicAuthGuard(options).authenticate(request)).status).toBe('invalid');
 	expect(findByEmail).toHaveBeenCalledWith('user@example.test');
-	expect(verifyCredentials).toHaveBeenCalledWith('user@example.test', 'password');
 });

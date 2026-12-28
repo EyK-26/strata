@@ -16,10 +16,6 @@ import type { AccountFlowContext, AccountRequestPorts, AccountSettings } from '.
 
 export type EnterpriseLoginProof = { readonly scope: string; readonly maxAgeSeconds: number };
 
-export function redirectTo(path: string, status = 302): Response {
-	return new Response(null, { status, headers: { location: path } });
-}
-
 export function createBrowserSessions(
 	context: Pick<
 		AccountFlowContext,

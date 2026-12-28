@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 
 import { SQL } from 'bun';
 
-import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountWorkflows';
+import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountRequests';
 import {
 	type AccountRequestPorts,
 	type AccountServicesOptions,
@@ -866,9 +866,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		// An invitation admits a password sign-up only through its link.
 		const form = { name: 'Form', email: await invite(1, 1), password };
 
-		expect(
-			await run((ports) => closed.register(ports, request(), form, { outcome: 'detailed' })),
-		).toEqual({
+		expect(await run((ports) => closed.register(ports, request(), form))).toEqual({
 			status: 'disabled',
 		});
 	});
@@ -1064,23 +1062,6 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		admission.refuse = false;
 	});
 
-	test('a taken address is refused the same input as a free one', async () => {
-		const existing = await createUser();
-
-		for (const address of [existing.email, `register-${++sequence}@example.test`]) {
-			await expect(
-				run((ports) =>
-					flows.register(
-						ports,
-						request(),
-						{ name: 'N', email: address, password },
-						{ profile: { is_admin: true } },
-					),
-				),
-			).rejects.toThrow('Registration profile contains an unsupported field.');
-		}
-	});
-
 	test('registration stays neutral and sends the verification link after commit', async () => {
 		expect(
 			await run((ports) =>
@@ -1118,11 +1099,19 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 		const newPassword = ' e\u0301📦📦📦📦 ';
 
-		await expect(
-			run((ports) =>
-				flows.register(ports, request(), { name: 'New', email, password: '📦'.repeat(4) }),
-			),
-		).rejects.toBeInstanceOf(ValidationError);
+		// A taken address is refused the same input as a free one.
+		for (const address of [existing.email, email]) {
+			await expect(
+				run((ports) =>
+					flows.register(ports, request(), {
+						name: 'New',
+						email: address,
+						password: '📦'.repeat(4),
+					}),
+				),
+			).rejects.toBeInstanceOf(ValidationError);
+		}
+
 		expect(
 			await run((ports) =>
 				flows.register(

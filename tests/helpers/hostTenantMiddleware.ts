@@ -2,8 +2,8 @@ import {
 	createPublicTenantSelector,
 	type PublicTenancyOptions,
 } from '#core/tenant/publicTenantHost';
+import { resolveHostTenant, type TenantResolver } from '#core/tenant/requestTenant';
 import { runWithTenant } from '#core/tenant/tenantContext';
-import { resolveHostTenant, type TenantResolver } from '#core/tenant/tenantMiddleware';
 
 export interface HostTenantOptions {
 	readonly production: boolean;

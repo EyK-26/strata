@@ -54,7 +54,8 @@ function boundParameters(body: Buffer, offset: number): (string | null)[] {
 	return values;
 }
 
-export function createPostgresWireCounter(databaseUrl: string) {
+/** A test that counts statements alone, not round trips, needs no `replyDelayMs`. */
+export function createPostgresWireCounter(databaseUrl: string, replyDelayMs = REPLY_DELAY_MS) {
 	const target = new URL(databaseUrl);
 
 	let statements: string[] = [];
@@ -135,7 +136,7 @@ export function createPostgresWireCounter(databaseUrl: string) {
 							setTimeout(() => {
 								link.waiting = false;
 								client.write(reply);
-							}, REPLY_DELAY_MS);
+							}, replyDelayMs);
 						},
 						close: () => void client.end(),
 					},

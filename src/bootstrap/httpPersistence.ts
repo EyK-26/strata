@@ -29,16 +29,16 @@ import {
 } from '#core/runtime/application';
 import { createPublicTenantSelector, publicTenantHostname } from '#core/tenant/publicTenantHost';
 import {
+	DEFAULT_TENANT,
+	namesDevelopmentTenant,
+	resolveHostTenant,
+} from '#core/tenant/requestTenant';
+import {
 	runWithTenant,
 	runWithWorkspaceHost,
 	snapshotTenantContext,
 	type TenantContext,
 } from '#core/tenant/tenantContext';
-import {
-	DEFAULT_TENANT,
-	namesDevelopmentTenant,
-	resolveHostTenant,
-} from '#core/tenant/tenantMiddleware';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
 import type { FormCheck, GuestRedirect } from './httpRoutePolicy';

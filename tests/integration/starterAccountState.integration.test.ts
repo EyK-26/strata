@@ -578,7 +578,7 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					async function authStatus(cookie?: string, bearer?: string, basic = false) {
-						const response = await fetch(`${origin}/api/user`, {
+						const response = await fetch(`${origin}/api/v1/auth/me`, {
 							headers: {
 								...workspace,
 								...(cookie ? { cookie } : {}),
@@ -1084,7 +1084,7 @@ for (const tenancy of ['rls'] as const) {
 								email,
 								password,
 								(record: unknown, child: unknown, verification: unknown) =>
-									workflows.authenticatePassword(child, record, password, undefined, verification),
+									workflows.authenticatePassword(child, record, undefined, verification),
 							),
 						);
 
@@ -1168,13 +1168,7 @@ for (const tenancy of ['rls'] as const) {
 								address,
 								'Wrong!Password123',
 								(record: unknown, child: unknown, verification: unknown) =>
-									workflows.authenticatePassword(
-										child,
-										record,
-										'Wrong!Password123',
-										undefined,
-										verification,
-									),
+									workflows.authenticatePassword(child, record, undefined, verification),
 							);
 						});
 
@@ -1615,7 +1609,7 @@ test(
 					observe(post('/api/v1/auth/tokens', { email, password: secret }));
 
 				const user = async (headers: Record<string, string>) =>
-					(await send('/api/user', { headers })).status;
+					(await send('/api/v1/auth/me', { headers })).status;
 
 				const basic = (email: string) =>
 					`Basic ${Buffer.from(`${email}:${password}`).toString('base64')}`;

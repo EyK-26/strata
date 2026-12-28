@@ -637,7 +637,9 @@ postgresAdminTest(
 			}
 
 			async function signedIn(headers: Record<string, string>): Promise<number> {
-				const response = await fetch(`${origin}/api/user`, { headers: { ...tenant, ...headers } });
+				const response = await fetch(`${origin}/api/v1/auth/me`, {
+					headers: { ...tenant, ...headers },
+				});
 
 				await response.text();
 

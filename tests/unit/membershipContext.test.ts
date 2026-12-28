@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-	currentOrganizationIds,
 	currentOrgRole,
 	hasMinimumOrgRole,
 	isWorkspaceAdmin,
@@ -63,27 +62,26 @@ test('membership snapshots restore nested snapshots and isolates overlapping req
 	const failure = new Error('nested membership handler failed');
 
 	const first = outer(async () => {
-		expect(currentOrganizationIds()).toEqual([11]);
 		expect(currentOrgRole(11)).toBe('owner');
 		const nested = await inner(async () => {
-			expect(currentOrganizationIds()).toEqual([22]);
+			expect(currentOrgRole(22)).toBe('admin');
 			expect(currentOrgRole(11)).toBeNull();
 			innerEntered.resolve();
 			await bounded(competingEntered.promise);
-			expect(currentOrganizationIds()).toEqual([22]);
+			expect(currentOrgRole(22)).toBe('admin');
 			expect(currentOrgRole(33)).toBeNull();
 
 			return new Response('nested');
 		});
 
 		expect(await nested.text()).toBe('nested');
-		expect(currentOrganizationIds()).toEqual([11]);
+		expect(currentOrgRole(11)).toBe('owner');
 		await expect(
 			inner(async () => {
 				throw failure;
 			}),
 		).rejects.toBe(failure);
-		expect(currentOrganizationIds()).toEqual([11]);
+		expect(currentOrgRole(11)).toBe('owner');
 		outerRestored.resolve();
 
 		return new Response('outer');
@@ -91,11 +89,11 @@ test('membership snapshots restore nested snapshots and isolates overlapping req
 
 	const second = competing(async () => {
 		await bounded(innerEntered.promise);
-		expect(currentOrganizationIds()).toEqual([33]);
+		expect(currentOrgRole(33)).toBe('member');
 		expect(hasMinimumOrgRole(33, 'admin')).toBe(false);
 		competingEntered.resolve();
 		await bounded(outerRestored.promise);
-		expect(currentOrganizationIds()).toEqual([33]);
+		expect(currentOrgRole(33)).toBe('member');
 		expect(currentOrgRole(22)).toBeNull();
 
 		return new Response('competing');
@@ -107,6 +105,5 @@ test('membership snapshots restore nested snapshots and isolates overlapping req
 		'outer',
 		'competing',
 	]);
-	expect(currentOrganizationIds()).toEqual([]);
 	expect(currentOrgRole(11)).toBeNull();
 });

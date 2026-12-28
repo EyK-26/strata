@@ -11,29 +11,18 @@ type MembershipSnapshot = readonly Readonly<{
 	role: OrganizationMemberRole;
 }>[];
 
-type MembershipContext = {
-	organizationIds: number[];
-	rolesByOrganizationId: Map<number, OrganizationMemberRole>;
-};
-
-const membershipContext = new AsyncLocalStorage<MembershipContext>();
+/** The visitor's role in each organization. */
+const membershipContext = new AsyncLocalStorage<ReadonlyMap<number, OrganizationMemberRole>>();
 
 function runWithMembershipSnapshot<T>(snapshot: MembershipSnapshot, callback: () => T): T {
 	return membershipContext.run(
-		{
-			organizationIds: snapshot.map((row) => row.organization_id),
-			rolesByOrganizationId: new Map(snapshot.map((row) => [row.organization_id, row.role])),
-		},
+		new Map(snapshot.map((row) => [row.organization_id, row.role])),
 		callback,
 	);
 }
 
-function currentOrganizationIds(): number[] {
-	return [...(membershipContext.getStore()?.organizationIds ?? [])];
-}
-
 function currentOrgRole(organizationId: number): OrganizationMemberRole | null {
-	return membershipContext.getStore()?.rolesByOrganizationId.get(organizationId) ?? null;
+	return membershipContext.getStore()?.get(organizationId) ?? null;
 }
 
 function hasMinimumOrgRole(organizationId: number, minimum: OrganizationMemberRole): boolean {
@@ -56,10 +45,4 @@ function isWorkspaceAdmin(user: AuthUser | null): boolean {
 	);
 }
 
-export {
-	currentOrganizationIds,
-	currentOrgRole,
-	hasMinimumOrgRole,
-	isWorkspaceAdmin,
-	runWithMembershipSnapshot,
-};
+export { currentOrgRole, hasMinimumOrgRole, isWorkspaceAdmin, runWithMembershipSnapshot };

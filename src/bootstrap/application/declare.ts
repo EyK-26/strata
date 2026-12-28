@@ -6,7 +6,7 @@ import type { ServiceDeclaration } from '#core/contracts/services';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import type { DurableListener } from '#core/events/outbox/index';
 
-import { createTenantRunner } from '../auth/accountWorkflows';
+import { createTenantRunner } from '../auth/mailDispatcher';
 import type { AppModule } from '../contracts';
 import { type JobManifestEntry, partitionListeners, type ScheduleDefinition } from '../discovery';
 import { applicationCredentialAdmission } from '../httpThrottles';

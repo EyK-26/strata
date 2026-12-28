@@ -1,9 +1,11 @@
 import {
 	completePasswordLogin,
-	persistAcceptedTotpStep,
-	persistConsumedRecoveryHash,
+	type PasswordLoginResult,
+	persistConsumedFactor,
+	preparePasswordVerification,
 } from '#core/auth/passwordLogin';
 import type { SelectedSession } from '#core/contracts/persistence';
+import { isUniqueConstraintError } from '#core/database/errors';
 import type { AuthEvents } from '#core/security/securityEvents';
 
 import { findOpenInvitation } from '../membershipService';
@@ -15,11 +17,16 @@ import type {
 	AccountRequestPorts,
 	AccountSettings,
 } from './accountFlows';
-import { authenticatePasswordAccount, withLoginAccount } from './accountWorkflows';
 import { recordAuthEventAfterCommit } from './authEvents';
 
-/** Verifies the password prepared before the lock; absent when no password was given. */
-type Verification = ((currentHash: string | null | undefined) => boolean) | undefined;
+/** Whether the password that was verified before the lock is still the account's. */
+type Verification = Awaited<ReturnType<typeof preparePasswordVerification>>;
+
+/**
+ * Lock target for a login whose email matches no account: the largest 32-bit id, valid for every
+ * supported key type. Even if a row has this id, the email recheck hands the operation `null`.
+ */
+export const MISSING_ACCOUNT_LOCK_ID = 2_147_483_647;
 
 function withAuthDatabase<P extends AccountRequestPorts>(ports: P, database: SelectedSession): P {
 	return { ...ports, database };
@@ -51,6 +58,21 @@ export function establishedTenantId(ports: AccountRequestPorts): number {
 	}
 
 	return id;
+}
+
+/**
+ * Whether an account's write failed because its address is taken: the address then has an
+ * account once the write is rolled back. Any other failure is the caller's to throw.
+ */
+export async function addressTaken(
+	{ accounts }: AccountQueries<'directory'>,
+	ports: AccountRequestPorts,
+	email: string,
+	error: unknown,
+): Promise<boolean> {
+	return (
+		isUniqueConstraintError(error) && (await accounts.directory(ports).findByEmail(email)) !== null
+	);
 }
 
 export function createAccountAccess(
@@ -97,6 +119,7 @@ export function createAccountAccess(
 		recordAuthEventAfterCommit(ports.database, events, action, 'success', mechanism);
 	}
 
+	/** Runs `work` in a transaction that sees the rows of one account, address or token alone. */
 	function runAuthWrite<T>(
 		ports: AccountRequestPorts,
 		identifier: string | number,
@@ -116,82 +139,68 @@ export function createAccountAccess(
 		);
 	}
 
-	async function persistTotp(
-		ports: AccountRequestPorts,
-		userId: number,
-		currentSecret: string | null | undefined,
-		consumedStep: number | undefined,
-	) {
-		await runAuthWrite(ports, userId, async (child) => {
-			await persistAcceptedTotpStep(child.database, userId, currentSecret, consumedStep);
-		});
+	/** The second factor of an account whose first one is proven. Persist it after. */
+	function checkSecondFactor(record: AccountRecord, mfaCode: string | undefined) {
+		return completePasswordLogin(record, { mfaCode }, context.mfaSecrets, pepper);
 	}
 
-	async function persistRecovery(
+	/** Spends the code an accepted second factor consumed, or throws when it was spent meanwhile. */
+	function persistSecondFactor(
 		ports: AccountRequestPorts,
-		userId: number,
-		currentRaw: string | null | undefined,
-		consumedHash: string | undefined,
+		record: AccountRecord,
+		proof: Parameters<typeof persistConsumedFactor>[2],
 	) {
-		await runAuthWrite(ports, userId, async (child) => {
-			await persistConsumedRecoveryHash(child.database, userId, currentRaw, consumedHash);
-		});
+		return persistConsumedFactor(
+			(id, write) => accounts.withAuthIdentifier(ports, id, write),
+			record,
+			proof,
+		);
 	}
 
-	/** Verifies the password (prepared before the lock) and the second factor of a locked account. */
-	function authenticatePassword(
+	/** Verifies the password and the second factor of a locked account. */
+	async function authenticatePassword(
 		ports: AccountRequestPorts,
 		record: AccountRecord | null,
-		password: string,
 		mfaCode: string | undefined,
 		verification: Verification,
-	) {
-		return authenticatePasswordAccount(
-			record,
-			password,
-			mfaCode,
-			context.mfaSecrets,
-			(account, hash) => persistRecovery(ports, account.id, account.mfa_recovery_codes, hash),
-			{
-				tokenPepper: pepper,
-				verification,
-				persistTotp: (account, step) => persistTotp(ports, account.id, account.mfa_secret, step),
-			},
-		);
+	): Promise<
+		{ ok: false; error: 'invalid_credentials' } | (PasswordLoginResult & { user: AccountRecord })
+	> {
+		if (!record || !verification(record.password)) {
+			return { ok: false, error: 'invalid_credentials' };
+		}
+
+		const result = checkSecondFactor(record, mfaCode);
+
+		if (result.ok) {
+			await persistSecondFactor(ports, record, result);
+		}
+
+		return { ...result, user: record };
 	}
 
 	/**
 	 * Looks the account up by email, verifies the password before taking the lock, then runs
-	 * `work` under the account lock. A missing account takes the same reads and lock.
+	 * `work` under the account lock. A missing account takes the same reads, hash and lock (on an
+	 * id no account uses).
 	 */
-	function withPasswordAccount<P extends AccountRequestPorts, T>(
+	async function withPasswordAccount<P extends AccountRequestPorts, T>(
 		ports: P,
 		email: string,
 		password: string,
 		work: (record: AccountRecord | null, child: P, verification: Verification) => Promise<T>,
 	): Promise<T> {
-		return withLoginAccount(
-			ports,
-			email,
-			(selected) => accounts.directory(selected),
-			(selected, id, locked) => withAccount(selected, id, locked),
-			work,
-			password,
+		const candidate = await accounts.directory(ports).findByEmail(email);
+
+		const verification = await preparePasswordVerification(password, candidate?.password);
+
+		return withAccount(ports, candidate?.id ?? MISSING_ACCOUNT_LOCK_ID, (record, child) =>
+			work(
+				candidate && record?.email === email.trim().toLowerCase() ? record : null,
+				child,
+				verification,
+			),
 		);
-	}
-
-	/** The second factor of an account another credential already proved. Persist it after. */
-	function checkSecondFactor(record: AccountRecord, mfaCode: string | undefined) {
-		return completePasswordLogin(record, { mfaCode }, context.mfaSecrets, pepper);
-	}
-
-	async function persistSecondFactor(
-		ports: AccountRequestPorts,
-		record: AccountRecord,
-		result: { consumedRecoveryHash?: string; consumedTotpStep?: number },
-	) {
-		await persistRecovery(ports, record.id, record.mfa_recovery_codes, result.consumedRecoveryHash);
-		await persistTotp(ports, record.id, record.mfa_secret, result.consumedTotpStep);
 	}
 
 	return {
@@ -201,8 +210,6 @@ export function createAccountAccess(
 		recordSuccess,
 		runAuthWrite,
 		openInvitation,
-		persistTotp,
-		persistRecovery,
 		authenticatePassword,
 		withPasswordAccount,
 		checkSecondFactor,

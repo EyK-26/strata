@@ -1370,7 +1370,7 @@ export default probeModule;
 				expect(other.status).toBe(200);
 				expect(resourceIds(other.body.Resources)).toEqual([String(firstScim.body.id)]);
 				expect((await scim('fixture-missing')).status).toBe(401);
-				const protectedResponse = await fetch(`${origin}/api/user`, {
+				const protectedResponse = await fetch(`${origin}/api/v1/auth/me`, {
 					headers: {
 						authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
 						'x-tenant-id': '2',
@@ -1381,7 +1381,7 @@ export default probeModule;
 				expect(await protectedResponse.json()).toMatchObject({ id: second.get('id') });
 			}
 
-			const outside = await fetch(`${origin}/api/user`, {
+			const outside = await fetch(`${origin}/api/v1/auth/me`, {
 				headers: {
 					'x-tenant-id': '1',
 					authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
@@ -2471,7 +2471,7 @@ export default probeModule;
 				const token = loginBody.token;
 
 				const credentialStatus = (bearer?: string) =>
-					fetch(`${origin}/api/user`, {
+					fetch(`${origin}/api/v1/auth/me`, {
 						headers: bearer ? { authorization: `Bearer ${bearer}` } : { cookie },
 						redirect: 'manual',
 					}).then((response) => response.status);
