@@ -294,7 +294,7 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 
 			// The worker logs through the application's own logger.
 			const application = await boot('worker', (line) => {
-				if (transport && line.includes('"message":"Queue Redis connection lost"')) {
+				if (transport && line.includes('"message":"Queue Redis is unavailable"')) {
 					lost.resolve(transport.connectionMetrics());
 				}
 			});

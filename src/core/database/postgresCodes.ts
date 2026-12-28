@@ -7,14 +7,25 @@ export const postgresServerError = 'ERR_POSTGRES_SERVER_ERROR';
  * (invalid authorization specification), such as a rejected password (28P01) or a role that
  * may not connect (28000). Bun reports both as `ERR_POSTGRES_SERVER_ERROR`.
  */
-export const postgresAuthenticationFailed = 'ERR_POSTGRES_AUTHENTICATION_FAILED';
+const postgresAuthenticationFailed = 'ERR_POSTGRES_AUTHENTICATION_FAILED';
 
 /** Not a Bun code either: the framework's pool had no free or new connection to give in time. */
 export const postgresPoolTimeout = 'ERR_POSTGRES_POOL_TIMEOUT';
 
-/** Whether a server error's SQLSTATE is in class 28, invalid authorization specification. */
-export function isPostgresAuthenticationSqlState(sqlState: unknown): boolean {
-	return typeof sqlState === 'string' && /^28[0-9A-Z]{3}$/.test(sqlState);
+/** What the log calls a server error, by its SQLSTATE: Bun has one code for all of them. */
+export function postgresServerErrorCode(sqlState: unknown): string {
+	if (typeof sqlState === 'string' && /^28[0-9A-Z]{3}$/.test(sqlState)) {
+		return postgresAuthenticationFailed;
+	}
+
+	switch (sqlState) {
+		case '42501':
+			return 'ERR_POSTGRES_INSUFFICIENT_PRIVILEGE';
+		case '53300':
+			return 'ERR_POSTGRES_TOO_MANY_CONNECTIONS';
+		default:
+			return postgresServerError;
+	}
 }
 
 /** Connecting, keeping and interrupting a connection. */

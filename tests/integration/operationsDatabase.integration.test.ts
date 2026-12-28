@@ -97,6 +97,12 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			expect(refused.message).not.toContain('not-the-password');
 			expect(String(refused.cause)).toContain('password authentication failed');
 
+			await fixture.admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT 0`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow(
+				`login ${JSON.stringify(role)} (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 53300). PostgreSQL has no free connection. Lower DB_POOL_MAX or raise max_connections.`,
+			);
+			await fixture.admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
+
 			await fixture.admin.unsafe(`CREATE SCHEMA unsafe_operations AUTHORIZATION ${role}`);
 			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
 			await fixture.admin.unsafe('DROP SCHEMA unsafe_operations');

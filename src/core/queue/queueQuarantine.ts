@@ -29,12 +29,13 @@ const QUEUE_QUARANTINE_REASONS: readonly QueueQuarantineReason[] = Object.freeze
 
 /**
  * What a worker does with a message it has reserved: extend the reservation, take back that it
- * was delivered, acknowledge it, or set the message aside. Setting it aside always names the
- * reason.
+ * was delivered, take that back and end the reservation, acknowledge it, or set the message aside.
+ * Setting it aside always names the reason.
  */
 type QueueReservationAction =
 	| 'renew'
 	| 'uncount'
+	| 'return'
 	| 'ack'
 	| { readonly quarantine: QueueQuarantineReason; readonly minDeliveries?: number };
 

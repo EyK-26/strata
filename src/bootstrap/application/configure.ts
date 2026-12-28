@@ -72,6 +72,12 @@ export function resolveBootEnvironment(
 
 export type BootEnvironment = ReturnType<typeof resolveBootEnvironment>;
 
+/**
+ * The most connections of the operations login in a server, which looks up the workspace of a
+ * request and reads metrics with them. Workers and commands do their work with that login.
+ */
+const SERVER_OPERATIONS_POOL_MAX = 5;
+
 /** Every setting a boot reads, checked; `checkEnvironment` runs this without booting. */
 export function resolveBootConfiguration(
 	definition: ResolvedDefinition,
@@ -148,7 +154,13 @@ export function resolveBootConfiguration(
 
 	assertRuntimeConnection(env, dbOptions, definition.workspaces);
 
-	const privileged = resolveOperationsDatabase(env, dbOptions, definition.workspaces);
+	const privileged = resolveOperationsDatabase(
+		env,
+		servesHttp
+			? { ...dbOptions, max: Math.min(dbOptions.max, SERVER_OPERATIONS_POOL_MAX) }
+			: dbOptions,
+		definition.workspaces,
+	);
 
 	validateApplicationDriverSettings(env, definition);
 

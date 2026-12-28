@@ -23,6 +23,7 @@ test('PostgreSQL classification handles alphanumeric states without exposing nat
 		['55P03', 'lock-not-available', true],
 		['57014', 'cancelled', false],
 		['08006', 'connection', true],
+		['53300', 'connection', true],
 		['57P01', 'connection', true],
 		['XX000', 'other', false],
 	] as const) {

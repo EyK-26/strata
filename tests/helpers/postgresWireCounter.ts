@@ -150,7 +150,8 @@ export function createPostgresWireCounter(databaseUrl: string, replyDelayMs = RE
 								client.write(reply);
 							}, replyDelayMs);
 						},
-						close: () => void client.end(),
+						// After the replies that are still held: the last one can say why.
+						close: () => void setTimeout(() => client.end(), replyDelayMs),
 					},
 				}).then((server) => {
 					link.server = server;

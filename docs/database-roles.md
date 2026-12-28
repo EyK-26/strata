@@ -29,11 +29,11 @@ Then migrate with both URLs set:
 APP_ENV=production MIGRATION_DATABASE_URL=postgres://shop_owner:..@db/shop DATABASE_URL=postgres://shop_runtime:..@db/shop bun strata migrate
 ```
 
-Every `migrate` grants the runtime login its rights. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates a missing role, with the password in its URL, which needs one. If your database needs an extension, install it as an administrator first.
+Every `migrate` grants the runtime login its rights. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates a missing role, with the password in its URL, which needs one. Install an extension as an administrator first. With workspaces, keep its views and tables out of `public`: `CREATE EXTENSION <name> SCHEMA <schema>`, or `ALTER EXTENSION <name> SET SCHEMA <schema>` for one that can move.
 
 ## Grant the operations login
 
-`migrate` does not grant it anything. Connect as the owner after the first migration:
+`migrate` grants it nothing. Connect as the owner after the first migration:
 
 ```sql
 GRANT USAGE ON SCHEMA public TO shop_operations;
@@ -64,13 +64,13 @@ Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every t
 
 With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `workspaces`, `failed_job` and `scheduled_run`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
 
-The runtime login may also run `strata_create_workspace`, as it cannot write `workspaces`. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
+The runtime login may also run `strata_create_workspace`, as it cannot write `workspaces`. The function creates up to 10 workspaces for any active account id: the database does not know who is signed in, so code that runs SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
 
 ## Startup checks
 
-With workspaces the server refuses to start when the runtime login is `postgres` or `root`, is a superuser, has `BYPASSRLS`, owns a table with row-level security, or can switch to a role that does. The operations login must be another one, on the same host, port and database. Do not set it without workspaces. It warns when the runtime login can create temporary tables; `REVOKE ALL ON DATABASE ... FROM PUBLIC` above prevents that.
+With workspaces the server refuses to start when the runtime login is `postgres` or `root`, is a superuser, has `BYPASSRLS`, owns a table with row-level security, or can switch to a role that does. The operations login must be another one, on the same host, port and database. It warns when the runtime login can create temporary tables; the `REVOKE` above prevents that.
 
-Do not put your runtime or operations login into a role that has more rights. Also review grants to `PUBLIC`, `SECURITY DEFINER` functions and views, see [workspaces](workspaces.md#what-row-level-security-does-not-cover).
+Do not put either login into a role with more rights. Also review grants to `PUBLIC`, `SECURITY DEFINER` functions and views, see [workspaces](workspaces.md#what-row-level-security-does-not-cover).
 
 ## Check the rights
 

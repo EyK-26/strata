@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 
 import { type BootstrappedApp, serveApplication } from '#bootstrap/application';
+import { PersistenceError } from '#core/database/errors';
 
 /**
  * The generated server entrypoint passes `exitOnFailure`: a boot failure prints its message,
@@ -38,6 +39,29 @@ test('a boot failure that collects others prints each message', async () => {
 	expect(
 		await failedBoot(new AggregateError([new Error('first'), 'second'], 'Boot failed.')),
 	).toEqual({ printed: ['Boot failed.\n  - first\n  - second'], codes: [1] });
+});
+
+test('a boot that finds PostgreSQL without a free connection says what to change', async () => {
+	const refused = Object.assign(new Error('too many connections for role "shop_runtime"'), {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '53300',
+	});
+
+	const advice = 'PostgreSQL has no free connection. Lower DB_POOL_MAX or raise max_connections.';
+
+	for (const [failure, printed] of [
+		[refused, `${refused.message}\n${advice}`],
+		[
+			new PersistenceError('DATABASE_UNAVAILABLE', { cause: refused }),
+			`Database is temporarily unavailable.\n${advice}`,
+		],
+		[
+			new AggregateError([refused, new Error('second')], 'Boot failed.'),
+			`Boot failed.\n  - ${refused.message}\n    ${advice}\n  - second`,
+		],
+	] as const) {
+		expect(await failedBoot(failure)).toEqual({ printed: [printed], codes: [1] });
+	}
 });
 
 test('a value without a string form still gets a message', async () => {

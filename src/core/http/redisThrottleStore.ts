@@ -1,3 +1,4 @@
+import { Outages } from '../runtime/outages';
 import {
 	createRedisCommandChannel,
 	type RedisChannelConnection,
@@ -15,9 +16,12 @@ interface RedisThrottleStoreOptions {
 
 type RedisThrottleClient = RedisCommandClient;
 
+// `allow-oom` lets each script count at the memory limit of Redis: a counter is small and expires,
+// and without one its request is turned away.
+
 // One script prevents a crashed requester from leaving an immortal counter.
 // Repair an existing counter whose expiry is missing in the same operation.
-const CONSUME_THROTTLE = `
+const CONSUME_THROTTLE = `#!lua flags=allow-oom
 local count = redis.call('INCR', KEYS[1])
 local ttl = redis.call('PTTL', KEYS[1])
 if ttl < 0 then
@@ -28,8 +32,8 @@ return count
 
 // A credential window is a hash of its count and a token chosen by the client that opened it.
 // A refund names the token it reserved under, so it can never reach a later window, even one
-// opened in the same millisecond. Every command here exists in Redis 6.2.
-const RESERVE_THROTTLE = `
+// opened in the same millisecond.
+const RESERVE_THROTTLE = `#!lua flags=allow-oom
 local count = tonumber(redis.call('HGET', KEYS[1], 'count') or '0')
 if count >= tonumber(ARGV[2]) then
   return 0
@@ -46,7 +50,7 @@ end
 return window
 `;
 
-const REFUND_THROTTLE = `
+const REFUND_THROTTLE = `#!lua flags=allow-oom
 if redis.call('HGET', KEYS[1], 'window') == ARGV[2] then
   local count = tonumber(redis.call('HGET', KEYS[1], 'count') or '0')
   redis.call('HINCRBY', KEYS[1], 'count', -math.min(count, tonumber(ARGV[3])))
@@ -62,7 +66,10 @@ type RedisReservation =
 
 const disposedError = () => new Error('Throttle consumer is disposed.');
 
-const deadlineError = () => new Error('Throttle store deadline exceeded.');
+const deadlineError = () =>
+	Object.assign(new Error('Throttle store deadline exceeded.'), {
+		code: 'ERR_REDIS_CONNECTION_TIMEOUT',
+	});
 
 function validTimeout(timeoutMs: number): boolean {
 	return Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647;
@@ -163,9 +170,30 @@ function createRedisThrottleConsumer(
 	});
 }
 
-/** One Redis connection for every throttle that shares this store; recreated after a failure. */
+/**
+ * One Redis connection for every throttle that shares this store; recreated after a failure. Each
+ * failure turns a request away, and the log says so once per outage and interval.
+ */
 function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleStore {
-	const consume = createRedisThrottleConsumer(options);
+	const consumer = createRedisThrottleConsumer(options);
+
+	const outages = new Outages('Throttle Redis');
+
+	const consume = async (...attempt: Parameters<typeof consumer>) => {
+		try {
+			const counted = await consumer(...attempt);
+
+			outages.answered();
+
+			return counted;
+		} catch (error) {
+			if (!consumer.isDisposed()) {
+				outages.failed(error);
+			}
+
+			throw error;
+		}
+	};
 
 	return Object.freeze({
 		async reserve(key: string, { maxAttempts, decaySeconds }: ThrottleAttempt) {
@@ -176,7 +204,7 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 					window: crypto.randomUUID(),
 				});
 
-				if (consume.isDisposed()) {
+				if (consumer.isDisposed()) {
 					return 'unavailable' as const;
 				}
 
@@ -207,13 +235,13 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 			}
 
 			// A disposal that lands after the command resolves must never admit the request.
-			if (consume.isDisposed()) {
+			if (consumer.isDisposed()) {
 				return 'unavailable' as const;
 			}
 
 			return attempts > maxAttempts ? ('limited' as const) : ('allowed' as const);
 		},
-		dispose: () => consume.dispose(),
+		dispose: () => consumer.dispose(),
 	});
 }
 

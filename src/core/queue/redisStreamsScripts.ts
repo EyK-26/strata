@@ -1,5 +1,10 @@
-// Atomic Redis protocol scripts. Callers depend on the key and ARGV order.
-const SCHEDULE_RETRY = `
+// Atomic Redis protocol scripts. Callers depend on the key and ARGV order. `allow-oom` lets them
+// write at the memory limit of Redis: a full queue only empties through them.
+const CREATE_GROUP = `#!lua flags=allow-oom
+return redis.call('XGROUP', 'CREATE', KEYS[1], ARGV[1], '0', 'MKSTREAM')
+`;
+
+const SCHEDULE_RETRY = `#!lua flags=allow-oom
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[3] or tonumber(pending[1][3]) >= tonumber(ARGV[4]) then return 0 end
 local kind = redis.call('TYPE', KEYS[2]).ok
@@ -13,7 +18,7 @@ if #redis.call('XPENDING', KEYS[1], ARGV[1], '-', '+', 1, ARGV[3]) == 0 then red
 return 1
 `;
 
-const POLL_STREAM_PRIORITIES = `
+const POLL_STREAM_PRIORITIES = `#!lua flags=allow-oom
 local group = ARGV[1]
 local owner = ARGV[2]
 local visibility = ARGV[3]
@@ -69,15 +74,16 @@ end
 return {'0', unpack(cursors)}
 `;
 
-const UPDATE_STREAM = `
+const UPDATE_STREAM = `#!lua flags=allow-oom
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[3] or tonumber(pending[1][3]) >= tonumber(ARGV[4]) then return 0 end
 if ARGV[5] == 'renew' then
   local claimed = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
   return #claimed
 end
-if ARGV[5] == 'uncount' then
-  local claimed = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'RETRYCOUNT', pending[1][4] - 1, 'JUSTID')
+if ARGV[5] == 'uncount' or ARGV[5] == 'return' then
+  local idle = ARGV[5] == 'return' and ARGV[4] or 0
+  local claimed = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'IDLE', idle, 'RETRYCOUNT', pending[1][4] - 1, 'JUSTID')
   return #claimed
 end
 if ARGV[5] == 'quarantine' then
@@ -93,4 +99,4 @@ if #redis.call('XPENDING', KEYS[1], ARGV[1], '-', '+', 1, ARGV[3]) == 0 then red
 return acknowledged
 `;
 
-export { POLL_STREAM_PRIORITIES, SCHEDULE_RETRY, UPDATE_STREAM };
+export { CREATE_GROUP, POLL_STREAM_PRIORITIES, SCHEDULE_RETRY, UPDATE_STREAM };

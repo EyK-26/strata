@@ -770,7 +770,15 @@ function postgresWorkspaceSchemaProblemsSql(
       WHEN 'm' THEN 'materialized view requires explicit shared ownership'
       WHEN 'f' THEN 'foreign table requires explicit shared ownership'
       ELSE 'table without forced row-level security or explicit shared ownership'
-    END AS reason
+    END || COALESCE((
+      SELECT format(
+        CASE WHEN e.extrelocatable THEN '; move it with ALTER EXTENSION %I SET SCHEMA <schema>'
+          ELSE '; it cannot be moved, so drop it and create it with CREATE EXTENSION %I SCHEMA <schema>'
+        END, e.extname)
+      FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+      WHERE d.classid = 'pg_class'::regclass AND d.objid = r.oid
+        AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
+    ), '') AS reason
   FROM relations r
   WHERE NOT r.forced AND NOT r.security_invoker AND r.relname NOT IN (${exempt})
     AND (${declared}EXISTS (

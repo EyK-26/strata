@@ -6,6 +6,7 @@ import { appLogger } from '../../logging/logger';
 import { failureDiagnostics } from '../../logging/transportErrorCodes';
 import { ApplicationStateError } from '../../runtime/application';
 import { type LeaseHeartbeat, runLeaseHeartbeat } from '../../runtime/leaseHeartbeat';
+import { Outages } from '../../runtime/outages';
 import { runWithTraceparent } from '../../tracing/traceContext';
 import {
 	runWithWorkspace,
@@ -103,59 +104,19 @@ const FINISH = whileLeased(`
 /** A delivery that waits for longer than a release takes. */
 const UNREGISTERED_WARNING_AGE_MS = 3_600_000;
 
-const OUTAGE_WARNING_INTERVAL_MS = 30_000;
-
 const OUTAGE_BACKOFF_CAP_MS = 5_000;
 
-/**
- * What the loops of one worker know of database outages: a bounded backoff between polls while
- * the database is unreachable, and one rate-limited warning pair per outage.
- */
-class DatabaseOutages {
-	private outages = 0;
-	private failures = 0;
-	private reported = false;
-	private lastWarning: number | undefined;
+/** How many leases a delivery runs before the log names it. */
+const LONG_RUNNING_LEASES = 10;
 
-	constructor(private readonly pollMs: number) {}
+/** Record a failure to reach the database and return how long to wait before the next poll. */
+function backOff(outages: Outages, error: unknown, pollMs: number): number {
+	outages.failed(error);
 
-	/** Record a failed poll and return how long to wait before the next one. */
-	lost(error: unknown): number {
-		if (this.failures++ === 0) {
-			this.outages++;
-			const now = performance.now();
-
-			if (this.lastWarning === undefined || now - this.lastWarning >= OUTAGE_WARNING_INTERVAL_MS) {
-				this.reported = true;
-				this.lastWarning = now;
-				appLogger.warn('Outbox database connection lost', {
-					...failureDiagnostics(error),
-					strata_outbox_worker_database_outages_total: this.outages,
-				});
-			}
-		}
-
-		return Math.min(
-			this.pollMs * 2 ** Math.min(this.failures - 1, 16),
-			Math.max(this.pollMs, OUTAGE_BACKOFF_CAP_MS),
-		);
-	}
-
-	/** A poll reached the database again. */
-	recovered(): void {
-		if (this.failures === 0) {
-			return;
-		}
-
-		this.failures = 0;
-
-		if (this.reported) {
-			this.reported = false;
-			appLogger.warn('Outbox database connection recovered', {
-				strata_outbox_worker_database_outages_total: this.outages,
-			});
-		}
-	}
+	return Math.min(
+		pollMs * 2 ** Math.min(outages.failures - 1, 16),
+		Math.max(pollMs, OUTAGE_BACKOFF_CAP_MS),
+	);
 }
 
 /** Resolves after `delayMs`, or as soon as `signal` aborts. */
@@ -309,7 +270,7 @@ class OutboxWorker {
 
 		const ending = AbortSignal.any([stop, failed.signal]);
 
-		const outages = new DatabaseOutages(pollMs);
+		const outages = new Outages('Outbox database');
 
 		let turn: Promise<unknown> = Promise.resolve();
 
@@ -328,7 +289,7 @@ class OutboxWorker {
 			Array.from({ length: concurrency }, async () => {
 				try {
 					for (let claim = await wait(); claim;) {
-						await this.processOrWait(claim, ending, outages);
+						await this.processOrWait(claim, ending, outages, pollMs);
 
 						// Work may be due while another loop sleeps between two polls: look before waiting.
 						const found = await this.look(ending, outages, pollMs);
@@ -372,11 +333,7 @@ class OutboxWorker {
 	}
 
 	/** Wait for the next due delivery and claim it. Resolves null once the worker is to end. */
-	private async poll(
-		stop: AbortSignal,
-		outages: DatabaseOutages,
-		pollMs: number,
-	): Promise<Claim | null> {
+	private async poll(stop: AbortSignal, outages: Outages, pollMs: number): Promise<Claim | null> {
 		for (;;) {
 			const found = await this.look(stop, outages, pollMs);
 
@@ -394,7 +351,7 @@ class OutboxWorker {
 	 */
 	private async look(
 		stop: AbortSignal,
-		outages: DatabaseOutages,
+		outages: Outages,
 		pollMs: number,
 	): Promise<Claim | number | null> {
 		if (stop.aborted) {
@@ -412,14 +369,14 @@ class OutboxWorker {
 				return claim;
 			}
 
-			outages.recovered();
+			outages.answered();
 		} catch (error) {
 			if (applicationStopping(error) || (stop.aborted && error === stop.reason)) {
 				return null;
 			}
 
 			if (databaseUnavailable(error)) {
-				return outages.lost(error);
+				return backOff(outages, error, pollMs);
 			}
 
 			if (!retryable(error)) {
@@ -437,11 +394,12 @@ class OutboxWorker {
 	private async processOrWait(
 		claim: Claim,
 		stop: AbortSignal,
-		outages: DatabaseOutages,
+		outages: Outages,
+		pollMs: number,
 	): Promise<void> {
 		try {
 			await this.process(claim);
-			outages.recovered();
+			outages.answered();
 		} catch (error) {
 			// A stopping application admits not even the record of the delivery it cut off.
 			if (applicationStopping(error)) {
@@ -452,15 +410,24 @@ class OutboxWorker {
 				throw error;
 			}
 
-			await pause(stop, outages.lost(error));
+			await pause(stop, backOff(outages, error, pollMs));
 		}
 	}
 
 	/** Run a claimed delivery's listener under a renewed lease, then record the outcome. */
 	private async process(claim: Claim): Promise<void> {
-		const lease = new DeliveryLease(this.context.leaseMs, () => this.renew(claim));
+		const { leaseMs } = this.context;
 
-		const outcome = await this.deliverUnderLease(claim, lease);
+		const lease = new DeliveryLease(leaseMs, () => this.renew(claim));
+
+		// A listener has no time limit, and one that never ends keeps its worker from the next event.
+		const longRunning = setTimeout(() => {
+			appLogger.warn('Outbox delivery still runs', deliveryFields(claim));
+		}, leaseMs * LONG_RUNNING_LEASES);
+
+		const outcome = await this.deliverUnderLease(claim, lease).finally(() => {
+			clearTimeout(longRunning);
+		});
 
 		await this.settle(claim, lease, outcome);
 	}

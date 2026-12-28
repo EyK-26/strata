@@ -3,6 +3,7 @@ import { RedisClient } from 'bun';
 import { appLogger } from '../logging/logger';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
+import { Outages } from '../runtime/outages';
 import { runWithTraceparent } from '../tracing/traceContext';
 
 import { parseQueueJobEnvelope, type QueueJobEnvelope } from './jobEnvelope';
@@ -19,7 +20,7 @@ import {
 } from './queueConfig';
 import type { QueueQuarantineReason, QueueReservationAction } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
-import { redisConnectionClosed } from './redisCodes';
+import { redisUnavailable } from './redisCodes';
 import { defaultQueueKeys, streamDeliveryKey } from './redisQueueKeys';
 import {
 	ensureStreamGroup,
@@ -34,18 +35,7 @@ const FAILURE_STORAGE_DELIVERY_LIMIT = 5;
 /** How many visibility windows a job without a time limit runs before the log names it. */
 const LONG_RUNNING_VISIBILITY_WINDOWS = 10;
 
-const CONNECTION_WARNING_INTERVAL_MS = 30_000;
-
 const RECOVERY_PAUSE_MS = 250;
-
-function isRedisConnectionClosed(error: unknown): boolean {
-	return (
-		error !== null &&
-		typeof error === 'object' &&
-		'code' in error &&
-		error.code === redisConnectionClosed
-	);
-}
 
 /** Redis was flushed or replaced, or the consumer group removed. */
 function isGroupMissing(error: unknown): boolean {
@@ -124,10 +114,7 @@ class RedisStreamsWorker {
 	private stopping = false;
 	private closed = false;
 	private runFailed = false;
-	private redisUnavailable = false;
-	private outageCount = 0;
-	private lastOutageWarning?: number;
-	private reportedOutage = false;
+	private readonly outages = new Outages('Queue Redis');
 	private readonly active = new Set<AbortController>();
 	constructor(
 		private readonly redisUrl: string,
@@ -154,41 +141,12 @@ class RedisStreamsWorker {
 	}
 	/** Process-local observations for a worker's metrics collector or log exporter. */
 	connectionMetrics(): { readonly outages: number; readonly unavailable: boolean } {
-		return { outages: this.outageCount, unavailable: this.redisUnavailable };
+		return { outages: this.outages.count, unavailable: this.outages.failures > 0 };
 	}
-	private reportConnectionLoss(): void {
-		if (this.redisUnavailable || this.closed) {
-			return;
-		}
-
-		this.redisUnavailable = true;
-		this.outageCount++;
-		const now = performance.now();
-
-		if (
-			this.lastOutageWarning === undefined ||
-			now - this.lastOutageWarning >= CONNECTION_WARNING_INTERVAL_MS
-		) {
-			this.reportedOutage = true;
-			this.lastOutageWarning = now;
-			appLogger.warn('Queue Redis connection lost', {
-				code: redisConnectionClosed,
-				strata_queue_worker_redis_outages_total: this.outageCount,
-			});
-		}
-	}
-	private reportConnectionRecovery(): void {
-		if (!this.redisUnavailable || this.runFailed) {
-			return;
-		}
-
-		this.redisUnavailable = false;
-
-		if (this.reportedOutage) {
-			this.reportedOutage = false;
-			appLogger.warn('Queue Redis connection recovered', {
-				strata_queue_worker_redis_outages_total: this.outageCount,
-			});
+	private reportOutage(error: unknown): void {
+		// A worker that closes ends its own connection.
+		if (!this.closed) {
+			this.outages.failed(error);
 		}
 	}
 	close(): void {
@@ -271,7 +229,9 @@ class RedisStreamsWorker {
 				throw error;
 			}
 
-			this.reportConnectionRecovery();
+			if (!this.runFailed) {
+				this.outages.answered();
+			}
 
 			this.queueKeys.forEach((key, index) => {
 				const cursor = polled.cursors[index];
@@ -306,7 +266,7 @@ class RedisStreamsWorker {
 	 */
 	private async handle(key: string, reservation: CountedStreamReservation): Promise<boolean> {
 		if (this.halted) {
-			await this.uncount(key, reservation);
+			await this.giveBack(key, reservation, 'return');
 
 			return false;
 		}
@@ -335,7 +295,7 @@ class RedisStreamsWorker {
 		}
 
 		if (settlement === 'unstarted') {
-			await this.uncount(key, reservation);
+			await this.giveBack(key, reservation, 'uncount');
 		} else if (!lease.signal.aborted) {
 			await this.settle(key, reservation, settlement);
 		}
@@ -344,10 +304,16 @@ class RedisStreamsWorker {
 	}
 	/**
 	 * Takes back a delivery whose job never started, so that it uses up none of the job's attempts.
+	 * After `return` any worker can take the job at once. After `uncount` it waits for the end of the
+	 * lease, because what kept it from starting, such as an outage of the database, may still last.
 	 * Redis can be out of reach here, which the next poll reports; the delivery then counts.
 	 */
-	private async uncount(key: string, reservation: CountedStreamReservation): Promise<void> {
-		await this.update(key, reservation, 'uncount').catch(() => false);
+	private async giveBack(
+		key: string,
+		reservation: CountedStreamReservation,
+		action: 'return' | 'uncount',
+	): Promise<void> {
+		await this.update(key, reservation, action).catch(() => false);
 	}
 	/** Renews the lease of a reservation until it is released. */
 	private hold(key: string, reservation: CountedStreamReservation): HeldLease {
@@ -373,10 +339,10 @@ class RedisStreamsWorker {
 
 				ownership.abort(loss.error);
 
-				if (isRedisConnectionClosed(loss.error)) {
-					this.reportConnectionLoss();
+				if (redisUnavailable(loss.error)) {
+					this.reportOutage(loss.error);
 				} else {
-					appLogger.error('Queue lease renewal failed');
+					appLogger.error('Queue lease renewal failed', failureDiagnostics(loss.error));
 				}
 			},
 		});
@@ -495,7 +461,7 @@ class RedisStreamsWorker {
 	): Promise<boolean> {
 		return updateStreamReservation(this.client, key, reservation, action, this.visibilityMs);
 	}
-	/** Works until `requestStop`, over lost Redis connections and lost consumer groups. */
+	/** Works until `requestStop`, over outages of Redis and lost consumer groups. */
 	async run(): Promise<void> {
 		if (this.running || this.processing) {
 			throw new Error('Queue worker already running or processing a job.');
@@ -511,9 +477,7 @@ class RedisStreamsWorker {
 				// that repeats no finished job; an unfinished one is delivered again. The jobs
 				// of this process have ended. One still running in another process can run
 				// beside its second delivery until its next lease renewal aborts it.
-				if (
-					!failures.every((failure) => isRedisConnectionClosed(failure) || isGroupMissing(failure))
-				) {
+				if (!failures.every((failure) => redisUnavailable(failure) || isGroupMissing(failure))) {
 					throw failures.length === 1
 						? failures[0]
 						: new AggregateError(failures, 'Queue worker attempts failed.');
@@ -560,8 +524,8 @@ class RedisStreamsWorker {
 			failures.push(error);
 			this.abortActive(error);
 
-			if (isRedisConnectionClosed(error)) {
-				this.reportConnectionLoss();
+			if (redisUnavailable(error)) {
+				this.reportOutage(error);
 			} else if (isGroupMissing(error)) {
 				appLogger.warn('Queue consumer group missing, recreating it', failureDiagnostics(error));
 			}

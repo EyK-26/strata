@@ -3,9 +3,10 @@ export function isScriptCommand(command: string | undefined): boolean {
 	return /^EVAL(SHA)?(_RO)?$/.test(command ?? '');
 }
 
-/** Whether the first argument of a script command names this script. */
-export function namesScript(argument: string | undefined, script: string): boolean {
+/** Whether the command runs this script. */
+export function runsScript([name, argument]: readonly string[], script: string): boolean {
 	return (
-		argument === script || argument === new Bun.CryptoHasher('sha1').update(script).digest('hex')
+		isScriptCommand(name) &&
+		(argument === script || argument === new Bun.CryptoHasher('sha1').update(script).digest('hex'))
 	);
 }

@@ -90,7 +90,9 @@ const databasePoolEnvSchema = defineEnvSchema({
 });
 
 /** The runtime connection the environment names, resolved without opening it. */
-export function resolveDatabaseOptions(environment: Environment): DatabaseConnectionOptions {
+export function resolveDatabaseOptions(
+	environment: Environment,
+): Required<DatabaseConnectionOptions> {
 	const override = environment.APP_DATABASE_URL?.trim();
 
 	const url = override || environment.DATABASE_URL?.trim();

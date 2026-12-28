@@ -1,3 +1,4 @@
+import { connectionLimitAdvice } from '#core/database/errors';
 import { createBunSqlPool } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions } from '#core/database/session';
 import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '#core/workspace/enableWorkspaceRls';
@@ -225,11 +226,15 @@ export async function assertOperationsDatabase(
 			);
 		}
 	} catch (cause) {
+		const advice = connectionLimitAdvice(cause);
+
 		// The cause keeps the driver's report (shown with --verbose); the message carries only
 		// its code, never driver text that could echo a connection string.
 		failure = bootRefusal(
 			`Operations database validation could not connect or query as OPERATIONS_DATABASE_URL login ${JSON.stringify(expected.role)}${failureCode(cause)}. ` +
-				'Check that the URL reaches the database (host, port, TLS mode, password) and that the login may connect.',
+				(advice
+					? `${advice.reason} ${advice.fix}`
+					: 'Check that the URL reaches the database (host, port, TLS mode, password) and that the login may connect.'),
 			{ cause },
 		);
 	}

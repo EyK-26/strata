@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
 import { defineDurableListener } from '#bootstrap/listeners';
 import type { DurableListener, SqlOutbox } from '#core/events/outbox/index';
+import { runWithLogger } from '#core/logging/logger';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -155,6 +156,95 @@ test('failures of several deliveries are reported together', async () => {
 		expect(error).toBeInstanceOf(AggregateError);
 		expect(new Set((error as AggregateError).errors)).toEqual(new Set(failures));
 	});
+});
+
+test('the log names a delivery once that still runs after ten leases', async () => {
+	const held = deferred();
+
+	const gate = deferred();
+
+	const lines: unknown[] = [];
+
+	const write = (message: string, fields?: object) => {
+		lines.push({ message, ...fields });
+	};
+
+	/** What is due after ten leases of a minute. */
+	const due = new Map<unknown, () => void>();
+
+	const startTimer = globalThis.setTimeout;
+
+	const stopTimer = globalThis.clearTimeout;
+
+	const starts = spyOn(globalThis, 'setTimeout').mockImplementation(((
+		callback: () => void,
+		delay?: number,
+	) => {
+		const timer = startTimer(callback, delay);
+
+		if (delay === 600_000) {
+			due.set(timer, callback);
+		}
+
+		return timer;
+	}) as typeof setTimeout);
+
+	const stops = spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+		due.delete(timer);
+		stopTimer(timer as Timer);
+	});
+
+	const passTenLeases = () => {
+		for (const [timer, callback] of due) {
+			due.delete(timer);
+			callback();
+		}
+	};
+
+	try {
+		await runWithLogger({ debug: write, info: write, warn: write, error: write }, () =>
+			withListener(
+				async (event) => {
+					if (event.id === 'order:2') {
+						held.resolve();
+						await gate.promise;
+					}
+				},
+				['order:1', 'order:2'],
+				async (outbox, fixture) => {
+					const stop = new AbortController();
+
+					const running = outbox.work({ signal: stop.signal });
+
+					await bounded(Promise.race([held.promise, running]), 'the second delivery');
+					passTenLeases();
+					passTenLeases();
+					stop.abort();
+					gate.resolve();
+					await bounded(running, 'the worker stops');
+					passTenLeases();
+
+					expect((await fixture.delivery()).map(({ status }) => status)).toEqual([
+						'completed',
+						'completed',
+					]);
+				},
+			),
+		);
+	} finally {
+		starts.mockRestore();
+		stops.mockRestore();
+	}
+
+	expect(lines).toEqual([
+		{
+			message: 'Outbox delivery still runs',
+			eventId: 'order:2',
+			listener: 'receipt',
+			attempt: 1,
+			maxAttempts: 5,
+		},
+	]);
 });
 
 test('an idle worker looks for work once per poll, whatever its concurrency', async () => {

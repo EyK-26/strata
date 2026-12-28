@@ -42,7 +42,8 @@ export function createMemoryLocks(): LockTransport {
 	};
 }
 
-const REDIS_LOCK = `
+// A lock is small and expires, and a job that needs one must run on a full Redis to empty it.
+const REDIS_LOCK = `#!lua flags=allow-oom
  if ARGV[1]=='claim' then
  return redis.call('SET',KEYS[1],ARGV[2],'NX','PX',ARGV[3]) and 1 or 0
  end

@@ -1,11 +1,10 @@
 import {
-	isPostgresAuthenticationSqlState,
-	postgresAuthenticationFailed,
 	postgresServerError,
+	postgresServerErrorCode,
 	postgresTransportCodes,
 } from '../database/postgresCodes';
 import { smtpFailure } from '../mail/smtpCodes';
-import { redisTransportCodes } from '../queue/redisCodes';
+import { redisReplyCode, redisServerError, redisTransportCodes } from '../queue/redisCodes';
 
 const safeCodes = new Set([
 	...Object.values(smtpFailure),
@@ -21,7 +20,10 @@ const safeCodes = new Set([
 	'EPROTO',
 ]);
 
-/** Extract diagnostic codes without reading messages, invoking getters or iterating untrusted input. */
+/**
+ * Extract diagnostic codes without invoking getters or iterating untrusted input. Of a message only
+ * the first word is read, when Redis replied with an error, and only a known word is told.
+ */
 export function transportErrorCodes(error: unknown): string[] {
 	const codes: string[] = [];
 
@@ -46,17 +48,10 @@ export function transportErrorCodes(error: unknown): string[] {
 
 			const code: unknown = descriptor?.value;
 
-			// A server error names no cause; its SQLSTATE class tells an authentication failure apart.
-			if (
-				code === postgresServerError &&
-				isPostgresAuthenticationSqlState(Object.getOwnPropertyDescriptor(value, 'errno')?.value)
-			) {
-				codes.push(postgresAuthenticationFailed);
-			} else if (
-				code === postgresServerError &&
-				Object.getOwnPropertyDescriptor(value, 'errno')?.value === '42501'
-			) {
-				codes.push('ERR_POSTGRES_INSUFFICIENT_PRIVILEGE');
+			if (code === postgresServerError) {
+				codes.push(postgresServerErrorCode(Object.getOwnPropertyDescriptor(value, 'errno')?.value));
+			} else if (code === redisServerError) {
+				codes.push(redisReplyCode(Object.getOwnPropertyDescriptor(value, 'message')?.value));
 			} else if (typeof code === 'string' && safeCodes.has(code)) {
 				codes.push(code);
 			}

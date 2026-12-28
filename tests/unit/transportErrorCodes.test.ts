@@ -7,7 +7,7 @@ import {
 	safeErrorName,
 } from '#core/logging/transportErrorCodes';
 import { transportErrorCodes } from '#core/mail/mailer';
-import { redisTransportCodes } from '#core/queue/redisCodes';
+import { redisTransportCodes, redisUnavailable } from '#core/queue/redisCodes';
 
 describe('redacted transport diagnostics', () => {
 	test('recognizes SMTP, native drivers and network errors through aggregate and cause chains', () => {
@@ -43,6 +43,37 @@ describe('redacted transport diagnostics', () => {
 		expect(postgresTransportCodes).toContain('ERR_POSTGRES_AUTHENTICATION_FAILED_PBKDF2');
 		expect(redisTransportCodes).toContain('ERR_REDIS_TLS_UPGRADE_FAILED');
 		expect(redisTransportCodes).toContain('ERR_REDIS_TLS_NOT_AVAILABLE');
+	});
+	test('a Redis reply is named by its first word when that is a known one', () => {
+		const replied = (message: string) =>
+			Object.assign(new Error(message), { code: 'ERR_REDIS_SERVER_ERROR' });
+
+		for (const [message, code] of [
+			["OOM command not allowed when used memory > 'maxmemory'.", 'ERR_REDIS_OOM'],
+			['READONLY private', 'ERR_REDIS_READONLY'],
+			['NOPERM private', 'ERR_REDIS_NOPERM'],
+			['BUSYGROUP private', 'ERR_REDIS_SERVER_ERROR'],
+			['PRIVATE text', 'ERR_REDIS_SERVER_ERROR'],
+			['', 'ERR_REDIS_SERVER_ERROR'],
+		] as const) {
+			expect(transportErrorCodes(replied(message)), message).toEqual([code]);
+		}
+
+		// Only a server's reply is named by its message.
+		expect(transportErrorCodes(new Error('OOM private'))).toEqual([]);
+
+		let reads = 0;
+
+		const hostile = Object.defineProperty(replied(''), 'message', {
+			get() {
+				reads++;
+
+				return 'OOM private';
+			},
+		});
+
+		expect(transportErrorCodes(hostile)).toEqual(['ERR_REDIS_SERVER_ERROR']);
+		expect(reads).toBe(0);
 	});
 	test('names a failure by its class without reading messages or invoking getters', () => {
 		class LedgerUnavailableError extends Error {}
@@ -191,14 +222,44 @@ describe('describing a thrown value', () => {
 	});
 });
 
-test('permission failures retain the safe operation category without SQL or parameters', () => {
-	const failure = Object.assign(new Error('private query'), {
-		code: 'ERR_POSTGRES_SERVER_ERROR',
-		errno: '42501',
-	});
+test.each([
+	['42501', 'ERR_POSTGRES_INSUFFICIENT_PRIVILEGE'],
+	['53300', 'ERR_POSTGRES_TOO_MANY_CONNECTIONS'],
+])(
+	'a server error of SQLSTATE %s is told by its category, without SQL or parameters',
+	(errno, code) => {
+		const failure = Object.assign(new Error('private query'), {
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno,
+		});
 
-	expect(failureDiagnostics(failure)).toEqual({
-		errorName: 'Error',
-		codes: ['ERR_POSTGRES_INSUFFICIENT_PRIVILEGE'],
-	});
+		expect(failureDiagnostics(failure)).toEqual({ errorName: 'Error', codes: [code] });
+	},
+);
+
+test.each([
+	['ERR_REDIS_CONNECTION_CLOSED', 'Connection closed', true],
+	['ERR_REDIS_CONNECTION_TIMEOUT', 'Connection timeout', true],
+	['ERR_REDIS_IDLE_TIMEOUT', 'Idle timeout', true],
+	['ERR_REDIS_SERVER_ERROR', 'BUSY Redis is busy running a script.', true],
+	['ERR_REDIS_SERVER_ERROR', 'LOADING Redis is loading the dataset in memory', true],
+	['ERR_REDIS_SERVER_ERROR', 'MASTERDOWN Link with MASTER is down', true],
+	['ERR_REDIS_SERVER_ERROR', 'MISCONF Redis is configured to save RDB snapshots', true],
+	['ERR_REDIS_SERVER_ERROR', "OOM command not allowed when used memory > 'maxmemory'.", true],
+	['ERR_REDIS_SERVER_ERROR', "READONLY You can't write against a read only replica.", true],
+	['ERR_REDIS_SERVER_ERROR', 'BUSYGROUP Consumer Group name already exists', false],
+	['ERR_REDIS_SERVER_ERROR', 'NOPERM this user has no permissions', false],
+	['ERR_REDIS_SERVER_ERROR', 'WRONGTYPE Operation against a key', false],
+	['ERR_REDIS_SERVER_ERROR', 'ERR unknown command', false],
+	['ERR_REDIS_AUTHENTICATION_FAILED', 'WRONGPASS invalid username-password pair', false],
+	['ERR_REDIS_AUTHENTICATION_FAILED', 'LOADING', false],
+	['ERR_OTHER', 'OOM command not allowed', false],
+])('Redis is unavailable for a time: %s, %s: %p', (code, message, expected) => {
+	expect(redisUnavailable(Object.assign(new Error(message), { code }))).toBe(expected);
+});
+
+test('a failure without a code is no outage of Redis', () => {
+	expect(redisUnavailable(new Error('LOADING'))).toBe(false);
+	expect(redisUnavailable({ code: 'ERR_REDIS_CONNECTION_CLOSED' })).toBe(false);
+	expect(redisUnavailable(undefined)).toBe(false);
 });

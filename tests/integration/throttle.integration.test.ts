@@ -13,6 +13,7 @@ import {
 	resolveScimIdentity,
 } from '#core/http/scimThrottleMiddleware';
 import { redisThrottleKey } from '#core/http/throttleMiddleware';
+import { runWithLogger } from '#core/logging/logger';
 import type { JobContext } from '#core/queue/job';
 import { rateLimited } from '#core/queue/job';
 import { JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
@@ -22,6 +23,7 @@ import {
 	assertCredentialReservations,
 	assertSeparateCredentialPurposes,
 } from '../helpers/credentialReservationContract';
+import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -251,6 +253,95 @@ describeRedis('atomic distributed throttles', () => {
 
 			expect(response?.status).toBe(503);
 		}
+	});
+
+	/** A limit on a Redis that answers while `answers` says so, and what its application logs. */
+	async function throttleOn(
+		answers: () => boolean,
+		work: (
+			requests: () => Promise<(number | undefined)[]>,
+			middleware: ReturnType<typeof createThrottleMiddleware>,
+		) => Promise<void>,
+	): Promise<unknown[]> {
+		const server = startScriptedRedis(([name]) =>
+			name === 'HELLO' || answers() ? ':1\r\n' : undefined,
+		);
+
+		const middleware = createThrottleMiddleware({
+			redisUrl: server.url,
+			maxAttempts: 100,
+			decaySeconds: 60,
+			commandTimeoutMs: 50,
+		});
+
+		const lines: unknown[] = [];
+
+		const write = (message: string, fields?: object) => {
+			lines.push({ message, ...fields });
+		};
+
+		const requests = async () =>
+			await Promise.all(
+				Array.from({ length: 3 }, async () => {
+					const response = await middleware(
+						new Request('http://example.test/'),
+						async () => new Response(),
+					);
+
+					return response?.status;
+				}),
+			);
+
+		try {
+			await runWithLogger({ debug: write, info: write, warn: write, error: write }, () =>
+				work(requests, middleware),
+			);
+		} finally {
+			middleware.dispose();
+			server.stop();
+		}
+
+		return lines;
+	}
+
+	test('the log tells once that Redis does not answer, and once that it does again', async () => {
+		let answers = true;
+
+		const lines = await throttleOn(
+			() => answers,
+			async (requests) => {
+				expect(await requests()).toEqual([200, 200, 200]);
+				answers = false;
+				expect(await requests()).toEqual([503, 503, 503]);
+				expect(await requests()).toEqual([503, 503, 503]);
+				answers = true;
+				expect(await requests()).toEqual([200, 200, 200]);
+			},
+		);
+
+		expect(lines).toEqual([
+			{
+				message: 'Throttle Redis is unavailable',
+				outages: 1,
+				errorName: 'Error',
+				codes: ['ERR_REDIS_CONNECTION_TIMEOUT'],
+			},
+			{ message: 'Throttle Redis is available again', outages: 1 },
+		]);
+	});
+
+	test('a request that ends with its application reports no outage', async () => {
+		const lines = await throttleOn(
+			() => false,
+			async (requests, middleware) => {
+				const pending = requests();
+
+				middleware.dispose();
+				expect(await pending).toEqual([503, 503, 503]);
+			},
+		);
+
+		expect(lines).toEqual([]);
 	});
 });
 

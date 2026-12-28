@@ -19,6 +19,7 @@ import {
 	createNativePersistenceApplication,
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
 import { refusedSqlError } from '../helpers/refusedSqlError';
 
@@ -1371,7 +1372,7 @@ describe('durable SQL outbox', () => {
 							message,
 							errorName,
 							codes,
-							total: rest.strata_outbox_worker_database_outages_total,
+							total: rest.outages,
 						};
 					});
 
@@ -1422,14 +1423,14 @@ describe('durable SQL outbox', () => {
 					expect(records()).toEqual([
 						{
 							level: 'warn',
-							message: 'Outbox database connection lost',
+							message: 'Outbox database is unavailable',
 							errorName: 'PostgresError',
 							codes: ['ERR_POSTGRES_CONNECTION_REFUSED'],
 							total: 1,
 						},
 						{
 							level: 'warn',
-							message: 'Outbox database connection recovered',
+							message: 'Outbox database is available again',
 							errorName: undefined,
 							codes: undefined,
 							total: 1,
@@ -1457,14 +1458,14 @@ describe('durable SQL outbox', () => {
 					expect(records().slice(2)).toEqual([
 						{
 							level: 'warn',
-							message: 'Outbox database connection lost',
+							message: 'Outbox database is unavailable',
 							errorName: 'PostgresError',
 							codes: ['ERR_POSTGRES_CONNECTION_REFUSED'],
 							total: 3,
 						},
 						{
 							level: 'warn',
-							message: 'Outbox database connection recovered',
+							message: 'Outbox database is available again',
 							errorName: undefined,
 							codes: undefined,
 							total: 3,
@@ -1506,7 +1507,7 @@ describe('durable SQL outbox', () => {
 					write: (line: string) => {
 						lines.push(line);
 
-						if (line.includes('Outbox database connection recovered')) {
+						if (line.includes('Outbox database is available again')) {
 							recovered.resolve();
 						}
 					},
@@ -1549,17 +1550,112 @@ describe('durable SQL outbox', () => {
 				);
 				expect(lines.map((line) => JSON.parse(line))).toMatchObject([
 					{
-						message: 'Outbox database connection lost',
+						message: 'Outbox database is unavailable',
 						errorName: 'PostgresError',
 						codes: ['ERR_POSTGRES_AUTHENTICATION_FAILED'],
 					},
-					{ message: 'Outbox database connection recovered' },
+					{ message: 'Outbox database is available again' },
 				]);
 				expect(lines.join('\n')).not.toContain('synthetic-db-password');
 			} finally {
 				controller.abort();
 				await running.catch(() => {});
 				next = Promise.withResolvers<void>();
+			}
+		});
+	});
+
+	test('the worker waits while its login may open no connection', async () => {
+		await withIsolatedPostgres(async (database) => {
+			const admin = new SQL({ url: database.url, max: 1 });
+
+			// PostgreSQL applies no limit to a superuser.
+			const login = await createOperationsRole(database.url);
+
+			await admin.unsafe(`GRANT CREATE ON SCHEMA public TO ${login.role}`);
+
+			const handled: string[] = [];
+
+			let next = Promise.withResolvers<void>();
+
+			try {
+				await withOutboxes(
+					[
+						{
+							listeners: [
+								listener(async (event) => {
+									handled.push(event.id);
+									next.resolve();
+								}),
+							],
+						},
+					],
+					async (fixture) => {
+						const [outbox] = fixture.outboxes;
+
+						if (!outbox) {
+							throw Error('Missing fixture coordinator');
+						}
+
+						let claims = 0;
+
+						fixture.faults.beforeInvoke = (envelope) => {
+							if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.claim') {
+								claims++;
+							}
+						};
+
+						const controller = new AbortController();
+
+						await fixture.publish(outbox, 'order:1');
+
+						const running = runWithLogger(new Logger('outbox', { sink: { write() {} } }), () =>
+							outbox.work({ signal: controller.signal, pollMs: 1 }),
+						);
+
+						const ended = running.then(() => {
+							throw new Error('The worker ended.');
+						});
+
+						try {
+							await bounded(Promise.race([next.promise, ended]), 'the first delivery');
+							await admin.unsafe(`ALTER ROLE ${login.role} CONNECTION LIMIT 0`);
+							await admin.unsafe(
+								'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1',
+								[login.role],
+							);
+							// The first of these can still meet the connection that has ended.
+							const refused = claims + 4;
+
+							await bounded(
+								Promise.race([until(async () => claims >= refused), ended]),
+								'claims that are refused',
+							);
+							next = Promise.withResolvers();
+							await admin.unsafe(`ALTER ROLE ${login.role} CONNECTION LIMIT -1`);
+							// PostgreSQL can still refuse a connection while it closes the refused ones.
+							await bounded(
+								until(() =>
+									fixture.publish(outbox, 'order:2').then(
+										() => true,
+										() => false,
+									),
+								),
+								'a publication',
+							);
+							await bounded(Promise.race([next.promise, ended]), 'the second delivery');
+							expect(handled).toEqual(['order:1', 'order:2']);
+						} finally {
+							controller.abort();
+							await running.catch(() => {});
+						}
+					},
+					{ connection: { url: login.url, max: 2 } },
+				);
+			} finally {
+				await admin.unsafe(`DROP OWNED BY ${login.role}`);
+				await admin.close();
+				await login.drop();
 			}
 		});
 	});
@@ -1591,7 +1687,7 @@ describe('durable SQL outbox', () => {
 
 			expect(
 				await bounded(Promise.race([warned.promise, ended]), 'worker reports the lost database'),
-			).toBe('Outbox database connection lost');
+			).toBe('Outbox database is unavailable');
 			// The loop is now waiting a 60 s backoff; cancellation ends it at once.
 			controller.abort();
 			await bounded(running, 'worker stops during its outage backoff');

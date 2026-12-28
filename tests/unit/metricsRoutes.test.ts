@@ -131,10 +131,10 @@ test('a queue worker reports its Redis outages, nothing before it is acquired, a
 
 	expect(await scrape(snapshot)).toContain(
 		[
-			'# HELP strata_queue_worker_redis_outages_total Redis connection outages this worker observed.',
+			'# HELP strata_queue_worker_redis_outages_total Redis outages this worker observed: connection lost, or work refused for a time.',
 			'# TYPE strata_queue_worker_redis_outages_total counter',
 			'strata_queue_worker_redis_outages_total 3',
-			'# HELP strata_queue_worker_redis_unavailable Whether this worker has lost its Redis connection now.',
+			'# HELP strata_queue_worker_redis_unavailable Whether this worker waits for Redis now: connection lost, or work refused for a time.',
 			'# TYPE strata_queue_worker_redis_unavailable gauge',
 			'strata_queue_worker_redis_unavailable 1',
 			'',

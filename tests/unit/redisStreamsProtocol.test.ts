@@ -36,7 +36,7 @@ test('stopping a Streams worker during group initialization prevents the first p
 	const release = Promise.withResolvers<string>();
 
 	const send = spyOn(RedisClient.prototype, 'send').mockImplementation(async (command) => {
-		expect(command).toBe('XGROUP');
+		expect(command).toBe('EVALSHA');
 		initializing.resolve();
 
 		return release.promise;
@@ -61,7 +61,7 @@ test('stopping a Streams worker during group initialization prevents the first p
 		worker.requestStop();
 		release.resolve('OK');
 		expect(await running).toBe(false);
-		expect(send.mock.calls.map(([command]) => command)).toEqual(['XGROUP']);
+		expect(send.mock.calls.map(([command]) => command)).toEqual(['EVALSHA']);
 	} finally {
 		release.resolve('OK');
 		worker.close();
@@ -100,7 +100,7 @@ test('a hit on an empty priority key is rejected before job admission', async ()
 
 	try {
 		await expect(worker.processNext()).rejects.toThrow('Invalid Redis stream poll response');
-		expect(send.mock.calls.map(([command]) => command)).toEqual(['XGROUP', 'EVALSHA']);
+		expect(send.mock.calls.map(([command]) => command)).toEqual(['EVALSHA', 'EVALSHA']);
 	} finally {
 		worker.close();
 		send.mockRestore();

@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
+import { RedisClient } from 'bun';
+
 import { createGeneratedCliApp } from '../../helpers/generatedCliApp';
+import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 const HINT = 'Run the command again with --verbose to print the underlying error.';
 
@@ -9,6 +12,8 @@ let app: Awaited<ReturnType<typeof createGeneratedCliApp>>;
 
 beforeAll(async () => {
 	app = await createGeneratedCliApp();
+	// `start` launches its server as a child without the override; it reads this file.
+	await writeSourceTsconfig(join(app.directory, 'tsconfig.json'));
 	// outbox:work claims nothing, so reads no table, without a registered listener.
 	await Bun.write(
 		join(app.directory, 'src/listeners/probe.ts'),
@@ -106,6 +111,51 @@ test('database and Redis refusals say which service', async () => {
 		});
 
 		expect(redis).toContain('Redis rejected REDIS_URL configuration');
+	}
+});
+
+test.each(['start', 'queue:work'])(
+	'%s says what to change when the runtime login gets no connection',
+	async (command) => {
+		await app.admin(`ALTER ROLE ${app.roles.runtime} CONNECTION LIMIT 0`);
+		try {
+			expect(await failing([command], { PORT: '0' })).toStartWith(
+				`too many connections for role "${app.roles.runtime}"\nPostgreSQL has no free connection. Lower DB_POOL_MAX or raise max_connections.\n`,
+			);
+		} finally {
+			await app.admin(`ALTER ROLE ${app.roles.runtime} CONNECTION LIMIT -1`);
+		}
+	},
+);
+
+test('a worker whose Redis user may not run scripts says that a right is missing', async () => {
+	const redis = new RedisClient(app.env.REDIS_URL);
+
+	const user = `cli-${crypto.randomUUID()}`;
+
+	const limited = new URL(withPassword(app.env.REDIS_URL));
+
+	limited.username = user;
+
+	try {
+		await redis.send('ACL', [
+			'SETUSER',
+			user,
+			'on',
+			`>${limited.password}`,
+			'~*',
+			'+@all',
+			'-eval',
+			'-evalsha',
+		]);
+		await withFailedJobRead(async () => {
+			expect(await failing(['queue:work'], { REDIS_URL: limited.href })).toContain(
+				'\nRedis refuses a command or a key to the user of REDIS_URL. Grant the rights that the deployment guide lists.\n',
+			);
+		});
+	} finally {
+		await redis.send('ACL', ['DELUSER', user]);
+		redis.close();
 	}
 });
 

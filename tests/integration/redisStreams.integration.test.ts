@@ -2102,11 +2102,12 @@ const jobRegistry = new JobRegistry();
 				await client.send('ACL', ['SETUSER', user, '-eval', '-evalsha']);
 				await running;
 				expect(aborted).toBe(true);
-				expect(
-					logged.some(
-						(args) => JSON.parse(String(args[0])).message === 'Queue lease renewal failed',
-					),
-				).toBe(true);
+				expect(logged.map((args) => JSON.parse(String(args[0])))).toContainEqual(
+					expect.objectContaining({
+						message: 'Queue lease renewal failed',
+						codes: ['ERR_REDIS_NOPERM'],
+					}),
+				);
 				expect(recorded).toBe(0);
 				expect(await entries(client, key)).toHaveLength(1);
 			} finally {

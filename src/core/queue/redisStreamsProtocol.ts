@@ -5,7 +5,12 @@ import { type QueueJobEnvelope, serializeQueueJobEnvelope } from './jobEnvelope'
 import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
 import type { QueueReservationAction } from './queueQuarantine';
 import { streamQueueKey } from './redisQueueKeys';
-import { POLL_STREAM_PRIORITIES, SCHEDULE_RETRY, UPDATE_STREAM } from './redisStreamsScripts.ts';
+import {
+	CREATE_GROUP,
+	POLL_STREAM_PRIORITIES,
+	SCHEDULE_RETRY,
+	UPDATE_STREAM,
+} from './redisStreamsScripts.ts';
 
 const STREAM_GROUP = 'strata-workers-v1';
 
@@ -127,7 +132,7 @@ type CountedStreamReservation = StreamReservation & { deliveries: number };
 
 async function ensureStreamGroup(client: RedisCommandClient, key: string): Promise<void> {
 	try {
-		await client.send('XGROUP', ['CREATE', streamQueueKey(key), STREAM_GROUP, '0', 'MKSTREAM']);
+		await runScript(client, CREATE_GROUP, [streamQueueKey(key)], [STREAM_GROUP]);
 	} catch (error) {
 		if (!(error instanceof Error) || !error.message.includes('BUSYGROUP')) {
 			throw error;

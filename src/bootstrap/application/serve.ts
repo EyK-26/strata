@@ -1,10 +1,16 @@
+import { connectionLimitAdvice } from '#core/database/errors';
+
 import type { BootstrappedApp, HttpBootstrappedApp } from '../application';
 
 /** The message of a boot failure, with the messages an AggregateError collects. */
 function bootFailureMessage(error: unknown): string {
 	const text = (value: unknown) => {
 		try {
-			return Error.isError(value) ? value.message : String(value);
+			const advice = connectionLimitAdvice(value);
+
+			const message = Error.isError(value) ? value.message : String(value);
+
+			return advice ? `${message}\n${advice.reason} ${advice.fix}` : message;
 		} catch {
 			return 'Unprintable boot failure.';
 		}
@@ -12,7 +18,10 @@ function bootFailureMessage(error: unknown): string {
 
 	const inner = error instanceof AggregateError ? error.errors : [];
 
-	return [text(error), ...inner.map((entry: unknown) => `  - ${text(entry)}`)].join('\n');
+	return [
+		text(error),
+		...inner.map((entry: unknown) => `  - ${text(entry).replaceAll('\n', '\n    ')}`),
+	].join('\n');
 }
 
 /**

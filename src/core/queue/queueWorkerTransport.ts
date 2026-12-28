@@ -16,7 +16,7 @@ import type { StreamWorkerServices } from './redisStreamsWorker';
 
 /** Process-local Redis outage observations of a worker. */
 interface QueueWorkerConnectionMetrics {
-	/** Connection losses since the worker was created, counted once per outage. */
+	/** Outages since the worker was created: a connection was lost, or work refused for a time. */
 	readonly outages: number;
 	/** Whether the worker is currently waiting for Redis to return. */
 	readonly unavailable: boolean;
@@ -189,8 +189,8 @@ function createQueueWorkerTransport(options: {
 }
 
 /**
- * The worker's Redis outage observations in the Prometheus text format, under the names its
- * warning records use. Process-local: scrape each worker; sum the counter's rate across them.
+ * The worker's Redis outage observations in the Prometheus text format. Process-local: scrape
+ * each worker; sum the counter's rate across them.
  */
 function renderQueueWorkerMetrics(metrics: QueueWorkerConnectionMetrics): string {
 	const { outages, unavailable } = metrics;
@@ -200,10 +200,10 @@ function renderQueueWorkerMetrics(metrics: QueueWorkerConnectionMetrics): string
 	}
 
 	return [
-		'# HELP strata_queue_worker_redis_outages_total Redis connection outages this worker observed.',
+		'# HELP strata_queue_worker_redis_outages_total Redis outages this worker observed: connection lost, or work refused for a time.',
 		'# TYPE strata_queue_worker_redis_outages_total counter',
 		`strata_queue_worker_redis_outages_total ${outages}`,
-		'# HELP strata_queue_worker_redis_unavailable Whether this worker has lost its Redis connection now.',
+		'# HELP strata_queue_worker_redis_unavailable Whether this worker waits for Redis now: connection lost, or work refused for a time.',
 		'# TYPE strata_queue_worker_redis_unavailable gauge',
 		`strata_queue_worker_redis_unavailable ${unavailable ? 1 : 0}`,
 		'',

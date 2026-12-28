@@ -13,12 +13,12 @@ import { RedisClient } from 'bun';
 import { createQueueWorker } from '#core/queue/queueFactory';
 import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { STREAM_GROUP } from '#core/queue/redisStreamsProtocol';
-import { UPDATE_STREAM } from '#core/queue/redisStreamsScripts';
+import { POLL_STREAM_PRIORITIES, UPDATE_STREAM } from '#core/queue/redisStreamsScripts';
 import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { overrideQueueRecorder, withQueuePersistence } from '../helpers/queuePersistence';
-import { isScriptCommand, namesScript } from '../helpers/redisScripts';
+import { isScriptCommand, runsScript } from '../helpers/redisScripts';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const url = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -95,7 +95,7 @@ for (const boundary of ['poll', 'ack'] as const) {
 							warn(message) {
 								warnings.push(message);
 
-								if (message === 'Queue Redis connection lost') {
+								if (message === 'Queue Redis is unavailable') {
 									expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: true });
 								}
 							},
@@ -117,10 +117,7 @@ for (const boundary of ['poll', 'ack'] as const) {
 				expect(JSON.stringify(snapshot)).not.toContain(key);
 				expect(JSON.stringify(snapshot)).not.toContain(name);
 				expect(worker.isRunning()).toBe(false);
-				expect(warnings).toEqual([
-					'Queue Redis connection lost',
-					'Queue Redis connection recovered',
-				]);
+				expect(warnings).toEqual(['Queue Redis is unavailable', 'Queue Redis is available again']);
 				expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: false });
 				expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(0);
 			} finally {
@@ -185,7 +182,7 @@ test('Streams counts each Redis outage without flooding warnings during a short 
 			);
 			expect(attempts).toBe(3);
 			expect(worker.connectionMetrics()).toEqual({ outages: 2, unavailable: false });
-			expect(warnings).toEqual(['Queue Redis connection lost', 'Queue Redis connection recovered']);
+			expect(warnings).toEqual(['Queue Redis is unavailable', 'Queue Redis is available again']);
 		} finally {
 			worker.close();
 			await oracle.del(streamQueueKey(key));
@@ -209,6 +206,89 @@ test('Streams explicit close during reconnection backoff stays terminal', async 
 		await running;
 		expect(connection(worker)).toBe(original);
 		expect(worker.isRunning()).toBe(false);
+	});
+});
+
+test.each([
+	'BUSY Redis is busy running a script.',
+	'LOADING Redis is loading the dataset in memory',
+	"MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.",
+	'MISCONF Redis is configured to save RDB snapshots, but cannot.',
+	"OOM command not allowed when used memory > 'maxmemory'.",
+	"READONLY You can't write against a read only replica.",
+])('a worker that starts, and one that runs, waits out "%s"', async (refusal) => {
+	await withQueuePersistence(async ({ services }) => {
+		let refusing = 2;
+
+		let answered = 0;
+
+		const server = startScriptedRedis(() => {
+			if (refusing > 0) {
+				refusing--;
+
+				return `-${refusal}\r\n`;
+			}
+
+			// The first answers are for the group; then the worker polls and meets the refusal again.
+			if (++answered === 3) {
+				refusing = 2;
+			}
+
+			if (answered === 8) {
+				worker.requestStop();
+			}
+
+			return response(['0', '0-0']);
+		});
+
+		const worker = new RedisStreamsWorker(server.url, services, new JobRegistry(), 0, ['refusing']);
+
+		const lines: unknown[] = [];
+
+		try {
+			await runWithLogger(
+				{
+					debug() {},
+					info() {},
+					error() {},
+					warn(message, fields) {
+						lines.push({ message, ...fields });
+					},
+				},
+				() => bounded(worker.run()),
+			);
+			expect(worker.connectionMetrics()).toEqual({ outages: 2, unavailable: false });
+			expect(lines).toEqual([
+				{
+					message: 'Queue Redis is unavailable',
+					outages: 1,
+					errorName: 'RedisError',
+					codes: [`ERR_REDIS_${refusal.split(' ')[0]}`],
+				},
+				{ message: 'Queue Redis is available again', outages: 1 },
+			]);
+		} finally {
+			worker.close();
+			server.stop();
+		}
+	});
+});
+
+test('a rejected password ends the worker', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const rejected = new URL(url);
+
+		rejected.password = crypto.randomUUID();
+		const worker = new RedisStreamsWorker(rejected.href, services, jobRegistry, 0, ['rejected']);
+
+		try {
+			await expect(bounded(worker.run())).rejects.toMatchObject({
+				code: 'ERR_REDIS_AUTHENTICATION_FAILED',
+			});
+			expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
+		} finally {
+			worker.close();
+		}
 	});
 });
 
@@ -269,10 +349,12 @@ function response(values: readonly string[]): string {
 
 /** The action and entry of a reservation update, or null for any other command. */
 function reservationUpdate(command: readonly string[]) {
-	const [name, script, , , , , id = '', , , action = ''] = command;
+	const [, , , , , , id = '', , , action = ''] = command;
 
-	return isScriptCommand(name) && namesScript(script, UPDATE_STREAM) ? { id, action } : null;
+	return runsScript(command, UPDATE_STREAM) ? { id, action } : null;
 }
+
+const isPoll = (command: readonly string[]) => runsScript(command, POLL_STREAM_PRIORITIES);
 
 function reserved(name: string, id: string, deliveries = 1): string {
 	return response([
@@ -299,7 +381,7 @@ test('a failed terminal write at the delivery limit still cannot quarantine a lo
 				return update.action === 'renew' ? ':1\r\n' : ':0\r\n';
 			}
 
-			return isScriptCommand(command[0]) ? reserved('failing', '1-0', 5) : '+OK\r\n';
+			return isPoll(command) ? reserved('failing', '1-0', 5) : '+OK\r\n';
 		});
 
 		const registry = new JobRegistry();
@@ -416,7 +498,7 @@ test('a reservation reply after stop starts no job and does not count as its att
 				return ':1\r\n';
 			}
 
-			if (isScriptCommand(command[0])) {
+			if (isPoll(command)) {
 				poll.resolve(respond);
 
 				return undefined;
@@ -447,12 +529,79 @@ test('a reservation reply after stop starts no job and does not count as its att
 			expect(constructed).toBe(0);
 			expect(worker.isRunning()).toBe(false);
 			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
-				{ id: '1-0', action: 'uncount' },
+				{ id: '1-0', action: 'return' },
 			]);
 		} finally {
 			worker.close();
 			await running.catch(() => {});
 			server.stop();
+		}
+	});
+});
+
+test('a job that reaches a worker after its stop goes to another worker at once', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const key = `queue-stopped-${crypto.randomUUID()}`;
+
+		const registry = new JobRegistry();
+
+		const attempts: (number | undefined)[] = [];
+
+		registry.register(
+			'returned',
+			() =>
+				new (class extends Job {
+					async handle(_payload: object, context?: JobContext) {
+						attempts.push(context?.attempt);
+					}
+				})(),
+		);
+		const oracle = new RedisClient(url);
+
+		// The lease outlasts the test: a job that waits for its end is never taken.
+		const [stopped, other] = [1, 2].map(
+			() => new RedisStreamsWorker(url, services, registry, 0, [key], undefined, 60_000),
+		) as [RedisStreamsWorker, RedisStreamsWorker];
+
+		const send = RedisClient.prototype.send;
+
+		const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
+			this: RedisClient,
+			command: string,
+			args: string[],
+		) {
+			const reply = send.call(this, command, args);
+
+			if (isPoll([command, ...args]) && args.includes(streamQueueKey(key))) {
+				stopped.requestStop();
+			}
+
+			return reply as ReturnType<typeof send>;
+		});
+
+		try {
+			await oracle.send('XADD', [
+				streamQueueKey(key),
+				'*',
+				'payload',
+				serializeQueueJobEnvelope({
+					jobId: crypto.randomUUID(),
+					name: 'returned',
+					payload: {},
+					attempts: 0,
+				}),
+			]);
+			await bounded(stopped.run());
+			expect(attempts).toEqual([]);
+			expect(await bounded(other.processNext())).toBe(true);
+			expect(attempts).toEqual([1]);
+			expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+		} finally {
+			spy.mockRestore();
+			stopped.close();
+			other.close();
+			await oracle.del(streamQueueKey(key));
+			oracle.close();
 		}
 	});
 });
@@ -471,7 +620,7 @@ test.each([
 					return update.action === 'renew' ? '-ERR renewal refused\r\n' : reply;
 				}
 
-				return isScriptCommand(command[0]) ? reserved('waiting', '1-0') : '+OK\r\n';
+				return isPoll(command) ? reserved('waiting', '1-0') : '+OK\r\n';
 			});
 
 			const worker = new RedisStreamsWorker(
@@ -525,7 +674,7 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 		const server = startScriptedRedis((command, respond) => {
 			const update = reservationUpdate(command);
 
-			if (update?.action === 'uncount') {
+			if (update?.action === 'return') {
 				return ':1\r\n';
 			}
 
@@ -536,7 +685,7 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 				return undefined;
 			}
 
-			if (!isScriptCommand(command[0])) {
+			if (!isPoll(command)) {
 				return '+OK\r\n';
 			}
 
@@ -612,7 +761,7 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 			expect(worker.isRunning()).toBe(false);
 			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
 				{ id: '1-0', action: 'ack' },
-				{ id: '3-0', action: 'uncount' },
+				{ id: '3-0', action: 'return' },
 			]);
 		} finally {
 			worker.close();
@@ -643,7 +792,7 @@ test('concurrent settlement failures are all reported and every attempt is joine
 				return undefined;
 			}
 
-			return isScriptCommand(command[0]) ? reserved('settling', `${++polls}-0`) : '+OK\r\n';
+			return isPoll(command) ? reserved('settling', `${++polls}-0`) : '+OK\r\n';
 		});
 
 		const registry = new JobRegistry();
@@ -716,11 +865,11 @@ test('graceful join retains a terminal ack failure', async () => {
 				return '+PONG\r\n';
 			}
 
-			if (isScriptCommand(command[0])) {
-				if (reservationUpdate(command)) {
-					return '-ERR terminal ack failed\r\n';
-				}
+			if (reservationUpdate(command)) {
+				return '-ERR terminal ack failed\r\n';
+			}
 
+			if (isPoll(command)) {
 				if (++polls === 1) {
 					return reserved('join', '1-0');
 				}
@@ -864,14 +1013,10 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 		const updates: string[] = [];
 
 		const server = startScriptedRedis((command, respond) => {
-			if (!isScriptCommand(command[0])) {
-				return '+OK\r\n';
-			}
-
 			const update = reservationUpdate(command);
 
 			if (!update) {
-				return reserved('failing', '1-0');
+				return isPoll(command) ? reserved('failing', '1-0') : '+OK\r\n';
 			}
 
 			updates.push(update.action);
@@ -955,7 +1100,7 @@ test('a worker connects again when a reply does not arrive within the command ti
 		let polls = 0;
 
 		const server = startScriptedRedis((command) => {
-			if (!isScriptCommand(command[0])) {
+			if (!isPoll(command)) {
 				return '+OK\r\n';
 			}
 
@@ -995,7 +1140,7 @@ test('a worker connects again when a reply does not arrive within the command ti
 			);
 			await bounded(running);
 			expect(server.connections.opened).toBe(2);
-			expect(warnings).toEqual(['Queue Redis connection lost', 'Queue Redis connection recovered']);
+			expect(warnings).toEqual(['Queue Redis is unavailable', 'Queue Redis is available again']);
 		} finally {
 			worker.close();
 			await running?.catch(() => {});

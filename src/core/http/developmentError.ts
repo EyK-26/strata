@@ -2,7 +2,11 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { classifyPostgresFailure, PersistenceError } from '../database/errors';
+import {
+	classifyPostgresFailure,
+	connectionLimitAdvice,
+	PersistenceError,
+} from '../database/errors';
 import { type HttpError, toHttpError } from '../errors/http';
 import { maskSensitiveText } from '../logging/logger';
 
@@ -256,6 +260,12 @@ function databaseHint(node: unknown): string | undefined {
 
 	if (failure?.kind === 'pool-timeout') {
 		return 'No database connection was available in time. If all of them stayed in use, shorten the work that holds one or raise DB_POOL_MAX; otherwise check that PostgreSQL answers.';
+	}
+
+	const advice = connectionLimitAdvice(node);
+
+	if (advice) {
+		return `${advice.reason} ${advice.fix}`;
 	}
 
 	if (failure?.kind === 'connection') {

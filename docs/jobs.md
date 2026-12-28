@@ -1,6 +1,6 @@
 # Jobs
 
-A job is work that runs after the request. Put each one in `src/jobs`; it is registered by its file.
+A job is work that runs after the request. Put each in `src/jobs`; its file registers it.
 
 ```sh
 bun strata make:job SendWelcome
@@ -52,7 +52,7 @@ bun strata queue:work
 | `middleware`          | `withoutOverlapping(key, leaseMs)`, `rateLimited({ key, maxAttempts, decaySeconds })`. A refused attempt counts and is retried.      |
 | `workspaceScope`      | `"database"`, see [below](#jobs-in-a-workspace).                                                                                     |
 
-`handle(payload, context, services)` gets `context.signal` (aborted when the worker loses the job or its time is over), `context.attempt`, `context.jobId` and `context.database`. Pass the signal to your I/O: an attempt past its `timeoutMs` has failed, but the next one starts only after `handle` has ended.
+`handle(payload, context, services)` gets `context.signal` (aborted when the worker loses the job or its time is over), `context.attempt`, `context.jobId` and `context.database`. Pass the signal to your I/O: the next attempt starts only after `handle` has ended.
 
 `withoutOverlapping` and `rateLimited` hold for all workers when `REDIS_URL` is set, whatever `CACHE_DRIVER` is. Without it they hold in one process. Use `withoutOverlapping` to keep two runs of a job apart: when another worker takes over the job of a silent one, the first may still be running it.
 
@@ -119,10 +119,10 @@ The logs show job name, id, attempt, error class and the `failed_job` row's id, 
 | ------------------------------------------ | --------------------------------------------------------------------------- |
 | `QUEUE_CONCURRENCY`                        | Jobs at once per process, 1 to 256. Default 1. Keep `DB_POOL_MAX` above it. |
 | `QUEUE_VISIBILITY_MS`                      | A silent worker's job goes to another after this. Default 60000.            |
-| `QUEUE_COMMAND_TIMEOUT_MS`                 | Limit of one Redis call, 5000. A worker without a reply connects again.     |
+| `QUEUE_COMMAND_TIMEOUT_MS`                 | Limit of one Redis call. Default 5000.                                      |
 | `QUEUE_METRICS_PORT`, `QUEUE_METRICS_HOST` | Serve [metrics](observability.md).                                          |
 
-Use a Redis without key eviction and monitor failures. For shutdown, see [deployment](deployment.md#processes).
+Use a Redis without key eviction and monitor failures. A worker waits while Redis restarts or fails over. A full Redis refuses new jobs, but workers still empty it. For shutdown, see [deployment](deployment.md#processes).
 
 ## What goes wrong
 

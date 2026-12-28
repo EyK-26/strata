@@ -17,7 +17,7 @@ import { streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
 import { UPDATE_STREAM } from '../../src/core/queue/redisStreamsScripts';
 import { withOutboxes } from '../helpers/outboxApplication';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
-import { isScriptCommand, namesScript } from '../helpers/redisScripts';
+import { runsScript } from '../helpers/redisScripts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { stubRuns } from '../helpers/scheduledRuns';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -501,8 +501,7 @@ const worker: HeartbeatUser = {
 			args: string[],
 		) {
 			if (
-				isScriptCommand(command) &&
-				namesScript(args[0], UPDATE_STREAM) &&
+				runsScript([command, ...args], UPDATE_STREAM) &&
 				args[8] === 'renew' &&
 				keys.some((key) => args[2] === streamQueueKey(key))
 			) {

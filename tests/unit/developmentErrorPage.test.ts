@@ -557,6 +557,11 @@ describe('in local and development', () => {
 		['a rejected login', postgres('28P01'), 'PostgreSQL rejected the login'],
 		['a lost connection', postgres('08006'), 'Cannot connect to PostgreSQL'],
 		[
+			'a server without a free connection',
+			postgres('53300'),
+			'PostgreSQL has no free connection. Lower DB_POOL_MAX or raise max_connections.',
+		],
+		[
 			'a wait for a connection',
 			postgres('', 'timed out', 'ERR_POSTGRES_POOL_TIMEOUT'),
 			'raise DB_POOL_MAX; otherwise check that PostgreSQL answers',

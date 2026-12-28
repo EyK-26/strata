@@ -474,3 +474,29 @@ test.each([
 		expect((await fetch(new URL('/notes', server.url), { headers: bearer() })).status).toBe(200);
 	},
 );
+
+test('a request whose login may open no connection is told that the database is unavailable', async () => {
+	const { username } = new URL(fixture.counter.url);
+
+	const request = () => fetch(new URL('/notes', server.url), { headers: bearer() });
+
+	await fixture.admin.unsafe(`ALTER ROLE ${username} CONNECTION LIMIT 0`);
+
+	try {
+		await fixture.admin.unsafe(
+			'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1',
+			[username],
+		);
+		// The first request can still meet the connection that has ended.
+		await request();
+		logs.length = 0;
+		const answer = await request();
+
+		expect([answer.status, answer.headers.get('retry-after')]).toEqual([503, null]);
+		expect(await answer.text()).toContain('Database is temporarily unavailable.');
+	} finally {
+		await fixture.admin.unsafe(`ALTER ROLE ${username} CONNECTION LIMIT -1`);
+	}
+
+	expect((await request()).status).toBe(200);
+});

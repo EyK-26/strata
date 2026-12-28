@@ -91,7 +91,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 	function resolvedConnection(
 		environment: Environment,
-		connection = resolveDatabaseOptions(environment),
+		connection: DatabaseConnectionOptions = resolveDatabaseOptions(environment),
 	): DatabaseConnectionOptions {
 		const testUrl = selectedTestDatabase(environment);
 

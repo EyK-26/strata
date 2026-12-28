@@ -10,9 +10,10 @@ import { resourceService, service, valueService } from '#core/contracts/services
 import { createServiceToken } from '#core/contracts/token';
 import type { ApplicationQueue } from '#core/queue/index';
 
-import type { BootstrapOptions } from '../../src/bootstrap/application/boot';
+import type { BootMode, BootstrapOptions } from '../../src/bootstrap/application/boot';
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import type { ApplicationInput } from '../../src/bootstrap/application/definition';
+import { OPERATIONS_INVOKE } from '../../src/bootstrap/application/persistence';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
@@ -449,3 +450,65 @@ test('a log that cannot be closed does not hide why the boot failed', () =>
 			),
 		).rejects.toThrow('No services.');
 	}));
+
+test.each<[mode: BootMode, poolMax: number, runtime: number, operations: number]>([
+	['http', 8, 8, 5],
+	['http', 2, 2, 2],
+	['outbox-worker', 8, 8, 8],
+	['command', 8, 8, 8],
+])(
+	'a boot for %s with DB_POOL_MAX=%i opens at most %i connections, and %i of the operations login',
+	(mode, poolMax, runtime, operations) =>
+		withWorld('7.0.0', async ({ root, environment, owner }) => {
+			const boot = await composeApplication(
+				{ name: 'test', workspaces: true, logging: { sink: { write: () => {} } } },
+				{ root },
+			).boot({
+				mode,
+				environment: { ...environment, DB_POOL_MAX: String(poolMax) },
+				server: { port: 0, hostname: '127.0.0.1' },
+			});
+
+			const operate = await boot.application.run((scope) => scope.resolve(OPERATIONS_INVOKE));
+
+			/** The connections of a login while more work waits than its pool has. */
+			const opened = async (invoke: typeof operate, url: string | undefined) => {
+				const login = new URL(url ?? '').username;
+
+				const waiting = async (): Promise<number> =>
+					(
+						await owner`SELECT 1 FROM pg_stat_activity WHERE usename = ${login} AND wait_event = 'advisory'`
+					).length;
+
+				await owner`SELECT pg_advisory_lock(1)`;
+				const work = Array.from({ length: poolMax + 3 }, () =>
+					invoke({ kind: 'command' }, ({ database }) =>
+						database.execute({ text: 'SELECT pg_advisory_xact_lock_shared(1)', params: [] }),
+					),
+				);
+
+				let connections = 0;
+
+				// Every connection that the pool opens comes to wait for the lock, and stays.
+				for (let settled = 0; settled < 5; settled++) {
+					await Bun.sleep(40);
+					const count = await waiting();
+
+					settled = count && count === connections ? settled : -1;
+					connections = count;
+				}
+
+				await owner`SELECT pg_advisory_unlock(1)`;
+				await Promise.all(work);
+
+				return connections;
+			};
+
+			try {
+				expect(await opened(boot.invoke, environment.DATABASE_URL)).toBe(runtime);
+				expect(await opened(operate, environment.OPERATIONS_DATABASE_URL)).toBe(operations);
+			} finally {
+				await boot.application.stop();
+			}
+		}),
+);

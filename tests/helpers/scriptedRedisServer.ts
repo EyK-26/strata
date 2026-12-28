@@ -118,4 +118,4 @@ function startScriptedRedis(reply: ScriptedReply): ScriptedRedisServer {
 }
 
 export type { ScriptedRedisServer, ScriptedReply };
-export { startScriptedRedis };
+export { parseCommands, startScriptedRedis };

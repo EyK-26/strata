@@ -1,4 +1,9 @@
-import { classifyPostgresFailure, isPostgresError } from '#core/database/errors';
+import {
+	classifyPostgresFailure,
+	connectionLimitAdvice,
+	isPostgresError,
+} from '#core/database/errors';
+import { redisServerError } from '#core/queue/redisCodes';
 import { type EnvRecord, withoutSecrets } from '#core/runtime/appEnv';
 
 import { escapeTerminal } from './scaffold/literals.ts';
@@ -161,6 +166,12 @@ function diagnosePostgres(node: unknown, context: FailureContext): FailureDiagno
 		};
 	}
 
+	const advice = connectionLimitAdvice(node);
+
+	if (advice) {
+		return advice;
+	}
+
 	if (failure?.kind === 'connection') {
 		return {
 			reason: 'Cannot connect to PostgreSQL.',
@@ -193,6 +204,20 @@ function diagnoseRedis(node: unknown): FailureDiagnosis | undefined {
 		return {
 			reason: 'Cannot connect to Redis.',
 			fix: 'Check the host, port and TLS mode of REDIS_URL and that the server is running.',
+		};
+	}
+
+	const reply = property(node, 'message');
+
+	// The second form is what a script's own command meets.
+	if (
+		code === redisServerError &&
+		typeof reply === 'string' &&
+		/^(NOPERM|ERR ACL failure in script:) /.test(reply)
+	) {
+		return {
+			reason: 'Redis refuses a command or a key to the user of REDIS_URL.',
+			fix: 'Grant the rights that the deployment guide lists.',
 		};
 	}
 

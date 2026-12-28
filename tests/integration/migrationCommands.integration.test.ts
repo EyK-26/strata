@@ -131,6 +131,68 @@ test('local workspace migration is idempotent and refuses noncanonical default w
 		}
 	}, 'migration_workspace'));
 
+test('a relation of an extension is refused in public, and the refusal says how to move it', () =>
+	withMigrationPostgres(async (database) => {
+		const directory = await mkdtemp(join(tmpdir(), 'strata-extension-migration-'));
+
+		const admin = new SQL(database.url);
+
+		const { migrate } = composeMigrationCommands({ directory, workspaces: true }).commands;
+
+		const release = () =>
+			migrate(
+				{
+					APP_ENV: 'test',
+					DATABASE_URL: database.runtimeUrl,
+					MIGRATION_DATABASE_URL: database.url,
+				},
+				{ log: () => undefined, provision: false },
+			);
+
+		const refusal = `pg_stat_statements (view without security_invoker; move it with ALTER EXTENSION pg_stat_statements SET SCHEMA <schema>)`;
+
+		try {
+			await admin.unsafe('CREATE EXTENSION pg_stat_statements');
+			await writeFile(join(directory, '001_workspace.ts'), workspaceMigration());
+			await expect(release()).rejects.toMatchObject({
+				message: 'Migration 001_workspace failed during up.',
+				cause: { message: expect.stringContaining(refusal) },
+			});
+			// As for an extension that says of itself that it cannot be moved.
+			await admin.unsafe(
+				"UPDATE pg_extension SET extrelocatable = false WHERE extname = 'pg_stat_statements'",
+			);
+			await expect(release()).rejects.toMatchObject({
+				cause: {
+					message: expect.stringContaining(
+						'pg_stat_statements (view without security_invoker; it cannot be moved, so drop it and create it with CREATE EXTENSION pg_stat_statements SCHEMA <schema>)',
+					),
+				},
+			});
+			await admin.unsafe(
+				"UPDATE pg_extension SET extrelocatable = true WHERE extname = 'pg_stat_statements'",
+			);
+			await admin.unsafe('CREATE SCHEMA monitoring');
+			await admin.unsafe('ALTER EXTENSION pg_stat_statements SET SCHEMA monitoring');
+			expect(await release()).toBe(1);
+
+			// With no migration pending, granting the rights refuses it.
+			await admin.unsafe('ALTER EXTENSION pg_stat_statements SET SCHEMA public');
+			await expect(release()).rejects.toThrow(refusal);
+			await admin.unsafe('ALTER EXTENSION pg_stat_statements SET SCHEMA monitoring');
+			expect(await release()).toBe(0);
+
+			// A view of the application is refused as before, with nothing to move.
+			await admin.unsafe(
+				'CREATE VIEW extension_like AS SELECT 1 AS id; GRANT SELECT ON extension_like TO PUBLIC',
+			);
+			await expect(release()).rejects.toThrow('extension_like (view without security_invoker)');
+		} finally {
+			await admin.close();
+			await rm(directory, { force: true, recursive: true });
+		}
+	}, 'migration_extension'));
+
 test('workspace initialization refuses a connection without transaction capability', () =>
 	withMigrationPostgres(async (database) => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-workspace-transaction-'));

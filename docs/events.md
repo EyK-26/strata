@@ -30,7 +30,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-`dispatch` runs the listeners in this process and waits. If any fails, it throws an `AggregateError` with the message `Event dispatch failed.` A crash loses the event.
+`dispatch` runs the listeners in this process and waits. If any fails, it throws `Event dispatch failed.` A crash loses the event.
 
 ## Model events
 
@@ -45,7 +45,7 @@ export default defineModelListener(Product, 'created', async (row, _context, { l
 });
 ```
 
-Actions are `created`, `updated`, `deleted`, `restored` and `force-deleted`. Model listeners see single saves only. `insertMany`, query `update` and `delete`, and `DB.table` writes do not fire them.
+Actions are `created`, `updated`, `deleted`, `restored` and `force-deleted`. `insertMany`, query `update` and `delete`, and `DB.table` writes do not fire them.
 
 ## Durable events
 
@@ -89,7 +89,7 @@ Run a worker to deliver them:
 bun strata outbox:work
 ```
 
-Delivery is at least once and in no order: make listeners safe to repeat. Publishing needs at least one durable listener for the name. `OUTBOX_CONCURRENCY` (1 to 256, default 1) is how many deliveries one worker runs at once. Set `DB_POOL_MAX` above it: a delivery can hold one connection while its lease is renewed on another.
+Delivery is at least once and in no order: make listeners safe to repeat. Publishing needs at least one durable listener for the name. `OUTBOX_CONCURRENCY` (1 to 256, default 1) is how many deliveries one worker runs at once. Set `DB_POOL_MAX` above it: a delivery can hold one connection while its lease is renewed on another. Give outside calls a time limit, because a listener has none: the log names a delivery that runs for ten minutes.
 
 A chain is the next event, published in the listener's transaction. An `id` makes an event happen once: publishing the same `id` again with the same content does nothing, and with other content throws. Here `order.invoiced` has a durable listener of its own.
 
@@ -116,7 +116,7 @@ export default defineDurableListener({
 | `outbox.maxAttempts`           | 5                                                      |
 | `outbox.retryDelayMs`          | 1000, doubled after each failure, at most five minutes |
 
-The defaults give up after about 15 seconds. Raise them to cover an outage of the service a listener calls.
+The defaults give up after about 15 seconds: raise them to cover an outage of a service.
 
 | Command                               | Does                                                                                |
 | ------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -130,7 +130,7 @@ The schedule deletes [completed events](schedule.md#built-in-tasks). After an ev
 
 ## Observers
 
-An observer watches the records of one model. `bun strata make:observer Product` writes `src/observers/ProductObserver.ts`, which the application discovers:
+An observer watches one model's records. `bun strata make:observer Product` writes `src/observers/ProductObserver.ts`, which the application discovers:
 
 ```ts fragment
 // src/observers/ProductObserver.ts
@@ -148,7 +148,7 @@ export default defineObserver(Product, {
 });
 ```
 
-The hooks are `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `forceDeleting`, `forceDeleted`, `restoring` and `restored`. `false` from a `creating`, `updating`, `saving`, `deleting`, `forceDeleting` or `restoring` hook cancels the write; `create` then throws.
+The hooks are `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `forceDeleting`, `forceDeleted`, `restoring` and `restored`. `false` from a hook in `-ing` cancels the write; `create` then throws.
 
 Hooks run as part of the write, before any surrounding transaction commits. Inside `DB.transaction`, a hook that throws undoes the write. Without one, the write is already stored when `created`, `updated`, `saved` or `deleted` runs, and a throw there leaves the row. Use `tx.afterCommit` or a [job](jobs.md) for effects that need committed data.
 

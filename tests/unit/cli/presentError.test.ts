@@ -86,6 +86,9 @@ test('refused connections and credentials say which service', () => {
 	expect(
 		present(postgres(undefined, 'Failed to connect', 'ERR_POSTGRES_CONNECTION_REFUSED')),
 	).toContain('Cannot connect to PostgreSQL.');
+	expect(present(postgres('53300', 'sorry, too many clients already'))).toContain(
+		'PostgreSQL has no free connection. Lower DB_POOL_MAX or raise max_connections.',
+	);
 	// Either cause ends in the same wait, so the advice names both.
 	expect(present(coded('ERR_POSTGRES_POOL_TIMEOUT'))).toMatch(
 		/No PostgreSQL connection was available in time\. .*raise DB_POOL_MAX; otherwise check that the server/,
@@ -128,6 +131,25 @@ test('causes and aggregated errors are searched; anything else keeps the command
 	});
 
 	expect(diagnoseFailure(new AggregateError([hostile]), { command: 'up', env })).toBeUndefined();
+});
+
+test.each([
+	"NOPERM User shop has no permissions to run the 'evalsha' command",
+	"ERR ACL failure in script: User shop has no permissions to run the 'time' command script: 616, on @user_script:1.",
+])('a right that Redis refuses is named among the failures of a worker: %s', (reply) => {
+	const refused = () => Object.assign(new Error(reply), { code: 'ERR_REDIS_SERVER_ERROR' });
+
+	expect(present(new AggregateError([refused(), refused()], 'Queue worker attempts failed.'))).toBe(
+		`Queue worker attempts failed.\nRedis refuses a command or a key to the user of REDIS_URL. Grant the rights that the deployment guide lists.\n${HINT}`,
+	);
+});
+
+test('another error that Redis replies with keeps the command message', () => {
+	const wrong = Object.assign(new Error('WRONGTYPE Operation against a key'), {
+		code: 'ERR_REDIS_SERVER_ERROR',
+	});
+
+	expect(present(wrong)).toBe('WRONGTYPE Operation against a key');
 });
 
 test('safeCause keeps only what classifies a failure', () => {

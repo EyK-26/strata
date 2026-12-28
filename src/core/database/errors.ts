@@ -274,7 +274,8 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 			} else {
 				kind =
 					sqlState?.startsWith('08') ||
-					['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
+					// Every connection in use, the server's shutdown, its crash and its start.
+					['53300', '57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
 					/^ERR_POSTGRES_CONNECTION_/.test(current.code)
 						? 'connection'
 						: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
@@ -296,6 +297,18 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 			'pool-timeout',
 		].includes(kind),
 	});
+}
+
+/** What to tell the operator of a server that has no free connection (SQLSTATE 53300). */
+function connectionLimitAdvice(
+	error: unknown,
+): { readonly reason: string; readonly fix: string } | undefined {
+	return classifyPostgresFailure(error)?.sqlState === '53300'
+		? {
+				reason: 'PostgreSQL has no free connection.',
+				fix: 'Lower DB_POOL_MAX or raise max_connections.',
+			}
+		: undefined;
 }
 
 function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
@@ -455,8 +468,8 @@ function failureKinds(error: unknown): readonly (PostgresFailureKind | undefined
 
 /**
  * Whether a failure means that the database is unavailable, which a worker waits out and a request
- * answers with 503: everything that failed is a lost, refused or shutting-down connection, a pool
- * that had none to give, or a login the server rejected (SQLSTATE class 28). Credentials can be
+ * answers with 503: everything that failed is a lost, refused or shutting-down connection, a server
+ * or a pool that had none to give, or a login the server rejected (SQLSTATE class 28). Credentials can be
  * rotated or a role re-enabled while the process runs, and a restart would read the same
  * configuration, so a rejected login is an outage to wait out, not a reason to stop.
  */
@@ -480,6 +493,7 @@ function connectionPoolExhausted(error: unknown): boolean {
 
 export type { PersistenceErrorCode, PersistenceErrorOptions };
 export {
+	connectionLimitAdvice,
 	connectionPoolExhausted,
 	databaseFailure,
 	databaseUnavailable,
