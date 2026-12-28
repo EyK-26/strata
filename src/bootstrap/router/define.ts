@@ -8,7 +8,7 @@ import { COLLECTION_POLICY_ACTIONS, RECORD_POLICY_ACTIONS } from '#core/auth/pol
 import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/modelAuthoring';
 
 import { bootRefusal } from '../bootRefusal';
-import { isNativeRouteValue } from '../routeValues';
+import { isNativeRouteValue, isSignedOption } from '../routeValues';
 
 import { isPlain } from './snapshot';
 import type {
@@ -270,6 +270,18 @@ function assertShapes(name: string, options: ActionOptions & Pick<RouteOptions, 
 		if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
 			refuse(name, 'an ability is a non-empty string.');
 		}
+	}
+
+	for (const key of ['admin', 'passwordConfirm'] as const) {
+		if (options[key] !== undefined && typeof options[key] !== 'boolean') {
+			refuse(name, `${key} is a boolean.`);
+		}
+	}
+
+	const { signed } = options;
+
+	if (signed !== undefined && !isSignedOption(signed)) {
+		refuse(name, 'signed is a boolean or a list of paths.');
 	}
 
 	if (pagination !== undefined && typeof pagination !== 'boolean') {

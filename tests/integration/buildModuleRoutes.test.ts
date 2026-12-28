@@ -23,6 +23,7 @@ import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { routeHandler } from '../helpers/routeHandler';
+import { rulesOf } from '../helpers/routeRules';
 import { createMockDependencies } from '../unit/testHelpers';
 
 const fixtureModule: AppModule = {
@@ -61,10 +62,10 @@ const loginModule: AppModule = {
 
 /** Where each operation is served and behind which surface. */
 function served(routes: object) {
-	return getRouteInventory(routes).map(({ method, path, middleware }) => ({
+	return getRouteInventory(routes).map(({ method, path, record }) => ({
 		method,
 		path,
-		middleware: middleware.filter((name) => name === 'global' || name === 'web' || name === 'api'),
+		surface: record?.surface,
 	}));
 }
 
@@ -87,8 +88,8 @@ describe('buildModuleRoutes', () => {
 		const routes = compileRoutes(sources);
 
 		expect(served(routes).filter((route) => route.path === '/login')).toMatchObject([
-			{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/login', middleware: ['global', 'web'] },
+			{ method: 'GET', path: '/login', surface: 'web' },
+			{ method: 'HEAD', path: '/login', surface: 'web' },
 		]);
 		expect(
 			(await registerAppOpenApiRoutes(async () => ({ routes }))).map((route) => route.path),
@@ -280,22 +281,31 @@ describe('buildModuleRoutes', () => {
 			],
 		});
 
-		const api = ['global', 'api', 'csrf', 'guest', 'throttle:api'];
+		const api = [
+			'surface=api',
+			'audience=visitor',
+			'auth=guest',
+			'csrf',
+			'tokens=ignore',
+			'throttle=api',
+		];
 
 		expect(
 			getRouteInventory(routes)
 				.filter((route) => route.path === '/api/v1/shared')
-				.map(({ method, middleware, openApi }) => [method, middleware, openApi?.summary]),
+				.map(({ method, record, openApi }) => [method, rulesOf(record), openApi?.summary]),
 		).toEqual([
 			['GET', api, 'Read contract'],
 			['POST', api, 'Write contract'],
 			['HEAD', api, 'Read contract'],
 		]);
 		expect(
-			getRouteInventory(routes).find(
-				(route) => route.path === '/owned-page' && route.method === 'GET',
-			)?.middleware,
-		).toEqual(['global', 'web', 'csrf', 'guest']);
+			rulesOf(
+				getRouteInventory(routes).find(
+					(route) => route.path === '/owned-page' && route.method === 'GET',
+				)?.record,
+			),
+		).toEqual(['surface=web', 'audience=visitor', 'auth=guest', 'csrf', 'tokens=ignore']);
 
 		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
 
@@ -349,9 +359,9 @@ describe('buildModuleRoutes', () => {
 
 		expect(built).toBe(0);
 		expect(served(routes)).toEqual([
-			{ method: 'GET', path: '/shared', middleware: ['global', 'web'] },
-			{ method: 'POST', path: '/shared', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/shared', middleware: ['global', 'web'] },
+			{ method: 'GET', path: '/shared', surface: 'web' },
+			{ method: 'POST', path: '/shared', surface: 'web' },
+			{ method: 'HEAD', path: '/shared', surface: 'web' },
 		]);
 	});
 });

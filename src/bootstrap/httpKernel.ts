@@ -5,13 +5,14 @@ import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaCo
 import type { RouteRequest } from '#core/http/route';
 import { withMiddleware } from '#core/http/routeMiddleware';
 import {
+	bindRecord as bindSecuredRecord,
+	type BoundRecord,
 	checksModelPrecondition,
 	prepareModelAuthorization,
 	type RouteModelAuthorization,
 	type RouteModelBindingPorts,
-	securedBindRouteModel,
-	securedBindRouteModelByKey,
 } from '#core/http/securedRouteModelBinding';
+import type { RouteModelContract, RouteRecord } from '#core/openapi/registeredRoute';
 
 import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
@@ -20,13 +21,7 @@ import {
 	createHttpResponseMiddleware,
 	resolveHttpResponseSettings,
 } from './httpResponseComposition';
-import {
-	compileHttpRoute,
-	type HttpRouteOptions,
-	readHttpRoutePolicy,
-	recordHttpRoutePolicy,
-	type RouteServices,
-} from './httpRoutePolicy';
+import { compileHttpRoute, type HttpRouteOptions, type RouteServices } from './httpRoutePolicy';
 import { createHttpThrottles, type HttpThrottles } from './httpThrottles';
 import type { ComposedRouteHandler } from './ownedHttpRoute';
 import {
@@ -42,19 +37,28 @@ import type {
 	RecordPolicyContext,
 	RouteEntry,
 } from './persistenceContracts';
-import { withRouteRequestPolicy } from './requestPolicy';
-import { recordModelRouteContract, recordRouteContract } from './routeContract';
+import { checkedRouteRequestPolicy } from './requestPolicy';
+import { describeContract } from './routeContract';
+import { writeRouteRecord } from './routeRecord';
 
-type Lookup<Key, Model> = (
-	key: Key,
-	request: RouteRequest<Record<string, string>>,
-	ports: BusinessRequestPorts,
-) => Promise<Model | null | undefined>;
+/** A record route: which segment names the record, how it is found and who may act on it. */
+interface KernelRecordBinding<Model> {
+	readonly param: string;
+	/** Set for a slug or a UUID; a record is otherwise named by its numeric id. */
+	readonly keyType?: 'string' | undefined;
+	readonly find: (
+		key: string,
+		request: RouteRequest<Record<string, string>>,
+		ports: BusinessRequestPorts,
+	) => Promise<BoundRecord<Model> | null | undefined>;
+	readonly authorization: RouteModelAuthorization;
+}
 
 type RecordAction<Params extends Record<string, string>, Model> = (
 	request: RouteRequest<Params>,
-	model: Model,
+	record: Model,
 	ports: BusinessRequestPorts,
+	parent?: object,
 ) => Response | Promise<Response>;
 
 class HttpKernel {
@@ -129,80 +133,33 @@ class HttpKernel {
 		});
 	}
 
-	/** Declare a record route. Model lookup, policy and the controller receive the same request scope. */
-	bindModel<
-		const Param extends string,
-		Model extends object,
-		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
-	>(
-		param: Param,
-		resolve: Lookup<number, Model>,
-		authorization: RouteModelAuthorization,
-		handler: RecordAction<Params, Model>,
-		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
-	): ComposedRouteHandler<RouteRequest<Params>> {
-		return this.bindRecord(param, { id: resolve }, authorization, handler, options);
-	}
-	/** Bind a non-empty string key without converting slugs or UUIDs to numbers. */
-	bindModelByKey<
-		const Param extends string,
-		Model extends object,
-		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
-	>(
-		param: Param,
-		resolve: Lookup<string, Model>,
-		authorization: RouteModelAuthorization,
-		handler: RecordAction<Params, Model>,
-		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
-	): ComposedRouteHandler<RouteRequest<Params>> {
-		return this.bindRecord(param, { key: resolve }, authorization, handler, options);
-	}
-	private bindRecord<
-		const Param extends string,
-		Model extends object,
-		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
-	>(
-		param: Param,
-		resolve: { id: Lookup<number, Model> } | { key: Lookup<string, Model> },
-		authorization: RouteModelAuthorization,
+	/** Declare a record route. Lookup, policy and controller receive the same request scope. */
+	bindRecord<Model extends object, Params extends Record<string, string> = Record<string, string>>(
+		{ param, keyType, find, authorization }: KernelRecordBinding<Model>,
 		handler: RecordAction<Params, Model>,
 		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
 	): ComposedRouteHandler<RouteRequest<Params>> {
 		const policy = prepareModelAuthorization(authorization);
 
+		const conditional = this.etagEnabled && policy.precondition !== false;
+
 		const bind = (request: RouteRequest<Params>, ports: BusinessRequestPorts) => {
 			const actionPorts = (database?: TransactionSession) =>
 				database && database !== ports.database ? Object.freeze({ ...ports, database }) : ports;
 
-			const bound = (req: RouteRequest<Params>, model: Model, database?: TransactionSession) =>
-				handler(req, model, actionPorts(database));
-
-			const binding = {
-				...this.routeModelBindingPorts(ports.auth, { database: ports.database }),
-				etagEnabled: conditional,
-			};
-
-			const run =
-				'key' in resolve
-					? securedBindRouteModelByKey<Params, Model | null | undefined, Param>(
-							param,
-							(key, req, database) => resolve.key(key, req, actionPorts(database)),
-							policy,
-							bound,
-							binding,
-						)
-					: securedBindRouteModel<Params, Model | null | undefined, Param>(
-							param,
-							(id, req, database) => resolve.id(id, req, actionPorts(database)),
-							policy,
-							bound,
-							binding,
-						);
-
-			return run(request);
+			return bindSecuredRecord<RouteRequest<Params>, Model>(
+				{
+					param,
+					authorization: policy,
+					find: (key, req, database) => find(key, req, actionPorts(database)),
+				},
+				(req, record, database, parent) => handler(req, record, actionPorts(database), parent),
+				{
+					...this.routeModelBindingPorts(ports.auth, { database: ports.database }),
+					etagEnabled: conditional,
+				},
+			)(request);
 		};
-
-		const conditional = this.etagEnabled && policy.precondition !== false;
 
 		const bindRequest: BusinessRouteHandler<RouteRequest<Params>> = (request, ports) => {
 			const database = ports.database;
@@ -223,11 +180,9 @@ class HttpKernel {
 			return bind(request, ports);
 		};
 
-		const route = this.composeRoute(bindRequest, options ?? {}, !('open' in policy));
-
-		return recordModelRouteContract(route, {
+		const model = Object.freeze({
 			parameter: param,
-			...('key' in resolve ? { keyType: 'string' as const } : {}),
+			...(keyType ? { keyType } : {}),
 			action: policy.action,
 			...('open' in policy ? { open: true as const } : {}),
 			etagEnabled: conditional,
@@ -235,6 +190,8 @@ class HttpKernel {
 			requireIfMatch: policy.requireIfMatch,
 			conceal: policy.conceal,
 		});
+
+		return this.composeRoute(bindRequest, options ?? {}, !('open' in policy), model);
 	}
 
 	scimThrottle(options: Parameters<HttpThrottles['scim']>[0]) {
@@ -257,6 +214,7 @@ class HttpKernel {
 		handler: BusinessRouteHandler<T>,
 		options: HttpRouteOptions<T>,
 		checksRecord: boolean,
+		model?: RouteModelContract,
 	): ComposedRouteHandler<T> {
 		assertHttpHandler(handler);
 
@@ -270,11 +228,11 @@ class HttpKernel {
 			throw new TypeError('Invalid identity route policy modes.');
 		}
 
-		const identity = captured.identity ? (['identifier'] as const) : undefined;
+		const identity = captured.identity === true;
 
 		const scim = captured.scim && Object.freeze([...captured.scim]);
 
-		if (identity !== undefined && scim !== undefined) {
+		if (identity && scim !== undefined) {
 			throw new TypeError('SCIM and identity operation declarations cannot be combined.');
 		}
 
@@ -306,6 +264,8 @@ class HttpKernel {
 
 		const format = captured.surface === 'web' ? 'web' : 'json';
 
+		const request = captured.request && checkedRouteRequestPolicy(captured.request);
+
 		const compiled = compileHttpRoute(this.routeServices, handler, captured, checksRecord);
 
 		// One limit: the route's own if it names one, else the API limit on the API surface.
@@ -319,58 +279,48 @@ class HttpKernel {
 					? this.throttles.api()
 					: this.throttles.named(throttle);
 
-		const routePersistence = Object.freeze({
-			audience: identity === undefined ? compiled.audience : ('identity' as const),
-			guestRedirect: compiled.guest,
-			tokens: compiled.tokens,
-			signInRequired: compiled.audience !== 'visitor',
-			formCheck: compiled.formCheck,
+		const limit = admit && Object.freeze({ admit, page: compiled.refusedPage });
+
+		const contract = describeContract(
+			compiled.record.tokens === 'admit' || compiled.record.tokens === 'identity',
+			this.routeServices.http,
+			captured.openApi,
+			// SCIM authenticates for itself, so its audience says nothing of a workspace.
+			compiled.record.audience === 'scim' || compiled.record.audience === 'member',
+		);
+
+		const record: RouteRecord = Object.freeze({
+			...compiled.record,
+			throttle,
+			request,
+			...contract,
+			model,
 		});
 
-		const limit = admit && Object.freeze({ admit, page: compiled.refusedPage });
+		const admission = Object.freeze({
+			formCheck: compiled.formCheck,
+			guestRedirect: compiled.guest,
+			limit,
+			verifiedTenant,
+		});
 
 		const enter = withMiddleware(
 			...this.responses[format],
 			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
 			...(scim ?? []),
-		)((request: T, entry: RouteEntry<T>) => {
-			return this.requirePersistence()(
-				request,
-				entry,
-				identity,
-				scim !== undefined,
-				limit,
-				verifiedTenant,
-				routePersistence,
-			);
-		});
-
-		const route = ownedHttpRoute(
-			compiled.entry,
-			(request, entry) =>
-				scim
-					? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, entry))
-					: enter(request, entry),
-			scim !== undefined,
+		)((request: T, entry: RouteEntry<T>) =>
+			this.requirePersistence()(request, entry, record, admission),
 		);
 
-		// Labelled with the limit that counts, so that a route without one shows in the inventory.
-		const labels =
-			throttle === undefined
-				? compiled.labels
-				: [...compiled.labels, throttle === 'register' ? throttle : `throttle:${throttle}`];
-
-		recordHttpRoutePolicy<T>(route, labels);
-		recordRouteContract(
-			route,
-			compiled.tokens === 'admit',
-			this.routeServices.http,
-			captured.openApi,
-			// SCIM authenticates for itself, so its compiled audience says nothing.
-			scim !== undefined || routePersistence.audience === 'member',
+		const route = ownedHttpRoute(compiled.entry, (request, entry) =>
+			scim
+				? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, entry))
+				: enter(request, entry),
 		);
 
-		return captured.request ? withRouteRequestPolicy(route, captured.request) : route;
+		writeRouteRecord(route, record);
+
+		return route;
 	}
 
 	private requirePersistence() {
@@ -424,5 +374,6 @@ function createHttpKernel(dependencies: AppDependencies): HttpKernel {
 	return new HttpKernel(dependencies);
 }
 
+export type { KernelRecordBinding };
 export type { HttpRouteOptions, RouteThrottleName, WebGuestHome } from './httpRoutePolicy';
-export { createHttpKernel, HttpKernel, readHttpRoutePolicy };
+export { createHttpKernel, HttpKernel };

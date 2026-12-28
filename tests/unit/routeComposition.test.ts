@@ -1,7 +1,3 @@
-/**
- * What a declared route decides about a request, from its declaration to the answer the server
- * gives: who is admitted, what it counts, and what the compiled map holds.
- */
 import { describe, expect, test } from 'bun:test';
 
 import { createHttpKernel } from '#bootstrap/httpKernel';
@@ -19,6 +15,10 @@ import {
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { type ThrottleStore, validateThrottles } from '#core/http/throttleMiddleware';
+/**
+ * What a declared route decides about a request, from its declaration to the answer the server
+ * gives: who is admitted, what it counts, and what the compiled map holds.
+ */
 
 import { APPLICATION_SETTINGS, CORE_HTTP_THROTTLE_STORE_TOKEN } from '../../src/bootstrap/config';
 import type { AppModule } from '../../src/bootstrap/contracts';
@@ -237,11 +237,10 @@ describe('the one limit of a route', () => {
 		expect(await statuses(() => send('/api/v1/tight'), 2)).toEqual([200, 429]);
 		expect(await statuses(() => send('/page'), 5)).toEqual([200, 200, 200, 200, 200]);
 
-		const labels = getRouteInventory(build(modules)).find(
-			(route) => route.path === '/api/v1/wide',
-		)?.middleware;
-
-		expect(labels).toEqual(['global', 'api', 'csrf', 'throttle:wide']);
+		expect(
+			getRouteInventory(build(modules)).find((route) => route.path === '/api/v1/wide')?.record
+				?.throttle,
+		).toBe('wide');
 	});
 
 	test('the refusal page of a route runs as an identity operation, without the route checks', async () => {

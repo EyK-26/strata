@@ -209,7 +209,8 @@ async function loggedBy(work: () => Promise<void>): Promise<string> {
 async function serve(
 	routes: AppModule['routes'],
 	work: (harness: Harness) => Promise<void>,
-	rows: { title: string } = { title: 'First' },
+	// `onLock` is what another writer stores before the row is locked.
+	rows: { title: string; onLock?: string } = { title: 'First' },
 	{
 		cache = new CacheRepository(new SimpleCache(60_000, 100)),
 		notes = new NotePolicy(),
@@ -217,6 +218,7 @@ async function serve(
 		verification = false,
 		etags = true,
 		tenancy = 'rls' as 'none' | 'rls',
+		surface = 'api' as 'api' | 'web',
 		checker = { tokenCan: () => true, requireAbility: () => undefined } as AbilityChecker,
 	} = {},
 ): Promise<void> {
@@ -254,7 +256,16 @@ async function serve(
 						const result = await transaction({
 							async unsafe<T>(text: string, params: readonly unknown[] = []) {
 								statements.push(text);
+
+								if (rows.onLock && /FOR UPDATE/.test(text)) {
+									rows.title = rows.onLock;
+								}
+
 								const row = { id: 1, title: rows.title, secret: 'hidden', tenant_id: 1 };
+
+								if (params[0] === 'unreadable') {
+									throw new Error('The lookup failed');
+								}
 
 								if (/count\(/i.test(text)) {
 									return [{ count: 1 }] as T[];
@@ -338,9 +349,15 @@ async function serve(
 				},
 			);
 
-			const compiled = moduleRoutes(dependencies, {
-				modules: [{ name: 'application', routes }],
-			});
+			const compiled =
+				surface === 'api'
+					? moduleRoutes(dependencies, { modules: [{ name: 'application', routes }] })
+					: moduleRoutes(dependencies, {
+							surfaces: ['web'],
+							modules: [{ name: 'application', webRoutes: routes }],
+						});
+
+			const prefix = surface === 'api' ? '/api/v1' : '';
 
 			const handle = createInProcessHandler({
 				routes: compiled,
@@ -354,7 +371,7 @@ async function serve(
 					headers.set('x-test-user', String(user));
 				}
 
-				return handle(new Request(`https://example.test/api/v1${path}`, { ...init, headers }));
+				return handle(new Request(`https://example.test${prefix}${path}`, { ...init, headers }));
 			};
 
 			await work({
@@ -418,7 +435,7 @@ describe('declared routes at runtime', () => {
 		});
 
 		await serve(open, async ({ json, inventory }) => {
-			expect(inventory[0]?.model).toMatchObject({ action: 'view', open: true });
+			expect(inventory[0]?.record?.model).toMatchObject({ action: 'view', open: true });
 
 			// The same record is a 404 to this caller where the policy is asked.
 			const shown = await json('/open/1', 0, 'GET', undefined);
@@ -743,16 +760,18 @@ describe('declared routes at runtime', () => {
 				deprecated: true,
 			});
 
-			const store = inventory.find((route) => route.declared?.name === 'api.tasks.store');
+			const store = inventory.find((route) => route.record?.declared?.name === 'api.tasks.store');
 
-			expect(store?.declared).toMatchObject({
+			expect(store?.record?.declared).toMatchObject({
 				action: 'TaskController.store',
 				input: { class: 'StoreTask' },
 				output: { properties: { title: { type: 'string' } } },
 			});
-			expect(store?.declared?.source).toContain('declaredRouteRuntime.test.ts:');
+			expect(store?.record?.declared?.source).toContain('declaredRouteRuntime.test.ts:');
 			expect(
-				inventory.filter((route) => route.declared?.name === 'api.tasks.show').map((r) => r.method),
+				inventory
+					.filter((route) => route.record?.declared?.name === 'api.tasks.show')
+					.map((r) => r.method),
 			).toEqual(['GET', 'HEAD']);
 		});
 	});
@@ -1103,12 +1122,10 @@ describe('declared routes at runtime', () => {
 			}),
 		);
 
-		expect(inventory.find((route) => route.path === '/api/v1/x')?.middleware).toContain(
-			'authenticated',
-		);
-		expect(inventory.find((route) => route.path === '/api/v1/tasks')?.middleware).toContain(
-			'signed',
-		);
+		expect(inventory.find((route) => route.path === '/api/v1/x')?.record).toMatchObject({
+			auth: 'required',
+		});
+		expect(inventory.find((route) => route.path === '/api/v1/tasks')?.record?.signed).toEqual([]);
 	});
 
 	test('type checks a controller loaded before the routes that declare it', async () => {
@@ -1145,6 +1162,76 @@ describe('declared routes at runtime', () => {
 			expect((await request('/tasks/1/notes/1', 3)).status).toBe(500);
 		});
 	});
+
+	for (const surface of ['api', 'web'] as const) {
+		test(`a segment that can be no key names no record on the ${surface} surface`, async () => {
+			const show = () => new Response('shown');
+
+			const access = { model: Task, policy: { resource: 'tasks', action: 'view' } };
+
+			class Notes {
+				show() {
+					return new Response('shown');
+				}
+				index() {
+					return new Response('listed');
+				}
+			}
+
+			const routes = defineRoutes({
+				numbered: get('/numbered/:id', show, access),
+				named: get('/named/:id', show, { ...access, key: 'title' }),
+				notes: resource('/tasks/:project/notes', Notes, {
+					model: Task,
+					parent: { model: Task, column: 'tenant_id' },
+					only: ['index', 'show'],
+				}),
+				boards: resource('/boards/:board/notes', Notes, {
+					model: Task,
+					parent: { model: Board, column: 'title' },
+					only: ['index'],
+				}),
+			});
+
+			await serve(
+				routes,
+				async ({ request, statements }) => {
+					const reads = () => statements.filter((text) => /FROM "?tasks/i.test(text));
+
+					for (const path of [
+						'/numbered/abc',
+						'/numbered/1.5',
+						'/numbered/0',
+						'/numbered/%20',
+						'/named/%20',
+						'/named/a%00b',
+						'/tasks/abc/notes',
+						'/tasks/abc/notes/1',
+						'/boards/%20/notes',
+					]) {
+						expect([path, (await request(path)).status]).toEqual([path, 404]);
+					}
+
+					expect(reads()).toEqual([]);
+
+					// A malformed member under a good parent reaches no lookup either.
+					expect((await request('/tasks/1/notes/abc')).status).toBe(404);
+					expect(reads()).toEqual([]);
+
+					for (const path of ['/numbered/1', '/named/First', '/tasks/1/notes/1']) {
+						expect([path, (await request(path)).status]).toEqual([path, 200]);
+					}
+
+					expect(reads().length).toBeGreaterThan(0);
+
+					// Only a refusal of the value itself means that no record has it.
+					expect((await request('/named/unreadable')).status).toBe(500);
+				},
+				undefined,
+				{ surface },
+			);
+		});
+	}
 
 	test('binds a parent that has a string key on a collection route', async () => {
 		const routes = defineRoutes({
@@ -1459,6 +1546,44 @@ describe('declared routes at runtime', () => {
 			{ verification: true },
 		);
 	});
+
+	for (const [row, onLock, title] of [
+		['an unchanged row', undefined, 'First'],
+		['a row that changed before the lock', 'Second', 'Second'],
+	] as const) {
+		test(`gives a conditional write under a parent its parent, for ${row}`, async () => {
+			class Notes {
+				update({ record, parent }: Context<{ record: Task; parent: Task }>) {
+					return Response.json({ record: record.get('title'), parent: parent?.get('title') });
+				}
+			}
+
+			const routes = defineRoutes({
+				notes: resource('/tasks/:note/notes', Notes, {
+					model: Task,
+					parent: { model: Task, column: 'tenant_id', policy: 'notes' },
+					only: ['update'],
+				}),
+			});
+
+			await serve(
+				routes,
+				async ({ request, statements }) => {
+					const response = await request('/tasks/1/notes/1', 1, {
+						method: 'PUT',
+						headers: { 'if-match': '*' },
+					});
+
+					expect([response.status, await response.json()]).toEqual([
+						200,
+						{ record: title, parent: title },
+					]);
+					expect(statements.some((text) => text.includes('FOR UPDATE'))).toBe(true);
+				},
+				{ title: 'First', onLock },
+			);
+		});
+	}
 
 	test('ignores conditional headers where a nested route does not act on a bound record', async () => {
 		const routes = defineRoutes({

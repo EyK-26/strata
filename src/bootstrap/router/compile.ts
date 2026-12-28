@@ -1,6 +1,6 @@
 /**
  * Turns a declared route set into the route sources the compiler merges. Security is composed by
- * the kernel alone: every route here is a `kernel.route` or `kernel.bindModel` call; this module
+ * the kernel alone: every route here is a `kernel.route` or `kernel.bindRecord` call; this module
  * adds what runs inside the handler.
  */
 
@@ -14,6 +14,7 @@ import {
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '#core/contracts/serviceTokens';
+import { classifyPostgresFailure } from '#core/database/errors';
 import { pluralize } from '#core/database/inflection';
 import { type AnyModelClass, modelFieldKind, modelTable } from '#core/database/modelAuthoring';
 import { concealableRefusal } from '#core/errors/http';
@@ -24,8 +25,8 @@ import {
 import { uniqueFieldError } from '#core/http/databaseError';
 import { declaredFields, recordFormFailure } from '#core/http/formState';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import type { RouteModelAuthorization } from '#core/http/securedRouteModelBinding';
-import { buildRequestCacheKey, parsePositiveIntParam } from '#core/http/validation';
+import { parseRecordId, type RouteModelAuthorization } from '#core/http/securedRouteModelBinding';
+import { buildRequestCacheKey } from '#core/http/validation';
 import { language } from '#core/language/language';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
@@ -36,7 +37,7 @@ import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
 import { applicationUrl, createModuleServices } from '../moduleServices';
 import type { BusinessRequestPorts, HttpPersistenceOptions } from '../persistenceContracts';
 import type { RouteSource } from '../routeCompiler';
-import { recordRouteDescription } from '../routeContract';
+import { describeRouteRecord } from '../routeRecord';
 
 import { type ContextServices, RouteContext } from './context';
 import { describeRoute, operationContract, routeSummary } from './contract';
@@ -364,14 +365,32 @@ function recordLookup(model: AnyModelClass, key?: string) {
 		throw new TypeError(`Record key "${column}" must be a declared string or number field.`);
 	}
 
-	const lookup = (value: number | string, _request: Request, { database }: BusinessRequestPorts) =>
-		database
-			.model(model)
-			.query()
-			.whereDynamic({ [column]: value })
-			.first();
+	return {
+		kind,
+		/** A route segment as a value of the column, or null for one that no record can have. */
+		parse: (segment: string): number | string | null =>
+			kind === 'number'
+				? parseRecordId(segment)
+				: // No column can store a NUL character.
+					(!segment.includes('\0') && segment.trim()) || null,
+		find: async (value: number | string, { database }: BusinessRequestPorts, scope?: object) => {
+			try {
+				return await database
+					.model(model)
+					.query()
+					.whereDynamic({ [column]: value, ...scope })
+					.first();
+			} catch (error) {
+				// A string field may be a narrower column, such as `uuid`: PostgreSQL then refuses
+				// a segment that no record of it can have.
+				if (kind === 'string' && classifyPostgresFailure(error)?.kind === 'invalid-data') {
+					return null;
+				}
 
-	return { kind, lookup };
+				throw error;
+			}
+		},
+	};
 }
 
 /** The record the parent parameter of a nested route names, as the request's database sees it. */
@@ -381,19 +400,9 @@ function parentFinder(parent: ParentBinding) {
 	return async (request: Request, ports: BusinessRequestPorts) => {
 		const params: unknown = Reflect.get(request, 'params');
 
-		const raw = String(Reflect.get(Object(params), parent.param) ?? '');
+		const key = found.parse(String(Reflect.get(Object(params), parent.param) ?? ''));
 
-		let key: number | string = raw;
-
-		if (found.kind === 'number') {
-			try {
-				key = parsePositiveIntParam(raw, parent.param);
-			} catch {
-				return null;
-			}
-		}
-
-		return found.lookup(key, request, ports);
+		return key === null ? null : found.find(key, ports);
 	};
 }
 
@@ -410,25 +419,21 @@ function memberRoute(
 	kernelOptions: HttpRouteOptions,
 ) {
 	// A route outside a resource binds its only parameter.
-	const parameter = resource ? 'id' : ([...parsePathTemplate(path).keys][0] ?? '');
+	const param = resource ? 'id' : ([...parsePathTemplate(path).keys][0] ?? '');
 
 	const record = recordLookup(model, options.key);
 
-	const authorization = recordAuthorization(options);
-
-	const parents = new WeakMap<Request, object>();
-
 	const findParent = parent && parentFinder(parent);
 
-	const column: string = options.key ?? modelTable(model).primaryKey;
+	const find = async (segment: string, request: Request, ports: BusinessRequestPorts) => {
+		const key = record.parse(segment);
 
-	const lookup = async (
-		value: number | string,
-		request: Request,
-		ports: BusinessRequestPorts,
-	): Promise<object | null> => {
+		if (key === null) {
+			return null;
+		}
+
 		if (!parent || !findParent) {
-			return record.lookup(value, request, ports);
+			return { record: await record.find(key, ports) };
 		}
 
 		const owner = await findParent(request, ports);
@@ -451,24 +456,21 @@ function memberRoute(
 			throw error;
 		}
 
-		parents.set(request, owner);
+		const scope = { [parent.column]: owner.get(modelTable(parent.model).primaryKey) };
 
-		return ports.database
-			.model(model)
-			.query()
-			.whereDynamic({
-				[column]: value,
-				[parent.column]: owner.get(modelTable(parent.model).primaryKey),
-			})
-			.first();
+		return { record: await record.find(key, ports, scope), parent: owner };
 	};
 
-	const bound = (request: Request, found: object, ports: BusinessRequestPorts) =>
-		run(request, ports, found, parents.get(request));
-
-	return record.kind === 'number'
-		? kernel.bindModel(parameter, lookup, authorization, bound, kernelOptions)
-		: kernel.bindModelByKey(parameter, lookup, authorization, bound, kernelOptions);
+	return kernel.bindRecord(
+		{
+			param,
+			keyType: record.kind === 'number' ? undefined : 'string',
+			find,
+			authorization: recordAuthorization(options),
+		},
+		(request, found: object, ports, owner) => run(request, ports, found, owner),
+		kernelOptions,
+	);
 }
 
 /** A collection route of a nested resource binds the parent with its `view` policy. */
@@ -480,14 +482,21 @@ function parentRoute(
 ) {
 	const find = parentFinder(parent);
 
-	// By key whatever its type, so that a malformed one is not found, as on a member route.
-	return kernel.bindModelByKey(
-		parent.param,
-		(_key, request, ports) => find(request, ports),
-		// The parent is not what a write here creates, so conditional headers are not about it.
-		{ resource: parent.policy, action: 'view', etag: false, precondition: false },
-		(request: Request, found: object, ports: BusinessRequestPorts) =>
-			run(request, ports, undefined, found),
+	return kernel.bindRecord(
+		{
+			param: parent.param,
+			// The document does not say the type of the parent's key.
+			keyType: 'string',
+			find: async (_segment, request, ports) => ({ record: await find(request, ports) }),
+			// The parent is not what a write here creates, so conditional headers are not about it.
+			authorization: {
+				resource: parent.policy,
+				action: 'view',
+				etag: false,
+				precondition: false,
+			},
+		},
+		(request, found: object, ports) => run(request, ports, undefined, found),
 		kernelOptions,
 	);
 }
@@ -624,7 +633,7 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 			? parentRoute(compile, parent, run, kernelOptions)
 			: kernel.route((request, ports) => run(request, ports), kernelOptions);
 
-	const described = recordRouteDescription(
+	describeRouteRecord(
 		route,
 		describeRoute(options, {
 			name,
@@ -638,7 +647,7 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 		compile,
 		name,
 		joinRoutePath(compile.mount, entry.path),
-		Object.fromEntries(methods.map((verb) => [verb, described])),
+		Object.fromEntries(methods.map((verb) => [verb, route])),
 	);
 }
 

@@ -154,7 +154,13 @@ function createHttpResponseMiddleware(
 				headers.set('x-request-id', resolveRequestId(request));
 				cors(request, headers);
 			},
-			{ errorFormat, jsonErrorRenderer: settings.renderError, csrf: settings.csrfResponse },
+			{
+				// The web stack imposes no format: the route's surface, or the path where no route
+				// matched, has decided before the stack runs.
+				errorFormat: errorFormat === 'json' ? errorFormat : undefined,
+				jsonErrorRenderer: settings.renderError,
+				csrf: settings.csrfResponse,
+			},
 		),
 		(request, next) => {
 			const meta = currentRequestMeta();

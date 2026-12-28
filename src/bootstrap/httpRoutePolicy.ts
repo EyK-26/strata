@@ -15,24 +15,17 @@ import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddl
 import { createRequireWebAuthMiddleware } from '#core/http/requireWebAuthMiddleware';
 import { withMiddleware } from '#core/http/routeMiddleware';
 import { createValidateSignatureMiddleware } from '#core/http/signedUrl';
+import type { RouteRecord, RouteRequestPolicy } from '#core/openapi/registeredRoute';
 
 import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
-import type { RouteTokens } from './httpPersistence';
 import type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 	RouteEntry,
 } from './persistenceContracts';
-import type { RouteRequestPolicy } from './requestPolicy';
 import type { HttpRouteContract } from './routeContract';
-
-/**
- * What a signed-in user with no membership of the workspace is on a route: refused (`member`),
- * an account without a role (`account`) or a guest (`visitor`). The framework's account routes
- * are `identity`: they reach account data alone, with any credential.
- */
-type RouteAudience = 'identity' | 'account' | 'member' | 'visitor';
+import { isSignedOption } from './routeValues';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
@@ -96,8 +89,6 @@ interface RouteServices {
 	readonly exempt: FormCheck;
 }
 
-const metadataKey = Symbol.for('@getstrata/http-route-policy');
-
 function routePolicyCheck(policy: RoutePolicy): { resource: string; action: string } {
 	const { resource, action } = policy;
 
@@ -114,21 +105,8 @@ function routePolicyCheck(policy: RoutePolicy): { resource: string; action: stri
 	return { resource, action };
 }
 
-function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
-	return typeof handler === 'function'
-		? Object.getOwnPropertyDescriptor(handler, metadataKey)?.value
-		: undefined;
-}
-
 /** Where a guest route sends a visitor who is already signed in. */
 type GuestRedirect = (user: AuthUser) => Promise<string>;
-
-function recordHttpRoutePolicy<T extends Request>(
-	handler: BusinessRouteHandler<T>,
-	labels: readonly string[],
-): void {
-	Object.defineProperty(handler, metadataKey, { value: Object.freeze([...new Set(labels)]) });
-}
 
 function guestRedirect(home: WebGuestHome, verification: boolean): GuestRedirect {
 	return async (user) => {
@@ -173,15 +151,17 @@ function compileHttpRoute<T extends Request>(
 		throw new TypeError('Invalid route throttle.');
 	}
 
-	assertRouteAbilities(options, handler.name ? `handled by "${handler.name}"` : 'handler');
+	const route = handler.name ? `handled by "${handler.name}"` : 'handler';
+
+	assertRouteAbilities(options, route);
+
+	assertRouteFlags(options, route);
 
 	const web = surface === 'web';
 
 	const stateless = !web && http?.features?.sessionEnabled === false;
 
 	const exempt = options.csrf === 'exempt' || stateless;
-
-	const labels = ['global', surface, exempt ? 'csrf-exempt' : 'csrf'];
 
 	// `gate` and `abilities` answer before the work transaction. `checks` may query, so they run
 	// with the work.
@@ -240,25 +220,17 @@ function compileHttpRoute<T extends Request>(
 
 	const scoped = options.ability !== undefined || options.tokenAbility !== undefined;
 
-	if (tokenIdentity) {
-		labels.push('token:identity');
-	}
-
 	const signedIn = required || options.passwordConfirm;
 
-	const audience: RouteAudience = account ? 'account' : signedIn ? 'member' : 'visitor';
+	const audience: RouteRecord['audience'] = account ? 'account' : signedIn ? 'member' : 'visitor';
 
 	// A route that decides something from who is calling refuses a token it does not admit.
-	const tokens: RouteTokens =
+	const tokens: RouteRecord['tokens'] =
 		tokenIdentity || scoped || options.scim
 			? 'admit'
 			: checksRecord || options.policy || audience !== 'visitor'
 				? 'refuse'
 				: 'ignore';
-
-	if (tokens === 'refuse') {
-		labels.push('token:denied');
-	}
 
 	// The persistence boundary redirects a signed-in visitor before anything in the route runs.
 	const guest =
@@ -266,12 +238,7 @@ function compileHttpRoute<T extends Request>(
 			? guestRedirect(options.home ?? '/', emailVerificationRequired)
 			: undefined;
 
-	if (options.auth === 'guest') {
-		labels.push('guest');
-	}
-
 	if (required) {
-		labels.push('authenticated');
 		gate.push(
 			web && intendedUrl
 				? createRequireWebAuthMiddleware(establishedAuthReader, intendedUrl)
@@ -280,7 +247,6 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (verified && intendedUrl) {
-		labels.push('verified');
 		gate.push(
 			createRequireVerifiedMiddleware(
 				establishedAuthReader,
@@ -291,7 +257,6 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.signed && signatureSecret) {
-		labels.push('signed');
 		gate.push(
 			createValidateSignatureMiddleware({
 				secret: signatureSecret,
@@ -302,24 +267,20 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.passwordConfirm && passwordConfirmation) {
-		labels.push('password-confirm');
 		gate.push(createRequirePasswordConfirmMiddleware(passwordConfirmation));
 	}
 
 	if (options.admin) {
-		labels.push('admin');
 		gate.push(createRequireGlobalAdminMiddleware(http?.authEvents));
 	}
 
 	if (options.ability !== undefined) {
-		labels.push(`ability:${options.ability}`);
 		const check = resolveAbilityChecker(dependencies.container);
 
 		abilities.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
 	}
 
 	if (options.tokenAbility !== undefined) {
-		labels.push(`token-ability:${options.tokenAbility}`);
 		const check = resolveAbilityChecker(dependencies.container);
 
 		abilities.push(
@@ -329,10 +290,11 @@ function compileHttpRoute<T extends Request>(
 		);
 	}
 
-	if (options.policy) {
-		const { resource, action } = routePolicyCheck(options.policy);
+	const policy = options.policy && Object.freeze(routePolicyCheck(options.policy));
 
-		labels.push(`policy:${resource}.${action}`);
+	if (policy) {
+		const { resource, action } = policy;
+
 		checks.push(
 			createAuthorizeMiddleware(
 				dependencies.container.resolve(CORE_POLICY_GATE_TOKEN),
@@ -341,14 +303,6 @@ function compileHttpRoute<T extends Request>(
 				action,
 			),
 		);
-	}
-
-	if (options.scim) {
-		labels.push('scim');
-	}
-
-	if (options.identity) {
-		labels.push('identity');
 	}
 
 	if (options.middleware) {
@@ -363,23 +317,33 @@ function compileHttpRoute<T extends Request>(
 
 	const { onThrottled } = options;
 
-	if (account) {
-		labels.push('account');
-	}
-
 	const behind = (middleware: readonly Middleware[], inner: RouteEntry<T>) =>
 		middleware.length ? withMiddleware(...middleware)(inner) : inner;
 
+	const record = Object.freeze({
+		surface,
+		audience: options.identity ? 'identity' : options.scim ? 'scim' : audience,
+		auth: options.auth ?? (required ? 'required' : 'none'),
+		csrf: !exempt,
+		tokens: tokenIdentity ? 'identity' : tokens,
+		passwordConfirm: Boolean(options.passwordConfirm),
+		admin: Boolean(options.admin),
+		ability: options.ability,
+		tokenAbility: options.tokenAbility,
+		policy,
+		signed: options.signed
+			? Object.freeze(Array.isArray(options.signed) ? [...options.signed] : [])
+			: false,
+	} satisfies Partial<RouteRecord>);
+
 	return {
+		record,
 		// Runs ahead of the route's limit, so a request it refuses is not counted.
 		formCheck: exempt ? services.exempt : services.csrf,
 		entry: behind([...gate, ...abilities], entry),
 		// Shown to a browser the limit refuses; no ability, policy or route middleware runs for it.
 		refusedPage: onThrottled && behind(gate, (_request, open) => open(onThrottled)),
-		labels,
 		guest,
-		audience,
-		tokens,
 	};
 }
 
@@ -397,13 +361,39 @@ function assertRouteAbilities(
 	}
 }
 
+/** A switch of another type would be read as on or off by its truthiness. */
+function assertRouteFlags(
+	options: Pick<HttpRouteOptions, 'admin' | 'passwordConfirm' | 'signed' | 'auth' | 'ability'> & {
+		readonly tokenAbility?: unknown;
+	},
+	route: string,
+): void {
+	for (const key of ['admin', 'passwordConfirm'] as const) {
+		if (options[key] !== undefined && typeof options[key] !== 'boolean') {
+			throw new TypeError(`Route ${route}: ${key} must be a boolean.`);
+		}
+	}
+
+	if (options.signed !== undefined && !isSignedOption(options.signed)) {
+		throw new TypeError(`Route ${route}: signed must be a boolean or a list of paths.`);
+	}
+
+	const restricted =
+		options.admin || options.ability !== undefined || options.tokenAbility !== undefined;
+
+	if (options.auth === 'guest' && restricted) {
+		throw new TypeError(
+			`Route ${route}: a guest route cannot require an administrator or an ability.`,
+		);
+	}
+}
+
 export type {
 	FormCheck,
 	GuestRedirect,
 	HttpRouteOptions,
-	RouteAudience,
 	RouteServices,
 	RouteThrottleName,
 	WebGuestHome,
 };
-export { compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };
+export { compileHttpRoute };

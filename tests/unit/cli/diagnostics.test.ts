@@ -16,7 +16,7 @@ const fixture = `
 export const state={boots:0, disposed:0, query:undefined};
 export async function inspectRoutes(env) {
 if(env.invalid) throw new Error('No route to postgres://app:confidential@db/shop.');
-return {inventory:[{method:'GET',path:'/admin',middleware:['auth'],credentials:{sessionCookies:['confidential']}},{method:'POST',path:'/help',middleware:[]}],
+return {inventory:[{method:'GET',path:'/admin',record:{surface:'api',audience:'member',auth:'required',csrf:true,tokens:'refuse',passwordConfirm:false,admin:true,signed:false,credentials:{sessionCookies:['confidential']}}},{method:'POST',path:'/help'}],
 details:env.missing?undefined:{config:{production:true,mail:'smtp'},models:[{name:'Product',table:'products',primaryKey:'id',columns:['id']}],policies:['catalog'],events:['stock.listener']}};
 }
 export const migrations={migrate(){},rollback(){},fresh(){},status:async env=>{if(env.noHistory)throw new Error('confidential');return [{status:env.invalidServices?'pending':'up'}]}};
@@ -96,7 +96,13 @@ test('inspection uses offline registration data, filters routes and does not pri
 		{ mail: 'smtp' },
 		['stock.listener'],
 		['catalog'],
-		[{ path: '/admin', method: 'GET', middleware: ['auth'] }],
+		[
+			{
+				path: '/admin',
+				method: 'GET',
+				middleware: ['global', 'api', 'csrf', 'token:denied', 'authenticated', 'admin'],
+			},
+		],
 	]);
 	expect(logs.join('')).not.toContain('confidential');
 	await run('route:list');
@@ -104,7 +110,7 @@ test('inspection uses offline registration data, filters routes and does not pri
 	expect(logs.slice(-2)).toEqual([
 		[
 			'  method  path    name  action  access',
-			'  GET     /admin  -     -       auth',
+			'  GET     /admin  -     -       signed in, administrators',
 			'  POST    /help   -     -       public',
 		].join('\n'),
 		'No routes registered.',

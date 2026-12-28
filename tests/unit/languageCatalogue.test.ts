@@ -251,7 +251,6 @@ const ENGLISH_ON_PURPOSE: readonly string[] = [
 	'If-Match header is required.',
 	'Resource ETag does not match If-Match.',
 	'Resource ETag matches If-None-Match.',
-	'Missing route parameter "{}".',
 	// Tenant headers and their configuration.
 	'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
 	'Tenant header does not match the selected workspace.',

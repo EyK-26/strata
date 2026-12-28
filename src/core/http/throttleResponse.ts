@@ -12,11 +12,7 @@ async function tooManyRequestsResponse(
 ): Promise<Response> {
 	const retryAfter = { 'retry-after': String(decaySeconds) };
 
-	if (
-		currentRequestMeta().errorFormat === 'json' ||
-		requestPrefersJson(request) ||
-		!(currentRequestMeta().viewsEnabled ?? false)
-	) {
+	if (requestPrefersJson(request) || !(currentRequestMeta().viewsEnabled ?? false)) {
 		const response = refusalResponse(429, message, undefined, request);
 
 		response.headers.set('retry-after', retryAfter['retry-after']);

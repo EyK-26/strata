@@ -104,8 +104,8 @@ try{
    'POST /api/v1/webhooks','POST /api/v1/webhooks/:id/test',
   ] : []);
   for(const hook of hooks){
-   assert.ok(hook.middleware.includes('authenticated'));
-   assert.ok(hook.middleware.includes('${tenancy === 'rls' ? 'ability:workspace:manage' : 'admin'}'));
+   assert.equal(hook.record?.auth,'required');
+   assert.${tenancy === 'rls' ? "equal(hook.record?.ability,'workspace:manage')" : 'equal(hook.record?.admin,true)'};
    assert.ok(hook.openApi?.summary);
    if(hook.path.includes(':id'))assert.ok(hook.openApi.parameters?.some(p=>p.in==='path'&&p.name==='id'&&p.required));
   }

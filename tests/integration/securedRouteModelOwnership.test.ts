@@ -10,14 +10,13 @@ import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { defineTable } from '#core/database/table';
-import { BadRequestError, ForbiddenError, NotFoundError } from '#core/errors/http';
+import { ForbiddenError, NotFoundError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
 import type { RouteRequest } from '#core/http/route';
 import {
+	bindRecord,
 	type RouteModelAuthorization,
 	type RouteModelBindingPorts,
-	securedBindRouteModel,
-	securedBindRouteModelByKey,
 } from '#core/http/securedRouteModelBinding';
 import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
@@ -31,6 +30,7 @@ import {
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
+import { byId, byKey } from '../helpers/recordFinders';
 
 type Params = { id: string };
 
@@ -66,8 +66,8 @@ function bind(
 	ports: RouteModelBindingPorts,
 ) {
 	return kind === 'numeric'
-		? securedBindRouteModel('id', resolver, authorization, handler, ports)
-		: securedBindRouteModelByKey('id', resolver, authorization, handler, ports);
+		? bindRecord({ param: 'id', find: byId(resolver), authorization }, handler, ports)
+		: bindRecord({ param: 'id', find: byKey(resolver), authorization }, handler, ports);
 }
 
 for (const kind of ['numeric', 'key'] as const) {
@@ -260,17 +260,16 @@ for (const kind of ['numeric', 'key'] as const) {
 			ports,
 		);
 
-		await assert.rejects(
-			() => invalid(request('GET', {}, kind === 'numeric' ? 'invalid' : ' ')),
-			kind === 'numeric' ? NotFoundError : BadRequestError,
-		);
+		await assert.rejects(() => invalid(request('GET', {}, '')), NotFoundError);
 		assert.equal(calls, 0);
 		const missing =
 			kind === 'numeric'
-				? securedBindRouteModel(
-						'id',
-						async () => null,
-						{ resource: 'widget', action: 'view' },
+				? bindRecord(
+						{
+							param: 'id',
+							find: byId(async () => null),
+							authorization: { resource: 'widget', action: 'view' },
+						},
 						async () => {
 							calls++;
 
@@ -278,10 +277,12 @@ for (const kind of ['numeric', 'key'] as const) {
 						},
 						ports,
 					)
-				: securedBindRouteModelByKey(
-						'id',
-						async () => null,
-						{ resource: 'widget', action: 'view' },
+				: bindRecord(
+						{
+							param: 'id',
+							find: byKey(async () => null),
+							authorization: { resource: 'widget', action: 'view' },
+						},
 						async () => {
 							calls++;
 
@@ -472,22 +473,24 @@ test('two actual composed applications retain their own gate, selected tenant an
 				async (req, ports) => {
 					const records = ports.database.table(widgets);
 
-					return securedBindRouteModel(
-						'id',
-						async (id) => {
-							const record = (
-								await records.clone().where({ id, tenant_id: ports.established.tenant.id }).get()
-							)[0];
-
-							assert.ok(record);
-
-							return record;
-						},
+					return bindRecord(
 						{
-							resource: 'widget',
-							action,
-							etag: action === 'view',
-							requireIfMatch: action === 'update',
+							param: 'id',
+							find: byId(async (id) => {
+								const record = (
+									await records.clone().where({ id, tenant_id: ports.established.tenant.id }).get()
+								)[0];
+
+								assert.ok(record);
+
+								return record;
+							}),
+							authorization: {
+								resource: 'widget',
+								action,
+								etag: action === 'view',
+								requireIfMatch: action === 'update',
+							},
 						},
 						async (_request, record) => {
 							handlers++;

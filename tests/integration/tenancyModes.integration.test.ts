@@ -20,6 +20,7 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { openingRoute } from '../helpers/openingRoute';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
+import { memberRoute } from '../helpers/routeRules';
 
 const unavailable: PersistenceInvocation = async () => {
 	throw new Error('Rejected configuration must not invoke persistence.');
@@ -158,6 +159,7 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 
 							return Response.json({ tenant: currentTenantId(), notes, setting });
 						}),
+						memberRoute,
 					);
 
 					expect(await response.json()).toEqual(

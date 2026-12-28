@@ -195,7 +195,7 @@ describe('registerAppOpenApiRoutes', () => {
 			'/health',
 		]);
 		expect(Object.isFrozen(inventory)).toBe(true);
-		expect(Object.isFrozen(inventory[0]?.middleware)).toBe(true);
+		expect(Object.isFrozen(inventory[0]?.record)).toBe(true);
 	});
 
 	test('keeps API methods on a shared path and omits the web methods', async () => {

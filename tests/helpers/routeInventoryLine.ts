@@ -1,4 +1,5 @@
 import type { RegisteredRoute } from '../../src/core/openapi/registeredRoute';
+import { routeLabels } from '../../src/core/openapi/routeLabels';
 
 /** What the route security inventory keeps of one compiled route. */
 export function inventoryLine(
@@ -10,11 +11,11 @@ export function inventoryLine(
 
 	return {
 		...(handler ? { handler } : {}),
-		labels: entry.middleware,
+		labels: routeLabels(entry.record),
 		...(entry.implicitHead ? { implicitHead: true } : {}),
-		...(entry.model?.open ? { open: true } : {}),
+		...(entry.record?.model?.open ? { open: true } : {}),
 		...(options ? { options } : {}),
-		...(entry.credentials ? { credentials: entry.credentials } : {}),
+		...(entry.record?.credentials ? { credentials: entry.record.credentials } : {}),
 		...(Object.keys(openApi).length ? { openApi } : {}),
 	};
 }

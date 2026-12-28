@@ -7,7 +7,9 @@ import type {
 	OpenApiParameter,
 	OpenApiResponse,
 	RegisteredRoute,
+	RouteRecord,
 } from './registeredRoute';
+import { requiresSignIn, routeLabels } from './routeLabels';
 import { renderTypeScriptSdk } from './sdk';
 
 interface OpenApiConfig {
@@ -80,17 +82,8 @@ const SECURITY_SCHEMES: Readonly<Record<string, unknown>> = {
 	},
 };
 
-/** The ability a route label requires of API tokens. */
-function abilityOf(label: string): string | undefined {
-	return /^(?:token-)?ability:(.*)$/.exec(label)?.[1];
-}
-
-function csrfProtected(route: RegisteredRoute): boolean {
-	return (
-		route.middleware.includes('csrf') &&
-		!route.middleware.includes('csrf-exempt') &&
-		BODY_MUTATING_METHODS.has(route.method.toUpperCase())
-	);
+function csrfProtected({ method, record }: RegisteredRoute): boolean {
+	return record?.csrf === true && BODY_MUTATING_METHODS.has(method.toUpperCase());
 }
 
 function cookieScheme(
@@ -114,9 +107,9 @@ function cookieRequirements(
 	csrf: boolean,
 	schemes: Record<string, unknown>,
 ): SecurityRequirements {
-	const sessions = authenticated ? route.credentials?.sessionCookies : undefined;
+	const sessions = authenticated ? route.record?.credentials?.sessionCookies : undefined;
 
-	const tokens = csrf ? route.credentials?.csrfCookies : undefined;
+	const tokens = csrf ? route.record?.credentials?.csrfCookies : undefined;
 
 	if (!sessions && !tokens) {
 		return [];
@@ -154,28 +147,30 @@ function operationSecurity(
 ): SecurityRequirements | undefined {
 	const declared = route.openApi?.security;
 
-	const authenticated = needsAuthentication(route.middleware);
+	const record = route.record;
 
-	const signed = route.middleware.includes('signed');
+	const authenticated = record !== undefined && requiresSignIn(record);
 
-	if (route.middleware.includes('scim')) {
+	const signed = isSigned(record);
+
+	if (record?.audience === 'scim') {
 		return [{ scimBearerAuth: [], ...(signed ? { signedUrlAuth: [] } : {}) }];
 	}
 
 	const csrf = csrfProtected(route);
 
-	const optionalToken = route.middleware.includes('token:identity');
+	const optionalToken = record?.tokens === 'identity';
 
-	const credentials = route.credentials;
+	const credentials = record?.credentials;
 
 	let alternatives: SecurityRequirements = [];
 
 	if (credentials && (authenticated || csrf || optionalToken)) {
-		if (credentials.bearer && (authenticated || !route.middleware.includes('guest'))) {
+		if (credentials.bearer && (authenticated || record?.auth !== 'guest')) {
 			alternatives.push({ bearerAuth: [] });
 		}
 
-		if (credentials.basic && (authenticated || !route.middleware.includes('guest'))) {
+		if (credentials.basic && (authenticated || record?.auth !== 'guest')) {
 			alternatives.push({ basicAuth: [] });
 		}
 
@@ -207,7 +202,9 @@ function operationSecurity(
 function operationParameters(route: RegisteredRoute, path: string): OpenApiParameter[] {
 	const parameters = [...(route.openApi?.parameters ?? [])];
 
-	const model = route.model;
+	const record = route.record;
+
+	const model = record?.model;
 
 	const method = route.method.toUpperCase();
 
@@ -283,7 +280,7 @@ function operationParameters(route: RegisteredRoute, path: string): OpenApiParam
 		}
 	}
 
-	if (route.middleware.includes('signed')) {
+	if (isSigned(record)) {
 		addContract({
 			name: 'expires',
 			in: 'query',
@@ -296,8 +293,8 @@ function operationParameters(route: RegisteredRoute, path: string): OpenApiParam
 	return parameters;
 }
 
-function needsAuthentication(middleware: readonly string[]): boolean {
-	return middleware.includes('authenticated') || middleware.includes('password-confirm');
+function isSigned(record: RouteRecord | undefined): boolean {
+	return Boolean(record?.signed);
 }
 
 function operationResponses(route: RegisteredRoute): Record<string, OpenApiResponse> {
@@ -312,42 +309,38 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 				? {}
 				: structuredClone(DEFAULT_RESPONSES);
 
-	const middleware = route.middleware;
+	const record = route.record;
 
-	if (needsAuthentication(middleware) || middleware.includes('scim')) {
+	const scim = record?.audience === 'scim';
+
+	if ((record && requiresSignIn(record)) || scim) {
 		responses['401'] = { description: 'Unauthorized' };
 	}
 
 	if (
 		csrfProtected(route) ||
-		middleware.some(
-			(policy) =>
-				policy === 'verified' ||
-				policy === 'signed' ||
-				policy === 'admin' ||
-				policy === 'token:denied' ||
-				abilityOf(policy) !== undefined ||
-				policy.startsWith('policy:'),
-		)
+		(record &&
+			(record.auth === 'verified' ||
+				isSigned(record) ||
+				record.admin ||
+				record.tokens === 'refuse' ||
+				record.ability !== undefined ||
+				record.tokenAbility !== undefined ||
+				record.policy !== undefined))
 	) {
 		responses['403'] = { description: 'Forbidden' };
 	}
 
-	if (middleware.includes('password-confirm')) {
+	if (record?.passwordConfirm) {
 		responses['423'] = { description: 'Password confirmation required' };
 	}
 
 	// The API limit covers every API route, so the document does not repeat it on each one.
-	if (
-		middleware.some(
-			(label) =>
-				label === 'register' || (label.startsWith('throttle:') && label !== 'throttle:api'),
-		)
-	) {
+	if (record?.throttle !== undefined && record.throttle !== 'api') {
 		responses['429'] = { description: 'Too many requests' };
 	}
 
-	const model = route.model;
+	const model = record?.model;
 
 	const method = route.method.toUpperCase();
 
@@ -392,7 +385,7 @@ function describeRefusals(
 	route: RegisteredRoute,
 	responses: Record<string, OpenApiResponse>,
 ): Record<string, OpenApiResponse> {
-	if (route.middleware.includes('scim')) {
+	if (route.record?.audience === 'scim') {
 		return responses;
 	}
 
@@ -449,18 +442,21 @@ function generateOpenApiSpec(
 			}
 		}
 
-		const middleware = route.middleware.filter(
-			(policy) =>
-				policy !== 'global' && policy !== 'api' && policy !== 'web' && policy !== 'throttle:api',
-		);
+		const record = route.record;
 
-		const abilities = [...new Set(middleware.flatMap((policy) => abilityOf(policy) ?? []))];
+		const middleware = routeLabels(record, { common: false });
+
+		const abilities = [
+			...new Set(
+				[record?.ability, record?.tokenAbility].filter((ability) => ability !== undefined),
+			),
+		];
 
 		const tokenAccess = abilities.length
 			? { abilities }
-			: middleware.includes('token:identity')
+			: record?.tokens === 'identity'
 				? 'identity'
-				: middleware.includes('token:denied')
+				: record?.tokens === 'refuse'
 					? 'denied'
 					: undefined;
 
@@ -469,11 +465,11 @@ function generateOpenApiSpec(
 			...route.openApi,
 			...(parameters.length ? { parameters } : {}),
 			...(security ? { security } : {}),
-			...(tokenAccess && (tokenAccess === 'denied' || route.credentials?.bearer !== false)
+			...(tokenAccess && (tokenAccess === 'denied' || record?.credentials?.bearer !== false)
 				? { 'x-strata-token-access': tokenAccess }
 				: {}),
-			...(route.credentials?.workspace
-				? { 'x-strata-workspace': route.credentials.workspace }
+			...(record?.credentials?.workspace
+				? { 'x-strata-workspace': record.credentials.workspace }
 				: {}),
 			...(middleware.length ? { 'x-strata-middleware': middleware } : {}),
 			responses: operationResponses(route),

@@ -20,6 +20,7 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 import { openingRoute } from '../helpers/openingRoute';
+import { memberRoute } from '../helpers/routeRules';
 
 test('workspace selection reads live, scoped grants for HTTP and membership administration', async () => {
 	await withIsolatedPostgres(async (isolated) => {
@@ -145,6 +146,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 
 						return Response.json({ role: currentOrgRole(tenant.id), abilities: user.abilities });
 					}),
+					memberRoute,
 				);
 			};
 

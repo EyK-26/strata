@@ -453,6 +453,22 @@ describe('route definitions', () => {
 			() => unchecked({ a: get('/a', run, { ability: ' ' }) }),
 			'an ability is a non-empty string.',
 		],
+		...(
+			[
+				['admin', 'yes'],
+				['admin', 0],
+				['passwordConfirm', 'no'],
+			] as const
+		).map(([key, value]): [string, () => unknown, string] => [
+			`non-boolean ${key} ${JSON.stringify(value)}`,
+			() => unchecked({ a: get('/a', run, any({ [key]: value })) }),
+			`Route "a": ${key} is a boolean.`,
+		]),
+		...['yes', 0, [1], ['id', ' ']].map((signed): [string, () => unknown, string] => [
+			`mistyped signed ${JSON.stringify(signed)}`,
+			() => unchecked({ a: get('/a/:id', run, { signed: any(signed) }) }),
+			'Route "a": signed is a boolean or a list of paths.',
+		]),
 		['handler as an asset', () => unchecked({ a: asset('/a', any(run)) }), 'an asset is a file'],
 		[
 			'response as an asset',
@@ -676,9 +692,9 @@ describe('route definitions', () => {
 
 		const [shown] = getRouteInventory(api([{ name: 'application', routes: narrowed }]));
 
-		expect(shown).toMatchObject({ model: { parameter: 'id', action: 'view' } });
-		expect(shown?.middleware).toContain('verified');
-		expect(shown?.middleware.join()).not.toContain('token-ability');
+		expect(shown?.record?.model).toMatchObject({ parameter: 'id', action: 'view' });
+		expect(shown?.record).toMatchObject({ auth: 'verified' });
+		expect(shown?.record?.tokenAbility).toBeUndefined();
 	});
 
 	test('checks at boot what only an application can check', () => {
@@ -837,9 +853,9 @@ describe('route definitions', () => {
 			account: group({ auth: 'verified', token: 'identity' }, { me: get('/me', run) }),
 		});
 
-		expect(getRouteInventory(api([{ name: 'application', routes }]))[0]?.middleware).toContain(
-			'token:identity',
-		);
+		expect(getRouteInventory(api([{ name: 'application', routes }]))[0]?.record).toMatchObject({
+			tokens: 'identity',
+		});
 		expect(() =>
 			defineRoutes({
 				closed: group(
@@ -861,7 +877,7 @@ describe('route definitions', () => {
 
 		expect(getRouteInventory(api([{ name: 'application', routes }]))[0]).toMatchObject({
 			path: '/api/v1/a/:slug',
-			model: { parameter: 'slug', action: 'publish', keyType: 'string' },
+			record: { model: { parameter: 'slug', action: 'publish', keyType: 'string' } },
 		});
 	});
 
@@ -1324,7 +1340,7 @@ test('a module is not named twice before a key that already names it', () => {
 			moduleRoutes(createMockDependencies(new ServiceContainer()), {
 				modules: [{ name: module, routes: defineRoutes({ [key]: get(`/${key}`, x) }) }],
 			}),
-		).map((route) => route.declared?.name);
+		).map((route) => route.record?.declared?.name);
 
 	expect(names('ticket', 'tickets')).toContain('api.tickets');
 	expect(names('reports', 'reports')).toContain('api.reports');
@@ -1365,8 +1381,8 @@ test('options are read once, and the inventory is frozen all the way down', () =
 	expect(inventory.length).toBeGreaterThan(0);
 	for (const entry of inventory) {
 		expect(Object.isFrozen(entry)).toBe(true);
-		expect(Object.isFrozen(entry.middleware)).toBe(true);
-		expect(Object.isFrozen(entry.declared)).toBe(true);
+		expect(Object.isFrozen(entry.record)).toBe(true);
+		expect(Object.isFrozen(entry.record?.declared)).toBe(true);
 	}
 
 	expect(Object.isFrozen(inventory)).toBe(true);

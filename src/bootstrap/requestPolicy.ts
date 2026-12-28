@@ -1,22 +1,8 @@
-const requestPolicyKey = Symbol.for('@getstrata/route-request-policy');
+import type { RouteRequestPolicy } from '#core/openapi/registeredRoute';
 
 const MAX_DEADLINE_MS = 2_147_483_647;
 
 const MAX_IDLE_TIMEOUT_SECONDS = 255;
-
-/**
- * A route can opt out of both time limits for SSE or a long-running export with
- * `{ deadlineMs: false, idleTimeoutSeconds: 0 }`. The latter calls Bun's
- * `server.timeout(request, 0)` for that request only.
- */
-interface RouteRequestPolicy {
-	/** Override the application body limit, or use its configured upload limit. */
-	readonly maxBodyBytes?: number | 'upload';
-	/** Milliseconds to produce response headers. Set false for long exports or streams. */
-	readonly deadlineMs?: number | false;
-	/** Bun's per-request idle timeout, including during streaming. Set 0 to disable it. */
-	readonly idleTimeoutSeconds?: number;
-}
 
 function assertPositiveBodyLimit(limit: number): void {
 	if (!Number.isSafeInteger(limit) || limit <= 0) {
@@ -35,10 +21,8 @@ function assertRequestDeadline(deadline: number | false): void {
 	}
 }
 
-function withRouteRequestPolicy<Handler extends (...args: never[]) => unknown>(
-	handler: Handler,
-	policy: RouteRequestPolicy,
-): Handler {
+/** A frozen copy of the policy; a limit out of range is refused. */
+function checkedRouteRequestPolicy(policy: RouteRequestPolicy): Readonly<RouteRequestPolicy> {
 	const snapshot = Object.freeze({ ...policy });
 
 	const { maxBodyBytes, deadlineMs, idleTimeoutSeconds } = snapshot;
@@ -62,20 +46,12 @@ function withRouteRequestPolicy<Handler extends (...args: never[]) => unknown>(
 		);
 	}
 
-	return Object.defineProperty(handler, requestPolicyKey, { value: snapshot });
+	return snapshot;
 }
 
-function readRouteRequestPolicy(handler: unknown): RouteRequestPolicy | undefined {
-	return typeof handler === 'function'
-		? Object.getOwnPropertyDescriptor(handler, requestPolicyKey)?.value
-		: undefined;
-}
-
-export type { RouteRequestPolicy };
 export {
 	assertPositiveBodyLimit,
 	assertRequestDeadline,
 	MAX_IDLE_TIMEOUT_SECONDS,
-	readRouteRequestPolicy,
-	withRouteRequestPolicy,
+	checkedRouteRequestPolicy,
 };

@@ -141,8 +141,6 @@ export interface HttpPersistenceOptions {
 	readonly passwordConfirmation?: import('#core/auth/passwordConfirmCookie').PasswordConfirmReadOptions;
 }
 
-export type IdentityPolicyMode = 'identifier';
-
 /** Verifies an external request and returns its workspace id (or a terminal response). */
 export type VerifiedTenantResolver<T extends Request = Request> = (
 	request: T,

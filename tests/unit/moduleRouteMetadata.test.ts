@@ -8,8 +8,8 @@ import { compileMap, compileMaps } from '../helpers/compileRoutes';
 test('route inventory requires compiled input and omits unsupported OpenAPI methods', () => {
 	expect(() => getRouteInventory({})).toThrow('Route map has not been compiled');
 	const routes = [
-		{ method: 'CONNECT', path: '/transport', middleware: [] },
-		{ method: 'GET', path: '/application', middleware: [] },
+		{ method: 'CONNECT', path: '/transport' },
+		{ method: 'GET', path: '/application' },
 	];
 
 	const { paths } = generateOpenApiSpec(routes);
@@ -40,21 +40,19 @@ test('route plans preserve plain handlers and normalize executable method maps',
 	expect(result['/methods']).toEqual({ GET: methods.get, POST: methods.POST });
 	expect(Object.keys(methods)).toEqual(['get', 'POST']);
 	expect(getRouteInventory(result)).toEqual([
-		{ method: 'GET', path: '/methods', middleware: [], openApi: { summary: 'Read contract' } },
-		{ method: 'POST', path: '/methods', middleware: [], openApi: { summary: 'Write contract' } },
+		{ method: 'GET', path: '/methods', openApi: { summary: 'Read contract' } },
+		{ method: 'POST', path: '/methods', openApi: { summary: 'Write contract' } },
 		{
 			method: 'HEAD',
 			path: '/methods',
 			implicitHead: true,
-			middleware: [],
 			openApi: { summary: 'Read contract' },
 		},
-		{ method: 'GET', path: '/plain', middleware: [], openApi: { summary: 'Plain contract' } },
+		{ method: 'GET', path: '/plain', openApi: { summary: 'Plain contract' } },
 		{
 			method: 'HEAD',
 			path: '/plain',
 			implicitHead: true,
-			middleware: [],
 			openApi: { summary: 'Plain contract' },
 		},
 	]);

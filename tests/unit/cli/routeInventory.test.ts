@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import profiles from '../../fixtures/security/route-inventory-profiles.json';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory';
 import { inventoryLine } from '../../helpers/routeInventoryLine';
+import { record } from '../../helpers/routeRules';
 
 const fixtures = resolve(import.meta.dir, '../../fixtures/security');
 
@@ -23,15 +24,21 @@ function render(routes: Record<string, unknown>): string {
 }
 
 test('the inventory says which routes show a record to any caller', () => {
-	const route = { method: 'GET' as const, path: '/open/:id', middleware: ['global'] };
-
 	const model = { parameter: 'id', action: 'view', etagEnabled: true };
 
-	expect(inventoryLine({ ...route, model: { ...model, open: true } }, undefined, {})).toEqual({
-		labels: ['global'],
-		open: true,
-	});
-	expect(inventoryLine({ ...route, model }, undefined, {})).toEqual({ labels: ['global'] });
+	const line = (open: boolean) =>
+		inventoryLine(
+			{
+				method: 'GET',
+				path: '/open/:id',
+				record: record({ model: { ...model, ...(open ? { open: true } : {}) } }),
+			},
+			undefined,
+			{},
+		);
+
+	expect(line(true)).toMatchObject({ open: true });
+	expect(line(false)).not.toHaveProperty('open');
 });
 
 for (const { name, args } of profiles) {

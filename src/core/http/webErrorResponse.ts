@@ -104,7 +104,6 @@ async function webErrorResponse(
 	options: WebErrorResponseOptions = {},
 ): Promise<Response | null> {
 	if (
-		currentRequestMeta().errorFormat === 'json' ||
 		!request ||
 		!(options.enabled ?? currentRequestMeta().viewsEnabled ?? false) ||
 		requestPrefersJson(request)

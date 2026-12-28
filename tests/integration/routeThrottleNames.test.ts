@@ -20,8 +20,9 @@ import {
 } from '#core/http/throttleMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { runtimeSettings } from '../helpers/runtimeSettings';
@@ -169,7 +170,7 @@ describe('applications register named route throttles', () => {
 		try {
 			const route = kernel.route(ok, { throttle: 'uploads', csrf: 'exempt' });
 
-			expect(readHttpRoutePolicy(route)).toContain('throttle:uploads');
+			expect(routeRecord(route)?.throttle).toBe('uploads');
 			const statuses: number[] = [];
 
 			for (let index = 0; index < 3; index += 1) {

@@ -11,8 +11,8 @@ import type {
 } from '#core/openapi/registeredRoute';
 
 import { bootRefusal } from './bootRefusal';
-import { readHttpRoutePolicy } from './httpRoutePolicy';
-import { immutableCopy, readRouteContract } from './routeContract';
+import { immutableCopy } from './routeContract';
+import { routeRecord } from './routeRecord';
 import {
 	isBunFile,
 	isDirectoryRoute,
@@ -23,8 +23,6 @@ import {
 	isRouteMethodMap,
 	ROUTE_METHODS,
 } from './routeValues';
-
-const NO_LABELS: readonly string[] = Object.freeze([]);
 
 const OPENAPI_METHODS = new Set<string>([...ROUTE_METHODS, 'TRACE']);
 
@@ -151,10 +149,11 @@ function operationHandler(handler: unknown, method: string): unknown {
 }
 
 function operationPolicy(handler: unknown) {
+	const record = routeRecord(handler);
+
 	return {
-		// A value the kernel did not compose, such as a served file, carries no labels.
-		middleware: readHttpRoutePolicy(handler) ?? NO_LABELS,
-		...readRouteContract(handler),
+		...(record ? { record } : {}),
+		...(record?.openApi ? { openApi: record.openApi } : {}),
 		...(handler instanceof Response ? { responseStatus: handler.status } : {}),
 	};
 }
@@ -298,10 +297,7 @@ function compileRoutes(sources: readonly RouteSource[]): AppRouteMap {
 					method: 'HEAD',
 					path,
 					implicitHead: !metadata?.HEAD,
-					...(get.credentials ? { credentials: get.credentials } : {}),
-					...(get.model ? { model: get.model } : {}),
-					...(get.declared ? { declared: get.declared } : {}),
-					middleware: get.middleware,
+					...(get.record ? { record: get.record } : {}),
 					...(get.responseStatus !== undefined ? { responseStatus: get.responseStatus } : {}),
 					...(openApi ? { openApi } : {}),
 				});

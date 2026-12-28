@@ -11,6 +11,8 @@ import type {
 } from '#core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '#core/openapi/validate';
 
+import { record } from '../helpers/routeRules';
+
 const recordBody: OpenApiOperation['requestBody'] = {
 	required: true,
 	content: {
@@ -59,7 +61,6 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/api/v1/records/:init',
 		method: 'PATCH',
-		middleware: [],
 		openApi: {
 			operationId: 'update',
 			requestBody: recordBody,
@@ -73,13 +74,11 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/api/v1/optional',
 		method: 'POST',
-		middleware: [],
 		openApi: { requestBody: { content: { 'application/json': { schema: { type: 'boolean' } } } } },
 	},
 	{
 		path: '/protocol',
 		method: 'POST',
-		middleware: [],
 		openApi: {
 			requestBody: {
 				required: true,
@@ -106,7 +105,6 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/raw-form',
 		method: 'POST',
-		middleware: [],
 		openApi: {
 			requestBody: {
 				required: true,
@@ -123,7 +121,6 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/form-dictionary',
 		method: 'POST',
-		middleware: [],
 		openApi: {
 			requestBody: {
 				content: {
@@ -137,7 +134,6 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/provider',
 		method: 'POST',
-		middleware: [],
 		openApi: {
 			requestBody: {
 				required: true,
@@ -148,7 +144,7 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/api/v1/search',
 		method: 'GET',
-		middleware: ['signed'],
+		record: record({ signed: [] }),
 		openApi: {
 			parameters: [
 				{ ...tags, required: true },
@@ -188,13 +184,11 @@ const spec = generateOpenApiSpec([
 	{
 		path: '/api/v1/optional-search',
 		method: 'GET',
-		middleware: [],
 		openApi: { parameters: [tags, filters] },
 	},
 	{
 		path: '/api/v1/required-search',
 		method: 'GET',
-		middleware: [],
 		openApi: {
 			parameters: [
 				{ ...tags, name: 'packedTags', required: true, explode: false },
@@ -412,7 +406,6 @@ test('JSON body types retain composed fields and resolve local schema references
 		{
 			path: '/api/v1/items',
 			method: 'POST',
-			middleware: [],
 			openApi: {
 				requestBody: {
 					required: true,
@@ -478,7 +471,6 @@ test.each<OpenApiParameter['schema']>([
 		{
 			path: '/search',
 			method: 'GET',
-			middleware: [],
 			openApi: { parameters: [{ name: 'filter', in: 'query', schema }] },
 		},
 	]);
@@ -507,7 +499,6 @@ test.each<[OpenApiParameter, string]>([
 		{
 			path: '/search',
 			method: 'GET',
-			middleware: [],
 			openApi: { parameters: [parameter] },
 		},
 	]);
@@ -523,7 +514,7 @@ test('rejects a structured declaration using the query authentication parameter 
 		{
 			path: '/search',
 			method: 'GET',
-			middleware: ['signed'],
+			record: record({ signed: [] }),
 			openApi: { parameters: [{ ...tags, name: 'signature' }] },
 		},
 	]);
@@ -562,7 +553,6 @@ test.each<[OpenApiMediaType, string]>([
 		{
 			path: '/submit',
 			method: 'POST',
-			middleware: [],
 			openApi: { requestBody: { content: { [mediaType]: media } } },
 		},
 	]);

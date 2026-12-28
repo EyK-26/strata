@@ -296,6 +296,8 @@ test('without auth, a route that asks for sign-in refuses the boot', async () =>
 		{ auth: 'verified' },
 		{ auth: 'account' },
 		{ ability: 'things:read' },
+		{ tokenAbility: 'things:read' },
+		{ token: 'identity' },
 		{ admin: true },
 		{ passwordConfirm: true },
 	] as const) {

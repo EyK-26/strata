@@ -10,7 +10,8 @@ import { Policy, PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 
-import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
@@ -119,7 +120,7 @@ describe('route policies decide without a record', () => {
 				)
 			).status,
 		).toBe(403);
-		expect(readHttpRoutePolicy(list)).toContain('policy:notes.viewAny');
+		expect(routeRecord(list)?.policy).toEqual({ resource: 'notes', action: 'viewAny' });
 	});
 
 	test('an application action named on a route is checked there', async () => {
@@ -128,7 +129,7 @@ describe('route policies decide without a record', () => {
 		const route = kernel.route(ok, { policy: { resource: 'notes', action: 'exportAll' } });
 
 		expect((await route(member())).status).toBe(200);
-		expect(readHttpRoutePolicy(route)).toContain('policy:notes.exportAll');
+		expect(routeRecord(route)?.policy).toEqual({ resource: 'notes', action: 'exportAll' });
 	});
 
 	test('literal record actions are refused when the route is declared', () => {

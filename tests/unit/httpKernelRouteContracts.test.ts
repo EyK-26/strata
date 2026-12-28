@@ -104,7 +104,7 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 	expect(reply.headers.get('x-content-type-options')).toBe('nosniff');
 	visits.length = 0;
 	const intercepted = await dispatchOwnedRoute(route, new Request(endpoint), (ports) => {
-		expect(ports.database).toBeDefined();
+		expect(ports?.database).toBeDefined();
 
 		return new Response('intercepted');
 	});
@@ -188,6 +188,34 @@ test('route declaration checks workspace and verified integration policies befor
 	expect(() => kernel.route(handle, { ability: ' ' })).toThrow(
 		'ability must be a non-empty string',
 	);
+});
+
+test('a route option of the wrong type is refused at boot, naming the handler', () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	function show() {
+		return new Response('shown');
+	}
+
+	for (const [options, message] of [
+		[{ admin: 'yes' }, 'admin must be a boolean.'],
+		[{ passwordConfirm: 0 }, 'passwordConfirm must be a boolean.'],
+		[{ signed: 'yes' }, 'signed must be a boolean or a list of paths.'],
+		[{ signed: 0 }, 'signed must be a boolean or a list of paths.'],
+		[{ signed: [1] }, 'signed must be a boolean or a list of paths.'],
+		[
+			{ auth: 'guest', admin: true },
+			'a guest route cannot require an administrator or an ability.',
+		],
+		[
+			{ auth: 'guest', ability: 'reports:read' },
+			'a guest route cannot require an administrator or an ability.',
+		],
+	] as const) {
+		expect(() => kernel.route(show, options as never)).toThrow(
+			`Route handled by "show": ${message}`,
+		);
+	}
 });
 
 test('SCIM kernel routes enter protocol scope and apply their own credential throttle', async () => {

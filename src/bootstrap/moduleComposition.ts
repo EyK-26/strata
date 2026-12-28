@@ -1,7 +1,8 @@
 import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
 import { isPolicyClass } from '#core/auth/policy';
 import type { DatabaseDefinition } from '#core/database/bindings';
-import type { RegisteredRoute } from '#core/openapi/registeredRoute';
+import type { RegisteredRoute, RouteRecord } from '#core/openapi/registeredRoute';
+import { requiresSignIn } from '#core/openapi/routeLabels';
 
 import { bootRefusal } from './bootRefusal';
 import type { AppModule } from './contracts';
@@ -256,14 +257,19 @@ function withModuleAbilities(grants: ModuleAbilityGrants): RoleAbilities {
 	];
 }
 
-const SIGN_IN_LABEL =
-	/^(?:guest|authenticated|verified|password-confirm|admin|scim|token:identity|(?:token-)?ability:.+)$/;
+/** Whether the route has a use only in an application with accounts. */
+function needsAccounts(record: RouteRecord): boolean {
+	return (
+		requiresSignIn(record) ||
+		record.auth === 'guest' ||
+		record.audience === 'scim' ||
+		record.tokens === 'identity'
+	);
+}
 
 /** Without accounts nobody can satisfy these routes: refuse the boot. */
 function assertNoSignInRoutes(routes: readonly RegisteredRoute[]): void {
-	const route = routes.find(({ middleware }) =>
-		middleware.some((label) => SIGN_IN_LABEL.test(label)),
-	);
+	const route = routes.find(({ record }) => record && needsAccounts(record));
 
 	if (route) {
 		throw bootRefusal(
@@ -283,12 +289,12 @@ function assertGrantedAbilities(
 ): void {
 	const held = new Set(granted);
 
-	const asked = tokens ? /^(?:token-)?ability:(.+)$/ : /^ability:(.+)$/;
+	for (const { record } of routes) {
+		const declared = record?.declared;
 
-	for (const { declared, middleware } of routes) {
-		const missing = middleware
-			.map((label) => asked.exec(label)?.[1])
-			.find((ability) => ability !== undefined && !held.has(ability));
+		const missing = [record?.ability, tokens ? record?.tokenAbility : undefined].find(
+			(ability) => ability !== undefined && !held.has(ability),
+		);
 
 		if (declared && missing !== undefined) {
 			throw bootRefusal(

@@ -9,6 +9,7 @@ import { rule } from '#core/validation/rules';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileMap } from '../helpers/compileRoutes';
+import { byKey } from '../helpers/recordFinders';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -121,10 +122,13 @@ test('route declarations reject ambiguous request bodies and statuses without a 
 test('string-key model bindings preserve the key through route compilation and OpenAPI', () => {
 	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 
-	const view = kernel.bindModelByKey(
-		'sku',
-		async (sku) => ({ sku }),
-		{ resource: 'items', action: 'view' },
+	const view = kernel.bindRecord(
+		{
+			param: 'sku',
+			keyType: 'string',
+			find: byKey(async (sku) => ({ sku })),
+			authorization: { resource: 'items', action: 'view' },
+		},
 		respond,
 	);
 

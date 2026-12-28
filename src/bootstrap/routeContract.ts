@@ -6,10 +6,8 @@ import type {
 	OpenApiOperation,
 	OpenApiParameter,
 	OpenApiSchema,
-	RegisteredRoute,
 	RouteCredentials,
-	RouteDescription,
-	RouteModelContract,
+	RouteRecord,
 } from '#core/openapi/registeredRoute';
 
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -35,12 +33,6 @@ interface HttpRouteContract extends OpenApiOperation {
 const ETAG_HEADERS = {
 	ETag: { description: 'ETag of the record as stored.', schema: { type: 'string' } },
 };
-
-const contractKey = Symbol.for('@getstrata/route-contract');
-
-const modelContractKey = Symbol.for('@getstrata/route-model-contract');
-
-const descriptionKey = Symbol.for('@getstrata/route-description');
 
 /**
  * Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry.
@@ -87,42 +79,7 @@ function immutableCopy(value: unknown, ancestors = new Set<object>()): unknown {
 	return Object.freeze(copy);
 }
 
-type RouteContract = Pick<RegisteredRoute, 'openApi' | 'credentials'>;
-
-function readRouteContract(
-	handler: unknown,
-): (RouteContract & Pick<RegisteredRoute, 'model' | 'declared'>) | undefined {
-	if (typeof handler !== 'function') {
-		return undefined;
-	}
-
-	const contract: RouteContract | undefined = Object.getOwnPropertyDescriptor(
-		handler,
-		contractKey,
-	)?.value;
-
-	const model: RouteModelContract | undefined = Object.getOwnPropertyDescriptor(
-		handler,
-		modelContractKey,
-	)?.value;
-
-	const declared: RouteDescription | undefined = Object.getOwnPropertyDescriptor(
-		handler,
-		descriptionKey,
-	)?.value;
-
-	return model || declared
-		? { ...contract, ...(model ? { model } : {}), ...(declared ? { declared } : {}) }
-		: contract;
-}
-
-function recordRouteDescription<T extends object>(handler: T, declared: RouteDescription): T {
-	return Object.defineProperty(handler, descriptionKey, { value: immutableCopy(declared) });
-}
-
-function recordModelRouteContract<T extends object>(handler: T, model: RouteModelContract): T {
-	return Object.defineProperty(handler, modelContractKey, { value: Object.freeze({ ...model }) });
-}
+type RouteContract = Pick<RouteRecord, 'openApi' | 'credentials'>;
 
 const PAGINATION_PARAMETERS: readonly OpenApiParameter[] = [
 	{
@@ -165,15 +122,15 @@ function queryValueSchema(schema: unknown): OpenApiSchema {
 	return Object.assign({ type: 'string' }, ...allOf, own);
 }
 
-function recordRouteContract(
-	handler: object,
+/** What the document says of a route, from its declaration and the composition. */
+function describeContract(
 	/** An opaque token identifies its user here. */
 	admitsTokens: boolean,
 	http: HttpPersistenceOptions | undefined,
 	declared: HttpRouteContract | undefined,
 	/** Only a member of the workspace is admitted. */
 	member: boolean,
-): void {
+): RouteContract {
 	const {
 		body,
 		bodyRequired,
@@ -291,11 +248,9 @@ function recordRouteContract(
 		workspace: http?.tenancy !== 'rls' ? undefined : member ? 'required' : 'account',
 	};
 
-	Object.defineProperty(handler, contractKey, {
-		value: immutableCopy({
-			...(Object.keys(openApi).length ? { openApi } : {}),
-			...(http ? { credentials } : {}),
-		}),
+	return immutableCopy({
+		...(Object.keys(openApi).length ? { openApi } : {}),
+		...(http ? { credentials } : {}),
 	});
 }
 
@@ -306,10 +261,4 @@ function cookieNames(browserName: string): NonNullable<RouteCredentials['session
 }
 
 export type { HttpRouteContract };
-export {
-	immutableCopy,
-	readRouteContract,
-	recordModelRouteContract,
-	recordRouteContract,
-	recordRouteDescription,
-};
+export { describeContract, immutableCopy };

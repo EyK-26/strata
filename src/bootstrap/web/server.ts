@@ -31,10 +31,10 @@ import { notFoundHtmlResponse, type WebErrorView } from '#core/view/webErrorView
 
 import type { AppNativeRouteValue } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
-import { readHttpRoutePolicy } from '../httpRoutePolicy';
-import { dispatchOwnedRoute, isScimRoute, readOwnedRouteDispatch } from '../ownedHttpRoute';
+import { dispatchOwnedRoute, readOwnedRouteDispatch } from '../ownedHttpRoute';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { compileRoutes } from '../routeCompiler';
+import { routeRecord } from '../routeRecord';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
 import { assertIdleConnectionGrace, closeIdleConnections } from './idleConnections';
@@ -233,7 +233,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 	budget: RequestBudget,
 	work: () => Promise<Result>,
 	path?: string,
-	scim?: boolean,
+	refusals?: ReturnType<typeof refusalsOf>,
 	formMethod?: string,
 ): Promise<Response | Result> {
 	const receipt: NonNullable<RequestMeta['transport']> = {};
@@ -263,9 +263,10 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			logCorrelation: {},
 			routeTemplate: path,
 			formMethod,
-			scim,
 			// Decided before anything can refuse the request.
-			language: requestLanguage(request, scim),
+			scim: refusals?.scim,
+			errorFormat: refusals?.errorFormat,
+			language: requestLanguage(request, refusals?.scim),
 			userAgent: request.headers.get('user-agent'),
 		},
 		async () => {
@@ -338,6 +339,18 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 	);
 }
 
+/** How the route of a handler has its refusals written; SCIM has the shape of its protocol. */
+function refusalsOf(handler: unknown): Pick<RequestMeta, 'scim' | 'errorFormat'> | undefined {
+	const record = routeRecord(handler);
+
+	return (
+		record && {
+			scim: record.audience === 'scim',
+			errorFormat: record.surface === 'web' ? 'web' : 'json',
+		}
+	);
+}
+
 function wrapRouteHandler<T>(
 	handler: NativeRouteCallback<T>,
 	path: string,
@@ -346,7 +359,7 @@ function wrapRouteHandler<T>(
 	track: TrackRequest = (work) => work(),
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
-	scim = isScimRoute(handler),
+	refusals = refusalsOf(handler),
 	formMethod?: string,
 ): BunRouteHandler<T> {
 	const dispatch = readOwnedRouteDispatch(handler);
@@ -365,7 +378,7 @@ function wrapRouteHandler<T>(
 						server && onRequest ? (ports) => onRequest(request, server, ports) : undefined,
 					),
 				path,
-				scim,
+				refusals,
 				formMethod,
 			);
 	}
@@ -397,7 +410,7 @@ function wrapRouteHandler<T>(
 				return enter ? enter(request, work) : work(request);
 			},
 			path,
-			scim,
+			refusals,
 			formMethod,
 		);
 }
@@ -407,9 +420,9 @@ const FORM_VERBS = new Set(['PUT', 'PATCH', 'DELETE']);
 
 /** A form may name only a web route that verifies the CSRF token. */
 function takesFormPost(handler: unknown): boolean {
-	const policy = readHttpRoutePolicy(handler);
+	const record = routeRecord(handler);
 
-	return policy?.[1] === 'web' && policy[2] === 'csrf';
+	return record?.surface === 'web' && record.csrf;
 }
 
 /** Read from the URL alone, so the named route is chosen before any body is read. */
@@ -471,7 +484,7 @@ function convertRoutes<T>(
 			transport,
 		);
 
-		const methodNotAllowed = (allow: string, scim = false) =>
+		const methodNotAllowed = (allow: string, refusals?: ReturnType<typeof refusalsOf>) =>
 			wrapRouteHandler<T>(
 				(request) =>
 					budgets.present(request, () =>
@@ -483,7 +496,7 @@ function convertRoutes<T>(
 				track,
 				undefined,
 				transport,
-				scim,
+				refusals,
 			);
 
 		// Bun answers a bare HTML bundle for every method in production and only GET and HEAD in
@@ -604,9 +617,14 @@ function convertRoutes<T>(
 			methods.set('OPTIONS', preflight);
 		}
 
-		const scim = handler && typeof handler === 'object' && Object.values(handler).some(isScimRoute);
+		const routed = (
+			handler && typeof handler === 'object' ? Object.values(handler).map(refusalsOf) : []
+		).filter((refusals) => refusals !== undefined);
 
-		const rejected = methodNotAllowed([...methods.keys()].join(', '), Boolean(scim));
+		const rejected = methodNotAllowed(
+			[...methods.keys()].join(', '),
+			routed.find((refusals) => refusals.scim) ?? routed[0],
+		);
 
 		// Let Bun select the path and populate params before checking its allowed methods.
 		bunRoutes[path] = (request, server) =>

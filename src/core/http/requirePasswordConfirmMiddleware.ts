@@ -8,7 +8,6 @@ import { HttpError, UnauthorizedError } from '../errors/http';
 import { requestPrefersJson } from './contentNegotiation';
 import { sourcePage } from './formState';
 import type { Middleware } from './middleware';
-import { currentRequestMeta } from './requestMetaContext';
 import { errorResponse } from './response';
 import { sanitizeInternalPath } from './safeInternalPath';
 
@@ -20,7 +19,7 @@ function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOpti
 	return async (request: Request, next: () => Promise<Response>) => {
 		const user = currentAuthUser();
 
-		const json = currentRequestMeta().errorFormat === 'json' || requestPrefersJson(request);
+		const json = requestPrefersJson(request);
 
 		if (!user) {
 			if (json) {

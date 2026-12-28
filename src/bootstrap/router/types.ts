@@ -5,14 +5,13 @@ import type { AnyModelClass } from '#core/database/modelAuthoring';
 import type { FormRequestClass } from '#core/http/formRequest';
 import type { Middleware } from '#core/http/middleware';
 import type { PaginationQuery } from '#core/http/pagination';
-import type { OpenApiSchema } from '#core/openapi/registeredRoute';
+import type { OpenApiSchema, RouteRequestPolicy } from '#core/openapi/registeredRoute';
 import type { TenantContext } from '#core/tenant/tenantContext';
 import type { ViewResponseOptions } from '#core/view/viewRenderer';
 
 import type { ModuleServices } from '../contracts';
 import type { RouteThrottleName, WebGuestHome } from '../httpRoutePolicy';
 import type { BusinessRequestPorts, VerifiedTenantResolver } from '../persistenceContracts';
-import type { RouteRequestPolicy } from '../requestPolicy';
 import type { HttpRouteContract } from '../routeContract';
 
 import type { CONVENTIONS } from './define';

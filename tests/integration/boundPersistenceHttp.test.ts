@@ -35,6 +35,7 @@ import {
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
+import { memberRoute } from '../helpers/routeRules';
 import { stubSessionGuard } from '../helpers/stubSessionGuard';
 
 test('BP7 actual API and web wrappers roll back writes before error conversion and Basic recovery authenticates once', async () => {
@@ -512,6 +513,7 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 
 				return new Response('profile');
 			}),
+			memberRoute,
 		);
 
 		assert.equal(response.status, 200);

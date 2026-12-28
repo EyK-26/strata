@@ -61,7 +61,7 @@ describe('application OpenAPI metadata', () => {
 			{
 				method: 'GET',
 				path: '/things/:id',
-				middleware: [],
+
 				openApi: {
 					parameters: [
 						{ name: 'id', in: 'path', schema: { type: 'integer' } },

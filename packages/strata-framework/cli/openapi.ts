@@ -12,6 +12,7 @@ import {
 	resolveOpenApiConfig,
 } from '#core/openapi/generator';
 import type { OpenApiSchema, RegisteredRoute } from '#core/openapi/registeredRoute';
+import { routeLabels } from '#core/openapi/routeLabels';
 import { validateOpenApiSpec } from '#core/openapi/validate';
 
 import { withCommandCleanup } from './commandCleanup.ts';
@@ -34,10 +35,8 @@ async function registerAppOpenApiRoutes(
 	return Object.freeze(
 		// `/_strata/` is the framework's own scripts, never part of an application's API.
 		registered.filter(
-			({ path, middleware }) =>
-				!path.includes('*') &&
-				!path.startsWith('/_strata/') &&
-				(!middleware.includes('web') || middleware.includes('api')),
+			({ path, record }) =>
+				!path.includes('*') && !path.startsWith('/_strata/') && record?.surface !== 'web',
 		),
 	);
 }
@@ -210,50 +209,32 @@ function createOpenApiCheckCommand(
 export type { AppBootstrap, AppCleanup };
 export { createOpenApiCheckCommand, createOpenApiGenerateCommand, registerAppOpenApiRoutes };
 
-/** Labels every route of a surface carries, which say nothing about who may call it. */
-const BASE_LABELS = new Set(['global', 'api', 'web', 'csrf', 'token:denied']);
-
-const ACCESS_WORDS: Readonly<Record<string, string>> = {
-	guest: 'guests only',
-	authenticated: 'signed in',
-	account: 'any account',
-	verified: 'verified email',
-	admin: 'administrators',
-	signed: 'signed URL',
-	'password-confirm': 'recent password confirmation',
-	'token:identity': 'access tokens without a named ability',
-	scim: 'SCIM token',
-	identity: 'identity credential',
-	'csrf-exempt': 'no CSRF check',
-};
-
-const LABEL_WORDS: readonly (readonly [string, string])[] = [
-	['ability:', 'ability '],
-	['token-ability:', 'token ability '],
-	['policy:', 'policy '],
-	['throttle:', 'throttle '],
-];
-
-/** Who may call a route, in words; labels the framework does not write are shown as they are. */
-function accessRules({ middleware, model }: RegisteredRoute): string[] {
-	const rules = middleware
-		.filter((label) => !BASE_LABELS.has(label))
-		.filter(
-			(label) =>
-				label !== 'authenticated' ||
-				(!middleware.includes('verified') && !middleware.includes('account')),
-		)
-		.map((label) => {
-			const known = LABEL_WORDS.find(([prefix]) => label.startsWith(prefix));
-
-			return known ? known[1] + label.slice(known[0].length) : (ACCESS_WORDS[label] ?? label);
-		});
-
-	if (!model) {
-		return rules;
+/** Who may call a route, in words. */
+function accessRules({ record }: RegisteredRoute): string[] {
+	if (!record) {
+		return [];
 	}
 
-	return [...rules, model.open ? 'any row, no policy' : `record policy ${model.action}`];
+	const { auth, audience, ability, tokenAbility, policy, throttle, model } = record;
+
+	return [
+		!record.csrf && 'no CSRF check',
+		record.tokens === 'identity' && 'access tokens without a named ability',
+		auth === 'guest' && 'guests only',
+		auth === 'required' && 'signed in',
+		auth === 'verified' && 'verified email',
+		record.signed && 'signed URL',
+		record.passwordConfirm && 'recent password confirmation',
+		record.admin && 'administrators',
+		ability !== undefined && `ability ${ability}`,
+		tokenAbility !== undefined && `token ability ${tokenAbility}`,
+		policy && `policy ${policy.resource}.${policy.action}`,
+		audience === 'scim' && 'SCIM token',
+		audience === 'identity' && 'identity credential',
+		auth === 'account' && 'any account',
+		throttle !== undefined && (throttle === 'register' ? throttle : `throttle ${throttle}`),
+		model && (model.open ? 'any row, no policy' : `record policy ${model.action}`),
+	].filter((rule): rule is string => typeof rule === 'string');
 }
 
 /** Share the compiled route inventory with OpenAPI without printing schemas, cookies or examples. */
@@ -268,20 +249,20 @@ export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) 
 	const selected = routes.filter(
 		(route) =>
 			route.path.includes(path) &&
-			(name === undefined || (route.declared?.name.includes(name) ?? false)),
+			(name === undefined || (route.record?.declared?.name.includes(name) ?? false)),
 	);
 
 	if (json) {
 		console.log(
 			JSON.stringify(
-				selected.map(({ method, path, middleware, implicitHead, declared, model }) => ({
+				selected.map(({ method, path, implicitHead, record }) => ({
 					method,
 					path,
-					name: declared?.name,
-					action: declared?.action,
-					middleware,
+					name: record?.declared?.name,
+					action: record?.declared?.action,
+					middleware: routeLabels(record),
 					implicitHead,
-					open: model?.open,
+					open: record?.model?.open,
 				})),
 			),
 		);
@@ -301,8 +282,8 @@ export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) 
 			selected.map((route) => [
 				route.method,
 				route.path,
-				route.declared?.name ?? '-',
-				route.declared?.action ?? '-',
+				route.record?.declared?.name ?? '-',
+				route.record?.declared?.action ?? '-',
 				accessRules(route).join(', ') || 'public',
 			]),
 		),
@@ -337,15 +318,19 @@ export function showRoute(routes: readonly RegisteredRoute[], args: string[]) {
 		positionals: [name],
 	} = parseArgs({ args, allowPositionals: true, options: {} });
 
-	const matches = routes.filter((route) => route.declared?.name === name && !route.implicitHead);
+	const matches = routes.filter(
+		(route) => route.record?.declared?.name === name && !route.implicitHead,
+	);
 
 	const [route] = matches;
 
-	if (!route?.declared) {
+	const declared = route?.record?.declared;
+
+	if (!route || !declared) {
 		throw new Error('No route has that name; route:list shows the names.');
 	}
 
-	const { action, source, input, query, output, throttle, middleware } = route.declared;
+	const { action, source, input, query, output, throttle, middleware } = declared;
 
 	const inputRows = fieldRows(input?.schema);
 
@@ -354,7 +339,7 @@ export function showRoute(routes: readonly RegisteredRoute[], args: string[]) {
 	const operation = route.openApi?.operationId;
 
 	const facts = [
-		route.declared.name,
+		declared.name,
 		...matches.map((entry) => `${entry.method} ${entry.path}`),
 		`Action: ${action}`,
 		...(source ? [`Declared at: ${source}`] : []),

@@ -7,6 +7,7 @@ import {
 } from '#core/openapi/generator';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { record } from '../helpers/routeRules';
 
 interface OpenApiOperation {
 	summary?: string;
@@ -26,7 +27,7 @@ test('independent API documentation owners retain naming, public auth and SDK pa
 	input.APP_URL = 'https://two.test';
 	const second = resolveOpenApiConfig(input);
 
-	const routes = [{ method: 'POST', path: '/one/auth/login', middleware: [] }];
+	const routes = [{ method: 'POST', path: '/one/auth/login' }];
 
 	const a = generateOpenApiSpec(routes, first);
 
@@ -53,8 +54,8 @@ function operation(
 describe('generateOpenApiSpec', () => {
 	test('expands native methods and keeps statically declared response statuses', () => {
 		const spec = generateOpenApiSpec([
-			{ method: '*', path: '/status', middleware: [] },
-			{ method: 'OPTIONS', path: '/status', middleware: [], responseStatus: 204 },
+			{ method: '*', path: '/status' },
+			{ method: 'OPTIONS', path: '/status', responseStatus: 204 },
 		]);
 
 		expect(Object.keys(spec.paths['/status'] ?? {})).toEqual([
@@ -77,12 +78,15 @@ describe('generateOpenApiSpec', () => {
 			{
 				method: 'POST',
 				path: '/settings',
-				middleware: ['authenticated', 'csrf'],
-				credentials: {
-					bearer: false,
-					sessionCookies: ['session', '__Host-session'],
-					csrfCookies: ['csrf', '__Host-csrf'],
-				},
+				record: record({
+					csrf: true,
+					auth: 'required',
+					credentials: {
+						bearer: false,
+						sessionCookies: ['session', '__Host-session'],
+						csrfCookies: ['csrf', '__Host-csrf'],
+					},
+				}),
 			},
 		]);
 
@@ -97,9 +101,7 @@ describe('generateOpenApiSpec', () => {
 	});
 
 	test('a colon inside a segment is literal, as Bun routes it', () => {
-		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/api/v1/files:batchGet/:id', middleware: ['global', 'api'] },
-		]);
+		const spec = generateOpenApiSpec([{ method: 'POST', path: '/api/v1/files:batchGet/:id' }]);
 
 		expect(Object.keys(spec.paths)).toEqual(['/api/v1/files:batchGet/{id}']);
 	});
@@ -111,8 +113,8 @@ describe('generateOpenApiSpec', () => {
 
 		try {
 			const spec = generateOpenApiSpec([
-				{ method: 'GET', path: '/api/v1/audit-logs', middleware: ['global', 'api'] },
-				{ method: 'DELETE', path: '/api/v1/projects/:id', middleware: ['global', 'api'] },
+				{ method: 'GET', path: '/api/v1/audit-logs' },
+				{ method: 'DELETE', path: '/api/v1/projects/:id' },
 			]);
 
 			expect(spec.info.title).toBe('Strata API');
@@ -126,9 +128,9 @@ describe('generateOpenApiSpec', () => {
 
 	test('uses the operation policy independently of route names and HTTP verbs', () => {
 		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/auth/login', middleware: ['global', 'api', 'authenticated'] },
-			{ method: 'POST', path: '/auth/me', middleware: ['global', 'api', 'guest', 'register'] },
-			{ method: 'GET', path: '/private', middleware: ['global', 'api', 'identity'] },
+			{ method: 'POST', path: '/auth/login', record: record({ auth: 'required' }) },
+			{ method: 'POST', path: '/auth/me', record: record({ auth: 'guest', throttle: 'register' }) },
+			{ method: 'GET', path: '/private', record: record({ audience: 'identity' }) },
 		]);
 
 		const protectedLogin = operation(spec, '/auth/login', 'post');
@@ -149,16 +151,16 @@ describe('generateOpenApiSpec', () => {
 			{
 				method: 'POST',
 				path: '/critical',
-				middleware: ['global', 'api', 'signed', 'password-confirm', 'ability:notes.write', 'csrf'],
+				record: record({ csrf: true, signed: [], passwordConfirm: true, ability: 'notes.write' }),
 			},
-			{ method: 'GET', path: '/directory', middleware: ['global', 'api', 'scim'] },
-			{ method: 'POST', path: '/registration', middleware: ['api', 'register'] },
+			{ method: 'GET', path: '/directory', record: record({ audience: 'scim' }) },
+			{ method: 'POST', path: '/registration', record: record({ throttle: 'register' }) },
 			{
 				method: 'POST',
 				path: '/signed-webhook',
-				middleware: ['api', 'policy:webhook.receive', 'csrf', 'csrf-exempt'],
+				record: record({ policy: { resource: 'webhook', action: 'receive' } }),
 			},
-			{ method: 'POST', path: '/csrf-exempt', middleware: ['api', 'csrf', 'csrf-exempt'] },
+			{ method: 'POST', path: '/csrf-exempt' },
 		]);
 
 		const critical = operation(spec, '/critical', 'post');
@@ -177,10 +179,10 @@ describe('generateOpenApiSpec', () => {
 			default: { description: 'Response from the handler' },
 		});
 		expect(critical).toHaveProperty('x-strata-middleware', [
+			'csrf',
 			'signed',
 			'password-confirm',
 			'ability:notes.write',
-			'csrf',
 		]);
 		expect(directory?.security).toEqual([{ scimBearerAuth: [] }]);
 		expect(directory?.responses).toHaveProperty('401');
@@ -192,14 +194,18 @@ describe('generateOpenApiSpec', () => {
 
 	test('records identity-only tokens, required abilities and optional credential revocation', () => {
 		const spec = generateOpenApiSpec([
-			{ method: 'GET', path: '/identity', middleware: ['api', 'authenticated', 'token:identity'] },
-			{ method: 'POST', path: '/logout', middleware: ['api', 'token:identity'] },
+			{
+				method: 'GET',
+				path: '/identity',
+				record: record({ auth: 'required', tokens: 'identity' }),
+			},
+			{ method: 'POST', path: '/logout', record: record({ tokens: 'identity' }) },
 			{
 				method: 'POST',
 				path: '/widgets',
-				middleware: ['api', 'authenticated', 'ability:widget:create'],
+				record: record({ auth: 'required', ability: 'widget:create' }),
 			},
-			{ method: 'GET', path: '/private', middleware: ['api', 'authenticated', 'token:denied'] },
+			{ method: 'GET', path: '/private', record: record({ auth: 'required', tokens: 'refuse' }) },
 		]);
 
 		expect(operation(spec, '/identity', 'get')).toMatchObject({
@@ -222,7 +228,7 @@ describe('generateOpenApiSpec', () => {
 			{
 				method: 'POST',
 				path: '/orders',
-				middleware: ['authenticated'],
+				record: record({ auth: 'required' }),
 				openApi: {
 					summary: 'Submit an order',
 					requestBody: {
@@ -239,7 +245,6 @@ describe('generateOpenApiSpec', () => {
 			{
 				method: 'GET',
 				path: '/orders',
-				middleware: [],
 				openApi: {
 					parameters: [{ name: 'page', in: 'query', schema: { type: 'integer' } }],
 					security: [],
@@ -248,7 +253,7 @@ describe('generateOpenApiSpec', () => {
 			{
 				method: 'GET',
 				path: '/private',
-				middleware: ['authenticated'],
+				record: record({ auth: 'required' }),
 				openApi: { security: [] },
 			},
 		]);
@@ -272,8 +277,8 @@ describe('generateOpenApiSpec', () => {
 
 	test('does not invent webhook or billing paths that were not registered', () => {
 		const spec = generateOpenApiSpec([
-			{ method: 'GET', path: '/health', middleware: ['global'] },
-			{ method: 'POST', path: '/api/v1/auth/login', middleware: ['global', 'api'] },
+			{ method: 'GET', path: '/health' },
+			{ method: 'POST', path: '/api/v1/auth/login' },
 		]);
 
 		const serialized = JSON.stringify(spec);
@@ -285,7 +290,7 @@ describe('generateOpenApiSpec', () => {
 
 	test('the SDK accepts the credentials and parameters of an issued signed link', () => {
 		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/api/v1/action/:id', middleware: ['signed'] },
+			{ method: 'POST', path: '/api/v1/action/:id', record: record({ signed: [] }) },
 		]);
 
 		const sdk = renderTypeScriptSdk(spec);

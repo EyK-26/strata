@@ -40,9 +40,9 @@ test.each(routes)('%s %s is under the request limit', async (method, path) => {
 	);
 
 	expect(
-		getRouteInventory(app).find((route) => route.method === method && route.path === path)
-			?.middleware,
-	).toContain('throttle:api');
+		getRouteInventory(app).find((route) => route.method === method && route.path === path)?.record
+			?.throttle,
+	).toBe('api');
 
 	const handle = createInProcessHandler({ routes: app, environment: {} });
 

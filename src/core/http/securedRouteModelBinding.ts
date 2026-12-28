@@ -4,12 +4,7 @@ import { COLLECTION_POLICY_ACTIONS } from '../auth/policy';
 import { isModel } from '../database/modelAccess.ts';
 import { isLockedModel, withLockedModel } from '../database/modelPersistence';
 import type { TransactionSession } from '../database/session';
-import {
-	BadRequestError,
-	concealableRefusal,
-	NotFoundError,
-	PreconditionFailedError,
-} from '../errors/http';
+import { concealableRefusal, NotFoundError, PreconditionFailedError } from '../errors/http';
 
 import {
 	applyConditionalGet,
@@ -18,7 +13,6 @@ import {
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
 } from './etag';
-import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
 type RouteModelAuthorization = (
@@ -107,34 +101,39 @@ function enforceWritePrecondition(
 	return hasCondition;
 }
 
-/** A value that is no record id names no record. */
-function modelId(value: string): number {
+/** A route segment as the id of a record, or null for one that names none. */
+function parseRecordId(value: string): number | null {
 	try {
 		return parsePositiveIntParam(value);
 	} catch {
-		throw new NotFoundError();
+		return null;
 	}
 }
 
-function requireResolvedModel<TModel>(model: TModel): NonNullable<TModel> {
-	if (model == null) {
-		throw new NotFoundError();
-	}
+/** The record a route segment names, and on a nested route the record it was found under. */
+interface BoundRecord<TModel> {
+	readonly record: TModel | null | undefined;
+	readonly parent?: object | undefined;
+}
 
-	return model;
+interface RecordBinding<TRequest extends Request, TModel> {
+	/** The path parameter that names the record. */
+	readonly param: string;
+	/** `key` is the segment as the request has it: one that is no key of a record finds none. */
+	readonly find: (
+		key: string,
+		request: TRequest,
+		database?: TransactionSession,
+	) => Promise<BoundRecord<TModel> | null | undefined>;
+	readonly authorization: RouteModelAuthorization;
 }
 
 type BoundHandler<TRequest extends Request, TModel> = (
 	request: TRequest,
-	model: NonNullable<TModel>,
+	record: NonNullable<TModel>,
 	database?: TransactionSession,
+	parent?: object,
 ) => Response | Promise<Response>;
-
-type BoundLookup<TKey, TRequest extends Request, TModel> = (
-	key: TKey,
-	request: TRequest,
-	database?: TransactionSession,
-) => Promise<TModel>;
 
 function isReboundModel<M extends object>(original: M, rebound: object): rebound is M {
 	return original.constructor === rebound.constructor;
@@ -164,52 +163,6 @@ async function authorizeBoundModel(
 	}
 }
 
-function securedBindRouteModel<
-	TParams extends Record<string, string>,
-	TModel,
-	TParam extends keyof TParams & string,
->(
-	param: TParam,
-	resolver: BoundLookup<number, RouteRequest<TParams>, TModel>,
-	authorization: RouteModelAuthorization,
-	handler: BoundHandler<RouteRequest<TParams>, TModel>,
-	ports: RouteModelBindingPorts,
-): (request: RouteRequest<TParams>) => Promise<Response> {
-	return bindResolvedModel<RouteRequest<TParams>, TModel>(
-		(request, database) => resolver(modelId(String(request.params[param])), request, database),
-		authorization,
-		handler,
-		ports,
-	);
-}
-
-function securedBindRouteModelByKey<
-	TParams extends Record<string, string>,
-	TModel,
-	TParam extends keyof TParams & string,
->(
-	param: TParam,
-	resolver: BoundLookup<string, RouteRequest<TParams>, TModel>,
-	authorization: RouteModelAuthorization,
-	handler: BoundHandler<RouteRequest<TParams>, TModel>,
-	ports: RouteModelBindingPorts,
-): (request: RouteRequest<TParams>) => Promise<Response> {
-	return bindResolvedModel<RouteRequest<TParams>, TModel>(
-		(request, database) => {
-			const key = String(request.params[param] ?? '').trim();
-
-			if (!key) {
-				throw new BadRequestError(`Missing route parameter "${String(param)}".`);
-			}
-
-			return resolver(key, request, database);
-		},
-		authorization,
-		handler,
-		ports,
-	);
-}
-
 function prepareModelAuthorization(
 	authorization: RouteModelAuthorization,
 ): RouteModelAuthorization {
@@ -222,18 +175,34 @@ function prepareModelAuthorization(
 	return Object.freeze({ ...authorization, conceal: authorization.conceal !== false });
 }
 
-function bindResolvedModel<TRequest extends Request, TModel>(
-	resolver: (request: TRequest, database?: TransactionSession) => Promise<TModel>,
-	authorization: RouteModelAuthorization,
+/** Find the record, ask its policy and check the validators of a write, then run the handler. */
+function bindRecord<TRequest extends Request & { readonly params: object }, TModel>(
+	binding: RecordBinding<TRequest, TModel>,
 	handler: BoundHandler<TRequest, TModel>,
 	ports: RouteModelBindingPorts,
 ) {
+	const { param, find } = binding;
+
 	const selected = snapshotPorts(ports);
 
-	authorization = prepareModelAuthorization(authorization);
+	const authorization = prepareModelAuthorization(binding.authorization);
+
+	const lookup = async (request: TRequest, database?: TransactionSession) => {
+		const key = String(Reflect.get(request.params, param) ?? '');
+
+		const found = key ? await find(key, request, database) : undefined;
+
+		return found?.record == null ? undefined : { model: found.record, parent: found.parent };
+	};
 
 	return async (request: TRequest): Promise<Response> => {
-		const model = requireResolvedModel<TModel>(await resolver(request));
+		const bound = await lookup(request);
+
+		if (!bound) {
+			throw new NotFoundError();
+		}
+
+		const { model, parent } = bound;
 
 		await authorizeBoundModel(request, model, authorization, selected);
 
@@ -257,29 +226,34 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 							throw conflict();
 						}
 
-						const refreshed = await resolver(request, database);
+						// A record that moved out of reach has changed, as far as this write can tell.
+						const refreshed = await lookup(request, database);
 
-						if (!isModel(refreshed) || !isLockedModel(locked, refreshed, latest)) {
+						if (
+							!refreshed ||
+							!isModel(refreshed.model) ||
+							!isLockedModel(locked, refreshed.model, latest)
+						) {
 							throw conflict();
 						}
 
-						await authorizeBoundModel(request, refreshed, authorization, selected);
-						enforceWritePrecondition(request, refreshed, authorization);
+						await authorizeBoundModel(request, refreshed.model, authorization, selected);
+						enforceWritePrecondition(request, refreshed.model, authorization);
 
-						return handler(request, refreshed, database);
+						return handler(request, refreshed.model, database, refreshed.parent);
 					}
 
 					if (!isReboundModel(model, locked)) {
 						throw new TypeError('Locked model does not match the authorized model class.');
 					}
 
-					return handler(request, locked, database);
+					return handler(request, locked, database, parent);
 				},
 				conflict,
 			);
 		}
 
-		const response = await handler(request, model);
+		const response = await handler(request, model, undefined, parent);
 
 		if (
 			selected.etagEnabled &&
@@ -299,11 +273,11 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 	};
 }
 
-export type { RouteModelAuthorization, RouteModelBindingPorts };
+export type { BoundRecord, RecordBinding, RouteModelAuthorization, RouteModelBindingPorts };
 export {
+	bindRecord,
 	checksModelPrecondition,
 	mayApplyModelEtag,
+	parseRecordId,
 	prepareModelAuthorization,
-	securedBindRouteModel,
-	securedBindRouteModelByKey,
 };

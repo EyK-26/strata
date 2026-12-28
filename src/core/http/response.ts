@@ -180,7 +180,6 @@ function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middle
 		runWithRequestMeta(
 			{
 				...currentRequestMeta(),
-				errorFormat: 'web',
 				webErrorView: captured.render,
 				viewsEnabled: captured.enabled ?? false,
 				forms: captured.enabled ? captured.forms : undefined,

@@ -4,6 +4,7 @@ import * as membershipService from '#bootstrap/membershipService';
 import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
+import { createPasswordConfirmCookie } from '#core/auth/passwordConfirmCookie';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { FormRequest } from '#core/http/formRequest';
@@ -13,10 +14,12 @@ import { generateOpenApiSpec } from '#core/openapi/generator';
 import { rule } from '#core/validation/rules';
 
 import { APPLICATION_SETTINGS, CORE_POLICY_GATE_TOKEN } from '../../src/bootstrap/config';
-import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileMap } from '../helpers/compileRoutes';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
+import { byId } from '../helpers/recordFinders';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
@@ -78,13 +81,13 @@ test('an opaque token needs a named route ability or explicit identity admission
 	expect(handled).toBe(0);
 	expect((await identityRoute(request)).status).toBe(200);
 	expect(handled).toBe(1);
-	expect(readHttpRoutePolicy(identityRoute)).toContain('token:identity');
+	expect(routeRecord(identityRoute)?.tokens).toBe('identity');
 });
 
 test('route composition rejects unsupported opaque token admission policies from JavaScript', () => {
 	const routes = kernel({});
 
-	expect(readHttpRoutePolicy({ token: 'identity' })).toBeUndefined();
+	expect(routeRecord({ token: 'identity' })).toBeUndefined();
 	expect(() =>
 		Reflect.apply(routes.route, routes, [() => Response.json({}), { token: '*' }]),
 	).toThrow('Invalid opaque token policy.');
@@ -187,7 +190,7 @@ test('documents a bearer credential unless the application turned API tokens off
 
 		const [route] = getRouteInventory(compileMap({ '/test': { GET: handler } }));
 
-		expect(route?.credentials?.bearer).toBe(tokenEnabled !== false);
+		expect(route?.record?.credentials?.bearer).toBe(tokenEnabled !== false);
 	}
 });
 
@@ -281,24 +284,38 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 
 	const compiled = compileMap({
 		'/composite/:id': {
-			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view' }, show),
-		},
-		'/items/:id': {
-			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view', etag: true }, show),
-			PATCH: routes.bindModel(
-				'id',
-				resolve,
-				{ resource: 'items', action: 'update', requireIfMatch: true },
+			GET: routes.bindRecord(
+				{ param: 'id', find: byId(resolve), authorization: { resource: 'items', action: 'view' } },
 				show,
 			),
-			DELETE: routes.bindModel(
-				'id',
-				resolve,
+		},
+		'/items/:id': {
+			GET: routes.bindRecord(
 				{
-					resource: 'items',
-					action: 'delete',
-					requireIfMatch: false,
-					conceal: true,
+					param: 'id',
+					find: byId(resolve),
+					authorization: { resource: 'items', action: 'view', etag: true },
+				},
+				show,
+			),
+			PATCH: routes.bindRecord(
+				{
+					param: 'id',
+					find: byId(resolve),
+					authorization: { resource: 'items', action: 'update', requireIfMatch: true },
+				},
+				show,
+			),
+			DELETE: routes.bindRecord(
+				{
+					param: 'id',
+					find: byId(resolve),
+					authorization: {
+						resource: 'items',
+						action: 'delete',
+						requireIfMatch: false,
+						conceal: true,
+					},
 				},
 				show,
 			),
@@ -719,8 +736,7 @@ test('auth "account" requires a signed-in account and takes no member ability', 
 
 	const account = routes.route(handler, { auth: 'account' });
 
-	expect(readHttpRoutePolicy(account)).toContain('account');
-	expect(readHttpRoutePolicy(account)).toContain('authenticated');
+	expect(routeRecord(account)).toMatchObject({ auth: 'account', audience: 'account' });
 	expect(() => routes.route(handler, { auth: 'account', ability: 'notes.view' })).toThrow(
 		'cannot require an ability of a member',
 	);
@@ -839,10 +855,12 @@ test('a route with a record policy refuses a token, also behind a limit of its o
 	};
 
 	const bound = (throttle?: 'register') =>
-		routes.bindModel(
-			'id',
-			async (id: number) => ({ id }),
-			{ resource: 'items', action: 'view' },
+		routes.bindRecord(
+			{
+				param: 'id',
+				find: byId(async (id: number) => ({ id })),
+				authorization: { resource: 'items', action: 'view' },
+			},
 			handler,
 			{ throttle },
 		);
@@ -865,7 +883,7 @@ test('a route with a record policy refuses a token, also behind a limit of its o
 			403,
 			{ error: 'This route does not accept API tokens.' },
 		]);
-		expect(readHttpRoutePolicy(route)).toContain('token:denied');
+		expect(routeRecord(route)?.tokens).toBe('refuse');
 	}
 
 	expect(handled).toBe(0);
@@ -885,12 +903,18 @@ test('OpenAPI says tokens are denied only on the routes that refuse them', () =>
 	const map = {
 		'/open': { GET: routes.route(handler) },
 		'/open/:id': {
-			GET: routes.bindModel('id', find, { open: true, action: 'view' }, handler),
+			GET: routes.bindRecord(
+				{ param: 'id', find: byId(find), authorization: { open: true, action: 'view' } },
+				handler,
+			),
 		},
 		'/member': { GET: routes.route(handler, { auth: 'required' }) },
 		'/checked': { GET: routes.route(handler, { policy: { resource: 'items', action: 'use' } }) },
 		'/record/:id': {
-			GET: routes.bindModel('id', find, { resource: 'items', action: 'view' }, handler),
+			GET: routes.bindRecord(
+				{ param: 'id', find: byId(find), authorization: { resource: 'items', action: 'view' } },
+				handler,
+			),
 		},
 	};
 
@@ -902,3 +926,52 @@ test('OpenAPI says tokens are denied only on the routes that refuse them', () =>
 		),
 	).toEqual([undefined, undefined, 'denied', 'denied', 'denied']);
 });
+
+for (const [rule, options] of [
+	['auth "account"', { auth: 'account' }],
+	['auth "required"', { auth: 'required' }],
+	['auth "verified"', { auth: 'verified' }],
+	['passwordConfirm', { passwordConfirm: true }],
+] as const) {
+	test(`the answer of a route with ${rule} is kept out of every cache`, async () => {
+		const confirmation = {
+			secret: 'account-route-confirmation-secret-of-sufficient-length',
+			cookieName: 'confirmed',
+			ttlSeconds: 60,
+			production: false,
+		};
+
+		const routes = kernel({
+			intendedUrl: { cookieName: 'intended', production: false, ttlSeconds: 30 },
+			passwordConfirmation: confirmation,
+			metadata: () => ({
+				...details,
+				authenticate: async () =>
+					authenticatedAuth(
+						{ id: 5, isActive: true, authVersion: 0, emailVerifiedAt: new Date() },
+						'session',
+					),
+			}),
+		} as never);
+
+		const answer = (route: typeof options | Record<string, never>) =>
+			routes.route(
+				() => new Response('ok'),
+				route,
+			)(
+				new Request('http://example.test/', {
+					headers: {
+						cookie: createPasswordConfirmCookie(5, 0, confirmation).split(';')[0] ?? '',
+					},
+				}),
+			);
+
+		const served = await answer(options);
+
+		expect([served.status, served.headers.get('cache-control')]).toEqual([
+			200,
+			'private, no-store',
+		]);
+		expect((await answer({})).headers.get('cache-control')).toBeNull();
+	});
+}

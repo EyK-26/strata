@@ -3,43 +3,41 @@ import { expect, test } from 'bun:test';
 import { printRoutes, showRoute } from '#cli/openapi';
 import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
+import { record } from '../../helpers/routeRules';
+
 import { captureConsole } from './helpers';
 
 const update: Omit<RegisteredRoute, 'method'> = {
 	path: '/api/v1/tasks/:id',
-	middleware: [
-		'global',
-		'api',
-		'csrf',
-		'token:denied',
-		'authenticated',
-		'verified',
-		'token-ability:tasks:update',
-		'throttle:writes',
-		'tenant-audit',
-	],
-	model: { parameter: 'id', action: 'update', conceal: true, etagEnabled: true },
-	declared: {
-		name: 'tasks.update',
-		action: 'TaskController.update',
-		source: '/app/src/routes/api.ts:4',
-		input: {
-			class: 'UpdateTask',
-			schema: {
-				type: 'object',
-				required: ['title'],
-				properties: {
-					title: { type: 'string', minLength: 1, description: 'Shown to people' },
-					note: { type: ['string', 'null'] },
-					extra: true,
+	record: record({
+		csrf: true,
+		auth: 'verified',
+		tokens: 'refuse',
+		tokenAbility: 'tasks:update',
+		throttle: 'writes',
+		model: { parameter: 'id', action: 'update', conceal: true, etagEnabled: true },
+		declared: {
+			name: 'tasks.update',
+			action: 'TaskController.update',
+			source: '/app/src/routes/api.ts:4',
+			input: {
+				class: 'UpdateTask',
+				schema: {
+					type: 'object',
+					required: ['title'],
+					properties: {
+						title: { type: 'string', minLength: 1, description: 'Shown to people' },
+						note: { type: ['string', 'null'] },
+						extra: true,
+					},
 				},
 			},
+			query: 'TaskQuery',
+			output: { type: 'object', properties: { id: { type: 'integer' } } },
+			throttle: 'writes',
+			middleware: ['audit'],
 		},
-		query: 'TaskQuery',
-		output: { type: 'object', properties: { id: { type: 'integer' } } },
-		throttle: 'writes',
-		middleware: ['audit'],
-	},
+	}),
 };
 
 const routes: readonly RegisteredRoute[] = [
@@ -48,11 +46,13 @@ const routes: readonly RegisteredRoute[] = [
 	{
 		method: 'GET',
 		path: '/health',
-		middleware: ['global'],
+		record: record({
+			csrf: true,
+			declared: { name: 'health', action: 'function', input: { class: 'Nothing' } },
+		}),
 		openApi: { operationId: 'health' },
-		declared: { name: 'health', action: 'function', input: { class: 'Nothing' } },
 	},
-	{ method: 'HEAD', path: '/health', implicitHead: true, middleware: ['global'] },
+	{ method: 'HEAD', path: '/health', implicitHead: true, record: record({ csrf: true }) },
 ];
 
 function printed(work: () => void): string {
@@ -73,7 +73,7 @@ test('route:list shows name, action and access in columns, filtered by path and 
 	expect(table.split('\n')[0]).toMatch(/method\s+path\s+name\s+action\s+access/);
 	expect(table).toContain('tasks.update  TaskController.update');
 	expect(table).toContain(
-		'verified email, token ability tasks:update, throttle writes, tenant-audit, record policy update',
+		'verified email, token ability tasks:update, throttle writes, record policy update',
 	);
 	expect(table).not.toContain('signed in');
 	expect(table).not.toContain('/health');
@@ -82,7 +82,13 @@ test('route:list shows name, action and access in columns, filtered by path and 
 	);
 	expect(printed(() => printRoutes(routes, ['--name', 'absent']))).toBe('No routes registered.');
 	expect(JSON.parse(printed(() => printRoutes(routes, ['--name=health', '--json'])))).toEqual([
-		{ method: 'GET', path: '/health', name: 'health', action: 'function', middleware: ['global'] },
+		{
+			method: 'GET',
+			path: '/health',
+			name: 'health',
+			action: 'function',
+			middleware: ['global', 'api', 'csrf'],
+		},
 	]);
 });
 
@@ -129,9 +135,10 @@ test('a route that any visitor reads a record from says so in every listing', ()
 		{
 			method: 'GET',
 			path: '/open/:id',
-			middleware: ['global'],
-			model: { parameter: 'id', action: 'view', open: true, etagEnabled: true },
-			declared: { name: 'open.show', action: 'function' },
+			record: record({
+				model: { parameter: 'id', action: 'view', open: true, etagEnabled: true },
+				declared: { name: 'open.show', action: 'function' },
+			}),
 		},
 	];
 
@@ -149,11 +156,51 @@ test('a route that any visitor reads a record from says so in every listing', ()
 test('a route that admits any account is not described as one that asks to be a member', () => {
 	const table = printed(() =>
 		printRoutes(
-			[{ method: 'GET', path: '/a', middleware: ['global', 'authenticated', 'account'] }],
+			[{ method: 'GET', path: '/a', record: record({ auth: 'account', audience: 'account' }) }],
 			[],
 		),
 	);
 
 	expect(table).toContain('any account');
 	expect(table).not.toContain('signed in');
+});
+
+test.each<[string, Parameters<typeof record>[0], string]>([
+	['nothing', { csrf: true }, 'public'],
+	['a guest route', { auth: 'guest', csrf: true }, 'guests only'],
+	[
+		'a signed-in member',
+		{ auth: 'required', csrf: true, tokens: 'identity', admin: true, passwordConfirm: true },
+		'access tokens without a named ability, signed in, recent password confirmation, administrators',
+	],
+	[
+		'abilities and a policy',
+		{
+			auth: 'required',
+			csrf: true,
+			tokens: 'admit',
+			ability: 'a',
+			tokenAbility: 'b',
+			policy: { resource: 'tasks', action: 'viewAny' },
+			throttle: 'api',
+		},
+		'signed in, ability a, token ability b, policy tasks.viewAny, throttle api',
+	],
+	[
+		'a signed write without CSRF',
+		{ signed: [], throttle: 'register' },
+		'no CSRF check, signed URL, register',
+	],
+	['a SCIM route', { audience: 'scim', csrf: true }, 'SCIM token'],
+	['an identity route', { audience: 'identity', csrf: true }, 'identity credential'],
+])('the access rules of %s are listed in words', (_case, rules, words) => {
+	const listed: readonly RegisteredRoute[] = [
+		{
+			method: 'GET',
+			path: '/a',
+			record: record({ ...rules, declared: { name: 'a', action: 'function' } }),
+		},
+	];
+
+	expect(printed(() => showRoute(listed, ['a']))).toContain(`Access: ${words}\n`);
 });

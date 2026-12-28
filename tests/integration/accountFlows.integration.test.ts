@@ -37,6 +37,7 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolat
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { openingRoute } from '../helpers/openingRoute';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { memberRoute } from '../helpers/routeRules';
 
 const secret = 'account-flows-integration-secret-0123456789';
 
@@ -2085,6 +2086,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				persistence(
 					request,
 					openingRoute((_request, ports) => Response.json(ports.established.auth.user?.id ?? null)),
+					memberRoute,
 				);
 
 			if (local.status !== 'signed-in') {

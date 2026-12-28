@@ -31,6 +31,7 @@ import { emailCipher } from '../helpers/emailCipher';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { openingRoute } from '../helpers/openingRoute';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
+import { memberRoute, record } from '../helpers/routeRules';
 
 const secret = 'synthetic-key-for-account-bootstrap-tests';
 
@@ -933,35 +934,32 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 
 	for (const metadata of [builtIn.metadata, guest.metadata]) {
 		phases.length = 0;
-		expect((await make(metadata)(request(), handle)).status).toBe(200);
+		expect((await make(metadata)(request(), handle, memberRoute)).status).toBe(200);
 		expect(phases).toEqual(['business']);
 		phases.length = 0;
-		const refused = await make(metadata)(
-			request(),
-			handle,
-			undefined,
-			false,
-			undefined,
-			async () => new Response(null, { status: 401 }),
-		);
+		const refused = await make(metadata)(request(), handle, memberRoute, {
+			verifiedTenant: async () => new Response(null, { status: 401 }),
+		});
 
 		expect(refused.status).toBe(401);
 		expect(phases).toEqual(['metadata']);
 		for (const header of ['cookie', 'authorization', 'x-authenticated-user-id']) {
 			phases.length = 0;
-			await make(metadata)(request({ [header]: 'invalid' }), handle).catch(() => {});
+			await make(metadata)(request({ [header]: 'invalid' }), handle, memberRoute).catch(() => {});
 			expect(phases[0]).toBe('metadata');
 		}
 	}
 
 	phases.length = 0;
-	await make((ports) => guest.metadata(ports))(request(), handle);
+	await make((ports) => guest.metadata(ports))(request(), handle, memberRoute);
 	expect(phases).toEqual(['metadata', 'business']);
 	phases.length = 0;
-	await make(guest.metadata, 'rls')(request(), handle).catch(() => {});
+	await make(guest.metadata, 'rls')(request(), handle, memberRoute).catch(() => {});
 	expect(phases[0]).toBe('metadata');
 	phases.length = 0;
-	await expect(make(guest.metadata)(request(), handle, undefined, true)).rejects.toThrow('SCIM');
+	await expect(
+		make(guest.metadata)(request(), handle, record({ audience: 'scim', tokens: 'admit' })),
+	).rejects.toThrow('SCIM');
 	expect(phases).toEqual(['metadata']);
 });
 

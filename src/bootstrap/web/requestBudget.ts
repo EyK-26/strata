@@ -8,6 +8,7 @@ import { errorResponse } from '#core/http/response';
 import { resolveMaxUploadBytes } from '#core/http/uploads';
 import { webErrorResponse } from '#core/http/webErrorResponse';
 import type { FrameworkText } from '#core/language/translate';
+import type { RouteRequestPolicy } from '#core/openapi/registeredRoute';
 import { renderKernelErrorChrome } from '#core/view/webErrorView';
 
 import { bindDeadline } from '../requestCancellation';
@@ -15,9 +16,8 @@ import {
 	assertPositiveBodyLimit,
 	assertRequestDeadline,
 	MAX_IDLE_TIMEOUT_SECONDS,
-	readRouteRequestPolicy,
-	type RouteRequestPolicy,
 } from '../requestPolicy';
+import { routeRecord } from '../routeRecord';
 
 const DEFAULT_REQUEST_DEADLINE_MS = 9_000;
 
@@ -160,7 +160,7 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 
 	return {
 		resolve(handler?: unknown) {
-			const policy = readRouteRequestPolicy(handler);
+			const policy = routeRecord(handler)?.request;
 
 			return policy ? resolvePolicy(policy) : defaultBudget;
 		},

@@ -2,16 +2,17 @@ import { expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import { type Context, defineRoutes, patch, post, put } from '#bootstrap/routes';
-import { createWebServer } from '#bootstrap/web/server';
+import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 import { establishedAuthReader } from '#core/auth/authReader';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { Logger } from '#core/logging/logger';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { withRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';
+import { checkedRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { withRequestPolicy } from '../helpers/routeRules';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -107,14 +108,12 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 });
 
 test('rejects invalid route and server limits before serving', () => {
-	const handler = () => new Response();
-
-	expect(() => withRouteRequestPolicy(handler, { maxBodyBytes: 0 })).toThrow('Body limit');
-	expect(() => withRouteRequestPolicy(handler, { deadlineMs: -1 })).toThrow('Request deadline');
-	expect(() => withRouteRequestPolicy(handler, { deadlineMs: 2_147_483_648 })).toThrow(
+	expect(() => checkedRouteRequestPolicy({ maxBodyBytes: 0 })).toThrow('Body limit');
+	expect(() => checkedRouteRequestPolicy({ deadlineMs: -1 })).toThrow('Request deadline');
+	expect(() => checkedRouteRequestPolicy({ deadlineMs: 2_147_483_648 })).toThrow(
 		'Request deadline',
 	);
-	expect(() => withRouteRequestPolicy(handler, { idleTimeoutSeconds: 256 })).toThrow(
+	expect(() => checkedRouteRequestPolicy({ idleTimeoutSeconds: 256 })).toThrow(
 		'Route idle timeout',
 	);
 	expect(() => createWebServer({ port: 0, requestDeadlineMs: Number.NaN })).toThrow(
@@ -156,7 +155,7 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 			return response;
 		},
 		routes: {
-			'/slow': withRouteRequestPolicy(
+			'/slow': withRequestPolicy(
 				async (request: Request) => {
 					request.signal.addEventListener('abort', () => aborted.resolve(request.signal.reason), {
 						once: true,
@@ -220,7 +219,7 @@ test('the fallback uses the default deadline and an event stream can opt out', a
 			return new Response('fallback');
 		},
 		routes: {
-			'/events': withRouteRequestPolicy(
+			'/events': withRequestPolicy(
 				async (request: Request) => {
 					entered.resolve();
 					await release.promise;
@@ -300,4 +299,30 @@ test('SCIM transport errors preserve the protocol, request identity and allowed 
 	} finally {
 		await server.stop(true);
 	}
+});
+
+test('a refusal ahead of a route is written for the surface of the route, wherever it is', async () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	const answer = () => new Response('unreachable');
+
+	const handle = createInProcessHandler({
+		environment: { FRONTEND_MODE: 'react' },
+		routes: {
+			'/hooks': { POST: kernel.route(answer) },
+			'/api/pages': { GET: kernel.route(answer, { surface: 'web' }) },
+		},
+	});
+
+	const refused = async (path: string, accept: string) => {
+		const response = await handle(
+			new Request(`https://example.test${path}`, { method: 'DELETE', headers: { accept } }),
+		);
+
+		return [response.status, response.headers.get('content-type')?.split(';')[0]];
+	};
+
+	expect(await refused('/hooks', 'text/html')).toEqual([405, 'application/json']);
+	expect(await refused('/api/pages', 'text/html')).toEqual([405, 'text/html']);
+	expect(await refused('/api/pages', 'application/json')).toEqual([405, 'application/json']);
 });

@@ -96,7 +96,7 @@ test('application commands select SDK generation and check drift only with --sdk
 				`
 export async function inspectRoutes(environment) {
   if (!Object.isFrozen(environment)) throw new Error("Missing command snapshot");
-  return { inventory: [{ path: "/api/v1/catalog", method: "GET", middleware: [], openApi: { operationId: "catalog" } }] };
+  return { inventory: [{ path: "/api/v1/catalog", method: "GET", openApi: { operationId: "catalog" } }] };
 }
 `,
 			);

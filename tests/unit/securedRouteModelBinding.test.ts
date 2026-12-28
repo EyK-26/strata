@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import type { AuthUser } from '#core/auth/authContext';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
@@ -6,17 +6,14 @@ import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 import { NotFoundError, PreconditionFailedError } from '#core/errors/http';
 import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import { etagFromModel } from '#core/http/etag';
-import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import {
-	type RouteModelBindingPorts,
-	securedBindRouteModel,
-} from '#core/http/securedRouteModelBinding';
+import { bindRecord, type RouteModelBindingPorts } from '#core/http/securedRouteModelBinding';
 
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
+import { byId } from '../helpers/recordFinders';
 
 interface WidgetRecord {
 	id: number;
@@ -46,7 +43,7 @@ function bootstrapPolicyGate(): RouteModelBindingPorts {
 	return { auth, authorize: gate.authorizeRecord.bind(gate), etagEnabled: true };
 }
 
-describe('securedBindRouteModel', () => {
+describe('bindRecord', () => {
 	let previousHeaders: string | undefined;
 
 	beforeEach(() => {
@@ -58,14 +55,16 @@ describe('securedBindRouteModel', () => {
 	test('authorizes against the resolved model before running the handler', async () => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = securedBindRouteModel(
-			'id',
-			async (id) => ({
-				id,
-				name: `Widget ${id}`,
-				updated_at: '2026-01-01T00:00:00.000Z',
-			}),
-			{ resource: 'widget', action: 'update', conceal: false },
+		const handler = bindRecord(
+			{
+				param: 'id',
+				find: byId(async (id) => ({
+					id,
+					name: `Widget ${id}`,
+					updated_at: '2026-01-01T00:00:00.000Z',
+				})),
+				authorization: { resource: 'widget', action: 'update', conceal: false },
+			},
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
@@ -101,10 +100,12 @@ describe('securedBindRouteModel', () => {
 	test.each([undefined, true])(
 		'concealment %s renders policy denial as a missing record',
 		async (conceal) => {
-			const handler = securedBindRouteModel(
-				'id',
-				async (id) => ({ id }),
-				{ resource: 'widget', action: 'update', conceal },
+			const handler = bindRecord(
+				{
+					param: 'id',
+					find: byId(async (id) => ({ id })),
+					authorization: { resource: 'widget', action: 'update', conceal },
+				},
 				async () => new Response('unreachable'),
 				bootstrapPolicyGate(),
 			);
@@ -120,12 +121,14 @@ describe('securedBindRouteModel', () => {
 	test('propagates resolver failures before authorization runs', async () => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = securedBindRouteModel(
-			'id',
-			async (id) => {
-				throw new NotFoundError(`Widget ${id} not found.`);
+		const handler = bindRecord(
+			{
+				param: 'id',
+				find: byId(async (id) => {
+					throw new NotFoundError(`Widget ${id} not found.`);
+				}),
+				authorization: { resource: 'widget', action: 'update' },
 			},
-			{ resource: 'widget', action: 'update' },
 			async () => Response.json({ ok: true }),
 			ports,
 		);
@@ -152,10 +155,12 @@ describe('securedBindRouteModel', () => {
 
 		const etag = etagFromModel(model);
 
-		const handler = securedBindRouteModel(
-			'id',
-			async () => model,
-			{ resource: 'widget', action: 'view', etag: true },
+		const handler = bindRecord(
+			{
+				param: 'id',
+				find: byId(async () => model),
+				authorization: { resource: 'widget', action: 'view', etag: true },
+			},
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
@@ -173,14 +178,16 @@ describe('securedBindRouteModel', () => {
 	test('rejects update when If-Match does not match', async () => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = securedBindRouteModel(
-			'id',
-			async (id) => ({
-				id,
-				name: `Widget ${id}`,
-				updated_at: '2026-01-01T00:00:00.000Z',
-			}),
-			{ resource: 'widget', action: 'update' },
+		const handler = bindRecord(
+			{
+				param: 'id',
+				find: byId(async (id) => ({
+					id,
+					name: `Widget ${id}`,
+					updated_at: '2026-01-01T00:00:00.000Z',
+				})),
+				authorization: { resource: 'widget', action: 'update' },
+			},
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
@@ -203,14 +210,16 @@ describe('securedBindRouteModel', () => {
 	])('a write %s If-Match as the route declares', async (_case, requireIfMatch) => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = securedBindRouteModel(
-			'id',
-			async (id) => ({
-				id,
-				name: `Widget ${id}`,
-				updated_at: '2026-01-01T00:00:00.000Z',
-			}),
-			{ resource: 'widget', action: 'update', requireIfMatch },
+		const handler = bindRecord(
+			{
+				param: 'id',
+				find: byId(async (id) => ({
+					id,
+					name: `Widget ${id}`,
+					updated_at: '2026-01-01T00:00:00.000Z',
+				})),
+				authorization: { resource: 'widget', action: 'update', requireIfMatch },
+			},
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
@@ -238,20 +247,20 @@ test('rejects invalid model ports and unchecked actions before resolving data', 
 	const handle = async () => new Response('unreachable');
 
 	expect(() =>
-		securedBindRouteModel(
-			'id',
-			resolve,
-			{ resource: 'widget', action: 'view' },
+		bindRecord(
+			{ param: 'id', find: byId(resolve), authorization: { resource: 'widget', action: 'view' } },
 			handle,
 			{} as RouteModelBindingPorts,
 		),
 	).toThrow('Secured model binding requires explicit auth, authorization and ETag policy.');
 	for (const action of ['viewAny', 'create', '', 1]) {
 		expect(() =>
-			securedBindRouteModel(
-				'id',
-				resolve,
-				{ resource: 'widget', action: action as string },
+			bindRecord(
+				{
+					param: 'id',
+					find: byId(resolve),
+					authorization: { resource: 'widget', action: action as string },
+				},
 				handle,
 				bootstrapPolicyGate(),
 			),
@@ -259,39 +268,15 @@ test('rejects invalid model ports and unchecked actions before resolving data', 
 	}
 });
 
-for (const errorFormat of ['web', 'json'] as const) {
-	test(`a malformed numeric id names no record on a ${errorFormat} route`, async () => {
-		const resolve = mock(async (id: number) => ({ id }));
-
-		const handle = mock(async () => new Response('unreachable'));
-
-		const bound = securedBindRouteModel(
-			'id',
-			resolve,
-			{ resource: 'widget', action: 'view' },
-			handle,
-			bootstrapPolicyGate(),
-		);
-
-		const request = Object.assign(new Request('https://example.test/widgets/invalid'), {
-			params: { id: 'invalid' },
-		});
-
-		await expect(
-			runWithRequestMeta({ ipAddress: null, userAgent: null, errorFormat }, () => bound(request)),
-		).rejects.toBeInstanceOf(NotFoundError);
-		expect(resolve).not.toHaveBeenCalled();
-		expect(handle).not.toHaveBeenCalled();
-	});
-}
-
 test('an explicit ETag opt-out serves matching conditional requests without a validator', async () => {
 	const model = { id: 1, name: 'Widget', updated_at: '2026-02-01T00:00:00.000Z' };
 
-	const bound = securedBindRouteModel(
-		'id',
-		async () => model,
-		{ resource: 'widget', action: 'view', etag: false },
+	const bound = bindRecord(
+		{
+			param: 'id',
+			find: byId(async () => model),
+			authorization: { resource: 'widget', action: 'view', etag: false },
+		},
 		(_request, item) => Response.json(item),
 		bootstrapPolicyGate(),
 	);
@@ -326,10 +311,8 @@ test('relationships and appended data use the complete application representatio
 			params: { id: '15' },
 		});
 
-	const untagged = securedBindRouteModel(
-		'id',
-		async () => order,
-		authorization,
+	const untagged = bindRecord(
+		{ param: 'id', find: byId(async () => order), authorization },
 		() => Response.json(representation()),
 		ports,
 	);
@@ -339,10 +322,8 @@ test('relationships and appended data use the complete application representatio
 	expect(response.status).toBe(200);
 	expect(response.headers.has('etag')).toBe(false);
 
-	const bodyTag = securedBindRouteModel(
-		'id',
-		async () => order,
-		authorization,
+	const bodyTag = bindRecord(
+		{ param: 'id', find: byId(async () => order), authorization },
 		(request) => conditionalJsonResponse(request, representation(), { etagEnabled: true }),
 		ports,
 	);

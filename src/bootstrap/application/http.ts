@@ -18,7 +18,6 @@ import { createHttpKernel, type HttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
 import { compileRoutes, type RouteSource } from '../routeCompiler';
-import { recordRouteContract } from '../routeContract';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
 import { webServerResource } from '../web/server';
 
@@ -87,13 +86,10 @@ function documentRoutes(
 	return {
 		name,
 		routes: Object.fromEntries(
-			Object.entries(routes).map(([path, handler]) => {
-				const route = kernel.document(handler);
-
-				recordRouteContract(route, false, undefined, contracts[path], false);
-
-				return [path, route];
-			}),
+			Object.entries(routes).map(([path, handler]) => [path, kernel.document(handler)]),
+		),
+		metadata: Object.fromEntries(
+			Object.entries(contracts).map(([path, contract]) => [path, { GET: contract }]),
 		),
 	};
 }

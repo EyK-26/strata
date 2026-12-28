@@ -3,26 +3,29 @@ import { expect, test } from 'bun:test';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
-const record = { parameter: 'id', action: 'view', etagEnabled: true };
+import { record } from '../helpers/routeRules';
+
+const model = { parameter: 'id', action: 'view', etagEnabled: true };
 
 test('OpenAPI describes enabled credential alternatives and refuses conflicting browser cookie ownership', () => {
 	const account: RegisteredRoute = {
 		method: 'GET',
 		path: '/api/v1/account',
-		middleware: ['authenticated'],
-		credentials: {
-			bearer: true,
-			basic: true,
-			sessionCookies: ['dev_session', 'prod_session'],
-			workspace: 'required',
-		},
+		record: record({
+			auth: 'required',
+			credentials: {
+				bearer: true,
+				basic: true,
+				sessionCookies: ['dev_session', 'prod_session'],
+				workspace: 'required',
+			},
+		}),
 	};
 
 	const optional: RegisteredRoute = {
 		method: 'GET',
 		path: '/api/v1/about',
-		middleware: ['token:identity'],
-		credentials: { bearer: true },
+		record: record({ tokens: 'identity', credentials: { bearer: true } }),
 	};
 
 	const document = generateOpenApiSpec([account, optional]);
@@ -48,7 +51,10 @@ test('OpenAPI describes enabled credential alternatives and refuses conflicting 
 			{
 				...account,
 				path: '/api/v1/other',
-				credentials: { bearer: false, sessionCookies: ['different_session', 'prod_session'] },
+				record: record({
+					auth: 'required',
+					credentials: { bearer: false, sessionCookies: ['different_session', 'prod_session'] },
+				}),
 			},
 		]),
 	).toThrow('OpenAPI routes disagree on security scheme sessionCookieDevelopment.');
@@ -61,8 +67,7 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 		{
 			method: 'GET',
 			path,
-			middleware: [],
-			model: { ...record, conceal: false, etag: true },
+			record: record({ model: { ...model, conceal: false, etag: true } }),
 			openApi: {
 				parameters: [
 					{ name: 'id', in: 'path', schema: { type: 'string' }, description: 'Order identifier' },
@@ -77,20 +82,17 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 		{
 			method: 'PUT',
 			path,
-			middleware: [],
-			model: { ...record, action: 'update', requireIfMatch: true },
+			record: record({ model: { ...model, action: 'update', requireIfMatch: true } }),
 		},
 		{
 			method: 'PATCH',
 			path,
-			middleware: ['web'],
-			model: { ...record, action: 'update', conceal: true },
+			record: record({ surface: 'web', model: { ...model, action: 'update', conceal: true } }),
 		},
 		{
 			method: 'GET',
 			path: '/api/v1/optional/:id',
-			middleware: [],
-			model: { ...record, etag: true },
+			record: record({ model: { ...model, etag: true } }),
 			openApi: { responses: { default: { description: 'Negotiated' } } },
 		},
 	]);
@@ -158,8 +160,8 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 
 test('a route limit of its own is documented, the API limit of every route is not', () => {
 	const spec = generateOpenApiSpec([
-		{ method: 'GET', path: '/general', middleware: ['api', 'throttle:api'] },
-		{ method: 'GET', path: '/named', middleware: ['api', 'throttle:reports'] },
+		{ method: 'GET', path: '/general', record: record({ throttle: 'api' }) },
+		{ method: 'GET', path: '/named', record: record({ throttle: 'reports' }) },
 	]);
 
 	expect(JSON.stringify(spec.paths['/general'])).not.toMatch(/429|throttle/);
@@ -177,8 +179,8 @@ test('gives every refusal the error body unless it declares its own or is SCIM',
 	};
 
 	const { paths } = generateOpenApiSpec([
-		{ method: 'GET', path: '/plain', middleware: [], openApi },
-		{ method: 'GET', path: '/scim', middleware: ['scim'], openApi },
+		{ method: 'GET', path: '/plain', openApi },
+		{ method: 'GET', path: '/scim', record: record({ audience: 'scim' }), openApi },
 	]);
 
 	const responses = (path: string) => Reflect.get(Object(paths[path]), 'get').responses;

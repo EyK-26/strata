@@ -6,7 +6,7 @@ import { CredentialAdmissionError } from '#core/auth/basicAuthGuard';
 import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '#core/auth/guard';
 import { runWithMembershipSnapshot } from '#core/auth/membershipContext';
 import { withheldRole } from '#core/auth/withheldRole';
-import type { PersistenceInvocation } from '#core/contracts/persistence';
+import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
 import { DB } from '#core/database/model';
 import {
 	BadRequestError,
@@ -20,7 +20,13 @@ import { receiveBody } from '#core/http/bodySizeLimitMiddleware';
 import { requestPrefersJson } from '#core/http/contentNegotiation';
 import { mapDatabaseHttpError } from '#core/http/databaseError';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
-import { type ApplicationConfig, prepareExecutionMetadata } from '#core/runtime/application';
+import type { RouteRecord } from '#core/openapi/registeredRoute';
+import { requiresSignIn } from '#core/openapi/routeLabels';
+import {
+	type ApplicationConfig,
+	type ExecutionContext,
+	prepareExecutionMetadata,
+} from '#core/runtime/application';
 import { createPublicTenantSelector, publicTenantHostname } from '#core/tenant/publicTenantHost';
 import {
 	runWithTenant,
@@ -35,12 +41,11 @@ import {
 } from '#core/tenant/tenantMiddleware';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
-import type { FormCheck, GuestRedirect, RouteAudience } from './httpRoutePolicy';
+import type { FormCheck, GuestRedirect } from './httpRoutePolicy';
 import type {
 	BusinessRequestPorts,
 	EstablishedRequest,
 	HttpPersistenceOptions,
-	IdentityPolicyMode,
 	MetadataPorts,
 	RouteEntry,
 	VerifiedTenantResolver,
@@ -111,7 +116,7 @@ function workspaceAccess(
 	tenant: TenantContext,
 	memberships: EstablishedRequest['memberships'],
 	grants: MetadataPorts['workspaceAbilities'],
-	audience: RouteAudience,
+	audience: RouteRecord['audience'],
 ): Admission {
 	const current = memberships.find((row) => row.organization_id === tenant.id);
 
@@ -230,11 +235,395 @@ async function identifyTogether(
 	}
 }
 
+/** What the kernel composed around the work of a route, which the record cannot say. */
+export interface RouteAdmission<T extends Request = Request> {
+	/** The cross-site form check. A request it refuses is not counted. */
+	readonly formCheck?: FormCheck | undefined;
+	/** Set on a guest route. */
+	readonly guestRedirect?: GuestRedirect | undefined;
+	readonly limit?:
+		| {
+				readonly admit: (request: T) => Promise<Response | undefined>;
+				/** What a browser is shown instead of the refusal, on an identity route. */
+				readonly page?: RouteEntry<T> | undefined;
+		  }
+		| undefined;
+	readonly verifiedTenant?: VerifiedTenantResolver<T> | undefined;
+}
+
+/** What every request of the application is identified with. */
+interface IdentificationSetup {
+	readonly options: HttpPersistenceOptions;
+	readonly invalidSessionCookie: HttpPersistenceOptions['invalidSessionCookie'];
+	readonly developmentHeaders: {
+		readonly production: boolean;
+		readonly allowDevHeaders: boolean;
+	};
+	readonly selectPublic: ReturnType<typeof createPublicTenantSelector> | undefined;
+}
+
 /**
- * What a route does with a token: `admit` it, `refuse` the request, or serve the caller as
- * no user because the route asks nothing about who is calling.
+ * Who a request is and in which workspace, read in the metadata invocation. A response answers
+ * the request at once.
  */
-export type RouteTokens = 'admit' | 'refuse' | 'ignore';
+async function identify<T extends Request>(
+	setup: IdentificationSetup,
+	ports: ExecutionPersistence,
+	request: T,
+	record: RouteRecord,
+	{ guestRedirect, verifiedTenant }: RouteAdmission<T>,
+): Promise<Admission | Response> {
+	const meta = currentRequestMeta();
+
+	const { presentation } = meta;
+
+	const { invalidSessionCookie } = setup;
+
+	if (verifiedTenant) {
+		const tenantId = await verifiedTenant(request, ports);
+
+		if (tenantId instanceof Response) {
+			return tenantId;
+		}
+
+		if (!Number.isSafeInteger(tenantId) || tenantId < 1) {
+			throw new Error('Verified tenant route must resolve a positive workspace id.');
+		}
+
+		const tenant =
+			setup.options.tenancy === 'rls'
+				? await setup.options.metadata(ports).tenant(tenantId)
+				: DEFAULT_TENANT;
+
+		if (!tenant || tenant.id !== tenantId) {
+			throw new ForbiddenError('Verified workspace is unavailable.');
+		}
+
+		return Object.freeze({
+			auth: Object.freeze({ user: null, credentialSource: null }),
+			memberships: Object.freeze([]),
+			tenant: snapshotTenant(tenant),
+		});
+	}
+
+	if (record.audience === 'scim') {
+		if (!setup.options.scim) {
+			throw new Error('Explicit SCIM metadata authentication is required.');
+		}
+
+		const tenant = await setup.options.scim(request, ports.database);
+
+		if (tenant instanceof Response) {
+			return tenant;
+		}
+
+		return Object.freeze({
+			auth: Object.freeze({ user: null, credentialSource: 'bearer' as const }),
+			memberships: Object.freeze([]),
+			tenant: snapshotTenant(tenant),
+		});
+	}
+
+	const lookup = setup.options.metadata(ports);
+
+	const together = lookup.identify
+		? await identifyTogether(lookup.identify, lookup, request)
+		: undefined;
+
+	let outcome = together?.outcome ?? validatedAuthOutcome(await lookup.authenticate(request));
+
+	if (
+		outcome.status === 'error' &&
+		outcome.credentialSource === 'basic' &&
+		outcome.error instanceof CredentialAdmissionError
+	) {
+		return outcome.error.response;
+	}
+
+	let refusal: Admission['refusal'];
+
+	let sessionEnded = false;
+
+	if (
+		outcome.status === 'invalid' &&
+		outcome.credentialSource === 'session' &&
+		invalidSessionCookie &&
+		request.headers
+			.get('cookie')
+			?.split(';')
+			.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
+	) {
+		// A page clears the cookie with any answer. For JSON only the refusal does, so that
+		// no answer before it turns the next write of the user into a guest's.
+		if (meta.errorFormat === 'json') {
+			refusal = new InvalidCredentialsError();
+			sessionEnded = true;
+		} else if (presentation) {
+			presentation.expiredSession = invalidSessionCookie;
+		}
+
+		outcome = absentAuth;
+	}
+
+	if (outcome.status === 'invalid') {
+		refusal = new InvalidCredentialsError();
+		outcome = absentAuth;
+	}
+
+	let auth = together?.auth ?? snapshotAuth(outcome);
+
+	const { tokens } = record;
+
+	if (
+		(tokens === 'refuse' || tokens === 'ignore') &&
+		auth.user &&
+		isTokenCredential(auth.user, auth.credentialSource)
+	) {
+		if (tokens === 'refuse') {
+			throw new ForbiddenError('This route does not accept API tokens.');
+		}
+
+		// A browser never adds a bearer token on its own, so the caller still needs no
+		// CSRF token. The response is not for a shared cache, as for any credential.
+		auth = Object.freeze({
+			user: null,
+			credentialSource: auth.credentialSource === 'bearer' ? 'bearer' : null,
+		});
+
+		if (presentation) {
+			presentation.privateResponse = true;
+		}
+	}
+
+	const workspace = setup.options.tenancy === 'rls';
+
+	const resolveTenant = async (id: number) => {
+		const result = await lookup.tenant(id);
+
+		if (result === null) {
+			return null;
+		}
+
+		const snapshot = snapshotTenant(result);
+
+		if (snapshot.id !== id) {
+			throw new Error('Tenant resolver returned a different tenant identity.');
+		}
+
+		return snapshot;
+	};
+
+	const tenant =
+		setup.options.tenancy === 'none'
+			? snapshotTenant(DEFAULT_TENANT)
+			: await resolveHostTenant(
+					request,
+					setup.developmentHeaders,
+					resolveTenant,
+					setup.selectPublic,
+				);
+
+	if (
+		auth.user &&
+		lookup.admitWorkspaceCredential?.(request, tenant.id, auth.credentialSource) === false
+	) {
+		auth = snapshotAuth(absentAuth);
+	}
+
+	// A guest route serves anonymous visitors alone: nothing of it runs for anyone else.
+	if (guestRedirect && auth.user) {
+		return Response.redirect(await guestRedirect(auth.user), 302);
+	}
+
+	// Name the signed-in visitor before anything below can refuse the request, so its
+	// error page keeps the signed-in header. No role or grant is shown yet.
+	if (presentation && auth.user) {
+		presentation.user = Object.freeze({ ...auth.user, role: undefined, abilities: [] });
+	}
+
+	const memberships = auth.user
+		? (together?.memberships ?? (await lookup.memberships(auth.user)))
+		: [];
+
+	const workspaceHostname =
+		workspace && setup.selectPublic && !namesDevelopmentTenant(request, setup.developmentHeaders)
+			? publicTenantHostname(request)
+			: undefined;
+
+	if (workspace && auth.user) {
+		const header = request.headers.get('x-tenant-id')?.trim();
+
+		if (header && (!/^[1-9]\d*$/.test(header) || !Number.isSafeInteger(Number(header)))) {
+			throw new BadRequestError(
+				'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+			);
+		}
+
+		if (header && Number(header) !== tenant.id) {
+			throw new ForbiddenError('Tenant header does not match the selected workspace.');
+		}
+
+		const selected = workspaceAccess(
+			auth,
+			auth.user,
+			tenant,
+			memberships,
+			lookup.workspaceAbilities,
+			record.audience,
+		);
+
+		// An identity-only token can report its holder's membership without carrying
+		// any membership grants. A scoped token likewise keeps its issuing host boundary.
+		const accountMemberships =
+			record.audience === 'identity' &&
+			auth.user.tokenId !== undefined &&
+			!selected.workspaceMembershipRole
+				? await lookup.memberships({ ...auth.user, tokenId: undefined })
+				: [];
+
+		const workspaceMembershipRole =
+			selected.workspaceMembershipRole ??
+			accountMemberships.find((row) => row.organization_id === tenant.id)?.role;
+
+		return Object.freeze({ ...selected, workspaceHostname, workspaceMembershipRole });
+	}
+
+	return Object.freeze({
+		auth,
+		tenant,
+		memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
+		workspaceHostname,
+		refusal,
+		sessionEnded,
+	});
+}
+
+/** The established user as the principal of the business invocation. */
+function principalClaims(user: EstablishedRequest['auth']['user']) {
+	if (!user) {
+		return undefined;
+	}
+
+	const claims: Record<string, string | number | boolean | readonly string[] | null> = {};
+
+	for (const [key, value] of Object.entries(user)) {
+		if (
+			value === null ||
+			typeof value === 'string' ||
+			typeof value === 'number' ||
+			typeof value === 'boolean' ||
+			Array.isArray(value)
+		) {
+			claims[key] = value;
+		}
+	}
+
+	return claims;
+}
+
+/** Run the route inside the business invocation, with the established identity around it. */
+function enter<T extends Request>(
+	ports: ExecutionPersistence,
+	execution: ExecutionContext | undefined,
+	tenancy: HttpPersistenceOptions['tenancy'],
+	request: T,
+	established: Admission,
+	record: RouteRecord,
+	entry: RouteEntry<T>,
+) {
+	const identity = record.audience === 'identity';
+
+	const scim = record.audience === 'scim';
+
+	const { transport } = currentRequestMeta();
+
+	const policy: import('#core/contracts/persistence').ScopedPolicy = Object.freeze<
+		import('#core/contracts/persistence').ScopedPolicy
+	>({
+		// Async so that a refused policy rejects instead of throwing.
+		run: async (selected, mode, work) => {
+			if (mode.kind !== (identity ? 'identifier' : 'tenant')) {
+				throw new Error(
+					identity
+						? 'Identity routes allow only the declared identifier database policy.'
+						: 'Business routes allow only their established tenant database policy.',
+				);
+			}
+
+			return ports.policy.run(selected, mode, work);
+		},
+	});
+
+	if (scim && tenancy === 'rls') {
+		bindScimCredentialRevocation(policy, ports.policy, established.tenant.id);
+	}
+
+	const { tenant, workspaceHostname: host } = established;
+
+	const within = <R>(scoped: () => R | Promise<R>) =>
+		runWithEstablishedAuth(request, established.auth, () =>
+			runWithMembershipSnapshot(established.memberships, () =>
+				runWithTenant(
+					tenant,
+					host === undefined ? scoped : () => runWithWorkspaceHost(tenant.id, host, scoped),
+				),
+			),
+		);
+
+	const outside = AsyncLocalStorage.snapshot();
+
+	const run: Parameters<RouteEntry<T>>[1] = (work) => {
+		if (transport) {
+			transport.phase = identity ? 'identity-operation' : 'business';
+		}
+
+		const execute = (database: BusinessRequestPorts['database']) =>
+			work(
+				request,
+				Object.freeze({
+					database,
+					auth: establishedAuthReader,
+					established,
+					policy,
+					execution,
+				}),
+			);
+
+		if (identity) {
+			return execute(ports.database);
+		}
+
+		if (tenancy === 'none') {
+			return DB.run(ports.database, () => execute(ports.database));
+		}
+
+		// What follows the commit, such as a job of the inline queue, belongs to no visitor.
+		const presented = currentRequestMeta();
+
+		return outside(() =>
+			ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, (database) =>
+				within(() => runWithRequestMeta(presented, () => execute(database))),
+			),
+		);
+	};
+
+	// No transaction or connection waits for the client to send the rest of a body.
+	const open: typeof run = (work) => {
+		const arriving = receiveBody(request);
+
+		if (!arriving) {
+			return run(work);
+		}
+
+		if (transport) {
+			transport.phase = 'body';
+		}
+
+		return arriving.then(() => run(work));
+	};
+
+	return within(() => entry(request, open));
+}
 
 export function createHttpPersistence(
 	invoke: PersistenceInvocation,
@@ -271,8 +660,8 @@ export function createHttpPersistence(
 				})
 			: undefined;
 
-	// The route declaration belongs to this kernel. Keep one validated descriptor
-	// per live declaration, even when the same handler serves multiple templates.
+	// The record belongs to one route of this kernel. Keep one validated descriptor
+	// per live record, even when the same handler serves multiple templates.
 	// One detached, frozen snapshot per route and credential kind (and one for identity
 	// lookup): envelope normalization reuses it instead of copying the fields per request.
 	const routeMetadata = new WeakMap<object, Map<string | null, ApplicationConfig>>();
@@ -316,264 +705,38 @@ export function createHttpPersistence(
 		? createPublicTenantSelector(options.publicTenancy)
 		: undefined;
 
+	const setup: IdentificationSetup = {
+		options,
+		invalidSessionCookie,
+		developmentHeaders,
+		selectPublic,
+	};
+
 	return async <T extends Request>(
 		request: T,
 		entry: RouteEntry<T>,
-		identity?: readonly IdentityPolicyMode[],
-		scim = false,
-		limit?: {
-			readonly admit: (request: T) => Promise<Response | undefined>;
-			/** What a browser is shown instead of the refusal, on an identity route. */
-			readonly page?: RouteEntry<T> | undefined;
-		},
-		verifiedTenant?: VerifiedTenantResolver<T>,
-		route: {
-			readonly audience?: RouteAudience;
-			readonly tokens?: RouteTokens;
-			readonly guestRedirect?: GuestRedirect;
-			readonly signInRequired?: boolean;
-			/** The cross-site form check. A request it refuses is not counted. */
-			readonly formCheck?: FormCheck;
-		} = {},
+		record: RouteRecord,
+		admission: RouteAdmission<T> = {},
 	): Promise<Response> => {
 		const meta = currentRequestMeta();
 
 		const { requestId: externalId, presentation, transport } = meta;
+
+		const { verifiedTenant } = admission;
+
+		const identity = record.audience === 'identity';
+
+		const scim = record.audience === 'scim';
 
 		if (transport) {
 			transport.phase = 'metadata';
 		}
 
 		if (presentation) {
-			presentation.privateResponse = route.signInRequired === true;
+			presentation.privateResponse = requiresSignIn(record);
 		}
 
 		const routeTemplate = meta.routeTemplate ?? '';
-
-		const readIdentity = () =>
-			invoke(
-				{
-					kind: 'request',
-					externalId,
-					signal: request.signal,
-					metadata: snapshotFor(route, routeTemplate, null, 'metadata'),
-					actor: { kind: 'system', policy: 'http.identity-metadata' },
-				},
-				async (ports) => {
-					if (verifiedTenant) {
-						const tenantId = await verifiedTenant(request, ports);
-
-						if (tenantId instanceof Response) {
-							return tenantId;
-						}
-
-						if (!Number.isSafeInteger(tenantId) || tenantId < 1) {
-							throw new Error('Verified tenant route must resolve a positive workspace id.');
-						}
-
-						const tenant =
-							options.tenancy === 'rls'
-								? await options.metadata(ports).tenant(tenantId)
-								: DEFAULT_TENANT;
-
-						if (!tenant || tenant.id !== tenantId) {
-							throw new ForbiddenError('Verified workspace is unavailable.');
-						}
-
-						return Object.freeze({
-							auth: Object.freeze({ user: null, credentialSource: null }),
-							memberships: Object.freeze([]),
-							tenant: snapshotTenant(tenant),
-						});
-					}
-
-					if (scim) {
-						if (!options.scim) {
-							throw new Error('Explicit SCIM metadata authentication is required.');
-						}
-
-						const tenant = await options.scim(request, ports.database);
-
-						if (tenant instanceof Response) {
-							return tenant;
-						}
-
-						return Object.freeze({
-							auth: Object.freeze({ user: null, credentialSource: 'bearer' as const }),
-							memberships: Object.freeze([]),
-							tenant: snapshotTenant(tenant),
-						});
-					}
-
-					const lookup = options.metadata(ports);
-
-					const together = lookup.identify
-						? await identifyTogether(lookup.identify, lookup, request)
-						: undefined;
-
-					let outcome =
-						together?.outcome ?? validatedAuthOutcome(await lookup.authenticate(request));
-
-					if (
-						outcome.status === 'error' &&
-						outcome.credentialSource === 'basic' &&
-						outcome.error instanceof CredentialAdmissionError
-					) {
-						return outcome.error.response;
-					}
-
-					let refusal: Admission['refusal'];
-
-					let sessionEnded = false;
-
-					if (
-						outcome.status === 'invalid' &&
-						outcome.credentialSource === 'session' &&
-						invalidSessionCookie &&
-						request.headers
-							.get('cookie')
-							?.split(';')
-							.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
-					) {
-						// A page clears the cookie with any answer. For JSON only the refusal does, so that
-						// no answer before it turns the next write of the user into a guest's.
-						if (meta.errorFormat === 'json') {
-							refusal = new InvalidCredentialsError();
-							sessionEnded = true;
-						} else if (presentation) {
-							presentation.expiredSession = invalidSessionCookie;
-						}
-
-						outcome = absentAuth;
-					}
-
-					if (outcome.status === 'invalid') {
-						refusal = new InvalidCredentialsError();
-						outcome = absentAuth;
-					}
-
-					let auth = together?.auth ?? snapshotAuth(outcome);
-
-					if (
-						route.tokens !== undefined &&
-						route.tokens !== 'admit' &&
-						auth.user &&
-						isTokenCredential(auth.user, auth.credentialSource)
-					) {
-						if (route.tokens === 'refuse') {
-							throw new ForbiddenError('This route does not accept API tokens.');
-						}
-
-						// A browser never adds a bearer token on its own, so the caller still needs no
-						// CSRF token. The response is not for a shared cache, as for any credential.
-						auth = Object.freeze({
-							user: null,
-							credentialSource: auth.credentialSource === 'bearer' ? 'bearer' : null,
-						});
-
-						if (presentation) {
-							presentation.privateResponse = true;
-						}
-					}
-
-					const workspace = options.tenancy === 'rls';
-
-					const resolveTenant = async (id: number) => {
-						const result = await lookup.tenant(id);
-
-						if (result === null) {
-							return null;
-						}
-
-						const snapshot = snapshotTenant(result);
-
-						if (snapshot.id !== id) {
-							throw new Error('Tenant resolver returned a different tenant identity.');
-						}
-
-						return snapshot;
-					};
-
-					const tenant =
-						options.tenancy === 'none'
-							? snapshotTenant(DEFAULT_TENANT)
-							: await resolveHostTenant(request, developmentHeaders, resolveTenant, selectPublic);
-
-					if (
-						auth.user &&
-						lookup.admitWorkspaceCredential?.(request, tenant.id, auth.credentialSource) === false
-					) {
-						auth = snapshotAuth(absentAuth);
-					}
-
-					// A guest route serves anonymous visitors alone: nothing of it runs for anyone else.
-					if (route.guestRedirect && auth.user) {
-						return Response.redirect(await route.guestRedirect(auth.user), 302);
-					}
-
-					// Name the signed-in visitor before anything below can refuse the request, so its
-					// error page keeps the signed-in header. No role or grant is shown yet.
-					if (presentation && auth.user) {
-						presentation.user = Object.freeze({ ...auth.user, role: undefined, abilities: [] });
-					}
-
-					const memberships = auth.user
-						? (together?.memberships ?? (await lookup.memberships(auth.user)))
-						: [];
-
-					const workspaceHostname =
-						workspace && selectPublic && !namesDevelopmentTenant(request, developmentHeaders)
-							? publicTenantHostname(request)
-							: undefined;
-
-					if (workspace && auth.user) {
-						const header = request.headers.get('x-tenant-id')?.trim();
-
-						if (header && (!/^[1-9]\d*$/.test(header) || !Number.isSafeInteger(Number(header)))) {
-							throw new BadRequestError(
-								'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
-							);
-						}
-
-						if (header && Number(header) !== tenant.id) {
-							throw new ForbiddenError('Tenant header does not match the selected workspace.');
-						}
-
-						const selected = workspaceAccess(
-							auth,
-							auth.user,
-							tenant,
-							memberships,
-							lookup.workspaceAbilities,
-							route.audience ?? 'member',
-						);
-
-						// An identity-only token can report its holder's membership without carrying
-						// any membership grants. A scoped token likewise keeps its issuing host boundary.
-						const accountMemberships =
-							route.audience === 'identity' &&
-							auth.user.tokenId !== undefined &&
-							!selected.workspaceMembershipRole
-								? await lookup.memberships({ ...auth.user, tokenId: undefined })
-								: [];
-
-						const workspaceMembershipRole =
-							selected.workspaceMembershipRole ??
-							accountMemberships.find((row) => row.organization_id === tenant.id)?.role;
-
-						return Object.freeze({ ...selected, workspaceHostname, workspaceMembershipRole });
-					}
-
-					return Object.freeze({
-						auth,
-						tenant,
-						memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
-						workspaceHostname,
-						refusal,
-						sessionEnded,
-					});
-				},
-			);
 
 		const established: Admission | Response =
 			anonymous &&
@@ -583,7 +746,16 @@ export function createHttpPersistence(
 			!request.headers.has('cookie') &&
 			!request.headers.has('x-authenticated-user-id')
 				? anonymous
-				: await readIdentity();
+				: await invoke(
+						{
+							kind: 'request',
+							externalId,
+							signal: request.signal,
+							metadata: snapshotFor(record, routeTemplate, null, 'metadata'),
+							actor: { kind: 'system', policy: 'http.identity-metadata' },
+						},
+						(ports) => identify(setup, ports, request, record, admission),
+					);
 
 		if (established instanceof Response) {
 			return established;
@@ -609,14 +781,16 @@ export function createHttpPersistence(
 			correlation.tenantId = established.tenant.id;
 		}
 
+		const { formCheck, limit } = admission;
+
 		// Ahead of the limit, so a request the form check refuses is not counted. A refused
 		// `Authorization` credential is the one exception: that request is refused for it, and counts.
 		const refusedAuthorization =
 			established.refusal && !established.auth.user && request.headers.has('authorization');
 
-		if (route.formCheck && !refusedAuthorization) {
+		if (formCheck && !refusedAuthorization) {
 			try {
-				const checked = route.formCheck(request, established.auth);
+				const checked = formCheck(request, established.auth);
 
 				if (checked) {
 					await checked;
@@ -646,24 +820,7 @@ export function createHttpPersistence(
 			throw refusalOf(established);
 		}
 
-		let claims: Record<string, string | number | boolean | readonly string[] | null> | undefined;
-
-		if (established.auth.user) {
-			claims = {};
-			for (const [key, value] of Object.entries(established.auth.user)) {
-				if (value !== undefined) {
-					if (
-						value === null ||
-						typeof value === 'string' ||
-						typeof value === 'number' ||
-						typeof value === 'boolean' ||
-						Array.isArray(value)
-					) {
-						claims[key] = value;
-					}
-				}
-			}
-		}
+		const claims = principalClaims(established.auth.user);
 
 		return invoke(
 			{
@@ -672,7 +829,7 @@ export function createHttpPersistence(
 				signal: request.signal,
 				metadata:
 					!verifiedTenant && !identity
-						? snapshotFor(route, routeTemplate, established.auth.credentialSource)
+						? snapshotFor(record, routeTemplate, established.auth.credentialSource)
 						: {
 								routeTemplate,
 								phase: verifiedTenant ? 'verified-integration' : 'identity-operation',
@@ -689,99 +846,8 @@ export function createHttpPersistence(
 								: {}),
 				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),
 			},
-			(ports, execution) => {
-				const policy: import('#core/contracts/persistence').ScopedPolicy = Object.freeze<
-					import('#core/contracts/persistence').ScopedPolicy
-				>({
-					// Async so that a refused policy rejects instead of throwing.
-					run: async (selected, mode, work) => {
-						const allowed =
-							mode.kind === 'tenant'
-								? identity === undefined
-								: identity?.includes(mode.kind) === true;
-
-						if (!allowed) {
-							throw new Error(
-								identity
-									? 'Identity routes allow only the declared identifier database policy.'
-									: 'Business routes allow only their established tenant database policy.',
-							);
-						}
-
-						return ports.policy.run(selected, mode, work);
-					},
-				});
-
-				if (scim && options.tenancy === 'rls') {
-					bindScimCredentialRevocation(policy, ports.policy, established.tenant.id);
-				}
-
-				const { tenant, workspaceHostname: host } = established;
-
-				const within = <R>(scoped: () => R | Promise<R>) =>
-					runWithEstablishedAuth(request, established.auth, () =>
-						runWithMembershipSnapshot(established.memberships, () =>
-							runWithTenant(
-								tenant,
-								host === undefined ? scoped : () => runWithWorkspaceHost(tenant.id, host, scoped),
-							),
-						),
-					);
-
-				const outside = AsyncLocalStorage.snapshot();
-
-				const run: Parameters<RouteEntry<T>>[1] = (work) => {
-					if (transport) {
-						transport.phase = identity ? 'identity-operation' : 'business';
-					}
-
-					const execute = (database: BusinessRequestPorts['database']) =>
-						work(
-							request,
-							Object.freeze({
-								database,
-								auth: establishedAuthReader,
-								established,
-								policy,
-								execution,
-							}),
-						);
-
-					if (identity) {
-						return execute(ports.database);
-					}
-
-					if (options.tenancy === 'none') {
-						return DB.run(ports.database, () => execute(ports.database));
-					}
-
-					// What follows the commit, such as a job of the inline queue, belongs to no visitor.
-					const presented = currentRequestMeta();
-
-					return outside(() =>
-						ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, (database) =>
-							within(() => runWithRequestMeta(presented, () => execute(database))),
-						),
-					);
-				};
-
-				// No transaction or connection waits for the client to send the rest of a body.
-				const open: typeof run = (work) => {
-					const arriving = receiveBody(request);
-
-					if (!arriving) {
-						return run(work);
-					}
-
-					if (transport) {
-						transport.phase = 'body';
-					}
-
-					return arriving.then(() => run(work));
-				};
-
-				return within(() => (page ?? entry)(request, open));
-			},
+			(ports, execution) =>
+				enter(ports, execution, options.tenancy, request, established, record, page ?? entry),
 		);
 	};
 }

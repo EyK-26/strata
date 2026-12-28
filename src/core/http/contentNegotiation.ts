@@ -1,5 +1,13 @@
+import { currentRequestMeta } from './requestMetaContext';
+
+/**
+ * Whether a refusal of the request is written as JSON. The surface of a matched route decides:
+ * an API route always, a page as the request asks. Without one an `/api/` path is JSON.
+ */
 function requestPrefersJson(request?: Request): boolean {
-	if (!request) {
+	const { errorFormat } = currentRequestMeta();
+
+	if (!request || errorFormat === 'json') {
 		return true;
 	}
 
@@ -13,7 +21,7 @@ function requestPrefersJson(request?: Request): boolean {
 		return true;
 	}
 
-	if (pathname.startsWith('/api/')) {
+	if (errorFormat === undefined && pathname.startsWith('/api/')) {
 		return true;
 	}
 
@@ -25,15 +33,6 @@ function requestPrefersJson(request?: Request): boolean {
 
 	if (accept.includes('application/json')) {
 		return true;
-	}
-
-	const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
-
-	if (
-		contentType.includes('application/x-www-form-urlencoded') ||
-		contentType.includes('multipart/form-data')
-	) {
-		return false;
 	}
 
 	return false;

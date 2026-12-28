@@ -3,11 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
-import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
+import { bindRecord } from '#core/http/securedRouteModelBinding';
 import { createApplication } from '#core/runtime/application';
 
 import { deferred } from '../fixtures/applicationOwnershipSupport';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
+import { byId } from '../helpers/recordFinders';
 
 const request = () => new Request('http://example.test/records/1');
 
@@ -173,10 +174,12 @@ describe('awaited policy decisions', () => {
 		gate.register('records', new DenyPolicy());
 		let handled = false;
 
-		const handler = securedBindRouteModel(
-			'id',
-			async (id) => ({ id }),
-			{ resource: 'records', action: 'view', conceal: false },
+		const handler = bindRecord(
+			{
+				param: 'id',
+				find: byId(async (id) => ({ id })),
+				authorization: { resource: 'records', action: 'view', conceal: false },
+			},
 			async () => {
 				handled = true;
 

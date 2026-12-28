@@ -71,6 +71,14 @@ class Task extends defineModel({
 	static $timestamps = false;
 }
 
+/** Keyed by a `uuid` column, which a model declares as a string. */
+class Badge extends defineModel({
+	table: 'badges',
+	fields: { id: field.string(), name: field.string() },
+}) {
+	static $timestamps = false;
+}
+
 class StoreTask extends FormRequest.rules({ title: [rule.required(), rule.string()] }) {}
 
 const projectResource = defineJsonResource<Project>()({
@@ -89,6 +97,15 @@ class ProjectPolicy extends Policy {
 	}
 	override view(_user: unknown, project: Project) {
 		return project.get('name') !== 'hidden';
+	}
+	override update() {
+		return true;
+	}
+}
+
+class BadgePolicy extends Policy {
+	override view() {
+		return true;
 	}
 	override update() {
 		return true;
@@ -122,6 +139,18 @@ class TaskPolicy extends Policy {
 	}
 	stats() {
 		return true;
+	}
+}
+
+class BadgeController {
+	update({ record }: Context<{ record: Badge }>) {
+		return { name: record.get('name') };
+	}
+}
+
+class BadgeTaskController {
+	index() {
+		return [];
 	}
 }
 
@@ -225,6 +254,21 @@ const api = defineRoutes({
 		}),
 		{ tokenAbility: 'tasks:view' },
 	),
+	badge: get('/badges/:id', ({ record }) => ({ name: (record as Badge).get('name') }), {
+		model: Badge,
+		policy: false,
+	}),
+	medals: resource('/medals', BadgeController, {
+		model: Badge,
+		only: ['update'],
+		policy: 'badges',
+	}),
+	badgeTasks: resource('/badges/:badge/tasks', BadgeTaskController, {
+		model: Task,
+		parent: { model: Badge, column: 'project_id' },
+		only: ['index'],
+	}),
+	named: get('/named/:id', () => ({}), { model: Project, key: 'name', policy: false }),
 	echo: get('/echo/:slug', ({ params }) => params, { tokenAbility: 'tasks:view' }),
 	open: get('/open', ({ visitor }) => ({ signedIn: visitor !== null })),
 	cached: get('/cached', ({ user }) => ({ loads: ++loads, role: user.role ?? '' }), {
@@ -278,7 +322,8 @@ test(
 					`  async up(db) {\n` +
 					`    await db.unsafe('CREATE TABLE projects (id SERIAL PRIMARY KEY, name TEXT NOT NULL, ' + tenant + ', UNIQUE (tenant_id, id))');\n` +
 					`    await db.unsafe('CREATE TABLE tasks (id SERIAL PRIMARY KEY, project_id INTEGER NOT NULL, title TEXT NOT NULL, done BOOLEAN NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), ' + tenant + ', FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id))');\n` +
-					`    for (const table of ['projects', 'tasks']) await db.unsafe(enableTenantRlsSql(table));\n` +
+					`    await db.unsafe('CREATE TABLE badges (id UUID PRIMARY KEY, name TEXT NOT NULL, ' + tenant + ')');\n` +
+					`    for (const table of ['projects', 'tasks', 'badges']) await db.unsafe(enableTenantRlsSql(table));\n` +
 					`  },\n` +
 					`  async down() {},\n` +
 					`};\n`,
@@ -316,6 +361,9 @@ test(
 				'tasks:stats',
 				'tasks:peek',
 				'tasks:file',
+				'medals:update',
+				'badges:view',
+				'badges:update',
 			];
 
 			const app = composeApplication(
@@ -325,8 +373,8 @@ test(
 					tenancy: 'rls',
 					tenants: { publicHost: async () => 1 },
 					register: {
-						models: [User, Project, Task],
-						policies: [ProjectPolicy, TaskPolicy],
+						models: [User, Project, Task, Badge],
+						policies: [ProjectPolicy, TaskPolicy, BadgePolicy],
 						modules: [
 							{
 								name: 'abilities',
@@ -496,6 +544,27 @@ test(
 
 					for (const path of ['/projects/abc/tasks', '/projects/abc/tasks/1']) {
 						expect((await call(`${api1}${path}`, { headers: bearer(full) })).status).toBe(404);
+					}
+
+					// A segment that a `uuid` key, or any column, cannot hold names no record.
+					const uuid = '123e4567-e89b-42d3-a456-426614174000';
+
+					await fixture.admin.unsafe(
+						`INSERT INTO badges (id, name, tenant_id) VALUES ('${uuid}', 'gold', 1)`,
+					);
+					expect(await (await call(`${api1}/badges/${uuid}`)).json()).toEqual({ name: 'gold' });
+
+					for (const [path, init] of [
+						['/badges/nope', {}],
+						['/badges/%00', {}],
+						['/medals/nope', { method: 'PATCH', headers: bearer(full) }],
+						['/medals/nope', { method: 'PATCH', headers: bearer(full, { 'if-match': '*' }) }],
+						['/badges/nope/tasks', { headers: bearer(full) }],
+						['/named/a%00b', {}],
+					] as const) {
+						const response = await call(`${api1}${path}`, init);
+
+						expect([path, response.status]).toEqual([path, 404]);
 					}
 
 					// The record of a member route is `:id`, whatever parameters follow it.

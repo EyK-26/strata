@@ -10,13 +10,14 @@ import { defineModel, field } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 import { ConflictError, ForbiddenError, PreconditionFailedError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
-import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
+import { bindRecord } from '#core/http/securedRouteModelBinding';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { byId, byKey } from '../helpers/recordFinders';
 import { createMockDependencies } from '../unit/testHelpers';
 
 class NumericEntry extends defineModel({
@@ -61,6 +62,8 @@ const trials = [
 	['/numeric/1', 'PUT', 'PATCH', 'changed target', 412],
 	['/numeric/1', 'PUT', 'PATCH', 'cached snapshot', 412],
 	['/numeric/1', 'PUT', 'PATCH', 'mutated snapshot', 412],
+	// The lookup under the lock finds nothing, as when the record moved to another parent.
+	['/numeric/1', 'PUT', 'PATCH', 'moved', 412],
 ] as const;
 
 for (const tenancy of ['none', 'rls'] as const) {
@@ -194,6 +197,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 								return cached;
 							}
 
+							if (retry && competing === 'moved') {
+								return null;
+							}
+
 							const key = retry && competing === 'changed target' ? 2 : id;
 
 							const model = await ports.database.model(NumericEntry).find(key);
@@ -274,18 +281,54 @@ for (const tenancy of ['none', 'rls'] as const) {
 						const options = { auth: 'required', csrf: 'exempt' } as const;
 
 						const numericRoutes = {
-							GET: kernel.bindModel('id', numeric, viewRule, view, options),
-							HEAD: kernel.bindModel('id', numeric, viewRule, view, options),
-							PATCH: kernel.bindModel('id', numeric, updateRule, mutate, options),
-							PUT: kernel.bindModel('id', numeric, updateRule, mutate, options),
-							DELETE: kernel.bindModel('id', numeric, deleteRule, mutate, options),
+							GET: kernel.bindRecord(
+								{ param: 'id', find: byId(numeric), authorization: viewRule },
+								view,
+								options,
+							),
+							HEAD: kernel.bindRecord(
+								{ param: 'id', find: byId(numeric), authorization: viewRule },
+								view,
+								options,
+							),
+							PATCH: kernel.bindRecord(
+								{ param: 'id', find: byId(numeric), authorization: updateRule },
+								mutate,
+								options,
+							),
+							PUT: kernel.bindRecord(
+								{ param: 'id', find: byId(numeric), authorization: updateRule },
+								mutate,
+								options,
+							),
+							DELETE: kernel.bindRecord(
+								{ param: 'id', find: byId(numeric), authorization: deleteRule },
+								mutate,
+								options,
+							),
 						};
 
 						const keyedRoutes = {
-							GET: kernel.bindModelByKey('key', keyed, viewRule, view, options),
-							HEAD: kernel.bindModelByKey('key', keyed, viewRule, view, options),
-							PATCH: kernel.bindModelByKey('key', keyed, updateRule, mutate, options),
-							DELETE: kernel.bindModelByKey('key', keyed, deleteRule, mutate, options),
+							GET: kernel.bindRecord(
+								{ param: 'key', keyType: 'string', find: byKey(keyed), authorization: viewRule },
+								view,
+								options,
+							),
+							HEAD: kernel.bindRecord(
+								{ param: 'key', keyType: 'string', find: byKey(keyed), authorization: viewRule },
+								view,
+								options,
+							),
+							PATCH: kernel.bindRecord(
+								{ param: 'key', keyType: 'string', find: byKey(keyed), authorization: updateRule },
+								mutate,
+								options,
+							),
+							DELETE: kernel.bindRecord(
+								{ param: 'key', keyType: 'string', find: byKey(keyed), authorization: deleteRule },
+								mutate,
+								options,
+							),
 						};
 
 						const server = Bun.serve({
@@ -516,10 +559,12 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 				},
 			);
 
-			const route = securedBindRouteModel(
-				'id',
-				async () => selected,
-				{ resource: 'archive', action: 'delete' },
+			const route = bindRecord(
+				{
+					param: 'id',
+					find: byId(async () => selected),
+					authorization: { resource: 'archive', action: 'delete' },
+				},
 				handler,
 				{
 					auth: { resolve: async () => null },

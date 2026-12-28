@@ -5,8 +5,10 @@ import { resolveHtmlContentSecurityPolicy } from '#core/http/contentSecurityPoli
 import { applyConditionalGet } from '#core/http/etag';
 import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { sanitizeInternalPath } from '#core/http/safeInternalPath';
-import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
+import { bindRecord } from '#core/http/securedRouteModelBinding';
 import { redirectResponse } from '#core/view/htmlResponse';
+
+import { byId } from '../helpers/recordFinders';
 
 describe('pageContentSecurityPolicy', () => {
 	test('serializes the page baseline without inline allowances', () => {
@@ -70,7 +72,7 @@ describe('sanitizeInternalPath nested queries', () => {
 	});
 });
 
-describe('securedBindRouteModel ports', () => {
+describe('bindRecord ports', () => {
 	const resolver = async () => ({ id: 1 });
 
 	const handler = () => new Response('ok');
@@ -93,7 +95,7 @@ describe('securedBindRouteModel ports', () => {
 	] as const) {
 		test(`rejects ${name}`, () => {
 			expect(() =>
-				securedBindRouteModel('id', resolver, authorization, handler, ports as never),
+				bindRecord({ param: 'id', find: byId(resolver), authorization }, handler, ports as never),
 			).toThrow(new TypeError(message));
 		});
 	}

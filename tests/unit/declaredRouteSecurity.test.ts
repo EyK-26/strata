@@ -16,6 +16,7 @@ import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { rulesOf } from '../helpers/routeRules';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -129,7 +130,7 @@ function dependencies() {
 }
 
 /**
- * Everything about a route that decides who may reach it, and how: its labels, whether it takes
+ * Everything about a route that decides who may reach it, and how: the rules of its record, whether it takes
  * a bearer token, what it does with its record, and what the document says of each.
  */
 function security(inventory: readonly RegisteredRoute[]) {
@@ -158,9 +159,11 @@ function security(inventory: readonly RegisteredRoute[]) {
 
 	return {
 		operations,
-		routes: inventory.map(({ method, path, middleware, credentials, model }) =>
-			[
-				`${method} ${path}: ${middleware.join(' ')}`,
+		routes: inventory.map(({ method, path, record }) => {
+			const { credentials, model } = record ?? {};
+
+			return [
+				`${method} ${path}: ${rulesOf(record).join(' ')}`,
 				credentials?.bearer ? '+bearer' : '',
 				model
 					? `{${Object.entries(model)
@@ -170,59 +173,59 @@ function security(inventory: readonly RegisteredRoute[]) {
 					: '',
 			]
 				.filter(Boolean)
-				.join(' '),
-		),
+				.join(' ');
+		}),
 	};
 }
 
-test('declared API routes compile to these labels and options', () => {
+test('declared API routes compile to these rules and options', () => {
 	const compiled = moduleRoutes(dependencies(), {
 		modules: [{ name: 'application', routes: declared }],
 	});
 
 	expect(security(getRouteInventory(compiled))).toEqual({
 		routes: [
-			'GET /api/v1/ability: global api csrf authenticated ability:reports:read throttle:api +bearer',
-			'HEAD /api/v1/ability: global api csrf authenticated ability:reports:read throttle:api +bearer',
-			'GET /api/v1/account: global api csrf token:denied authenticated account throttle:api',
-			'HEAD /api/v1/account: global api csrf token:denied authenticated account throttle:api',
-			'GET /api/v1/admin: global api csrf token:denied authenticated admin throttle:api',
-			'HEAD /api/v1/admin: global api csrf token:denied authenticated admin throttle:api',
-			'POST /api/v1/confirm: global api csrf token:denied authenticated password-confirm throttle:api',
-			'GET /api/v1/grouped/:year: global api csrf authenticated verified ability:reports:read throttle:api +bearer',
-			'HEAD /api/v1/grouped/:year: global api csrf authenticated verified ability:reports:read throttle:api +bearer',
-			'GET /api/v1/guest: global api csrf guest throttle:api',
-			'HEAD /api/v1/guest: global api csrf guest throttle:api',
-			'POST /api/v1/hook: global api csrf-exempt throttle:api',
-			'GET /api/v1/identityToken: global api csrf token:identity authenticated throttle:api +bearer',
-			'HEAD /api/v1/identityToken: global api csrf token:identity authenticated throttle:api +bearer',
-			'PUT /api/v1/limited: global api csrf throttle:api',
-			'PATCH /api/v1/limited: global api csrf throttle:api',
-			'GET /api/v1/named: global api csrf throttle:reports',
-			'HEAD /api/v1/named: global api csrf throttle:reports',
-			'GET /api/v1/open: global api csrf throttle:api',
-			'HEAD /api/v1/open: global api csrf throttle:api',
-			'GET /api/v1/policy: global api csrf token:denied authenticated policy:tasks.viewAny throttle:api',
-			'HEAD /api/v1/policy: global api csrf token:denied authenticated policy:tasks.viewAny throttle:api',
-			'GET /api/v1/records/:id: global api csrf token:denied throttle:api {parameter=id action=view etagEnabled=true conceal=true}',
-			'HEAD /api/v1/records/:id: global api csrf token:denied throttle:api {parameter=id action=view etagEnabled=true conceal=true}',
-			'POST /api/v1/register: global api csrf register',
-			'GET /api/v1/required: global api csrf token:denied authenticated throttle:api',
-			'HEAD /api/v1/required: global api csrf token:denied authenticated throttle:api',
-			'GET /api/v1/signed: global api csrf signed throttle:api',
-			'HEAD /api/v1/signed: global api csrf signed throttle:api',
-			'GET /api/v1/tasks: global api csrf authenticated token-ability:tasks:list policy:tasks.viewAny throttle:api +bearer',
-			'POST /api/v1/tasks: global api csrf authenticated token-ability:tasks:create policy:tasks.create throttle:api +bearer',
-			'HEAD /api/v1/tasks: global api csrf authenticated token-ability:tasks:list policy:tasks.viewAny throttle:api +bearer',
-			'GET /api/v1/tasks/:id: global api csrf authenticated token-ability:tasks:view throttle:api +bearer {parameter=id action=view etagEnabled=true etag=true conceal=true}',
-			'PUT /api/v1/tasks/:id: global api csrf authenticated token-ability:tasks:update throttle:api +bearer {parameter=id action=update etagEnabled=true etag=true conceal=true}',
-			'PATCH /api/v1/tasks/:id: global api csrf authenticated token-ability:tasks:update throttle:api +bearer {parameter=id action=update etagEnabled=true etag=true conceal=true}',
-			'DELETE /api/v1/tasks/:id: global api csrf authenticated ability:tasks:purge token-ability:tasks:purge throttle:api +bearer {parameter=id action=delete etagEnabled=true conceal=false}',
-			'HEAD /api/v1/tasks/:id: global api csrf authenticated token-ability:tasks:view throttle:api +bearer {parameter=id action=view etagEnabled=true etag=true conceal=true}',
-			'GET /api/v1/tokenAbility: global api csrf authenticated token-ability:reports:read throttle:api +bearer',
-			'HEAD /api/v1/tokenAbility: global api csrf authenticated token-ability:reports:read throttle:api +bearer',
-			'GET /api/v1/verified: global api csrf token:denied authenticated verified throttle:api',
-			'HEAD /api/v1/verified: global api csrf token:denied authenticated verified throttle:api',
+			'GET /api/v1/ability: surface=api audience=member auth=required csrf tokens=admit ability=reports:read throttle=api +bearer',
+			'HEAD /api/v1/ability: surface=api audience=member auth=required csrf tokens=admit ability=reports:read throttle=api +bearer',
+			'GET /api/v1/account: surface=api audience=account auth=account csrf tokens=refuse throttle=api',
+			'HEAD /api/v1/account: surface=api audience=account auth=account csrf tokens=refuse throttle=api',
+			'GET /api/v1/admin: surface=api audience=member auth=required csrf tokens=refuse admin throttle=api',
+			'HEAD /api/v1/admin: surface=api audience=member auth=required csrf tokens=refuse admin throttle=api',
+			'POST /api/v1/confirm: surface=api audience=member auth=required csrf tokens=refuse passwordConfirm throttle=api',
+			'GET /api/v1/grouped/:year: surface=api audience=member auth=verified csrf tokens=admit ability=reports:read throttle=api +bearer',
+			'HEAD /api/v1/grouped/:year: surface=api audience=member auth=verified csrf tokens=admit ability=reports:read throttle=api +bearer',
+			'GET /api/v1/guest: surface=api audience=visitor auth=guest csrf tokens=ignore throttle=api',
+			'HEAD /api/v1/guest: surface=api audience=visitor auth=guest csrf tokens=ignore throttle=api',
+			'POST /api/v1/hook: surface=api audience=visitor tokens=ignore throttle=api',
+			'GET /api/v1/identityToken: surface=api audience=member auth=required csrf tokens=identity throttle=api +bearer',
+			'HEAD /api/v1/identityToken: surface=api audience=member auth=required csrf tokens=identity throttle=api +bearer',
+			'PUT /api/v1/limited: surface=api audience=visitor csrf tokens=ignore throttle=api',
+			'PATCH /api/v1/limited: surface=api audience=visitor csrf tokens=ignore throttle=api',
+			'GET /api/v1/named: surface=api audience=visitor csrf tokens=ignore throttle=reports',
+			'HEAD /api/v1/named: surface=api audience=visitor csrf tokens=ignore throttle=reports',
+			'GET /api/v1/open: surface=api audience=visitor csrf tokens=ignore throttle=api',
+			'HEAD /api/v1/open: surface=api audience=visitor csrf tokens=ignore throttle=api',
+			'GET /api/v1/policy: surface=api audience=member auth=required csrf tokens=refuse policy=tasks.viewAny throttle=api',
+			'HEAD /api/v1/policy: surface=api audience=member auth=required csrf tokens=refuse policy=tasks.viewAny throttle=api',
+			'GET /api/v1/records/:id: surface=api audience=visitor csrf tokens=refuse throttle=api {parameter=id action=view etagEnabled=true conceal=true}',
+			'HEAD /api/v1/records/:id: surface=api audience=visitor csrf tokens=refuse throttle=api {parameter=id action=view etagEnabled=true conceal=true}',
+			'POST /api/v1/register: surface=api audience=visitor csrf tokens=ignore throttle=register',
+			'GET /api/v1/required: surface=api audience=member auth=required csrf tokens=refuse throttle=api',
+			'HEAD /api/v1/required: surface=api audience=member auth=required csrf tokens=refuse throttle=api',
+			'GET /api/v1/signed: surface=api audience=visitor csrf tokens=ignore signed throttle=api',
+			'HEAD /api/v1/signed: surface=api audience=visitor csrf tokens=ignore signed throttle=api',
+			'GET /api/v1/tasks: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:list policy=tasks.viewAny throttle=api +bearer',
+			'POST /api/v1/tasks: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:create policy=tasks.create throttle=api +bearer',
+			'HEAD /api/v1/tasks: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:list policy=tasks.viewAny throttle=api +bearer',
+			'GET /api/v1/tasks/:id: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:view throttle=api +bearer {parameter=id action=view etagEnabled=true etag=true conceal=true}',
+			'PUT /api/v1/tasks/:id: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:update throttle=api +bearer {parameter=id action=update etagEnabled=true etag=true conceal=true}',
+			'PATCH /api/v1/tasks/:id: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:update throttle=api +bearer {parameter=id action=update etagEnabled=true etag=true conceal=true}',
+			'DELETE /api/v1/tasks/:id: surface=api audience=member auth=required csrf tokens=admit ability=tasks:purge tokenAbility=tasks:purge throttle=api +bearer {parameter=id action=delete etagEnabled=true conceal=false}',
+			'HEAD /api/v1/tasks/:id: surface=api audience=member auth=required csrf tokens=admit tokenAbility=tasks:view throttle=api +bearer {parameter=id action=view etagEnabled=true etag=true conceal=true}',
+			'GET /api/v1/tokenAbility: surface=api audience=member auth=required csrf tokens=admit tokenAbility=reports:read throttle=api +bearer',
+			'HEAD /api/v1/tokenAbility: surface=api audience=member auth=required csrf tokens=admit tokenAbility=reports:read throttle=api +bearer',
+			'GET /api/v1/verified: surface=api audience=member auth=verified csrf tokens=refuse throttle=api',
+			'HEAD /api/v1/verified: surface=api audience=member auth=verified csrf tokens=refuse throttle=api',
 		],
 		operations: [
 			'get /api/v1/ability: security=bearerAuth tokens=reports:read',
@@ -254,7 +257,7 @@ test('declared API routes compile to these labels and options', () => {
 	});
 });
 
-test('declared web routes compile to these labels and options', () => {
+test('declared web routes compile to these rules and options', () => {
 	const compiled = moduleRoutes(dependencies(), {
 		surfaces: ['web'],
 		modules: [{ name: 'application', webRoutes: webDeclared }],
@@ -262,23 +265,23 @@ test('declared web routes compile to these labels and options', () => {
 
 	expect(security(getRouteInventory(compiled))).toEqual({
 		routes: [
-			'GET /: global web csrf',
-			'HEAD /: global web csrf',
-			'POST /form: global web csrf token:denied authenticated',
-			'GET /signup: global web csrf guest',
-			'HEAD /signup: global web csrf guest',
-			'GET /tasks: global web csrf token:denied authenticated policy:tasks.viewAny',
-			'POST /tasks: global web csrf token:denied authenticated policy:tasks.create',
-			'HEAD /tasks: global web csrf token:denied authenticated policy:tasks.viewAny',
-			'GET /tasks/:id: global web csrf token:denied authenticated {parameter=id action=view etagEnabled=true conceal=true}',
-			'PUT /tasks/:id: global web csrf token:denied authenticated {parameter=id action=update etagEnabled=true conceal=true}',
-			'PATCH /tasks/:id: global web csrf token:denied authenticated {parameter=id action=update etagEnabled=true conceal=true}',
-			'DELETE /tasks/:id: global web csrf token:denied authenticated {parameter=id action=delete etagEnabled=true conceal=true}',
-			'HEAD /tasks/:id: global web csrf token:denied authenticated {parameter=id action=view etagEnabled=true conceal=true}',
-			'GET /tasks/:id/edit: global web csrf token:denied authenticated {parameter=id action=update etagEnabled=true conceal=true}',
-			'HEAD /tasks/:id/edit: global web csrf token:denied authenticated {parameter=id action=update etagEnabled=true conceal=true}',
-			'GET /tasks/create: global web csrf token:denied authenticated policy:tasks.create',
-			'HEAD /tasks/create: global web csrf token:denied authenticated policy:tasks.create',
+			'GET /: surface=web audience=visitor csrf tokens=ignore',
+			'HEAD /: surface=web audience=visitor csrf tokens=ignore',
+			'POST /form: surface=web audience=member auth=required csrf tokens=refuse',
+			'GET /signup: surface=web audience=visitor auth=guest csrf tokens=ignore',
+			'HEAD /signup: surface=web audience=visitor auth=guest csrf tokens=ignore',
+			'GET /tasks: surface=web audience=member auth=required csrf tokens=refuse policy=tasks.viewAny',
+			'POST /tasks: surface=web audience=member auth=required csrf tokens=refuse policy=tasks.create',
+			'HEAD /tasks: surface=web audience=member auth=required csrf tokens=refuse policy=tasks.viewAny',
+			'GET /tasks/:id: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=view etagEnabled=true conceal=true}',
+			'PUT /tasks/:id: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=update etagEnabled=true conceal=true}',
+			'PATCH /tasks/:id: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=update etagEnabled=true conceal=true}',
+			'DELETE /tasks/:id: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=delete etagEnabled=true conceal=true}',
+			'HEAD /tasks/:id: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=view etagEnabled=true conceal=true}',
+			'GET /tasks/:id/edit: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=update etagEnabled=true conceal=true}',
+			'HEAD /tasks/:id/edit: surface=web audience=member auth=required csrf tokens=refuse {parameter=id action=update etagEnabled=true conceal=true}',
+			'GET /tasks/create: surface=web audience=member auth=required csrf tokens=refuse policy=tasks.create',
+			'HEAD /tasks/create: surface=web audience=member auth=required csrf tokens=refuse policy=tasks.create',
 		],
 		operations: [
 			'get /:',
@@ -312,9 +315,9 @@ test('group rules reach every resource action as if written on each', () => {
 
 	expect(security(getRouteInventory(compiled))).toEqual({
 		routes: [
-			'GET /api/v1/tasks: global api csrf authenticated verified admin token-ability:tasks:list policy:tasks.viewAny throttle:reports +bearer',
-			'HEAD /api/v1/tasks: global api csrf authenticated verified admin token-ability:tasks:list policy:tasks.viewAny throttle:reports +bearer',
-			'DELETE /api/v1/tasks/:id: global api csrf authenticated verified admin token-ability:tasks:delete throttle:reports +bearer {parameter=id action=delete etagEnabled=true conceal=true}',
+			'GET /api/v1/tasks: surface=api audience=member auth=verified csrf tokens=admit admin tokenAbility=tasks:list policy=tasks.viewAny throttle=reports +bearer',
+			'HEAD /api/v1/tasks: surface=api audience=member auth=verified csrf tokens=admit admin tokenAbility=tasks:list policy=tasks.viewAny throttle=reports +bearer',
+			'DELETE /api/v1/tasks/:id: surface=api audience=member auth=verified csrf tokens=admit admin tokenAbility=tasks:delete throttle=reports +bearer {parameter=id action=delete etagEnabled=true conceal=true}',
 		],
 		operations: [
 			'get /api/v1/tasks: security=bearerAuth tokens=tasks:list',
@@ -339,8 +342,8 @@ test('a group ability keeps the token abilities of a resource', () => {
 		['GET', 'tasks:list'],
 		['DELETE', 'tasks:delete'],
 	]) {
-		expect(inventory.find((route) => route.method === method)?.middleware).toEqual(
-			expect.arrayContaining(['ability:staff', `token-ability:${ability}`]),
+		expect(rulesOf(inventory.find((route) => route.method === method)?.record)).toEqual(
+			expect.arrayContaining(['ability=staff', `tokenAbility=${ability}`]),
 		);
 	}
 });
@@ -422,7 +425,7 @@ const resourcePlacements = (action: object) => ({
 	}),
 });
 
-const labelsOf = (surface: 'api' | 'web', routes: ReturnType<typeof defineRoutes>) => {
+const placedRules = (surface: 'api' | 'web', routes: ReturnType<typeof defineRoutes>) => {
 	const built =
 		surface === 'api'
 			? moduleRoutes(dependencies(), { modules: [{ name: 'application', routes }] })
@@ -438,24 +441,24 @@ const labelsOf = (surface: 'api' | 'web', routes: ReturnType<typeof defineRoutes
 
 	expect(placed.length).toBeGreaterThan(0);
 
-	return placed.map((route) => route.middleware);
+	return placed.map((route) => rulesOf(route.record));
 };
 
 const accessRules: readonly (readonly [string, Access, boolean])[] = [
 	['admin', { admin: true }, true],
-	['ability:x', { ability: 'x' }, true],
-	['token-ability:x', { tokenAbility: 'x' }, true],
+	['ability=x', { ability: 'x' }, true],
+	['tokenAbility=x', { tokenAbility: 'x' }, true],
 	['signed', { signed: true }, true],
-	['password-confirm', { auth: 'required', passwordConfirm: true }, true],
-	['throttle:reports', { throttle: 'reports' }, true],
-	['verified', { auth: 'verified' }, false],
+	['passwordConfirm', { auth: 'required', passwordConfirm: true }, true],
+	['throttle=reports', { throttle: 'reports' }, true],
+	['auth=verified', { auth: 'verified' }, false],
 ];
 
 describe.each(['api', 'web'] as const)('access rules on the %s surface', (surface) => {
-	test.each(accessRules)('%s holds wherever it is written', (label, rule, onActions) => {
+	test.each(accessRules)('%s holds wherever it is written', (expected, rule, onActions) => {
 		for (const [placement, routes] of Object.entries(placements(rule))) {
-			for (const labels of labelsOf(surface, routes)) {
-				expect([placement, labels]).toEqual([placement, expect.arrayContaining([label])]);
+			for (const rules of placedRules(surface, routes)) {
+				expect([placement, rules]).toEqual([placement, expect.arrayContaining([expected])]);
 			}
 		}
 
@@ -466,8 +469,8 @@ describe.each(['api', 'web'] as const)('access rules on the %s surface', (surfac
 		const { auth, ...action } = rule;
 
 		for (const [placement, routes] of Object.entries(resourcePlacements(action))) {
-			for (const labels of labelsOf(surface, routes)) {
-				expect([placement, labels]).toEqual([placement, expect.arrayContaining([label])]);
+			for (const rules of placedRules(surface, routes)) {
+				expect([placement, rules]).toEqual([placement, expect.arrayContaining([expected])]);
 			}
 		}
 	});
@@ -487,10 +490,10 @@ describe.each(['api', 'web'] as const)('access rules on the %s surface', (surfac
 			),
 		});
 
-		const [updated, extra] = labelsOf(surface, routes);
+		const [updated, extra] = placedRules(surface, routes);
 
-		expect(updated).toEqual(expect.arrayContaining(['verified', 'admin', 'signed']));
-		expect(extra).toEqual(expect.arrayContaining(['verified', 'admin', 'throttle:reports']));
+		expect(updated).toEqual(expect.arrayContaining(['auth=verified', 'admin', 'signed']));
+		expect(extra).toEqual(expect.arrayContaining(['auth=verified', 'admin', 'throttle=reports']));
 	});
 
 	test('record options reach every kind of bound route', () => {
@@ -539,7 +542,7 @@ describe.each(['api', 'web'] as const)('access rules on the %s surface', (surfac
 			const bound = getRouteInventory(built).filter((route) => route.method === 'PATCH');
 
 			expect(bound).toHaveLength(1);
-			expect(bound[0]?.model).toMatchObject({
+			expect(bound[0]?.record?.model).toMatchObject({
 				conceal: false,
 				requireIfMatch: true,
 				keyType: 'string',
@@ -580,16 +583,16 @@ test('an extra route keeps its derived token ability, and an ability is added to
 		}),
 	});
 
-	const [update, extra, own] = labelsOf('api', routes);
+	const [update, extra, own] = placedRules('api', routes);
 
 	expect(update).toEqual(
-		expect.arrayContaining(['ability:reports:read', 'token-ability:tasks:update']),
+		expect.arrayContaining(['ability=reports:read', 'tokenAbility=tasks:update']),
 	);
 	expect(extra).toEqual(
-		expect.arrayContaining(['ability:reports:read', 'token-ability:tasks:extra']),
+		expect.arrayContaining(['ability=reports:read', 'tokenAbility=tasks:extra']),
 	);
-	expect(own).toContain('token-ability:mine');
-	expect(own).not.toContain('token-ability:tasks:extra');
+	expect(own).toContain('tokenAbility=mine');
+	expect(own).not.toContain('tokenAbility=tasks:extra');
 });
 
 test('a signed list naming a parameter its route does not have is refused at boot', () => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { requestPrefersJson } from '#core/http/contentNegotiation';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 for (const headers of [
 	new Headers({ Accept: 'text/html' }),
@@ -43,6 +44,21 @@ describe('requestPrefersJson', () => {
 		});
 
 		expect(requestPrefersJson(request)).toBe(true);
+	});
+
+	test('the surface of the matched route decides ahead of the path', async () => {
+		const request = (path: string, headers: Record<string, string> = {}) =>
+			new Request(`http://example.test${path}`, { headers });
+
+		const on = (errorFormat: 'json' | 'web', visited: Request) =>
+			runWithRequestMeta({ ipAddress: null, userAgent: null, errorFormat }, () =>
+				requestPrefersJson(visited),
+			);
+
+		expect(on('json', request('/hooks', { accept: 'text/html' }))).toBe(true);
+		expect(on('web', request('/api/pages', { accept: 'text/html' }))).toBe(false);
+		expect(on('web', request('/api/pages'))).toBe(false);
+		expect(on('web', request('/api/pages', { accept: 'application/json' }))).toBe(true);
 	});
 
 	test('defaults to JSON when request is missing', () => {

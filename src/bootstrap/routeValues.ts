@@ -79,6 +79,14 @@ function isRouteMethodMap(value: unknown): value is AppRouteMethodMap {
 	);
 }
 
+/** `signed` is on or off, or the other paths a signature of the route may name. */
+function isSignedOption(value: unknown): value is boolean | readonly string[] {
+	return (
+		typeof value === 'boolean' ||
+		(Array.isArray(value) && value.every((path) => typeof path === 'string' && path.trim() !== ''))
+	);
+}
+
 export {
 	isBunFile,
 	isDirectoryRoute,
@@ -88,5 +96,6 @@ export {
 	isRouteMethod,
 	isRouteMethodHandler,
 	isRouteMethodMap,
+	isSignedOption,
 	ROUTE_METHODS,
 };

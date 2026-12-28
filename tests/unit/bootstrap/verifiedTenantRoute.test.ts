@@ -8,6 +8,7 @@ import { currentTenantId } from '#core/tenant/tenantContext';
 import { createHttpPersistence } from '../../../src/bootstrap/httpPersistence';
 import { openingRoute } from '../../helpers/openingRoute';
 import { withPolicyPersistence } from '../../helpers/policyPersistence';
+import { memberRoute } from '../../helpers/routeRules';
 
 const database = {} as DatabaseSession;
 
@@ -75,10 +76,8 @@ test('verified integrations use their verified tenant and retain the tenant data
 
 			return new Response('committed');
 		}),
-		undefined,
-		false,
-		undefined,
-		async () => 2,
+		memberRoute,
+		{ verifiedTenant: async () => 2 },
 	);
 
 	expect(await response.text()).toBe('committed');
@@ -93,10 +92,8 @@ test('verified integrations use their verified tenant and retain the tenant data
 		() => {
 			throw new Error('An unverified request has no business invocation.');
 		},
-		undefined,
-		false,
-		undefined,
-		async () => new Response(null, { status: 401 }),
+		memberRoute,
+		{ verifiedTenant: async () => new Response(null, { status: 401 }) },
 	);
 
 	expect(refused.status).toBe(401);
@@ -155,19 +152,19 @@ test('verified integrations reject invalid or unavailable workspace identities b
 
 	for (const id of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
 		await expect(
-			workspace(request, handler, undefined, false, undefined, async () => id),
+			workspace(request, handler, memberRoute, { verifiedTenant: async () => id }),
 		).rejects.toThrow('Verified tenant route must resolve a positive workspace id.');
 	}
 
 	expect(selected).toEqual([]);
 	await expect(
-		workspace(request, handler, undefined, false, undefined, async () => 3),
+		workspace(request, handler, memberRoute, { verifiedTenant: async () => 3 }),
 	).rejects.toMatchObject({ status: 403, message: 'Verified workspace is unavailable.' });
 	await expect(
-		workspace(request, handler, undefined, false, undefined, async () => 4),
+		workspace(request, handler, memberRoute, { verifiedTenant: async () => 4 }),
 	).rejects.toMatchObject({ status: 403, message: 'Verified workspace is unavailable.' });
 	await expect(
-		standalone(request, handler, undefined, false, undefined, async () => 2),
+		standalone(request, handler, memberRoute, { verifiedTenant: async () => 2 }),
 	).rejects.toMatchObject({ status: 403, message: 'Verified workspace is unavailable.' });
 	expect(selected).toEqual([3, 4]);
 	expect(envelopes).toHaveLength(7);
@@ -176,10 +173,8 @@ test('verified integrations reject invalid or unavailable workspace identities b
 	const admitted = await standalone(
 		request,
 		openingRoute((_request, { established }) => Response.json(established)),
-		undefined,
-		false,
-		undefined,
-		async () => 1,
+		memberRoute,
+		{ verifiedTenant: async () => 1 },
 	);
 
 	expect(admitted.status).toBe(200);

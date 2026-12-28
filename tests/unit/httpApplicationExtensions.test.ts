@@ -15,6 +15,7 @@ import type { RouteRequest } from '#core/http/route';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { byId, byKey } from '../helpers/recordFinders';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -162,14 +163,16 @@ test('a custom record action is awaited with the model and its selected database
 
 	const { kernel } = fixture(policies, { renderError });
 
-	const complete = kernel.bindModel(
-		'id',
-		async (id, _request, { database }) => {
-			selected = database;
+	const complete = kernel.bindRecord(
+		{
+			param: 'id',
+			find: byId(async (id, _request, { database }) => {
+				selected = database;
 
-			return id < 3 ? { id } : null;
+				return id < 3 ? { id } : null;
+			}),
+			authorization: { resource: 'tasks', action: 'complete' },
 		},
-		{ resource: 'tasks', action: 'complete' },
 		(_request: RouteRequest<{ id: string }>, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 			handled++;
@@ -179,14 +182,17 @@ test('a custom record action is awaited with the model and its selected database
 		{ auth: 'required', csrf: 'exempt' },
 	);
 
-	const bySku = kernel.bindModelByKey(
-		'sku',
-		async (key, _request, { database }) => {
-			selected = database;
+	const bySku = kernel.bindRecord(
+		{
+			param: 'sku',
+			keyType: 'string',
+			find: byKey(async (key, _request, { database }) => {
+				selected = database;
 
-			return key === 'blue-001' ? { id: 1 } : key === 'hidden' ? { id: 2 } : null;
+				return key === 'blue-001' ? { id: 1 } : key === 'hidden' ? { id: 2 } : null;
+			}),
+			authorization: { resource: 'tasks', action: 'complete' },
 		},
-		{ resource: 'tasks', action: 'complete' },
 		(_request, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 

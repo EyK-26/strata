@@ -23,6 +23,7 @@ import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { openingRoute } from '../helpers/openingRoute';
+import { record } from '../helpers/routeRules';
 
 const origin = 'https://directory.example.test';
 
@@ -166,8 +167,7 @@ function scimRequest(run: ReturnType<typeof createHttpPersistence>, handler: Bus
 				body: options.body === undefined ? undefined : JSON.stringify(options.body),
 			}),
 			openingRoute(options.handler ?? handler),
-			undefined,
-			true,
+			record({ audience: 'scim', tokens: 'admit' }),
 		);
 }
 

@@ -6,10 +6,13 @@ import { join } from 'node:path';
 
 import { installLanguages } from '#bootstrap/language';
 import { ownedHttpRoute } from '#bootstrap/ownedHttpRoute';
+import { writeRouteRecord } from '#bootstrap/routeRecord';
 import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 import { language, setLanguages, t } from '#core/language/language';
 import { Logger } from '#core/logging/logger';
+
+import { record } from '../helpers/routeRules';
 
 const environment = { APP_ENV: 'test', APP_DEBUG: 'false', MAX_REQUEST_BODY_BYTES: '8' };
 
@@ -21,6 +24,13 @@ let arrived = 0;
 const meeting = Promise.withResolvers<void>();
 
 let inProcess: ReturnType<typeof createInProcessHandler>;
+
+/** As the kernel records a SCIM route, which the transport reads. */
+function scimRoute<Handler extends (...args: never) => unknown>(handler: Handler): Handler {
+	writeRouteRecord(handler, record({ audience: 'scim' }));
+
+	return handler;
+}
 
 const routes = {
 	'/home': { GET: () => new Response(t('Home')) },
@@ -46,10 +56,11 @@ const routes = {
 		},
 	},
 	'/scim': {
-		GET: ownedHttpRoute(
-			async () => new Response('unused'),
-			async () => new Response(language()),
-			true,
+		GET: scimRoute(
+			ownedHttpRoute(
+				async () => new Response('unused'),
+				async () => new Response(language()),
+			),
 		),
 	},
 };

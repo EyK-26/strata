@@ -18,9 +18,13 @@ export interface ComposedRouteHandler<T extends Request = Request> {
 // biome-ignore lint/suspicious/noConfusingVoidType: request hooks may return no interception.
 type Interception = Response | void;
 
-type BeforeRoute = (ports: BusinessRequestPorts) => Interception | Promise<Interception>;
+/** A hook ahead of the route; a public route has no ports to give it. */
+type BeforeRoute = (ports?: BusinessRequestPorts) => Interception | Promise<Interception>;
 
-type OwnedRouteDispatch = (request: Request, before?: BeforeRoute) => Promise<Response>;
+// A method type, so that the dispatch of a route with its own request type is one.
+type OwnedRouteDispatch = {
+	dispatch(request: Request, before?: BeforeRoute): Promise<Response>;
+}['dispatch'];
 
 /** Reject malformed JavaScript handlers before metadata inspection or wrapper effects. */
 export function assertHttpHandler(
@@ -31,22 +35,11 @@ export function assertHttpHandler(
 	}
 }
 
-const scimRoute: unique symbol = Symbol('http.route.scim');
-
-/** Whether the route speaks SCIM, whose refusals are in the shape of its protocol. */
-export function isScimRoute(handler: unknown): boolean {
-	return (
-		typeof handler === 'function' &&
-		Object.getOwnPropertyDescriptor(handler, scimRoute)?.value === true
-	);
-}
-
-const routeDispatch: unique symbol = Symbol('http.owned.route');
+const routeDispatches = new WeakMap<object, OwnedRouteDispatch>();
 
 export function ownedHttpRoute<T extends Request>(
 	entry: RouteEntry<T>,
 	enter: (request: T, entry: RouteEntry<T>) => Promise<Response>,
-	scim = false,
 ): ComposedRouteHandler<T> {
 	assertHttpHandler(entry);
 	assertHttpHandler(enter);
@@ -67,7 +60,9 @@ export function ownedHttpRoute<T extends Request>(
 
 	const route = (request: T) => dispatch(request);
 
-	return Object.assign(route, { [routeDispatch]: dispatch, [scimRoute]: scim });
+	routeDispatches.set(route, dispatch);
+
+	return route;
 }
 
 export async function dispatchOwnedRoute(
@@ -80,13 +75,7 @@ export async function dispatchOwnedRoute(
 
 /** Transport binds the dispatch of each registered route at construction. */
 export function readOwnedRouteDispatch(handler: unknown): OwnedRouteDispatch | undefined {
-	if (typeof handler !== 'function') {
-		return undefined;
-	}
-
-	const dispatch = Object.getOwnPropertyDescriptor(handler, routeDispatch)?.value;
-
-	return typeof dispatch === 'function' ? dispatch : undefined;
+	return typeof handler === 'function' ? routeDispatches.get(handler) : undefined;
 }
 
 /** Pure public/operational response policy; persistence probes enter their own explicit invocations. */
@@ -96,7 +85,7 @@ export function ownedPublicHttpRoute<T extends Request>(
 ) {
 	assertHttpHandler(handler);
 	assertHttpHandler(enter);
-	const dispatch = (request: T, before?: () => Interception | Promise<Interception>) =>
+	const dispatch = (request: T, before?: BeforeRoute) =>
 		!before
 			? enter(request, handler)
 			: enter(request, async (req) => {
@@ -105,5 +94,9 @@ export function ownedPublicHttpRoute<T extends Request>(
 					return intercepted instanceof Response ? intercepted : handler(req);
 				});
 
-	return Object.assign((request: T) => dispatch(request), { [routeDispatch]: dispatch });
+	const route = (request: T) => dispatch(request);
+
+	routeDispatches.set(route, dispatch);
+
+	return route;
 }

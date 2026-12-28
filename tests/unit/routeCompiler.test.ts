@@ -70,12 +70,14 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 
 	const notes = inventory.filter(({ path }) => path === '/notes');
 
-	expect(notes.map(({ method, middleware }) => [method, middleware])).toEqual([
-		['GET', ['global', 'api', 'csrf', 'token:identity', 'authenticated', 'throttle:api']],
-		['POST', ['global', 'api', 'csrf', 'throttle:api']],
-		['HEAD', ['global', 'api', 'csrf', 'token:identity', 'authenticated', 'throttle:api']],
+	const signedIn = { auth: 'required', tokens: 'identity', throttle: 'api' };
+
+	expect(notes.map(({ method, record }) => [method, record])).toMatchObject([
+		['GET', signedIn],
+		['POST', { auth: 'none', tokens: 'ignore', throttle: 'api' }],
+		['HEAD', signedIn],
 	]);
-	expect(Object.isFrozen(notes[0]?.middleware)).toBe(true);
+	expect(Object.isFrozen(notes[0]?.record)).toBe(true);
 
 	const paths = generateOpenApiSpec(inventory).paths;
 
@@ -177,7 +179,7 @@ test('copies and deeply freezes inventory without freezing caller-owned metadata
 	expect(Object.isFrozen(storedSchema)).toBe(true);
 	expect(Object.isFrozen(plan.inventory)).toBe(true);
 	expect(Object.isFrozen(plan.inventory[0]?.openApi?.tags)).toBe(true);
-	expect(Object.isFrozen(getRouteInventory(plan.routes)[0]?.middleware)).toBe(true);
+	expect(Object.isFrozen(getRouteInventory(plan.routes)[0])).toBe(true);
 	expect(Object.isFrozen(plan.routes['/items'])).toBe(true);
 });
 
@@ -343,7 +345,7 @@ test('native directory options are copied and frozen, disabled routes have no in
 	directory.statCache = true;
 	expect(plan.routes['/public/*']).toEqual({ dir: '.', statCache: false });
 	expect(Object.isFrozen(plan.routes['/public/*'])).toBe(true);
-	expect(plan.inventory).toEqual([{ method: '*', path: '/public/*', middleware: [] }]);
+	expect(plan.inventory).toEqual([{ method: '*', path: '/public/*' }]);
 	expect(() =>
 		compile([
 			{ name: 'one', routes: { '/disabled': false } },
@@ -476,10 +478,10 @@ test('native HTML bundles are listed as GET/HEAD and native Bun files and direct
 	expect(plan.routes['/bundle']).toBe(index);
 	expect(plan.routes['/file']).toBe(file);
 	expect(plan.inventory).toEqual([
-		{ method: 'GET', path: '/bundle', middleware: [] },
-		{ method: 'HEAD', path: '/bundle', middleware: [] },
-		{ method: '*', path: '/docs/*', middleware: [] },
-		{ method: '*', path: '/file', middleware: [] },
+		{ method: 'GET', path: '/bundle' },
+		{ method: 'HEAD', path: '/bundle' },
+		{ method: '*', path: '/docs/*' },
+		{ method: '*', path: '/file' },
 	]);
 	expect(() =>
 		compile([

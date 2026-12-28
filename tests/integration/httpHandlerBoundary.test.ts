@@ -19,7 +19,6 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import {
 	dispatchOwnedRoute,
-	isScimRoute,
 	ownedHttpRoute,
 	ownedPublicHttpRoute,
 } from '../../src/bootstrap/ownedHttpRoute';
@@ -28,6 +27,7 @@ import type {
 	HttpPersistenceOptions,
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	createIsolatedPostgres,
@@ -264,7 +264,7 @@ test('owned route constructors and metadata readers reject nonfunctions without 
 		return new Response('entered');
 	};
 
-	assert.equal(isScimRoute(invalid), false);
+	assert.equal(routeRecord(invalid), undefined);
 	assert.throws(() => ownedHttpRoute(invalid as never, enter), isHandlerError);
 	assert.throws(() => ownedHttpRoute(openingRoute(handler), invalid as never), isHandlerError);
 	assert.throws(() => ownedPublicHttpRoute(null as never, enter), isHandlerError);
@@ -332,8 +332,8 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		assert.equal(await (await publicRoute(request)).text(), 'public async');
 		const annotated = kernel.route(handle, { surface: 'web', identity: true });
 
-		assert.equal(isScimRoute(annotated), false);
-		assert.equal(isScimRoute(kernel.route(handle, { scim: [] })), true);
+		assert.equal(routeRecord(annotated)?.audience, 'identity');
+		assert.equal(routeRecord(kernel.route(handle, { scim: [] }))?.audience, 'scim');
 		assert.throws(() => kernel.route(handle, { identity: true, scim: [] }), /cannot be combined/);
 		assert.throws(() => kernel.route(annotated), /composed once/);
 		assert.throws(() => kernel.route(publicRoute), /composed once/);

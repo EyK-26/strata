@@ -12,6 +12,8 @@ import type {
 } from '#core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '#core/openapi/validate';
 
+import { record } from '../helpers/routeRules';
+
 const directory = await mkdtemp(join(tmpdir(), 'strata-sdk-client-'));
 
 afterAll(async () => {
@@ -39,7 +41,7 @@ function route(
 	openApi: OpenApiOperation = {},
 	extra: Partial<RegisteredRoute> = {},
 ): RegisteredRoute {
-	return { method, path, middleware: [], openApi, ...extra };
+	return { method, path, openApi, ...extra };
 }
 
 const project = defineJsonResource<never>()({
@@ -68,7 +70,9 @@ const invalid = {
 };
 
 const binding = (action: string, etag = false) => ({
-	model: { parameter: 'id', action, etag, etagEnabled: true, requireIfMatch: true },
+	record: record({
+		model: { parameter: 'id', action, etag, etagEnabled: true, requireIfMatch: true },
+	}),
 });
 
 const projects = '/api/v1/projects';

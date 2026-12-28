@@ -145,10 +145,13 @@ test('resource abilities are named after the resource, one per action', () => {
 test('each resource action requires its ability of API tokens', () => {
 	const inventory = getRouteInventory(harness().app);
 
-	const labels = (method: string, path: string) =>
-		inventory
-			.find((route) => route.method === method && route.path === path)
-			?.middleware.filter((label) => label.includes('ability:') || label === 'token:denied');
+	const access = (method: string, path: string) => {
+		const record = inventory.find(
+			(route) => route.method === method && route.path === path,
+		)?.record;
+
+		return [record?.tokens, record?.ability, record?.tokenAbility];
+	};
 
 	for (const [method, path, verb] of [
 		['GET', '', 'list'],
@@ -157,19 +160,20 @@ test('each resource action requires its ability of API tokens', () => {
 		['PATCH', '/:id', 'update'],
 		['DELETE', '/:id', 'delete'],
 	] as const) {
-		expect(labels(method, `${api}/things${path}`)).toEqual([`token-ability:things:${verb}`]);
-		expect(labels(method, `${api}/renamed${path}`)).toEqual([`token-ability:widgets:${verb}`]);
-		expect(labels(method, `${api}/closed${path}`)).toEqual(['token:denied']);
+		expect(access(method, `${api}/things${path}`)).toEqual(['admit', undefined, `things:${verb}`]);
+		expect(access(method, `${api}/renamed${path}`)).toEqual([
+			'admit',
+			undefined,
+			`widgets:${verb}`,
+		]);
+		expect(access(method, `${api}/closed${path}`)).toEqual(['refuse', undefined, undefined]);
 	}
 
 	// The web surface never takes a token.
-	expect(labels('GET', '/pages/:id')).toEqual(['token:denied']);
+	expect(access('GET', '/pages/:id')).toEqual(['refuse', undefined, undefined]);
 	// An action's `ability` is added to the token ability the resource derives.
-	expect(labels('GET', `${api}/explicit`)).toEqual([
-		'ability:things:audit',
-		'token-ability:things:list',
-	]);
-	expect(labels('POST', `${api}/explicit`)).toEqual(['token-ability:things:list']);
+	expect(access('GET', `${api}/explicit`)).toEqual(['admit', 'things:audit', 'things:list']);
+	expect(access('POST', `${api}/explicit`)).toEqual(['admit', undefined, 'things:list']);
 });
 
 test('abilities limit bearer credentials and leave sessions to the policy', async () => {

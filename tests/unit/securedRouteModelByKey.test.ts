@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { NotFoundError } from '#core/errors/http';
-import { securedBindRouteModelByKey } from '#core/http/securedRouteModelBinding';
+import { bindRecord } from '#core/http/securedRouteModelBinding';
+
+import { byKey } from '../helpers/recordFinders';
 
 class PublicForumPolicy extends Policy {
 	override view() {
@@ -10,7 +12,7 @@ class PublicForumPolicy extends Policy {
 	}
 }
 
-describe('securedBindRouteModelByKey', () => {
+describe('bindRecord by a string key', () => {
 	test('resolves string route keys and authorizes before handling', async () => {
 		const gate = new PolicyGate();
 
@@ -22,10 +24,12 @@ describe('securedBindRouteModelByKey', () => {
 			etagEnabled: true,
 		};
 
-		const handler = securedBindRouteModelByKey(
-			'slug',
-			async (slug) => ({ slug }),
-			{ resource: 'forum', action: 'view' },
+		const handler = bindRecord(
+			{
+				param: 'slug',
+				find: byKey(async (slug) => ({ slug })),
+				authorization: { resource: 'forum', action: 'view' },
+			},
 			async (_request, model) => Response.json(model),
 			ports,
 		);
@@ -54,10 +58,12 @@ describe('securedBindRouteModelByKey', () => {
 			etagEnabled: true,
 		};
 
-		const handler = securedBindRouteModelByKey(
-			'slug',
-			async () => null,
-			{ resource: 'forum', action: 'view' },
+		const handler = bindRecord(
+			{
+				param: 'slug',
+				find: byKey(async () => null),
+				authorization: { resource: 'forum', action: 'view' },
+			},
 			async () => Response.json({ ok: true }),
 			ports,
 		);
@@ -82,10 +88,12 @@ describe('securedBindRouteModelByKey', () => {
 			etagEnabled: true,
 		};
 
-		const handler = securedBindRouteModelByKey(
-			'slug',
-			async (slug) => ({ category: 'general', slug }),
-			{ resource: 'forum', action: 'view' },
+		const handler = bindRecord(
+			{
+				param: 'slug',
+				find: byKey(async (slug) => ({ category: 'general', slug })),
+				authorization: { resource: 'forum', action: 'view' },
+			},
 			async (_request, model) =>
 				new Response(`<html>${model.slug}</html>`, {
 					headers: { 'content-type': 'text/html; charset=utf-8' },
