@@ -877,12 +877,14 @@ test('the pending invitations are answered privately', async () => {
 		},
 	];
 
-	const { api } = fixture({ workspaceInvitations: async () => invitations });
+	const { api } = fixture({
+		workspaceInvitations: async () => ({ page: invitations, next: null }),
+	});
 
 	const response = await invoke(api.listWorkspaceInvitations, page());
 
 	expect(response.headers.get('cache-control')).toContain('no-store');
-	expect(await response.json()).toEqual({ invitations });
+	expect(await response.json()).toEqual({ invitations, next: null });
 });
 
 test('the sign-in page offers passkeys only on the APP_URL domain', async () => {

@@ -3,6 +3,7 @@
  * for texts that look like one; each is in the catalogue or on the English list below.
  */
 import { describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseForESLint } from 'eslint-parser-oxc';
@@ -329,6 +330,12 @@ test('every message a failed database operation answers with is in the catalogue
 	);
 
 	expect(answered.filter((message) => !catalogued.has(shape(message)))).toEqual([]);
+});
+
+test('every source that is left out exists', () => {
+	expect(
+		[...DEVELOPER_SOURCES, ...PROGRAM_SOURCES].filter((path) => !existsSync(join(ROOT, path))),
+	).toEqual([]);
 });
 
 describe('the scan', () => {

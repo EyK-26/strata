@@ -93,9 +93,8 @@ describe('starter tenancy and private environment contract', () => {
 			flags: { tenancy: 'rls' },
 			templateRoot: resolveTemplateRoot(),
 		});
-		expect(readFileSync(join(directory, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
 		expect(readFileSync(join(directory, 'AGENTS.md'), 'utf8')).toContain(
-			'A home tenant or platform role grants no workspace access.',
+			'A platform role grants no workspace access.',
 		);
 	});
 

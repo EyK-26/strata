@@ -49,7 +49,7 @@ export interface Assembled extends Prepared {
 }
 
 /**
- * The account columns' cipher, bound once at first use: its readers, and what `findByEmail` and
+ * The account columns' cipher, bound once at first use: its readers, and what the account model and
  * the encrypted `users.email` column know about this application.
  */
 function accountColumns(
@@ -68,13 +68,14 @@ function accountColumns(
 		return bound;
 	};
 
-	const emails: DatabaseDefinition['accountEmails'] = {
+	const storage: DatabaseDefinition['accounts'] = {
 		model: accounts.models.user,
-		encrypted: accounts.encryptEmail,
-		where: (email) => read().emailWhere(email),
+		encryptEmail: accounts.encryptEmail,
+		emailWhere: (email) => read().emailWhere(email),
+		...(accounts.rls ? { inAccount: accounts.inAccount } : {}),
 	};
 
-	return { read, emails };
+	return { read, storage };
 }
 
 function notifications(
@@ -197,7 +198,7 @@ function databaseServices(
 			operations: operationsDatabase,
 			preparation: [preparation],
 			models,
-			accountEmails: columns?.emails,
+			accounts: columns?.storage,
 			fieldKeys: () => resolveFieldEncryptionKeyring(env)?.keyring,
 			modelEffects: [
 				...listeners.flatMap((declaration) => declaration.modelEffects),

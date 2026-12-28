@@ -334,7 +334,6 @@ try {
 
 	type UserFields = {
 		id: number;
-		tenant_id?: number;
 		email: string;
 		password: string;
 		auth_version: number;
@@ -345,11 +344,6 @@ try {
 	};
 
 	const tenant = { id: 1, slug: 'default' };
-
-	const userPredicate = (email: string) => ({
-		...byEmail(email),
-		...(profile.tenancy === 'none' ? {} : { tenant_id: tenant.id }),
-	});
 
 	const run = <T>(work: (ports: ExecutionPersistence) => Promise<T>) => {
 		supervisor.signal.throwIfAborted();
@@ -365,26 +359,25 @@ try {
 		);
 	};
 
-	const withSelected = <T>(work: (selected: TransactionSession) => Promise<T>) =>
+	/** An account is read under its address or its id: one that registered is no member yet. */
+	const withIdentifier = <T>(
+		identifier: string | number,
+		work: (selected: TransactionSession) => Promise<T>,
+	) =>
 		run(({ database, policy }) =>
 			profile.tenancy === 'rls'
-				? policy.run(database, { kind: 'tenant', tenantId: tenant.id }, work)
+				? policy.run(database, { kind: 'identifier', identifier }, work)
 				: database.transaction(work),
 		);
 
-	const withUsers = <T>(
-		work: (
-			users: import('#core/database/definitions').BoundModel<
-				UserFields,
-				'id',
-				Model<UserFields, 'id'>
-			>,
-		) => Promise<T>,
-	) => withSelected((selected) => work(selected.model(User)));
+	const usersAt = (address: string) =>
+		withIdentifier(emailLookupForQuery(address), (selected) =>
+			selected.model(User).where(byEmail(address)).get(),
+		);
 
 	/** Mailed links of an account that are not used yet: a used one is deleted. */
 	const unusedLinks = async (userId: number, purpose: 'email_verify' | 'password_reset') => {
-		const [row] = await withSelected((selected) =>
+		const [row] = await withIdentifier(userId, (selected) =>
 			selected.execute<{ count: number }>({
 				text: `SELECT COUNT(*)::int AS count FROM auth_one_time_tokens
 					WHERE user_id = $1 AND purpose = $2`,
@@ -677,24 +670,20 @@ try {
 		signedUpTwice,
 		'Duplicate registration must not send a second token.',
 	);
-	const readUser = () =>
-		withUsers(async (User) => {
-			const user = await User.where(userPredicate(email)).first();
+	const readUser = async () => {
+		const [user, ...others] = await usersAt(email);
 
-			assert.ok(user);
+		assert.ok(user);
+		assert.equal(others.length, 0);
 
-			if (profile.tenancy !== 'none') {
-				assert.equal(user.get('tenant_id'), tenant.id);
-			}
-
-			return user;
-		});
+		return user;
+	};
 
 	const registered = await readUser();
 
 	assert.ok(registered);
 	assert.equal(registered.get('email'), email);
-	const [stored] = await withSelected((selected) =>
+	const [stored] = await withIdentifier(emailLookupForQuery(email), (selected) =>
 		selected.execute<{ email: string }>({
 			text: 'SELECT email FROM users WHERE email_lookup = $1',
 			params: [emailLookupForQuery(email)],
@@ -704,7 +693,6 @@ try {
 	assert.match(String(stored?.email), /^enc:v2:/, 'Registration encrypts the email.');
 	assert.equal(await Bun.password.verify(password, registered.get('password')), true);
 	assert.equal(registered.get('email_verified_at'), null);
-	assert.equal(await withUsers((User) => User.where(userPredicate(email)).count()), 1);
 	const verify = await mailLink(verification);
 
 	const loginPath = browser ? '/login' : '/api/v1/auth/login';
@@ -1241,7 +1229,7 @@ try {
 		);
 
 		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
-		assert.equal(await withUsers((User) => User.where(userPredicate(unknownEmail)).count()), 0);
+		assert.deepEqual(await usersAt(unknownEmail), []);
 		const knownResponse = await status(
 			await request(forgotPath, { email }),
 			browser ? 302 : 200,
@@ -1359,7 +1347,7 @@ try {
 
 	const raced = await all([signup(), signup()]);
 
-	const accounts = await withUsers((User) => User.where(userPredicate(raceEmail)).count());
+	const accounts = (await usersAt(raceEmail)).length;
 
 	const messages = await deliveredTo(raceEmail, 2);
 
@@ -1426,10 +1414,8 @@ try {
 			200,
 			'an address change that waits for its link keeps the credentials',
 		);
-		await withUsers(async (User) => {
-			assert.equal(await User.where(userPredicate(changed)).count(), 0);
-			assert.equal(await User.where(userPredicate(unverifiedEmail)).count(), 1);
-		});
+		assert.equal((await usersAt(changed)).length, 0);
+		assert.equal((await usersAt(unverifiedEmail)).length, 1);
 		cookie = csrf.cookie;
 	}
 
@@ -1458,15 +1444,10 @@ try {
 				assert.deepEqual(JSON.parse(body), { ok: true });
 			}
 
-			await withUsers(async (User) => {
-				const query = User.where(userPredicate(outageEmail));
+			const committed = await usersAt(outageEmail);
 
-				assert.equal(await query.count(), 1, 'Committed account survives external SMTP failure.');
-				const user = await query.first();
-
-				assert.ok(user);
-				assert.equal(user.get('email_verified_at'), null);
-			});
+			assert.equal(committed.length, 1, 'Committed account survives external SMTP failure.');
+			assert.equal(committed[0]?.get('email_verified_at'), null);
 		} catch (error) {
 			const errors = [error];
 

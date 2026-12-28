@@ -58,15 +58,7 @@ const database = testDatabase('guarantees');
 const wire = createPostgresWireCounter(database.urls.TEST_DATABASE_URL, 0);
 
 /** Every login of the application goes through the counter: its tests ask for one server. */
-const counted = Object.fromEntries(
-	Object.entries(database.urls).map(([name, value]) => {
-		const url = new URL(value);
-
-		url.host = new URL(wire.url).host;
-
-		return [name, url.href];
-	}),
-);
+const counted = wire.through(database.urls);
 
 const root = mkdtempSync(join(tmpdir(), 'strata-guarantees-'));
 

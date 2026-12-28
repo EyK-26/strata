@@ -33,7 +33,7 @@ to `ACCOUNT_MAIL_MAX_PENDING` (256) waiting or being sent and drops more, with a
 
 ## Drivers
 
-`MAIL_DRIVER` is `log` (default) or `smtp`. The log driver prints the message with links redacted. With `APP_ENV=local` or `development`, account mail is printed in full, so you can follow its link.
+`MAIL_DRIVER` is `log` (default) or `smtp`. The log driver prints the message with links redacted. With `APP_ENV=local` or `development`, account mail is printed in full, with its link.
 
 | Setting                          | Meaning                                                              |
 | -------------------------------- | -------------------------------------------------------------------- |

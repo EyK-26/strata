@@ -23,8 +23,7 @@ workspace's users.
 ## What is supported
 
 Users: create, get, list, replace, patch and delete. `/ServiceProviderConfig`, `/Schemas` and
-`/ResourceTypes` describe it. Groups, Bulk and `Me` answer 404, so turn group push off in the
-provider.
+`/ResourceTypes` describe it. Groups, Bulk and `Me` answer 404.
 
 `GET /scim/v2/Users` filters with `eq` on `userName`, `emails.value`, `externalId` and `id`, and
 pages with `startIndex` and `count` (200 at most). Use `If-Match` with the returned entity tag
@@ -48,8 +47,7 @@ The email is the primary entry of `emails`, else the `work` entry, else the firs
 - A changed email removes the verification and ends them too.
 - `DELETE` suspends the account and hides it, and keeps its identity reserved. Suspend users who
   may come back.
-- SCIM sees only accounts its workspace created. An email that another account uses answers
-  `409 uniqueness`, which tells your provisioning administrator that the address is taken.
+- SCIM sees only accounts its workspace created, even ones an administrator removed.
 
 An account that SCIM creates has no password. Let the user sign in through
 [single sign-on](single-sign-on.md) or reset the password. A SCIM `externalId` does not link a
@@ -57,11 +55,11 @@ single sign-on identity.
 
 ## When something fails
 
-| Symptom                     | What to do                                               |
-| --------------------------- | -------------------------------------------------------- |
-| `401`                       | Check the token and the workspace id it is for.          |
-| `404` on groups             | Turn group provisioning off.                             |
-| `409 uniqueness`            | The email, `userName` or `externalId` is already in use. |
-| `412`                       | Fetch the user again for a new tag.                      |
-| `500`, `503`                | Read the logged cause; `503` means the database is down. |
-| Start fails naming `SCIM_*` | Set a token. Without workspaces, name only workspace 1.  |
+| Symptom                     | What to do                                                 |
+| --------------------------- | ---------------------------------------------------------- |
+| `401`                       | Check the token and the workspace id it is for.            |
+| `404` on groups             | Turn group provisioning off.                               |
+| `409 uniqueness`            | Another account has the email, `userName` or `externalId`. |
+| `412`                       | Fetch the user again for a new tag.                        |
+| `500`, `503`                | Read the logged cause; `503` means the database is down.   |
+| Start fails naming `SCIM_*` | Set a token. Without workspaces, name only workspace 1.    |

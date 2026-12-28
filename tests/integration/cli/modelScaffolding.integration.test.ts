@@ -83,7 +83,7 @@ export default defineMigration({
 
 		expect(refused.code).toBe(1);
 		expect(refused.stderr).toContain(
-			'foreign key between tenant tables must pair their tenant columns',
+			'foreign key between tenant tables must pair their tenant_id columns',
 		);
 		await rm(path);
 		await testSql(project.app.env.MIGRATION_DATABASE_URL, 'DROP TABLE IF EXISTS unpaireds');
@@ -110,18 +110,18 @@ export default defineMigration({
 			return;
 		}
 
-		// An account's `tenant_id` is its home workspace; it may be a member of others.
+		// An account that is a member of another workspace first.
 		const sql = new SQL({ ...postgresUrlOptions(project.database.url), max: 1 });
 
 		try {
 			await sql.unsafe("INSERT INTO tenant (slug) VALUES ('home') ON CONFLICT DO NOTHING");
 			await sql.unsafe(`WITH guest AS (
-  INSERT INTO users (id, name, email, email_lookup, password, tenant_id)
-  SELECT 900001, 'Guest', 'guest@example.test', 'guest-lookup', 'x', id FROM tenant WHERE slug = 'home'
+  INSERT INTO users (id, name, email, email_lookup, password)
+  VALUES (900001, 'Guest', 'guest@example.test', 'guest-lookup', 'x')
   RETURNING id
 )
 INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-SELECT 1, id, 'member', 'active' FROM guest`);
+SELECT t.id, guest.id, 'member', 'active' FROM guest, tenant t WHERE t.slug = 'home' OR t.id = 1`);
 		} finally {
 			await sql.close();
 		}
@@ -134,11 +134,13 @@ SELECT 1, id, 'member', 'active' FROM guest`);
 		const outsiders = new SQL({ ...postgresUrlOptions(project.database.url), max: 1 });
 
 		try {
-			await outsiders.unsafe(`INSERT INTO users (id, name, email, email_lookup, password, tenant_id)
-SELECT v.id, 'Outsider', v.id || '@example.test', 'lookup-' || v.id, 'x', t.id
-FROM (VALUES (900002), (900003)) v(id), tenant t WHERE t.slug = 'home'`);
+			await outsiders.unsafe(`INSERT INTO users (id, name, email, email_lookup, password)
+SELECT v.id, 'Outsider', v.id || '@example.test', 'lookup-' || v.id, 'x'
+FROM (VALUES (900002), (900003)) v(id)`);
 			await outsiders.unsafe(
-				"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, 900003, 'member', 'suspended')",
+				`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+SELECT id, 900002, 'member', 'active' FROM tenant WHERE slug = 'home'
+UNION ALL SELECT 1, 900003, 'member', 'suspended'`,
 			);
 		} finally {
 			await outsiders.close();

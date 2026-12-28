@@ -27,7 +27,6 @@ class User extends defineModel({
 		is_admin: field.boolean(),
 		is_active: field.boolean(),
 		auth_version: field.number(),
-		tenant_id: field.number(),
 		mfa_secret: field.nullable(field.string()),
 		mfa_enabled: field.boolean(),
 		mfa_recovery_codes: field.nullable(field.string()),
@@ -222,12 +221,12 @@ describe('initial admin provisioning', () => {
 		expect(texts[2]).toBe('SELECT id FROM users WHERE email_lookup = $1');
 		expect(texts[3]).toBe('SELECT id FROM tenant WHERE id = $1');
 		expect(texts[4]).toBe(
-			'INSERT INTO users (name, email, password, is_admin, tenant_id, email_lookup) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+			'INSERT INTO users (name, email, password, is_admin, email_lookup) VALUES ($1, $2, $3, $4, $5) RETURNING id',
 		);
 		expect(texts[5]).toContain(
 			'INSERT INTO workspace_memberships (tenant_id, user_id, role, status)',
 		);
-		const [, email, , , , lookup] = fake.statements[4]?.params ?? [];
+		const [, email, , , lookup] = fake.statements[4]?.params ?? [];
 
 		// With encryptEmail the stored email is ciphertext.
 		expect(email).not.toBe('admin@example.test');

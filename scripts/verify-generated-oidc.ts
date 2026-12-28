@@ -488,7 +488,6 @@ try {
 	type UserFields = {
 		id: number;
 		email: string;
-		tenant_id: number;
 		mfa_enabled: boolean | number;
 		is_active: boolean | number;
 	};
@@ -508,8 +507,8 @@ try {
 
 	const [demo] = await withTenant((database) =>
 		database.execute<{ id: number }>({
-			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = $2',
-			params: [emailLookupForQuery('demo@example.com'), tenant.id],
+			text: 'SELECT id FROM users WHERE email_lookup = $1',
+			params: [emailLookupForQuery('demo@example.com')],
 		}),
 	);
 
@@ -545,13 +544,8 @@ try {
 	await withTenant(async (selected) => {
 		const users = selected.model(User);
 
-		assert.equal(
-			await users.where({ ...byEmail('new.q01@example.test'), tenant_id: tenant.id }).count(),
-			1,
-		);
-		const jit = await users
-			.where({ ...byEmail('new.q01@example.test'), tenant_id: tenant.id })
-			.first();
+		assert.equal(await users.where(byEmail('new.q01@example.test')).count(), 1);
+		const jit = await users.where(byEmail('new.q01@example.test')).first();
 
 		assert.ok(jit);
 		assert.equal(jit.get('email'), 'new.q01@example.test');
@@ -562,21 +556,30 @@ try {
 
 		assert.match(String(stored?.email), /^enc:v2:/, 'JIT provisioning encrypts the email.');
 		assert.equal(jit.get('id'), newId);
-		assert.equal(jit.get('tenant_id'), tenant.id);
-		const user = await users.where({ id: demoId, tenant_id: tenant.id }).first();
-
-		assert.ok(user);
-		assert.equal(user.get('tenant_id'), tenant.id);
-		user.set('mfa_enabled', true);
-		await user.save();
-		const saved = await users.where({ id: demoId, tenant_id: tenant.id }).first();
-
-		assert.ok(saved);
-		assert.equal(saved.get('tenant_id'), tenant.id);
-		const enabled = saved.get('mfa_enabled');
-
-		assert.ok(enabled === true || enabled === 1);
 	});
+
+	/** An account is written in its own scope: a workspace only reads it. */
+	const changeDemo = (work: (user: Model<UserFields, 'id'>) => void) =>
+		run(({ database, policy }) =>
+			policy.run(database, { kind: 'identifier', identifier: demoId }, async (selected) => {
+				const users = selected.model(User);
+
+				const user = await users.find(demoId);
+
+				assert.ok(user);
+				work(user);
+				await user.save();
+				const saved = await users.find(demoId);
+
+				assert.ok(saved);
+
+				return saved;
+			}),
+		);
+
+	const enabled = (await changeDemo((user) => user.set('mfa_enabled', true))).get('mfa_enabled');
+
+	assert.ok(enabled === true || enabled === 1);
 	email = 'DEMO@EXAMPLE.COM';
 	subject = 'owned-provider-user';
 	const mfaIssued = await handshake();
@@ -590,26 +593,15 @@ try {
 
 	assert.equal(pending.status, 401, 'Pending MFA must not grant a session.');
 	await pending.text();
-	await withTenant(async (selected) => {
-		const users = selected.model(User);
-
-		const user = await users.where({ id: demoId, tenant_id: tenant.id }).first();
-
-		assert.ok(user);
-		assert.equal(user.get('tenant_id'), tenant.id);
+	const suspended = await changeDemo((user) => {
 		user.set('mfa_enabled', false);
 		user.set('is_active', false);
-		await user.save();
-		const saved = await users.where({ id: demoId, tenant_id: tenant.id }).first();
-
-		assert.ok(saved);
-		assert.equal(saved.get('tenant_id'), tenant.id);
-		const mfa = saved.get('mfa_enabled'),
-			active = saved.get('is_active');
-
-		assert.ok(mfa === false || mfa === 0);
-		assert.ok(active === false || active === 0);
 	});
+
+	const active = suspended.get('is_active');
+
+	assert.ok([false, 0].includes(suspended.get('mfa_enabled')));
+	assert.ok(active === false || active === 0);
 	const inactiveIssued = await handshake();
 
 	const inactive = await request(inactiveIssued.callback, inactiveIssued.cookie);

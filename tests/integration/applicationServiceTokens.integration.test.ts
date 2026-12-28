@@ -305,7 +305,6 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 				],
 			},
 			cache: { tenantScoped: partitioned },
-			tenants: { resolve: async (_database, id) => ({ id, slug: `workspace-${id}` }) },
 			auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		},
 		{ root },
@@ -487,7 +486,8 @@ test('every listener acts for the workspace of what it listens to', async () => 
 		},
 	});
 
-	const workspace = { id: 7, slug: 'workspace-7' };
+	// Without workspaces every listener acts for workspace 1.
+	const workspace = { id: 1, slug: 'default' };
 
 	const actor = { kind: 'system', policy: 'probe' } as const;
 
@@ -522,9 +522,9 @@ test('every listener acts for the workspace of what it listens to', async () => 
 		expect<unknown>({ listener, cached, ...workspaces[listener] }).toEqual({
 			listener,
 			cached: listener,
-			mail: 7,
-			storage: 7,
-			queue: 7,
+			mail: 1,
+			storage: 1,
+			queue: 1,
 		});
 	}
 });

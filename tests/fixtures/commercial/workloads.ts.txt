@@ -262,13 +262,9 @@ try {
 		const { email, email_lookup } = emailColumns(
 			id === 1 ? credentials.email : 'other@example.test',
 		);
-		if (!shop) {
-			await db`INSERT INTO users(id,name,email,email_lookup,password,email_verified_at)
+		await db`INSERT INTO users(id,name,email,email_lookup,password,email_verified_at)
    VALUES(${id},'Buyer',${email},${email_lookup},${hash},now())`;
-			continue;
-		}
-		await db`INSERT INTO users(id,name,email,email_lookup,password,tenant_id,email_verified_at)
-   VALUES(${id},'Buyer',${email},${email_lookup},${hash},${id},now())`;
+		if (!shop) continue;
 		await db`INSERT INTO workspace_memberships(tenant_id,user_id,role,status)
    VALUES(${id},${id},'member','active')`;
 		await db`INSERT INTO categories VALUES(${id},1,${id === 1 ? 'Apparel' : 'Kitchen'}),(${id},2,'Other')`;

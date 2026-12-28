@@ -100,6 +100,18 @@ test('static model operations hydrate subclasses and use the selected table and 
 				const updated = await StaticItem.updateOrCreate({ sku: 'album' }, { title: 'Remaster' });
 
 				expect(updated.label()).toBe('REMASTER');
+				// A value that was not given leaves the one to match.
+				const partly = { sku: undefined, title: 'Partly' };
+
+				expect((await StaticItem.firstOrNew({ sku: 'new' }, partly)).get('sku')).toBe('new');
+				for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
+					expect((await StaticItem[method]({ sku: method }, partly)).id).toBe(method);
+				}
+
+				await database.execute({
+					text: "DELETE FROM static_items WHERE title = 'Partly'",
+					params: [],
+				});
 				expect(
 					await StaticItem.insertMany([{ sku: 'poster', title: 'Poster', category_id: null }]),
 				).toBe(1);

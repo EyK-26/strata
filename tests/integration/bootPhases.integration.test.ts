@@ -16,7 +16,7 @@ import type { ApplicationInput } from '../../src/bootstrap/application/definitio
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
-import { WorkspaceUser } from '../helpers/definedUser';
+import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -119,7 +119,7 @@ function withWorld(
 }
 
 const auth = (encryptEmail: boolean) =>
-	defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false, encryptEmail });
+	defineAuth({ model: User, guards: ['api'], mfa: false, encryptEmail });
 
 const accountSchema = (rls: boolean) => `
 import { createAccountSchemaMigration } from ${JSON.stringify(join(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts'))};
@@ -201,7 +201,7 @@ test('a boot refuses settings, declarations, Redis, migrations, the operations l
 		await rm(broken);
 		await writeFile(join(root, 'src/db/migrations/0001_account_schema.ts'), accountSchema(true));
 		await sound.migrations.migrate(environment);
-		await owner`INSERT INTO users (name, email, email_lookup, password, tenant_id) VALUES ('Plain', 'plain@example.test', 'plain@example.test', 'unused', 1)`;
+		await owner`INSERT INTO users (name, email, email_lookup, password) VALUES ('Plain', 'plain@example.test', 'plain@example.test', 'unused')`;
 
 		const operator = new URL(environment.OPERATIONS_DATABASE_URL ?? '').username;
 

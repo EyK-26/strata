@@ -2,7 +2,6 @@
  * What `defineApplication` derives from an auth configuration that names its users model: the account
  * directory, the account services, the framework's models and every account route.
  */
-import { modelFieldKind } from '#core/database/modelAuthoring';
 import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 
 import type { ApplicationAccounts } from '../application/accountServices';
@@ -61,13 +60,6 @@ function composeDefinedAccounts(
 	const passkeys = selection.passkeys === true;
 
 	const serverViews = isViewsMode(application.frontend);
-
-	// Every new account is written with its workspace: without the field none could be created.
-	if (rls && modelFieldKind(model, 'tenant_id') !== 'number') {
-		throw bootRefusal(
-			'defineAuth: an application with workspaces needs "tenant_id: field.number()" among the fields of the users model.',
-		);
-	}
 
 	const directory = defineAccountDirectory({
 		model,

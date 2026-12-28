@@ -178,7 +178,7 @@ try {
 
 ## Connections and timeouts
 
-`DB_POOL_MAX` (default 5) is each process's pool size. A request waits up to 3 seconds for a free or new connection, then answers 503 ([capacity](performance.md#capacity)). Set query limits in PostgreSQL: `ALTER ROLE strata_app IN DATABASE shop SET statement_timeout = '5s'`, or `SET LOCAL` inside a transaction. An aborted request cancels its running statement.
+`DB_POOL_MAX` (default 5) is each process's pool size. A request waits up to 3 seconds for a connection, then answers 503 ([capacity](performance.md#capacity)). Set query limits in PostgreSQL: `ALTER ROLE strata_app IN DATABASE shop SET statement_timeout = '5s'`, or `SET LOCAL` inside a transaction. An aborted request cancels its running statement.
 
 ## Check the queries
 
@@ -186,10 +186,10 @@ In tests, `DB.expectsDatabaseQueryCount(2, work)`, `DB.detectNPlusOne(work)` and
 
 ## What goes wrong
 
-| Message                                             | Fix                                                |
-| --------------------------------------------------- | -------------------------------------------------- |
-| `WHERE value for category_id must not be undefined` | Omit the filter or pass `null`.                    |
-| `Invalid or duplicate keyset ordering column.`      | Use each column once and end with the primary key. |
-| `Database transaction scope is not active.`         | Build the query where you run it.                  |
-| `Database operation failed.`                        | The error's `cause` is PostgreSQL's.               |
-| A number above `Number.MAX_SAFE_INTEGER` is refused | Pass a `bigint` or a decimal string.               |
+| Message                                             | Fix                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------ |
+| `WHERE value for category_id must not be undefined` | Omit the filter or pass `null`.                              |
+| `Invalid or duplicate keyset ordering column.`      | Use each column once and end with the primary key.           |
+| `Database transaction scope is not active.`         | Build the query where you run it. Await nested transactions. |
+| `Database operation failed.`                        | The error's `cause` is PostgreSQL's.                         |
+| A number above `Number.MAX_SAFE_INTEGER` is refused | Pass a `bigint` or a decimal string.                         |

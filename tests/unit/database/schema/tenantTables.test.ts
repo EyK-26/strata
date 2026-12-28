@@ -11,7 +11,7 @@ test('createTenantTable defaults an integer tenant column to the current workspa
 		.toSql();
 
 	expect(create).toContain(
-		'"tenant_id" INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES "tenant"("id")',
+		'"tenant_id" INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES "tenant"("id") ON DELETE CASCADE',
 	);
 	expect(create).toContain('UNIQUE ("tenant_id", "id")');
 	expect(create).toContain(enableTenantRlsSql('projects'));
@@ -38,17 +38,17 @@ test('dropIfEmpty checks for rows with row security off before dropping', () => 
 	expect(() => Schema.builder().dropIfEmpty("projects'; --")).toThrow('Invalid SQL identifier');
 });
 
-test('createTenantTable pairs tenant ownership and custom foreign keys under forced RLS', () => {
+test('createTenantTable pairs the workspace in its foreign keys under forced RLS', () => {
 	const schema = Schema.builder().createTenantTable('projects', (table) => {
 		table.bigId();
-		table.foreignId('customer_id').constrainedToTenant('customers', 'tenant_id', 'account_id');
+		table.foreignId('customer_id').constrainedToTenant('customers');
 	});
 
 	const [create, ...rest] = schema.toSql();
 
 	expect(create).toContain('UNIQUE ("tenant_id", "id")');
 	expect(create).toContain(
-		'FOREIGN KEY ("tenant_id", "customer_id") REFERENCES "customers"("account_id", "id")',
+		'FOREIGN KEY ("tenant_id", "customer_id") REFERENCES "customers"("tenant_id", "id")',
 	);
 	expect(create).toContain('ALTER TABLE projects FORCE ROW LEVEL SECURITY;');
 	expect(create).toContain('tenant_id = app_current_tenant_id()');
@@ -95,12 +95,6 @@ test('tenant schema requires an unambiguous owner and primary key before emittin
 			table.string('name');
 		}),
 	).toThrow('requires a primary key');
-	expect(() =>
-		schema.createTenantTable('projects', (table) => {
-			table.id();
-			table.foreignId('customer_id').constrainedToTenant('customers', 'tenant_id', 'id');
-		}),
-	).toThrow('distinct from id');
 	expect(() =>
 		schema.create('projects', (table) => {
 			table.id();

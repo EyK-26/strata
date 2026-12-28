@@ -4,11 +4,7 @@
  */
 import { whileTablesEmptySql } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
-import {
-	enableTenantRlsSql,
-	enableUserOwnedRlsSql,
-	generatedRlsBootstrapSql,
-} from '#core/tenant/enableTenantRls';
+import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { WORKSPACES_PER_ACCOUNT } from '../workspaceCommands';
 
@@ -22,9 +18,20 @@ interface AccountSchemaMigration extends Migration {
 	readonly accountSchema: { readonly rls: boolean };
 }
 
-/** Keeps users.updated_at (SCIM meta.lastModified) current for every writer. */
-const USERS_UPDATED_AT_TRIGGER: readonly string[] = [
-	`CREATE FUNCTION strata_touch_updated_at() RETURNS trigger
+function forceRowSecurity(table: string): string[] {
+	return [
+		`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+		`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+	];
+}
+
+/**
+ * Keeps users.updated_at (SCIM meta.lastModified) current for every writer. A membership is no
+ * change of the account.
+ */
+function updatedAtTrigger(rls: boolean): string[] {
+	return [
+		`CREATE FUNCTION strata_touch_updated_at() RETURNS trigger
     LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
     BEGIN
       IF ROW(NEW.*) IS DISTINCT FROM ROW(OLD.*) THEN
@@ -33,37 +40,118 @@ const USERS_UPDATED_AT_TRIGGER: readonly string[] = [
       RETURN NEW;
     END;
     $$`,
-	`CREATE TRIGGER strata_users_updated_at BEFORE UPDATE ON users
-    FOR EACH ROW EXECUTE FUNCTION strata_touch_updated_at()`,
-];
+		`CREATE TRIGGER strata_users_updated_at BEFORE UPDATE ON users FOR EACH ROW
+    ${rls ? 'WHEN (NEW.workspace_ids IS NOT DISTINCT FROM OLD.workspace_ids)\n    ' : ''}EXECUTE FUNCTION strata_touch_updated_at()`,
+	];
+}
 
-/** Copies the user's home workspace onto each credential row. Prefixed with CREATE. */
-const CREDENTIAL_HOME_TENANT_FUNCTION = `FUNCTION strata_credential_home_tenant() RETURNS trigger
-    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
-    BEGIN
-      SELECT tenant_id INTO NEW.owner_tenant_id FROM public.users WHERE id = NEW.user_id;
-      IF NOT FOUND THEN
-        RAISE foreign_key_violation USING MESSAGE = 'Credential user is missing or out of scope';
-      END IF;
-      RETURN NEW;
-    END;
-    $$`;
+/** Refuses the write that a trigger names, for every login. */
+const REFUSE = `CREATE FUNCTION strata_refuse() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+  BEGIN
+    RAISE insufficient_privilege USING MESSAGE = TG_ARGV[0];
+  END
+  $$`;
 
-function credentialHomeTenantSql(table: string): string[] {
+const refusal = (trigger: string, message: string) =>
+	`CREATE TRIGGER ${trigger} EXECUTE FUNCTION strata_refuse('${message}')`;
+
+/**
+ * Sessions and one-time tokens name an account and no workspace. A scope that names one row, by
+ * the session id or the token hash, reads and ends that row; only the account's own scope
+ * creates one.
+ */
+function credentialPolicies(): string[] {
 	return [
-		`ALTER TABLE ${table} ADD COLUMN owner_tenant_id INTEGER NOT NULL`,
-		`ALTER TABLE ${table} ADD CONSTRAINT ${table}_home_user FOREIGN KEY (owner_tenant_id, user_id)
-    REFERENCES users (tenant_id, id) ON UPDATE CASCADE ON DELETE CASCADE`,
-		`CREATE TRIGGER strata_credential_home_tenant BEFORE INSERT OR UPDATE OF user_id ON ${table}
-    FOR EACH ROW EXECUTE FUNCTION strata_credential_home_tenant()`,
-		`CREATE INDEX idx_${table}_owner_tenant ON ${table}(owner_tenant_id)`,
-		`CREATE INDEX idx_${table}_identifier ON ${table}((user_id::text))`,
-		enableUserOwnedRlsSql(table, 'user_id', 'owner_tenant_id'),
+		...['sessions', 'auth_one_time_tokens'].flatMap((table) => [
+			`CREATE INDEX idx_${table}_identifier ON ${table}((user_id::text))`,
+			...forceRowSecurity(table),
+		]),
+		`CREATE POLICY session_owner ON sessions
+    USING (id = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
+    WITH CHECK (user_id::text = app_bypass_identifier())`,
+		// A request touches last_active_at under the id of its session.
+		`CREATE POLICY session_touch ON sessions FOR UPDATE
+    USING (id = app_bypass_identifier()) WITH CHECK (id = app_bypass_identifier())`,
+		REFUSE,
+		refusal(
+			'session_account BEFORE UPDATE OF user_id ON sessions FOR EACH ROW',
+			'A session keeps its account',
+		),
+		`CREATE POLICY one_time_token_owner ON auth_one_time_tokens
+    USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
+    WITH CHECK (user_id::text = app_bypass_identifier())`,
+	];
+}
+
+/**
+ * Who sees an account: the scope that names its id or address, which may also write it, and every
+ * workspace it is a member of, which may only read it.
+ */
+function accountPolicies(): string[] {
+	const named = `id::text = app_bypass_identifier() OR email_lookup = app_bypass_identifier()`;
+
+	return [
+		'CREATE INDEX idx_users_identifier ON users((id::text))',
+		'CREATE INDEX idx_users_workspace_ids ON users USING gin (workspace_ids) WITH (fastupdate = off)',
+		...forceRowSecurity('users'),
+		`CREATE POLICY account_self ON users USING (${named}) WITH CHECK (${named})`,
+		// PostgreSQL tests the policies of a table in the reverse order of their names. This one
+		// holds for every row of a workspace's list, so it has to come before account_self.
+		`CREATE POLICY workspace_member ON users FOR SELECT
+    USING (workspace_ids @> ARRAY[app_current_tenant_id()])`,
+	];
+}
+
+/**
+ * The only writer of users.workspace_ids. It adds to and removes from the stored array instead of
+ * reading the memberships again: an UPDATE that waited for the row sees the committed array, a
+ * subquery would see the memberships of its own snapshot. BEFORE, so that the account is locked
+ * before a new membership and before the rows a removed one takes with it. An insert that ends in
+ * ON CONFLICT changes nothing, because the workspace is in the array already.
+ *
+ * Nothing else writes the column. An UPDATE of other columns asks nothing.
+ */
+function accountWorkspacesTrigger(): string[] {
+	return [
+		`CREATE FUNCTION strata_account_workspaces() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  DECLARE
+    scope_identifier text := COALESCE(current_setting('app.bypass_identifier', true), '');
+  BEGIN
+    IF TG_OP = 'DELETE' THEN
+      PERFORM set_config('app.bypass_identifier', OLD.user_id::text, true);
+      UPDATE users SET workspace_ids = array_remove(workspace_ids, OLD.tenant_id)
+        WHERE id = OLD.user_id;
+    ELSE
+      PERFORM set_config('app.bypass_identifier', NEW.user_id::text, true);
+      -- Waits for whoever changes this account: the next statement reads the array as it then is.
+      PERFORM 1 FROM users WHERE id = NEW.user_id FOR NO KEY UPDATE;
+      UPDATE users SET workspace_ids = workspace_ids || NEW.tenant_id
+        WHERE id = NEW.user_id AND NOT workspace_ids @> ARRAY[NEW.tenant_id];
+    END IF;
+    PERFORM set_config('app.bypass_identifier', scope_identifier, true);
+    RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
+  END
+  $$`,
+		'REVOKE ALL ON FUNCTION strata_account_workspaces() FROM PUBLIC',
+		`CREATE TRIGGER strata_account_workspaces
+    BEFORE INSERT OR DELETE ON workspace_memberships
+    FOR EACH ROW EXECUTE FUNCTION strata_account_workspaces()`,
+		refusal(
+			'users_workspace_ids BEFORE UPDATE OF workspace_ids ON users FOR EACH ROW WHEN (pg_trigger_depth() = 0)',
+			'users.workspace_ids follows the memberships',
+		),
+		refusal(
+			"users_new_workspace_ids BEFORE INSERT ON users FOR EACH ROW WHEN (NEW.workspace_ids <> '{}')",
+			'A new account is no member yet',
+		),
 	];
 }
 
 function tokenPolicies(): string[] {
 	return [
+		enableTenantRlsSql('api_tokens'),
 		'CREATE INDEX idx_api_tokens_tenant_id ON api_tokens(tenant_id,user_id)',
 		'CREATE INDEX idx_api_tokens_identifier ON api_tokens((user_id::text))',
 		`CREATE POLICY token_owner ON api_tokens
@@ -85,10 +173,13 @@ const TENANT_TABLE = `CREATE TABLE tenant (
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))
   )`;
 
-function accountTables(rls: boolean): string[] {
-	// Under RLS the credential tables take their user reference from the home tenant constraint.
-	const userReference = rls ? '' : ' REFERENCES users(id) ON DELETE CASCADE';
+/** What a workspace owns goes with it. */
+const OF_WORKSPACE = ' REFERENCES tenant(id) ON DELETE CASCADE';
 
+/** Tables of the framework schema, which is there before `tenant` is. */
+const FRAMEWORK_TABLES = ['audit_log', 'strata_outbox_event'];
+
+function accountTables(rls: boolean): string[] {
 	return [
 		...(rls ? [TENANT_TABLE] : []),
 		`CREATE TABLE users (
@@ -100,28 +191,27 @@ function accountTables(rls: boolean): string[] {
     is_admin BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
-${rls ? '    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE NO ACTION,\n' : ''}    mfa_secret TEXT,
+    mfa_secret TEXT,
     mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     mfa_recovery_codes TEXT,
     mfa_last_totp_step BIGINT,
     session_valid_after TIMESTAMPTZ,
     email_verified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()${rls ? ",\n    workspace_ids INTEGER[] NOT NULL DEFAULT '{}'" : ''}
   )`,
-		...USERS_UPDATED_AT_TRIGGER,
-		...(rls ? ['CREATE UNIQUE INDEX idx_users_tenant_id ON users(tenant_id,id)'] : []),
+		...updatedAtTrigger(rls),
 		`CREATE TABLE auth_one_time_tokens (
     id SERIAL PRIMARY KEY,
     purpose TEXT NOT NULL,
-    user_id INTEGER NOT NULL${userReference},
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     token_hash TEXT NOT NULL UNIQUE,
     expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     email TEXT
   )`,
 		`CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL${userReference},
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
     expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     user_agent TEXT,
@@ -201,70 +291,44 @@ function createWorkspaceFunction(): string[] {
 	];
 }
 
-/**
- * The members of the current workspace with their accounts. Row-level security shows an account
- * of another home workspace only to a query that names it, so this names each member in turn,
- * inside the server: the caller sends one statement, and identity queries are unchanged.
- */
-function workspaceMembersFunction(): string[] {
-	const signature = 'strata_workspace_members()';
-
-	return [
-		`CREATE FUNCTION ${signature}
-    RETURNS TABLE (user_id integer, name text, email text, role text, status text, active boolean)
-    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  DECLARE
-    membership record;
-    scope_identifier text := COALESCE(current_setting('app.bypass_identifier', true), '');
-  BEGIN
-    FOR membership IN
-      SELECT m.user_id, m.role, m.status FROM workspace_memberships m
-      WHERE m.tenant_id = app_current_tenant_id()
-    LOOP
-      PERFORM set_config('app.bypass_identifier', membership.user_id::text, true);
-      RETURN QUERY SELECT u.id, u.name, u.email, membership.role, membership.status, u.is_active
-        FROM users u WHERE u.id = membership.user_id;
-    END LOOP;
-    PERFORM set_config('app.bypass_identifier', scope_identifier, true);
-  END
-  $$`,
-		// The runtime grants give it back to the runtime role alone.
-		`REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC`,
-	];
-}
-
 function workspaceStatements(): string[] {
 	return [
-		'CREATE INDEX idx_users_identifier ON users((id::text))',
-		`CREATE ${CREDENTIAL_HOME_TENANT_FUNCTION}`,
-		generatedRlsBootstrapSql(['users', 'api_tokens']).trim(),
-		...credentialHomeTenantSql('auth_one_time_tokens'),
-		...credentialHomeTenantSql('sessions'),
+		// NOT VALID: a rollback of this schema leaves the rows of the local workspace in them.
+		...FRAMEWORK_TABLES.map(
+			(table) =>
+				`ALTER TABLE IF EXISTS ${table} ADD CONSTRAINT ${table}_workspace FOREIGN KEY (tenant_id)${OF_WORKSPACE} NOT VALID`,
+		),
+		RLS_HELPER_SQL,
+		...accountPolicies(),
+		...credentialPolicies(),
 		`CREATE TABLE workspace_memberships (
-    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    tenant_id INTEGER NOT NULL${OF_WORKSPACE},
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'suspended')),
     PRIMARY KEY (tenant_id, user_id)
   )`,
 		'CREATE INDEX workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
-		'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
-		'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
+		...forceRowSecurity('workspace_memberships'),
 		`CREATE POLICY workspace_tenant ON workspace_memberships
     USING (tenant_id = app_current_tenant_id())
     WITH CHECK (tenant_id = app_current_tenant_id())`,
 		`CREATE POLICY workspace_account ON workspace_memberships FOR SELECT
     USING (user_id::text = app_bypass_identifier())`,
-		`CREATE POLICY workspace_registration ON workspace_memberships FOR INSERT
-    WITH CHECK (role = 'member' AND status = 'invited' AND EXISTS (
+		// The workspace alone adds nobody: the scope names the account too, by its id or address.
+		`CREATE POLICY workspace_names_account ON workspace_memberships AS RESTRICTIVE FOR INSERT
+    WITH CHECK (user_id::text = app_bypass_identifier() OR EXISTS (
       SELECT 1 FROM users u WHERE u.id = workspace_memberships.user_id
-      AND u.tenant_id = workspace_memberships.tenant_id
-      AND u.email_lookup = app_bypass_identifier()
+        AND u.email_lookup = app_bypass_identifier()
     ))`,
+		...accountWorkspacesTrigger(),
+		refusal(
+			'membership_key BEFORE UPDATE OF tenant_id, user_id ON workspace_memberships FOR EACH ROW',
+			'A membership keeps its workspace and account',
+		),
 		...workspaceInvitationSql(),
 		...tokenPolicies(),
 		...createWorkspaceFunction(),
-		...workspaceMembersFunction(),
 	];
 }
 
@@ -273,18 +337,59 @@ function enterpriseIdentityStatements(rls: boolean): string[] {
 		`CREATE TABLE auth_external_identities (
     binding_key TEXT PRIMARY KEY CHECK (binding_key ~ '^sso:[0-9a-f]{64}$'),
     provider_key TEXT NOT NULL CHECK (provider_key ~ '^[0-9a-f]{64}$'),
-    workspace_id INTEGER NOT NULL CHECK (workspace_id > 0)${rls ? ' REFERENCES tenant(id) ON DELETE CASCADE' : ''},
+    workspace_id INTEGER NOT NULL CHECK (workspace_id > 0)${rls ? OF_WORKSPACE : ''},
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     UNIQUE (workspace_id, user_id, provider_key)
   )`,
 		'CREATE INDEX auth_external_identities_user ON auth_external_identities (user_id)',
 		...(rls
 			? [
-					'ALTER TABLE auth_external_identities ENABLE ROW LEVEL SECURITY',
-					'ALTER TABLE auth_external_identities FORCE ROW LEVEL SECURITY',
+					...forceRowSecurity('auth_external_identities'),
 					'CREATE POLICY external_identity_binding ON auth_external_identities USING (binding_key = (SELECT app_bypass_identifier())) WITH CHECK (binding_key = (SELECT app_bypass_identifier()))',
 				]
 			: []),
+	];
+}
+
+/**
+ * A directory manages the accounts it created, also after one is no member any more:
+ * `strata_account` reads the one that an id or an address names, in the scope of that account
+ * alone. With the workspace in scope too, PostgreSQL would read every member to find it.
+ * A profile is made for a member. `strata_is_member` is VOLATILE, so it also sees the membership that
+ * the same statement creates.
+ */
+function managedAccounts(): string[] {
+	return [
+		`CREATE FUNCTION strata_account(identifier text) RETURNS TABLE
+    (id integer, email text, email_lookup text, is_active boolean, created_at timestamptz,
+      updated_at timestamptz)
+    LANGUAGE plpgsql STRICT ROWS 1 SET search_path = public, pg_temp AS $$
+  DECLARE
+    scope_tenant text := COALESCE(current_setting('app.tenant_id', true), '');
+    scope_identifier text := COALESCE(current_setting('app.bypass_identifier', true), '');
+  BEGIN
+    PERFORM set_config('app.tenant_id', '', true);
+    PERFORM set_config('app.bypass_identifier', identifier, true);
+    RETURN QUERY SELECT u.id, u.email, u.email_lookup, u.is_active, u.created_at, u.updated_at
+      FROM users u WHERE u.id::text = identifier OR u.email_lookup = identifier;
+    PERFORM set_config('app.tenant_id', scope_tenant, true);
+    PERFORM set_config('app.bypass_identifier', scope_identifier, true);
+  END
+  $$`,
+		`CREATE FUNCTION strata_is_member(workspace integer, account integer) RETURNS boolean
+    LANGUAGE plpgsql VOLATILE SET search_path = public, pg_temp AS $$
+  BEGIN
+    RETURN EXISTS (
+      SELECT 1 FROM workspace_memberships WHERE tenant_id = workspace AND user_id = account
+    );
+  END
+  $$`,
+		`CREATE POLICY profile_of_member ON auth_scim_profiles AS RESTRICTIVE FOR INSERT
+    WITH CHECK (strata_is_member(tenant_id, user_id))`,
+		refusal(
+			'profile_key BEFORE UPDATE OF tenant_id, user_id ON auth_scim_profiles FOR EACH ROW',
+			'A directory profile keeps its workspace and account',
+		),
 	];
 }
 
@@ -293,7 +398,7 @@ function scimProfileStatements(rls: boolean): string[] {
 	return [
 		`CREATE TABLE auth_scim_profiles (
     id UUID PRIMARY KEY,
-    tenant_id INTEGER NOT NULL${rls ? ' REFERENCES tenant(id) ON DELETE CASCADE' : ''},
+    tenant_id INTEGER NOT NULL${rls ? OF_WORKSPACE : ''},
     user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     user_name TEXT NOT NULL CHECK (length(user_name) BETWEEN 1 AND 254),
     user_name_key TEXT NOT NULL,
@@ -306,13 +411,7 @@ function scimProfileStatements(rls: boolean): string[] {
     UNIQUE (tenant_id, user_name_key),
     UNIQUE (tenant_id, external_id)
   )`,
-		...(rls
-			? [
-					`ALTER TABLE auth_scim_profiles ADD CONSTRAINT auth_scim_profiles_home_user
-    FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE`,
-					enableTenantRlsSql('auth_scim_profiles'),
-				]
-			: []),
+		...(rls ? [enableTenantRlsSql('auth_scim_profiles'), ...managedAccounts()] : []),
 	];
 }
 
@@ -327,8 +426,7 @@ function passkeyStatements(rls: boolean): string[] {
 		...(rls
 			? passkeyTables
 					.flatMap((table) => [
-						`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
-						`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+						...forceRowSecurity(table),
 						`CREATE POLICY ${table}_owner ON ${table} USING (user_id::text = app_bypass_identifier()) WITH CHECK (user_id::text = app_bypass_identifier())`,
 					])
 					.concat(
@@ -347,16 +445,24 @@ function workspaceInvitationSql(): string[] {
       SELECT 1 FROM workspace_invitations i
       WHERE i.tenant_id = workspace_memberships.tenant_id AND i.role = workspace_memberships.role
         AND i.expires_at > clock_timestamp()
+        AND NOT EXISTS (
+          SELECT 1 FROM workspace_removals r
+          WHERE r.tenant_id = i.tenant_id AND r.user_id = workspace_memberships.user_id
+            AND r.removed_at >= i.created_at
+        )
     )`;
 
+	// As a number too: that comparison may run before the policies of `users`, so its key answers.
 	const ownEmail = `email_lookup = (
       SELECT u.email_lookup FROM users u WHERE u.id::text = app_bypass_identifier()
+        AND u.id = CASE WHEN pg_input_is_valid(app_bypass_identifier(), 'integer')
+          THEN app_bypass_identifier()::integer END
     )`;
 
 	return [
 		`CREATE TABLE workspace_invitations (
-    id UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE,
-    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    id UUID NOT NULL DEFAULT uuidv7() UNIQUE,
+    tenant_id INTEGER NOT NULL${OF_WORKSPACE},
     email_lookup TEXT NOT NULL,
     email TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
@@ -366,14 +472,13 @@ function workspaceInvitationSql(): string[] {
     PRIMARY KEY (tenant_id, email_lookup)
   )`,
 		`CREATE TABLE workspace_removals (
-    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    tenant_id INTEGER NOT NULL${OF_WORKSPACE},
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     removed_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (tenant_id, user_id)
   )`,
 		...['workspace_invitations', 'workspace_removals'].flatMap((table) => [
-			`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
-			`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+			...forceRowSecurity(table),
 			`CREATE POLICY workspace_tenant ON ${table}
     USING (tenant_id = app_current_tenant_id())
     WITH CHECK (tenant_id = app_current_tenant_id())`,
@@ -458,14 +563,22 @@ export function createAccountSchemaMigration(
 		},
 		async down(db) {
 			const drops = [
+				...(rls
+					? FRAMEWORK_TABLES.map(
+							(table) =>
+								`ALTER TABLE IF EXISTS ${table} DROP CONSTRAINT IF EXISTS ${table}_workspace`,
+						)
+					: []),
 				// In one statement: policies of these tables refer to one another.
 				`DROP TABLE ${schemaTables(rls).join(', ')}`,
 				'DROP FUNCTION strata_touch_updated_at()',
 				...(rls
 					? [
-							'DROP FUNCTION strata_credential_home_tenant()',
+							'DROP FUNCTION strata_account(text)',
+							'DROP FUNCTION strata_is_member(integer, integer)',
+							'DROP FUNCTION strata_refuse()',
+							'DROP FUNCTION strata_account_workspaces()',
 							'DROP FUNCTION strata_create_workspace(text, integer)',
-							'DROP FUNCTION strata_workspace_members()',
 						]
 					: []),
 			];

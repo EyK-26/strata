@@ -1,6 +1,6 @@
 /** One development seed: an execution, a transaction, models ready and accounts to create. */
 
-import type { PersistenceInvocation } from '#core/contracts/persistence';
+import type { PersistenceInvocation, ScopedPolicy } from '#core/contracts/persistence';
 import { classifyPostgresFailure, isPostgresError } from '#core/database/errors';
 import { DB } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
@@ -102,7 +102,7 @@ function createSeedRunner(options: SeedRunnerOptions) {
 
 		const reports: string[] = [];
 
-		const seed = async (database: TransactionSession) => {
+		const seed = async (database: TransactionSession, policy: ScopedPolicy) => {
 			await DB.run(database, async () => {
 				await run(
 					Object.freeze({
@@ -110,8 +110,11 @@ function createSeedRunner(options: SeedRunnerOptions) {
 						database,
 						services,
 						accounts: accounts
-							? createSeedAccounts(database, { accounts, environment, linking }, tenantId, (line) =>
-									reports.push(line),
+							? createSeedAccounts(
+									database,
+									{ accounts, environment, linking, policy },
+									tenantId,
+									(line) => reports.push(line),
 								)
 							: NO_ACCOUNTS,
 					}),
@@ -128,11 +131,11 @@ function createSeedRunner(options: SeedRunnerOptions) {
 			},
 			async ({ database, policy }) => {
 				if (!tenant) {
-					return database.transaction(seed);
+					return database.transaction((db) => seed(db, policy));
 				}
 
 				try {
-					return await runWithTenantDatabase(database, policy, tenant, seed);
+					return await runWithTenantDatabase(database, policy, tenant, (db) => seed(db, policy));
 				} catch (error) {
 					throw workspaceRefusal(error, tenantId) ?? error;
 				}

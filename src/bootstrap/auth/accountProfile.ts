@@ -88,9 +88,7 @@ export function createAccountProfile(
 			input: { readonly name: string; readonly email: string; readonly password: string },
 			{ verificationLink }: { readonly verificationLink?: string } = {},
 		): Promise<{ readonly status: 'disabled' | 'accepted' }> {
-			const tenantId = establishedTenantId(ports);
-
-			if (!config.registrationEnabled || config.enterpriseSsoRequired(tenantId)) {
+			if (!config.registrationEnabled || config.enterpriseSsoRequired(establishedTenantId(ports))) {
 				return { status: 'disabled' };
 			}
 
@@ -120,7 +118,7 @@ export function createAccountProfile(
 					async (child) => {
 						const created = await child.database
 							.model(User)
-							.create({}, { ...accounts.newAccountColumns(tenantId, email, name), password });
+							.create({}, { ...accounts.newAccountColumns(email, name), password });
 
 						return verificationLink === undefined
 							? undefined

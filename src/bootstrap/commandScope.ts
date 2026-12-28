@@ -1,8 +1,9 @@
 /** What a command of the application, and the tinker prompt, reach the database through. */
 
-import type { PersistenceInvocation } from '#core/contracts/persistence';
+import type { PersistenceInvocation, ScopedPolicy } from '#core/contracts/persistence';
 import { DB } from '#core/database/model';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { DEFAULT_TENANT } from '#core/tenant/requestTenant';
 import type { TenantContext } from '#core/tenant/tenantContext';
 import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
@@ -50,6 +51,7 @@ function createCommandScope(options: CommandScopeOptions): CommandScope {
 	/** Accounts written through `session`, one transaction each. */
 	function accountsOf(
 		session: DatabaseSession | TransactionSession,
+		policy: ScopedPolicy,
 		tenantId: number | undefined,
 		report: (line: string) => void,
 	): SeedAccounts {
@@ -71,8 +73,8 @@ function createCommandScope(options: CommandScopeOptions): CommandScope {
 				work(
 					createSeedAccounts(
 						db,
-						{ accounts: directory, environment, linking },
-						tenantId ?? 1,
+						{ accounts: directory, environment, linking, policy },
+						tenantId ?? DEFAULT_TENANT.id,
 						(line) => reports.push(line),
 					),
 				),
@@ -98,22 +100,29 @@ function createCommandScope(options: CommandScopeOptions): CommandScope {
 			throw new Error('workspace-id must be a positive integer.');
 		}
 
+		if (!resolveTenant && id !== DEFAULT_TENANT.id) {
+			throw new Error(
+				`withWorkspace names workspace ${id}, but without workspaces only workspace 1 exists.`,
+			);
+		}
+
 		const tenant = resolveTenant ? await requireWorkspace(resolveTenant, id) : undefined;
 
 		const reports: string[] = [];
 
-		const run = (db: TransactionSession) =>
-			work(
-				db,
-				accountsOf(db, id, (line) => reports.push(line)),
-			);
-
 		const result = await invoke(
 			{ kind: 'command', tenant: { id }, signal },
-			({ database, policy }) =>
-				tenant
+			({ database, policy }) => {
+				const run = (db: TransactionSession) =>
+					work(
+						db,
+						accountsOf(db, policy, id, (line) => reports.push(line)),
+					);
+
+				return tenant
 					? runWithTenantDatabase(database, policy, tenant, run)
-					: policy.run(database, { kind: 'tenant', tenantId: id }, run),
+					: policy.run(database, { kind: 'tenant', tenantId: id }, run);
+			},
 		);
 
 		// Only now is the transaction the accounts belong to committed.
@@ -161,9 +170,11 @@ function createCommandScope(options: CommandScopeOptions): CommandScope {
 			);
 		},
 		withDatabase: (work, signal) =>
-			invoke({ kind: 'command', signal }, ({ database }) =>
+			invoke({ kind: 'command', signal }, ({ database, policy }) =>
 				// Models and `DB` use this session; each account is committed when it is created.
-				DB.run(database, () => work(database, accountsOf(database, undefined, console.log))),
+				DB.run(database, () =>
+					work(database, accountsOf(database, policy, undefined, console.log)),
+				),
 			),
 	});
 }

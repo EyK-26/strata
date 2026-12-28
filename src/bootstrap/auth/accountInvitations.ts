@@ -1,6 +1,6 @@
 import type { AuthUser } from '#core/auth/authContext';
 import { hashPassword } from '#core/auth/password';
-import { NotFoundError } from '#core/errors/http';
+import { BadRequestError, NotFoundError } from '#core/errors/http';
 import { API_PREFIX } from '#core/http/apiPrefix';
 import { absoluteTemporarySignedUrl, hasValidSignature } from '#core/http/signedUrl';
 import { frameworkText } from '#core/language/language';
@@ -9,10 +9,12 @@ import { transportErrorCodes } from '#core/mail/mailer';
 
 import {
 	acceptWorkspaceInvite,
+	accountId,
 	changeWorkspaceMember,
 	delayInvitationMail,
 	listWorkspaceInvitations,
 	listWorkspaceMembers,
+	UUID,
 	WORKSPACE_INVITATION_DAYS,
 	type WorkspaceCommand,
 	workspaceInvitationStanding,
@@ -46,6 +48,29 @@ export interface LinkedInvitation {
 	readonly email: string;
 	/** An account with the invited address exists. */
 	readonly registered: boolean;
+}
+
+/** How many members or invitations one answer lists. */
+const LISTED = 100;
+
+/** The id a page starts after, as a query gives it: none for the first page. */
+function startAfter<T>(query: string | null, read: (query: string) => T | undefined) {
+	const after = query === null ? undefined : read(query);
+
+	if (query !== null && after === undefined) {
+		throw new BadRequestError('Query input is invalid.');
+	}
+
+	return after;
+}
+
+/** One page of a list that was read with one entry more, and the id the next page starts after. */
+function pageOf<T extends { readonly id: number | string }>(
+	entries: readonly T[],
+): { readonly page: readonly T[]; readonly next: T['id'] | null } {
+	const page = entries.slice(0, LISTED);
+
+	return { page, next: entries.length > LISTED ? (page.at(-1)?.id ?? null) : null };
 }
 
 /** Whether a request's link proves this address. One that opens nothing is as good as none. */
@@ -156,7 +181,7 @@ export function createAccountInvitations(
 					const created = await child.database.model(User).create(
 						{},
 						{
-							...accounts.newAccountColumns(tenantId, email, input.name),
+							...accounts.newAccountColumns(email, input.name),
 							password,
 							email_verified_at: new Date().toISOString(),
 						},
@@ -319,19 +344,29 @@ export function createAccountInvitations(
 			return true;
 		},
 
-		/** The members of the request's workspace. The route decides who may ask. */
-		workspaceMembers(ports: AccountRequestPorts) {
-			return listWorkspaceMembers(ports.database, accounts);
+		/** One page of the members of the request's workspace. The route decides who may ask. */
+		async workspaceMembers(ports: AccountRequestPorts, after: string | null) {
+			return pageOf(
+				await listWorkspaceMembers(ports.database, accounts, {
+					after: startAfter(after, accountId),
+					limit: LISTED + 1,
+				}),
+			);
 		},
 
 		/**
-		 * The workspace's pending invitations, with the invited addresses. One that cannot be read
-		 * is listed without an address and stays: the right keys read it again.
+		 * One page of the workspace's pending invitations, with the invited addresses. One that
+		 * cannot be read is listed without an address and stays: the right keys read it again.
 		 */
-		async workspaceInvitations(ports: AccountRequestPorts, actor: AuthUser) {
-			const invitations = await listWorkspaceInvitations(ports.database, actor);
+		async workspaceInvitations(ports: AccountRequestPorts, actor: AuthUser, after: string | null) {
+			const { page, next } = pageOf(
+				await listWorkspaceInvitations(ports.database, actor, {
+					after: startAfter(after, (id) => (UUID.test(id) ? id : undefined)),
+					limit: LISTED + 1,
+				}),
+			);
 
-			const listed = invitations.map(({ id, storedEmail, role, invitedAt, expiresAt }) => ({
+			const listed = page.map(({ id, storedEmail, role, invitedAt, expiresAt }) => ({
 				id,
 				email: invitedAddress(storedEmail),
 				role,
@@ -350,7 +385,7 @@ export function createAccountInvitations(
 				);
 			}
 
-			return listed;
+			return { page: listed, next };
 		},
 
 		/** What the invitation page shows a signed-in account. */

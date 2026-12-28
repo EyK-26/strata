@@ -82,7 +82,7 @@ async function tenantTable(table: string): Promise<boolean> {
 	return (
 		!source ||
 		'tenant_id' in modelColumns(source.model) ||
-		(await tableDeclaration(table, 'id')).tenantColumn === 'tenant_id'
+		(await tableDeclaration(table, 'id')).tenant
 	);
 }
 

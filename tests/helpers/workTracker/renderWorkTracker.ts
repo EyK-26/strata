@@ -155,7 +155,7 @@ export function createWorkTracker(database:Database,publisher:WorkPublisher,iden
 
       return transaction(async tx=>{
         await authorize(tx,"manage",principal,organizationId);
-        const [user]=await sql<{id:number}>(tx,"SELECT id FROM users WHERE id=? AND tenant_id=?",[userId,principal.tenantId]);
+        const [user]=await sql<{id:number}>(tx,"SELECT id FROM users WHERE id=?",[userId]);
 
         if (!user) {
           throw new WorkNotFoundError("Member must belong to the established tenant.");

@@ -7,14 +7,12 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { defineModel } from '#core/database/modelAuthoring';
-
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { type Context, defineRoutes, get, post, redirect, view } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import type { TestResponse } from '../../src/bootstrap/testing/response';
-import { userFields } from '../helpers/accountFlowFixture';
+import { User } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { expectMarked, markedLanguage } from '../helpers/markedLanguage';
 import { testDatabase } from '../helpers/testDatabase';
@@ -90,14 +88,6 @@ export default function Shipped({ number }: { number: number }) {
 }
 `,
 };
-
-/** Accounts without workspaces: the table has no tenant column. */
-const { tenant_id: _tenant, ...fields } = userFields;
-
-class User extends defineModel({ table: 'users', fields }) {
-	static $fillable = ['name', 'email', 'password'] as const;
-	static $timestamps = false;
-}
 
 const application = defineApplication({
 	name: 'visit',

@@ -71,7 +71,7 @@ describe('services.workspaces', () => {
 		expect(created.url).toBeUndefined();
 	});
 
-	test('members() needs tenancy "rls", accounts and a workspace to run in', async () => {
+	test('reading members needs tenancy "rls", accounts and a workspace to run in', async () => {
 		await expect(createWorkspaceService({ ...settings, rls: false }).members()).rejects.toThrow(
 			'needs tenancy "rls"',
 		);

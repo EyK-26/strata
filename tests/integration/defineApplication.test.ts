@@ -58,7 +58,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { createAccountSchema, createAccountTables } from '../helpers/definedApplication';
-import { User, WorkspaceUser } from '../helpers/definedUser';
+import { User } from '../helpers/definedUser';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { redisTest } from '../helpers/infrastructure';
@@ -280,9 +280,9 @@ async function issueToken(
 	const { workspace } = account;
 
 	const [user] = await owner.unsafe<{ id: number }[]>(
-		`INSERT INTO users (name, email, email_lookup, password, is_admin, mfa_enabled, email_verified_at${workspace ? ', tenant_id' : ''})
-		VALUES ('Account', $1, $1, 'unused', $2, TRUE, NOW()${workspace ? ', $3' : ''}) RETURNING id`,
-		[`${token}@example.test`, account.admin === true, ...(workspace ? [workspace.id] : [])],
+		`INSERT INTO users (name, email, email_lookup, password, is_admin, mfa_enabled, email_verified_at)
+		VALUES ('Account', $1, $1, 'unused', $2, TRUE, NOW()) RETURNING id`,
+		[`${token}@example.test`, account.admin === true],
 	);
 
 	const id = defined(user).id;
@@ -1617,11 +1617,19 @@ test('without workspaces the events of a directory and of a workspace command ar
 
 	const command = await app.boot(directoryBoot());
 
-	for (const id of ['7', '1']) {
-		await command.commandScope.withWorkspace(id, (db) =>
-			command.outbox.publish(db, 'account.created', `a command of workspace ${id}`),
-		);
-	}
+	let entered = false;
+
+	await expect(
+		command.commandScope.withWorkspace('7', () => {
+			entered = true;
+		}),
+	).rejects.toThrow(
+		'withWorkspace names workspace 7, but without workspaces only workspace 1 exists.',
+	);
+	expect(entered).toBe(false);
+	await command.commandScope.withWorkspace('1', (db) =>
+		command.outbox.publish(db, 'account.created', 'a command of workspace 1'),
+	);
 
 	const { outboxWorker } = await app.boot({ ...directoryBoot(), mode: 'outbox-worker' });
 
@@ -1639,12 +1647,11 @@ test('without workspaces the events of a directory and of a workspace command ar
 		['a directory', { id: 1, slug: 'default' }],
 		['a command of workspace 1', { id: 1, slug: 'default' }],
 	]);
-	// Without workspaces there is no workspace 7 to act for.
 	expect(
 		await connect(
 			database,
 		)`SELECT status, error_code FROM strata_outbox_delivery WHERE status <> 'completed'`,
-	).toEqual([{ status: 'failed', error_code: 'tenant_unresolved' }]);
+	).toEqual([]);
 });
 
 test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
@@ -1656,7 +1663,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		auth: defineAuth({ ...DIRECTORY_AUTH, model: WorkspaceUser }),
+		auth: defineAuth({ ...DIRECTORY_AUTH, model: User }),
 		register: {
 			listeners: [
 				{
@@ -1943,7 +1950,7 @@ async function startPublicTenantServer(
 	const { app, database } = await fixture({
 		tenancy: 'rls',
 		tenants: { publicHost },
-		auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		routes: TENANT_ROUTE,
 	});
 
@@ -1997,7 +2004,7 @@ test('starter guest metadata resolves the tenant directory through operations', 
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		tenants: { publicHost: async (host) => domains.get(host) ?? null },
 		routes: TENANT_ROUTE,
 	});
@@ -2034,7 +2041,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 
 	const { app } = await fixture({
 		tenancy: 'rls',
-		auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
+		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		routes: TENANT_ROUTE,
 		tenants: {
 			async publicHost(hostname, { environment, invoke }) {
@@ -2755,7 +2762,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 		tenants: { publicHost: async () => 7 },
 		register: { modules: [tickets] },
 		auth: defineAuth({
-			model: WorkspaceUser,
+			model: User,
 			guards: ['api'],
 			mfa: false,
 			workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
@@ -2839,7 +2846,7 @@ test.each([
 				? {
 						tenancy,
 						auth: defineAuth({
-							model: WorkspaceUser,
+							model: User,
 							guards: ['api'],
 							mfa: false,
 							workspaceGrants,
@@ -2889,7 +2896,7 @@ test.each(
 
 		const { app } = await fixture({
 			tenancy: 'rls',
-			auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false, workspaceGrants }),
+			auth: defineAuth({ model: User, guards: ['api'], mfa: false, workspaceGrants }),
 			register: {
 				modules: [
 					{ name: 'notes', abilities: { member: ['notes:list'] } },

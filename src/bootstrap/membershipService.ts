@@ -8,6 +8,7 @@ import { ForbiddenError, HttpError, ValidationError } from '#core/errors/http';
 import { rule, validateObject } from '#core/validation/rules';
 
 import { readStored } from './auth/accountDirectory';
+import { inAccountScope, inWorkspaceScope } from './auth/accountScope';
 import type { MetadataPorts } from './persistenceContracts';
 
 type ActiveMembership = { organization_id: number; role: OrganizationMemberRole };
@@ -44,13 +45,6 @@ export function workspaceMetadata(
 	};
 }
 
-/**
- * The current workspace's active membership of one account: what both a role check and a member
- * reference mean by "member".
- */
-const ACTIVE_MEMBERSHIP = `SELECT role FROM workspace_memberships
-	WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'`;
-
 /** Use inside a tenant transaction. The actor comes from the authenticated
  * request or a trusted command/job envelope, never the action payload. */
 export async function requireWorkspaceRole(
@@ -63,7 +57,9 @@ export async function requireWorkspaceRole(
 	}
 
 	const [row] = await db.execute<{ role: OrganizationMemberRole }>({
-		text: `${ACTIVE_MEMBERSHIP}\n\tFOR SHARE`,
+		text: `SELECT role FROM workspace_memberships
+			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'
+			FOR SHARE`,
 		params: [actor.id],
 	});
 
@@ -79,7 +75,7 @@ export async function requireWorkspaceRole(
 }
 
 /** `workspace_memberships.user_id` is INTEGER: anything else names no account. */
-function accountId(value: unknown): number | undefined {
+export function accountId(value: unknown): number | undefined {
 	const id =
 		typeof value === 'number' || (typeof value === 'string' && /^[1-9][0-9]*$/.test(value))
 			? Number(value)
@@ -88,32 +84,29 @@ function accountId(value: unknown): number | undefined {
 	return Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : undefined;
 }
 
-// Row-level security shows a member from another home workspace only to a query that names it,
-// so the account is read with its id as the identifier, which is then put back.
-const NAME_ACCOUNT = `SELECT current_setting('app.bypass_identifier', true) AS previous,
-	set_config('app.bypass_identifier', $1, true)`;
-
-const ACTIVE_ACCOUNT = 'SELECT 1 FROM users WHERE id = $1 AND is_active';
-
-const RESTORE_IDENTIFIER = `SELECT set_config('app.bypass_identifier', $1, true)`;
-
-async function activeMemberAccount(db: TransactionSession, userId: number): Promise<boolean> {
-	const memberships = await db.execute({ text: ACTIVE_MEMBERSHIP, params: [userId] });
-
-	if (memberships.length !== 1) {
-		return false;
-	}
-
-	const [named] = await db.execute<{ previous: string | null }>({
-		text: NAME_ACCOUNT,
-		params: [String(userId)],
+async function activeMemberAccount(db: SelectedSession, userId: number): Promise<boolean> {
+	const accounts = await db.execute({
+		text: `SELECT 1 FROM workspace_memberships m JOIN users u ON u.id = m.user_id
+			WHERE m.tenant_id = app_current_tenant_id() AND m.user_id = $1 AND m.status = 'active'
+				AND u.is_active`,
+		params: [userId],
 	});
 
-	const accounts = await db.execute({ text: ACTIVE_ACCOUNT, params: [userId] });
-
-	await db.execute({ text: RESTORE_IDENTIFIER, params: [named?.previous ?? ''] });
-
 	return accounts.length === 1;
+}
+
+/** The membership that open registration through single sign-on leaves for the account to accept. */
+export async function addPendingMember(
+	db: SelectedSession,
+	tenantId: number,
+	userId: number,
+): Promise<void> {
+	await inWorkspaceScope(db, tenantId, () =>
+		db.execute({
+			text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'invited')",
+			params: [tenantId, userId],
+		}),
+	);
 }
 
 /**
@@ -149,7 +142,7 @@ const inviteeRules = {
 
 const invitationActions = ['invite', 'revoke'] as const;
 
-const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+export const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 /** How long a workspace invitation can be accepted. */
 export const WORKSPACE_INVITATION_DAYS = 7;
@@ -361,15 +354,20 @@ export async function delayInvitationMail(db: TransactionSession, emailLookup: s
 	});
 }
 
-/** The pending invitations of the current workspace, for its administrators and owners. */
+/**
+ * The pending invitations of the current workspace, for its administrators and owners: `limit` of
+ * them after the id `after`. Ids are in the order in which the addresses were first invited, and
+ * inviting one again keeps its id.
+ */
 export async function listWorkspaceInvitations(
 	db: SelectedSession,
 	actor: AuthUser,
+	page: { readonly after?: string; readonly limit: number },
 ): Promise<
 	{ id: string; storedEmail: string; role: AssignableRole; invitedAt: Date; expiresAt: Date }[]
 > {
 	if (!('afterCommit' in db)) {
-		return db.transaction((transaction) => listWorkspaceInvitations(transaction, actor));
+		return db.transaction((transaction) => listWorkspaceInvitations(transaction, actor, page));
 	}
 
 	await requireWorkspaceManager(db, actor);
@@ -384,8 +382,9 @@ export async function listWorkspaceInvitations(
 	}>({
 		text: `SELECT id, email, role, created_at, expires_at FROM workspace_invitations
 			WHERE tenant_id = app_current_tenant_id() AND expires_at > clock_timestamp()
-			ORDER BY created_at, email_lookup`,
-		params: [],
+				AND ($1::uuid IS NULL OR id > $1::uuid)
+			ORDER BY id LIMIT $2`,
+		params: [page.after ?? null, page.limit],
 	});
 
 	return rows.map((row) => ({
@@ -508,15 +507,33 @@ export async function changeWorkspaceMember(
 				WHERE ${target} AND status = 'suspended'`;
 			break;
 		case 'remove':
-			// First: its reference locks the account, as accepting does before the membership.
-			await db.execute({
-				text: `INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
-					SELECT tenant_id, user_id, clock_timestamp() FROM workspace_memberships WHERE ${target}
-					ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at`,
-				params,
+			return inAccountScope(db, change.userId, async () => {
+				// The account first, as accepting an invitation and issuing a token lock it. Without
+				// the lock nothing goes on: whoever became a member since is not removed.
+				const locked = await db.execute({
+					text: `SELECT 1 FROM users WHERE id = $1
+						AND EXISTS (SELECT 1 FROM workspace_memberships WHERE ${target})
+						FOR NO KEY UPDATE`,
+					params,
+				});
+
+				if (!locked.length) {
+					return false;
+				}
+
+				const removed = await db.execute({
+					text: `WITH removed AS (
+							DELETE FROM workspace_memberships WHERE ${target} RETURNING tenant_id, user_id
+						)
+						INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
+						SELECT tenant_id, user_id, clock_timestamp() FROM removed
+						ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at
+						RETURNING user_id`,
+					params,
+				});
+
+				return removed.length === 1;
 			});
-			text = `DELETE FROM workspace_memberships WHERE ${target}`;
-			break;
 		default:
 			throw new TypeError('Unknown workspace change.');
 	}
@@ -563,18 +580,21 @@ export interface StoredAccountColumns {
 	revealEmail(stored: string): string;
 }
 
-/**
- * Every member of the current workspace, by name. The database function reads each account
- * the workspace cannot see itself; this query is the only one.
- */
-export async function listWorkspaceMembers(
+/** Which members of the current workspace to read. */
+export interface WorkspaceMemberPage {
+	/** The id of the last member already read. */
+	readonly after?: number;
+	/** 100 by default, at most 1,000. */
+	readonly limit?: number;
+}
+
+/** The memberships are chosen first, so a page reads the accounts of its own members alone. */
+async function readMembers(
 	db: SelectedSession,
 	columns: StoredAccountColumns,
+	selection: string,
+	params: readonly number[],
 ): Promise<WorkspaceMember[]> {
-	if (!('afterCommit' in db)) {
-		return db.transaction((transaction) => listWorkspaceMembers(transaction, columns));
-	}
-
 	const rows = await db.execute<{
 		id: number;
 		name: string;
@@ -583,20 +603,53 @@ export async function listWorkspaceMembers(
 		status: WorkspaceMember['status'];
 		active: boolean;
 	}>({
-		text: `SELECT user_id AS id, name, email, role, status, active FROM strata_workspace_members()`,
-		params: [],
+		text: `SELECT u.id, u.name, u.email, m.role, m.status, u.is_active AS active
+			FROM (
+				SELECT user_id, role, status FROM workspace_memberships
+				WHERE tenant_id = app_current_tenant_id() AND ${selection}
+			) m JOIN users u ON u.id = m.user_id ORDER BY m.user_id`,
+		params,
 	});
 
-	return rows
-		.map(({ id, name, email, role, status, active }) => ({
-			id,
-			name: readStored((stored) => columns.revealName(stored), name) ?? '',
-			email: readStored((stored) => columns.revealEmail(stored), email),
-			role,
-			status,
-			active,
-		}))
-		.sort((left, right) => left.name.localeCompare(right.name) || left.id - right.id);
+	return rows.map(({ id, name, email, role, status, active }) => ({
+		id,
+		name: readStored((stored) => columns.revealName(stored), name) ?? '',
+		email: readStored((stored) => columns.revealEmail(stored), email),
+		role,
+		status,
+		active,
+	}));
+}
+
+/** Members of the current workspace, ordered by their id: a name may be stored encrypted. */
+export async function listWorkspaceMembers(
+	db: SelectedSession,
+	columns: StoredAccountColumns,
+	{ after = 0, limit = 100 }: WorkspaceMemberPage = {},
+): Promise<WorkspaceMember[]> {
+	if (!Number.isSafeInteger(after) || after < 0) {
+		throw new RangeError('after must be the id of a member.');
+	}
+
+	if (!Number.isInteger(limit) || limit < 1 || limit > 1_000) {
+		throw new RangeError('limit must be an integer from 1 to 1000.');
+	}
+
+	return readMembers(db, columns, 'user_id > $1::bigint ORDER BY user_id LIMIT $2', [after, limit]);
+}
+
+/** One member of the current workspace, or null when the account is none. */
+export async function findWorkspaceMember(
+	db: SelectedSession,
+	columns: StoredAccountColumns,
+	id: number,
+): Promise<WorkspaceMember | null> {
+	const userId = accountId(id);
+
+	const [member] =
+		userId === undefined ? [] : await readMembers(db, columns, 'user_id = $1', [userId]);
+
+	return member ?? null;
 }
 
 /** An invitation `i` still stands for account `u`: unexpired and newer than any removal. */

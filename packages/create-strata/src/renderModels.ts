@@ -1,13 +1,21 @@
 import type { Decisions } from './decisions.ts';
 
 /** The account columns and the secrets among them are the framework's. */
-function renderUserModel(decisions: Decisions): string {
-	const fields = decisions.rls ? '{ tenant_id: field.number() }' : '{}';
+function renderUserModel({ rls }: Pick<Decisions, 'rls'>): string {
+	return `import { defineAccountModel, type ModelAttributes } from "@getstrata/framework/model";
 
-	return `import { defineAccountModel${decisions.rls ? ', field' : ''}, type ModelAttributes } from "@getstrata/framework/model";
-
-/** Add your own \`users\` columns to \`fields\`. */
-class User extends defineAccountModel({ fields: ${fields} }) {}
+${
+	rls
+		? `/**
+ * Add your own \`users\` columns to \`fields\` and change them with \`User.updateProfile(id, values)\`.
+ * They are the account's in every workspace: keep what one workspace stores about a member in a
+ * workspace table with a \`user_id\`.
+ */`
+		: `/**
+ * Add your own \`users\` columns to \`fields\` and change them with \`User.updateProfile(id, values)\`.
+ */`
+}
+class User extends defineAccountModel({ fields: {} }) {}
 
 type UserRecord = ModelAttributes<User>;
 

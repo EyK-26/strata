@@ -31,7 +31,6 @@ class User extends defineModel({
 		is_admin: field.boolean(),
 		is_active: field.boolean(),
 		auth_version: field.number(),
-		tenant_id: field.number(),
 		mfa_secret: field.nullable(field.string()),
 		mfa_enabled: field.boolean(),
 		mfa_recovery_codes: field.nullable(field.string()),

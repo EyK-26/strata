@@ -145,7 +145,7 @@ test('safeCause keeps only what classifies a failure', () => {
 
 test('the tenant schema check says what it refused, however it is wrapped', () => {
 	const sentence =
-		'PostgreSQL tenant schema validation failed: notes.notes_parent_fkey (foreign key between tenant tables must pair their tenant columns).';
+		'PostgreSQL tenant schema validation failed: notes.notes_parent_fkey (foreign key between tenant tables must pair their tenant_id columns).';
 
 	const printed = presentError(
 		new Error('Migration 0200_notes failed during up.', { cause: new Error(sentence) }),

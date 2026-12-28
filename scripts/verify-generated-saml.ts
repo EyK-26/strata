@@ -260,7 +260,7 @@ try {
 
 	await run(async ({ database }) => {
 		const [demo] = await database.execute<{ id: number }>({
-			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = 1',
+			text: 'SELECT id FROM users WHERE email_lookup = $1',
 			params: [emailLookupForQuery('demo@example.com')],
 		});
 

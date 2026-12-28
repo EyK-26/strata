@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { withoutComments } from '../sourceText.ts';
 import type { CommandInput, StrataAppConfig } from '../types.ts';
 
 import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
@@ -20,9 +21,17 @@ async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void>
 		throw new Error(`Factory already exists: ${filePath}`);
 	}
 
-	if (!(await Bun.file(`${join(process.cwd(), 'src', 'models', ...classParts)}.ts`).exists())) {
+	const model = Bun.file(`${join(process.cwd(), 'src', 'models', ...classParts)}.ts`);
+
+	if (!(await model.exists())) {
 		throw new Error(
 			`Model ${modelName} was not found. Create it with make:model before make:factory.`,
+		);
+	}
+
+	if (/\bdefineAccountModel\(/.test(withoutComments(await model.text()))) {
+		throw new Error(
+			`${modelName} is the account model, which needs no factory: app.user() creates an account in a test, and accounts.create() in a seed or command.`,
 		);
 	}
 

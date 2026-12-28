@@ -119,7 +119,7 @@ test('references and unique constraints follow the parent key and tenancy', () =
 			keyType: column === 'integer' ? ('number' as const) : ('string' as const),
 			column,
 			accountDirectory: false,
-			...(tenant ? { tenantColumn: 'tenant_id' } : {}),
+			tenant,
 		},
 	});
 
@@ -423,15 +423,10 @@ export class ${name} extends defineModel({
 			'isolateds',
 			'db.unsafe("ALTER TABLE isolateds FORCE ROW LEVEL SECURITY");',
 		);
-		await parent(
-			'Custom',
-			'customs',
-			`db.unsafe("ALTER TABLE customs FORCE ROW LEVEL SECURITY");\ndb.unsafe("COMMENT ON POLICY p ON customs IS 'strata:tenant-column=workspace_id'");`,
-		);
 		await makeModelCommand(
 			'Item',
 			'-m',
-			'--fields=user:belongsTo,shared:belongsTo,isolated:belongsTo,custom:belongsTo',
+			'--fields=user:belongsTo,shared:belongsTo,isolated:belongsTo',
 		);
 		const created = await migration('_create_items.ts');
 
@@ -440,7 +435,6 @@ export class ${name} extends defineModel({
 			// It has the tenant column, so the reference stays inside the tenant.
 			'.constrainedToTenant("shareds");',
 			'.constrainedToTenant("isolateds");',
-			'.constrainedToTenant("customs", "tenant_id", "workspace_id");',
 		]) {
 			expect(created).toContain(line);
 		}
@@ -660,10 +654,10 @@ export class ${name} extends defineModel({ table: "${table}", fields: { id: fiel
 			'.constrainedToTenant("projects")',
 		);
 
-		// A table whose migrations state another column has no tenant_id to pair.
+		// A table whose policy says nothing about tenant_id has none to pair.
 		await writeFile(
 			'src/db/migrations/20260102000000_create_orgs.ts',
-			`schema.raw("ALTER TABLE orgs ENABLE ROW LEVEL SECURITY"); schema.raw("COMMENT ON POLICY p ON orgs IS 'strata:tenant-column=org_id'");`,
+			`schema.raw("ALTER TABLE orgs ENABLE ROW LEVEL SECURITY");`,
 		);
 		await writeFile(
 			'src/models/Org.ts',
@@ -706,35 +700,23 @@ export class ${name} extends defineModel({
 			'',
 			'schema.createTenantTable("helpers", (t) => { t.foreignId("id"); });',
 		);
-		await parent(
-			'Manual',
-			'manuals',
-			'',
-			`db.unsafe("CREATE TABLE manuals (id SERIAL, workspace_id INT)");
-db.unsafe("ALTER TABLE manuals FORCE ROW LEVEL SECURITY");
-db.unsafe("COMMENT ON POLICY p ON manuals IS 'strata:tenant-column=workspace_id'");`,
-		);
 		// Its own parent is the account the test signs in with.
 		await parent('Profile', 'profiles', ', user_id: field.number()');
 		await makeModelCommand(
 			'Item',
 			'-a',
-			'--fields=user:belongsTo,legacy:belongsTo,helper:belongsTo,manual:belongsTo,profile:belongsTo',
+			'--fields=user:belongsTo,legacy:belongsTo,helper:belongsTo,profile:belongsTo',
 		);
 		const created = await migration('_create_items.ts');
 
-		for (const line of [
-			'.constrainedToTenant("legacies");',
-			'.constrainedToTenant("helpers");',
-			'.constrainedToTenant("manuals", "tenant_id", "workspace_id");',
-		]) {
+		for (const line of ['.constrainedToTenant("legacies");', '.constrainedToTenant("helpers");']) {
 			expect(created).toContain(line);
 		}
 
 		const feature = await read('tests/feature/ItemResource.test.ts');
 
 		// The parent's account is made for it; the record's own is whoever signs in.
-		expect(feature).toContain('Profile.create({}, { user_id: user4 })');
+		expect(feature).toContain('Profile.create({}, { user_id: user3 })');
 		expect(feature).not.toContain('user_id: user4,');
 		expect(feature).not.toContain('User.create');
 	}));
@@ -882,19 +864,13 @@ export class ${name} extends defineModel({
 			);
 		}
 
-		await parent(
-			'Org',
-			'orgs',
-			`db.unsafe("COMMENT ON POLICY p ON orgs IS 'strata:tenant-column=org_id'");`,
-		);
-		expect(await make('org')).toContain('.constrainedToTenant("orgs", "tenant_id", "org_id");');
 		// A comment marker inside a string hides nothing between it and the next one.
 		await parent(
 			'Note',
 			'notes',
-			`const a = "src/*"; db.unsafe("COMMENT ON POLICY p ON notes IS 'strata:tenant-column=org_id'"); const b = "docs/**/";`,
+			`const a = "src/*"; schema.createTenantTable("notes", (t) => { t.id(); }); const b = "docs/**/";`,
 		);
-		expect(await make('note')).toContain('.constrainedToTenant("notes", "tenant_id", "org_id");');
+		expect(await make('note')).toContain('.constrainedToTenant("notes");');
 		// In a file that does not parse, a comment cannot be told from a call: refused.
 		await parent('Draft', 'drafts', '// schema.createTenantTable("drafts", () => {});\n}');
 		await expect(make('draft')).rejects.toThrow('src/db/migrations/1_drafts.ts applies');
@@ -910,13 +886,13 @@ export class ${name} extends defineModel({
 			`db.unsafe("COMMENT ON TABLE regions IS 'strata:shared'");`,
 		);
 		expect(await make('region')).toContain('.constrained("regions");');
-		// One with a tenant column stays in its workspace whatever the comment says.
+		// A table of workspaces stays one whatever the comment says.
 		await parent(
 			'Plot',
 			'plots',
-			`db.unsafe("COMMENT ON POLICY p ON plots IS 'strata:tenant-column=org_id'");\ndb.unsafe("COMMENT ON TABLE plots IS 'strata:shared'");`,
+			`schema.createTenantTable("plots", (t) => { t.id(); });\ndb.unsafe("COMMENT ON TABLE plots IS 'strata:shared'");`,
 		);
-		expect(await make('plot')).toContain('.constrainedToTenant("plots", "tenant_id", "org_id");');
+		expect(await make('plot')).toContain('.constrainedToTenant("plots");');
 		// A shared table created beside a loop: refused by its file, until a migration says so.
 		const loop = 'for (const t of ["other"]) schema.createTenantTable(t, () => {});';
 

@@ -20,9 +20,8 @@ export interface ForeignKeyOptions {
 	referencesTable: string;
 	referencesColumn: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
-	/** Tenant columns on the referencing and referenced tables. */
-	tenantColumn?: string;
-	referencesTenantColumn?: string;
+	/** The key pairs `tenant_id` on both tables. */
+	withTenant?: boolean;
 }
 
 class ColumnDefinition {
@@ -128,26 +127,15 @@ class ForeignIdColumnDefinition extends ColumnDefinition {
 	 * link to, probe for and cascade-delete another tenant's rows. The parent needs
 	 * `UNIQUE (tenant_id, id)` (`table.unique(['tenant_id', 'id'])`).
 	 */
-	constrainedToTenant(
-		table?: string,
-		tenantColumn = 'tenant_id',
-		referencesTenantColumn = tenantColumn,
-	): this {
-		if (!tenantColumn || tenantColumn === this.name) {
-			throw new Error(
-				`A tenant-scoped foreign key needs a tenant column distinct from ${this.name}.`,
-			);
-		}
-
-		if (!referencesTenantColumn || referencesTenantColumn === 'id') {
-			throw new Error('The referenced tenant column must be distinct from id.');
+	constrainedToTenant(table?: string): this {
+		if (this.name === 'tenant_id') {
+			throw new Error('A tenant-scoped foreign key needs a column besides tenant_id.');
 		}
 
 		this.foreignKey = {
 			referencesTable: table ?? inferReferencedTable(this.name),
 			referencesColumn: 'id',
-			tenantColumn,
-			referencesTenantColumn,
+			withTenant: true,
 		};
 
 		return this;

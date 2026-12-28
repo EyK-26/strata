@@ -286,10 +286,10 @@ async function withAccounts(work: (fixture: Fixture) => Promise<void>, encryptEm
 			const owner = await createNativePersistenceApplication({
 				main: { url: target.href },
 				models: [User, ApiToken, AuthOneTimeToken],
-				accountEmails: {
+				accounts: {
 					model: User,
-					encrypted: encryptEmail,
-					where: (email) =>
+					encryptEmail,
+					emailWhere: (email) =>
 						(encryptEmail ? accounts : plainAccounts).bindEmails(keys).emailWhere(email),
 				},
 				fieldKeys: () => resolveFieldEncryptionKeyring(keys)?.keyring,

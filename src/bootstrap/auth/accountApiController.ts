@@ -650,9 +650,13 @@ export class AccountApiController {
 	readonly listWorkspaceInvitations: BusinessRouteHandler = async (request, ports) => {
 		const user = await ports.auth.requireUser(request);
 
-		return privateJsonResponse({
-			invitations: await this.authServices.workflows.workspaceInvitations(ports, user),
-		});
+		const { page, next } = await this.authServices.workflows.workspaceInvitations(
+			ports,
+			user,
+			new URL(request.url).searchParams.get('after'),
+		);
+
+		return privateJsonResponse({ invitations: page, next });
 	};
 
 	readonly acceptWorkspaceInvitation: BusinessRouteHandler = async (request, ports) => {

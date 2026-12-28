@@ -64,20 +64,34 @@ function addedChecklist(
 	source: ModelSource,
 	columns: readonly ColumnDescription[],
 	root: string,
-	/** The application isolates its rows by workspace. */
-	rls = false,
+	{
+		rls = false,
+		account = false,
+	}: {
+		/** The application isolates its rows by workspace. */
+		readonly rls?: boolean;
+		/** The model is that of the accounts, whose writes `$fillable` does not limit. */
+		readonly account?: boolean;
+	} = {},
 ): string[] {
-	const added = columns.filter(({ name }) => !MAINTAINED.has(name));
+	// updateProfile exposes nothing, and no write sets a column that the database computes.
+	const added = columns.filter(
+		({ name, generated }) => !MAINTAINED.has(name) && !(account && generated),
+	);
 
 	if (!added.length) {
 		return [];
 	}
 
+	const listed = added.map(({ name }) => name).join(', ');
+
+	if (account) {
+		return [`  Change ${listed} with ${source.className}.updateProfile(id, values).`];
+	}
+
 	const files = featureFiles(source, root);
 
-	const lines = [
-		`  To expose ${added.map(({ name }) => name).join(', ')}, add these lines yourself:`,
-	];
+	const lines = [`  To expose ${listed}, add these lines yourself:`];
 
 	/** The files something is pasted into. */
 	const pasted = new Set<string>();

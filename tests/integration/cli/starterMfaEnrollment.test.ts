@@ -44,7 +44,6 @@ type FixtureUserRow = Record<string, unknown> & {
 	mfa_enabled: boolean;
 	auth_version: number;
 	session_valid_after: Date | string | null;
-	tenant_id: number;
 };
 
 const original = { ...process.env };
@@ -669,7 +668,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 					selectedUsers(database).create(
 						{ name: 'Neighbor' },
 						{
-							tenant_id: 3,
 							...emailColumns('neighbor@example.test'),
 							password: await hashPassword(password),
 							is_admin: false,
@@ -712,7 +710,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 						selectedUsers(database).create(
 							{ name: 'Race' },
 							{
-								tenant_id: tenant,
 								...emailColumns(email),
 								password: await hashPassword(password),
 								is_admin: false,
@@ -831,7 +828,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 					const row = await run((database) => selectedUsers(database).findOrFail(id));
 
-					expect(row.get('tenant_id')).toBe(replacement ? 4 : 2);
 					expect(revealMfaSecret(row.get('mfa_secret'), createMfaSecretCodec(process.env))).toBe(
 						winningSecret,
 					);
@@ -879,7 +875,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
 				await db.unsafe(
-					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id) VALUES('Lead',$1,$2,$3,true,now(),1)",
+					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at) VALUES('Lead',$1,$2,$3,true,now())",
 					[stored.email, stored.email_lookup, await hashPassword(password)],
 				);
 				await db.unsafe(
@@ -1063,12 +1059,12 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const hashed = await hashPassword(password);
 
 				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
-				const account = async (name: string, home = 1, verified = true) => {
+				const account = async (name: string, verified = true) => {
 					const columns = emailColumns(`${name}@example.test`);
 
 					const [row] = await db.unsafe(
-						'INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id) VALUES($1,$2,$3,$4,false,CASE WHEN $5 THEN now() END,$6) RETURNING id',
-						[name, columns.email, columns.email_lookup, hashed, verified, home],
+						'INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at) VALUES($1,$2,$3,$4,false,CASE WHEN $5 THEN now() END) RETURNING id',
+						[name, columns.email, columns.email_lookup, hashed, verified],
 					);
 
 					return Number(row.id);
@@ -1108,6 +1104,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 									invitedAt: string;
 									expiresAt: string;
 								}[];
+								next: string | null;
 							};
 
 							return { status: response.status, body };
@@ -1149,9 +1146,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 					);
 
 				const memberships = (id: number) =>
-					db.unsafe('SELECT tenant_id, role, status FROM workspace_memberships WHERE user_id=$1', [
-						id,
-					]);
+					db.unsafe(
+						'SELECT tenant_id, role, status FROM workspace_memberships WHERE user_id=$1 ORDER BY tenant_id',
+						[id],
+					);
 
 				const invite = (name: string, role?: string) => ({
 					action: 'invite',
@@ -1168,7 +1166,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const knownId = await account('known');
 
-				const awayId = await account('away', 2);
+				// A member of another workspace.
+				const awayId = await account('away');
+
+				await db.unsafe(
+					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES (2,$1,'member','active')",
+					[awayId],
+				);
 
 				const unknown = await owner.command(invite('late'));
 
@@ -1248,6 +1252,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect((await (await visitor('away')).accept()).status).toBe(200);
 				expect(await memberships(awayId)).toEqual([
 					{ tenant_id: 1, role: 'admin', status: 'active' },
+					{ tenant_id: 2, role: 'member', status: 'active' },
 				]);
 
 				// An account registered after its invitation can accept it too.
@@ -1331,7 +1336,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				);
 				expect(await stale.accept()).toEqual(none);
 				expect(await memberships(staleId)).toEqual([]);
-				expect((await owner.list()).body).toEqual({ invitations: [] });
+				expect((await owner.list()).body).toEqual({ invitations: [], next: null });
 				expect(await invitations()).toBe(0);
 
 				// One workspace mails a bounded number of addresses in a window.
@@ -1421,7 +1426,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				]);
 				expect(await (await visitor('elsewhere')).accept()).toEqual(none);
 
-				await account('unverified', 1, false);
+				await account('unverified', false);
 				await owner.command(invite('unverified'));
 				expect((await (await visitor('unverified')).accept()).status).toBe(403);
 			} finally {

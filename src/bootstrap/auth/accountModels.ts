@@ -16,9 +16,6 @@ export class AuthOneTimeToken extends defineModel({
 }) {
 	static $fillable = ['purpose', 'user_id', 'token_hash', 'expires_at', 'email'] as const;
 
-	// Row-level security applications: a trigger sets it and the table's policy reads it.
-	static $databaseColumns = ['owner_tenant_id'] as const;
-
 	static $timestamps = false;
 }
 

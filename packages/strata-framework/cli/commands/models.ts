@@ -246,7 +246,11 @@ async function syncModels(
 
 		const removed = named('missing-column');
 
-		const [table] = added.length ? await describeTables(app, [items[0]?.table ?? '']) : [];
+		const tableName = items[0]?.table ?? '';
+
+		const account = tableName === 'users' && 'updateProfile' in plan.source.model;
+
+		const [table] = added.length ? await describeTables(app, [tableName]) : [];
 
 		// Gathered before the rewrite, so a preview and the real run print the same.
 		const checklist = [
@@ -254,7 +258,7 @@ async function syncModels(
 				plan.source,
 				(table?.columns ?? []).filter((column) => added.includes(column.name)),
 				project.root,
-				app.operations !== undefined,
+				{ rls: app.operations !== undefined, account },
 			),
 			...(await removedReferences(plan.source, removed, project.root)),
 		];
@@ -274,7 +278,9 @@ async function syncModels(
 			}
 
 			if (added.length) {
-				console.log(`  Added ${added.join(', ')}. static $fillable is unchanged.`);
+				console.log(
+					`  Added ${added.join(', ')}.${account ? '' : ' static $fillable is unchanged.'}`,
+				);
 			}
 
 			if (removed.length) {

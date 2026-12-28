@@ -13,6 +13,7 @@ import type { AnyModelClass, AuthoredModelClass } from '#core/database/modelAuth
 import { modelEncryptedColumns } from '#core/database/modelAuthoring';
 
 import { ApiToken, AuthOneTimeToken } from './accountModels';
+import { inAccountScope } from './accountScope';
 
 // Only the model identity and the columns consumed by this adapter are required.
 // Application models retain their own additional fields and methods.
@@ -38,7 +39,6 @@ export interface AccountColumns {
 	mfa_secret?: string | null;
 	mfa_recovery_codes?: string | null;
 	mfa_last_totp_step?: string | null;
-	tenant_id?: number;
 }
 
 /** An encrypted column's value, or null when there is none or the running keys cannot read it. */
@@ -55,7 +55,7 @@ export function readStored(
 
 export interface AccountModels {
 	readonly model: AccountModel<AccountColumns>;
-	/** Workspaces and row-level security: the users table has a `tenant_id` column. */
+	/** Workspaces and row-level security: an account is written under its own id or address. */
 	readonly rls: boolean;
 	/** `users.email` is an encrypted column, found through `email_lookup`. */
 	readonly encryptEmail?: boolean;
@@ -187,6 +187,16 @@ export function defineAccountDirectory({
 			? ports.policy.run(ports.database, { kind: 'identifier', identifier }, work)
 			: ports.database.transaction(work);
 	}
+
+	/**
+	 * Runs `work`, which writes this account from inside a workspace: with workspaces in a scope that
+	 * names the account too, by its id or its `emailIdentifier`.
+	 */
+	const inAccount = <T>(
+		database: SelectedSession,
+		identifier: number | string,
+		work: () => Promise<T>,
+	): Promise<T> => (rls ? inAccountScope(database, identifier, work) : work());
 
 	/** The columns of a model write: the model layer encrypts an encrypted address. */
 	function emailColumns(email: string, cipher: TableCipher | undefined): AccountEmailColumns {
@@ -366,11 +376,10 @@ export function defineAccountDirectory({
 		return Object.freeze({
 			...emailsThrough(cipher),
 			/** The columns every new account starts with, whichever way it comes in. */
-			newAccountColumns: (tenantId: number, email: string, name: string) => ({
+			newAccountColumns: (email: string, name: string) => ({
 				name,
 				...emailColumns(email, cipher),
 				is_admin: false,
-				...(rls ? { tenant_id: tenantId } : {}),
 			}),
 			/** The account directory of these ports: lookups and token resolution. */
 			directory: (ports: AccountPersistence) => createAccountDirectory(ports, tokenPepper, cipher),
@@ -381,6 +390,7 @@ export function defineAccountDirectory({
 
 	return Object.freeze({
 		withAuthIdentifier,
+		inAccount,
 		bindEmails,
 		bindAccounts,
 		rls,

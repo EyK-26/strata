@@ -18,10 +18,10 @@ import {
 } from '../../src/core/queue/redisStreamsProtocol';
 import { RedisStreamsWorker } from '../../src/core/queue/redisStreamsWorker';
 import { createApplication } from '../../src/core/runtime/application';
-import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
 import { defined } from '../helpers/defined';
 import { createIdentityQueue } from '../helpers/identityQueue';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+import { isolateTablesSql } from '../helpers/tenantTables';
 
 const enabled = !!process.env.REDIS_URL && !!process.env.MIGRATION_DATABASE_URL;
 
@@ -34,7 +34,7 @@ integration(
 			await fixture.admin.unsafe(
 				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
 			);
-			await fixture.admin.unsafe(generatedRlsBootstrapSql(['queue_entries']));
+			await fixture.admin.unsafe(isolateTablesSql('queue_entries'));
 			await fixture.admin.unsafe(
 				`GRANT USAGE ON SCHEMA public TO ${fixture.runtimeRole}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${fixture.runtimeRole}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${fixture.runtimeRole}`,
 			);

@@ -255,15 +255,18 @@ test('a revocation names the lookup, and listed addresses are revealed', async (
 		email: 'new@example.test',
 	});
 	expect(flows.statements.at(-1)?.params).toEqual(['lookup:new@example.test', 'owner']);
-	expect(await flows.workspaceInvitations(flows.ports(), actor)).toEqual([
-		{
-			id: 'first',
-			email: 'new@example.test',
-			role: 'admin',
-			invitedAt: invitedAt.toISOString(),
-			expiresAt: invitedAt.toISOString(),
-		},
-	]);
+	expect(await flows.workspaceInvitations(flows.ports(), actor, null)).toEqual({
+		page: [
+			{
+				id: 'first',
+				email: 'new@example.test',
+				role: 'admin',
+				invitedAt: invitedAt.toISOString(),
+				expiresAt: invitedAt.toISOString(),
+			},
+		],
+		next: null,
+	});
 });
 
 test('a workspace at its mail limit refuses a new address', async () => {
@@ -333,7 +336,7 @@ test('listing and accepting open a transaction of their own outside one', async 
 	const purges = () =>
 		statements.filter((text) => text.startsWith('DELETE FROM workspace_invitations'));
 
-	expect(await listWorkspaceInvitations(session, actor)).toEqual([]);
+	expect(await listWorkspaceInvitations(session, actor, { limit: 1 })).toEqual([]);
 	expect(purges()).toHaveLength(1);
 	expect(
 		await acceptWorkspaceInvite(session, { ...actor, emailVerifiedAt: new Date(), isActive: true }),
@@ -426,7 +429,7 @@ test.each([
 	const warn = spyOn(appLogger, 'warn');
 
 	try {
-		expect(await flows.workspaceInvitations(flows.ports(), actor)).toMatchObject([
+		expect((await flows.workspaceInvitations(flows.ports(), actor, null)).page).toMatchObject([
 			{ id: 'first', email },
 		]);
 		expect(warn.mock.calls).toEqual(
@@ -518,7 +521,9 @@ test('a log writer that throws changes no outcome', async () => {
 
 		expect(await flows.changeWorkspaceMembership(flows.ports(), actor, invite)).toBe(true);
 		await flows.committed();
-		expect(await flows.workspaceInvitations(flows.ports(), actor)).toMatchObject([{ email: null }]);
+		expect((await flows.workspaceInvitations(flows.ports(), actor, null)).page).toMatchObject([
+			{ email: null },
+		]);
 		expect(error.mock.calls).toHaveLength(2);
 		expect(warn.mock.calls).toHaveLength(1);
 	} finally {

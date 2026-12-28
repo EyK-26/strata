@@ -312,6 +312,26 @@ test('--dry-run marks the one line a new column adds', async () => {
 	expect(changedLines(app.text())).toEqual(['+     city: field.nullable(field.string()),']);
 });
 
+test.each([
+	['over users without updateProfile', 'users', ''],
+	['with an updateProfile of its own', 'members', 'static updateProfile() {}'],
+])('a model %s is exposed like any other', async (_, name, body) => {
+	await using app = await application(
+		'',
+		`export class Comment extends defineModel({
+  table: "${name}",
+  fields: { id: field.number() },
+}) { ${body} }`,
+	);
+
+	app.state.tables = [table(name, [column('id', 'integer'), column('bio', 'text', true)])];
+	await app.run('model:sync', ['Comment', '--dry-run']);
+	const preview = app.text();
+
+	expect(preview).toContain('To expose bio, add these lines yourself:');
+	expect(preview).not.toContain('Change bio with');
+});
+
 test('model:sync writes the model the way the formatter leaves it', async () => {
 	await using app = await application();
 

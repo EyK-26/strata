@@ -155,7 +155,7 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 		if (!related) {
 			columns.push(`${columnCall(spec)}${nullability};`);
 		} else {
-			const scoped = tenant ? related.tenantColumn : undefined;
+			const scoped = tenant && related.tenant;
 
 			const conventional =
 				related.key === 'id' && (related.column === 'integer' || related.column === 'bigint');
@@ -163,25 +163,18 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 			if (conventional) {
 				const size = related.column === 'bigint' ? ', "bigint"' : '';
 
-				const constraint =
-					scoped === undefined
-						? 'constrained'
-						: scoped === 'tenant_id'
-							? 'constrainedToTenant'
-							: undefined;
+				const constraint = scoped ? 'constrainedToTenant' : 'constrained';
 
 				columns.push(
-					constraint
-						? `table.foreignId("${name}"${size})${nullability}.${constraint}("${related.table}")${onDelete};`
-						: `table.foreignId("${name}"${size})${nullability}.constrainedToTenant("${related.table}", "tenant_id", "${scoped}");`,
+					`table.foreignId("${name}"${size})${nullability}.${constraint}("${related.table}")${onDelete};`,
 				);
 			} else {
 				// A `string` child would be shorter than a `text` key.
 				columns.push(`${columnCall(spec)}${nullability};`);
 				constraints.push(
-					scoped === undefined
-						? `table.foreignKey(["${name}"], "${related.table}", ["${related.key}"]${onDelete ? ', { onDelete: "set null" }' : ''});`
-						: `table.foreignKey(["tenant_id", "${name}"], "${related.table}", ["${scoped}", "${related.key}"]);`,
+					scoped
+						? `table.foreignKey(["tenant_id", "${name}"], "${related.table}", ["tenant_id", "${related.key}"]);`
+						: `table.foreignKey(["${name}"], "${related.table}", ["${related.key}"]${onDelete ? ', { onDelete: "set null" }' : ''});`,
 				);
 			}
 		}

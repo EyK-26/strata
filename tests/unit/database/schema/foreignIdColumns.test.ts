@@ -58,7 +58,6 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 	table.integer('tenant_id');
 	table.foreignId('task_id').constrainedToTenant().cascadeOnDelete();
 	table.foreignId('reply_to_id').nullable().constrainedToTenant('comments').nullOnDelete();
-	table.foreignId('owner_id').constrainedToTenant('people', 'workspace_id');
 
 	const [statement] = compileBlueprint(table);
 
@@ -73,9 +72,6 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 	expect(statement).toContain(
 		'FOREIGN KEY ("tenant_id", "reply_to_id") REFERENCES "comments"("tenant_id", "id") ON DELETE SET NULL ("reply_to_id")',
 	);
-	expect(statement).toContain(
-		'FOREIGN KEY ("workspace_id", "owner_id") REFERENCES "people"("workspace_id", "id")\n',
-	);
 
 	const alter = new Blueprint('comments', 'alter');
 
@@ -85,10 +81,7 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 		'ALTER TABLE "comments" ADD FOREIGN KEY ("tenant_id", "task_id") REFERENCES "tasks"("tenant_id", "id")',
 	]);
 	expect(() => alter.foreignId('tenant_id').constrainedToTenant('tasks')).toThrow(
-		'A tenant-scoped foreign key needs a tenant column distinct from tenant_id.',
-	);
-	expect(() => alter.foreignId('task_id').constrainedToTenant('tasks', '')).toThrow(
-		'A tenant-scoped foreign key needs a tenant column distinct from task_id.',
+		'A tenant-scoped foreign key needs a column besides tenant_id.',
 	);
 	expect(() => alter.foreignId('task').constrainedToTenant()).toThrow(
 		'Cannot infer referenced table from column task',

@@ -155,7 +155,6 @@ describe('starter security flows', () => {
 		expect(await readFile(join(app, 'src/db/migrations/0002_account_schema.ts'), 'utf8')).toContain(
 			'createAccountSchemaMigration',
 		);
-		expect(await readFile(join(app, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
 	});
 
 	test('cookie+token app enforces account and SCIM policy', async () => {
@@ -257,7 +256,12 @@ describe('starter security flows', () => {
 
 				const stored = await database.model(User).where({ id: first.id }).first();
 
-				expect(stored?.get('tenant_id')).toBe(1);
+				expect(
+					await database.execute({
+						text: 'SELECT tenant_id, status FROM workspace_memberships WHERE user_id = $1',
+						params: [first.id],
+					}),
+				).toEqual([{ tenant_id: 1, status: 'active' }]);
 				expect(await verifyPassword('FactoryPassword!123', stored?.get('password'))).toBe(true);
 				expect(stored?.toArray()).not.toHaveProperty('password');
 			});

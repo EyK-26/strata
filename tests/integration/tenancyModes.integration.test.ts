@@ -4,7 +4,7 @@ import { SQL } from 'bun';
 
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
-import { generatedRlsBootstrapSql, POSTGRES_APP_ROLE_PASSWORD } from '#core/tenant/enableTenantRls';
+import { POSTGRES_APP_ROLE_PASSWORD } from '#core/tenant/enableTenantRls';
 import { isRlsTenancy, readTenancyDriver } from '#core/tenant/tenancyConfig';
 import { currentTenantId } from '#core/tenant/tenantContext';
 
@@ -21,6 +21,7 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 import { openingRoute } from '../helpers/openingRoute';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 import { memberRoute } from '../helpers/routeRules';
+import { isolateTablesSql } from '../helpers/tenantTables';
 
 const unavailable: PersistenceInvocation = async () => {
 	throw new Error('Rejected configuration must not invoke persistence.');
@@ -110,7 +111,7 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 			);
 			await admin.unsafe('INSERT INTO plain_notes VALUES (1, 1), (2, 2)');
 			await admin.unsafe('INSERT INTO private_notes VALUES (1, 1), (2, 2)');
-			await admin.unsafe(generatedRlsBootstrapSql(['private_notes']));
+			await admin.unsafe(isolateTablesSql('private_notes'));
 			await ensurePostgresAppRole(admin, { database: database.name });
 			const url = new URL(database.url);
 

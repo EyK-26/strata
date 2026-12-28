@@ -340,6 +340,17 @@ async function withDatabaseErrorHandling<TValue>(
 	}
 }
 
+/** Whether row-level security refused the row. SQLSTATE 42501 also reports a missing grant. */
+function isRowSecurityRefusal(error: unknown): boolean {
+	const failure = wrappedFailure(error);
+
+	return (
+		isPostgresError(failure) &&
+		getPostgresSqlState(failure) === '42501' &&
+		/row-level security/.test(failure.message ?? '')
+	);
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
 	if (error instanceof PersistenceError) {
 		return error.code === 'DATABASE_UNIQUE_CONSTRAINT';
@@ -460,6 +471,7 @@ export {
 	canRetryPostgresFailure,
 	classifyPostgresFailure,
 	isPostgresError,
+	isRowSecurityRefusal,
 	isUniqueConstraintError,
 	mapDatabaseError,
 	PersistenceError,

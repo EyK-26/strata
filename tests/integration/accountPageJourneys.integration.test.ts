@@ -7,8 +7,8 @@ import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { DB } from '#core/database/model';
 import { defineModel, encrypted } from '#core/database/modelAuthoring';
+import { postgresUrlOptions } from '#core/database/postgresNative';
 
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
@@ -19,10 +19,11 @@ import { getRouteInventory } from '../../src/bootstrap/routeCompiler';
 import { defineRoutes, get, type ModuleServices } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import type { TestResponse } from '../../src/bootstrap/testing/response';
-import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { enrol } from '../helpers/accountApplication';
 import { userFields } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { expectMarked, markedLanguage } from '../helpers/markedLanguage';
+import { openAccount } from '../helpers/openAccount';
 import { testDatabase } from '../helpers/testDatabase';
 
 let services: ModuleServices;
@@ -40,7 +41,7 @@ const ReadMembers = defineJob({
 
 /** A users model that encrypts the name, which pages read with SQL too. */
 class User extends defineModel({ table: 'users', fields: { ...userFields, name: encrypted() } }) {
-	static $fillable = ['name', 'email', 'email_lookup', 'password', 'tenant_id'] as const;
+	static $fillable = ['name', 'email', 'email_lookup', 'password'] as const;
 	static $timestamps = false;
 }
 
@@ -200,26 +201,6 @@ export default createAccountSchemaMigration('0002_accounts', { rls: true });`,
 	};
 }
 
-const server = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
-
-/** One statement on the application's database, as the server's superuser. */
-async function asSuperuser(
-	environment: Readonly<Record<string, string | undefined>>,
-	text: string,
-) {
-	const target = new URL(server);
-
-	target.pathname = new URL(environment.TEST_DATABASE_URL ?? '').pathname;
-
-	const sql = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
-
-	try {
-		await sql.unsafe(text);
-	} finally {
-		await sql.close();
-	}
-}
-
 interface Shown {
 	readonly props: {
 		readonly name?: string;
@@ -227,6 +208,8 @@ interface Shown {
 		readonly owner?: boolean;
 		readonly members?: readonly WorkspaceMember[];
 		readonly invitations?: readonly { readonly id: string }[];
+		readonly moreMembers?: string | null;
+		readonly moreInvitations?: string | null;
 	};
 	readonly forms: Record<
 		string,
@@ -431,12 +414,13 @@ describe('account and members pages', () => {
 	test('asking again for a present, unverified address says the link was sent again', async () => {
 		const { member } = await workspace();
 
-		await app.run((db) =>
-			db.execute({
+		await app.run(async (db) => {
+			await openAccount(db, member.id);
+			await db.execute({
 				text: 'UPDATE users SET email_verified_at = NULL WHERE id = $1',
 				params: [member.id],
-			}),
-		);
+			});
+		});
 
 		const client = app.actingAs(member);
 
@@ -525,9 +509,13 @@ describe('account and members pages', () => {
 		);
 
 		// An account without a password can only prove itself to passkeys by confirming.
-		await app.run((db) =>
-			db.execute({ text: "UPDATE users SET password = '' WHERE id = $1", params: [member.id] }),
-		);
+		await app.run(async (db) => {
+			await openAccount(db, member.id);
+			await db.execute({
+				text: "UPDATE users SET password = '' WHERE id = $1",
+				params: [member.id],
+			});
+		});
 
 		const answer = await client.post('/api/v1/auth/passkeys', removal(), {
 			headers: fromTheApplication(),
@@ -572,59 +560,29 @@ describe('account and members pages', () => {
 
 		const stranger = await app.user({ workspace: other.id, name: 'Sam Stranger' });
 
-		await app.run((db) =>
-			db.execute({
-				text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (app_current_tenant_id(), $1, 'member', 'suspended')",
-				params: [guest.id],
-			}),
-		);
+		await app.run((db) => enrol(db, guest.id, 'suspended'));
 
-		const expected: WorkspaceMember[] = [
-			{
-				id: guest.id,
-				name: 'Abe Abroad',
-				email: 'abe@example.test',
-				role: 'member',
-				status: 'suspended',
-				active: true,
-			},
-			{
-				id: member.id,
-				name: 'Mia Member',
-				email: 'mia@example.test',
-				role: 'member',
-				status: 'active',
-				active: true,
-			},
-			{
-				id: owner.id,
-				name: 'Olga Owner',
-				email: 'olga@example.test',
-				role: 'owner',
-				status: 'active',
-				active: true,
-			},
+		const listed = (
+			{ id }: { readonly id: number },
+			name: string,
+			role: WorkspaceMember['role'],
+			status: WorkspaceMember['status'] = 'active',
+		): WorkspaceMember => ({
+			id,
+			name,
+			email: `${name.split(' ')[0]?.toLowerCase()}@example.test`,
+			role,
+			status,
+			active: true,
+		});
+
+		const expected = [
+			listed(owner, 'Olga Owner', 'owner'),
+			listed(member, 'Mia Member', 'member'),
+			listed(guest, 'Abe Abroad', 'member', 'suspended'),
 		];
 
-		// Owned by a superuser, as after a local migration, only the function's own filter
-		// keeps it to one workspace.
-		await asSuperuser(
-			app.environment,
-			`ALTER FUNCTION strata_workspace_members() OWNER TO ${server.username}`,
-		);
-
 		(await app.actingAs(member).get('/api/v1/directory')).assertOk().assertExactJson(expected);
-
-		// The same transaction afterwards still reads no account of another host.
-		expect(
-			await app.run(() =>
-				DB.transaction(async () => {
-					await services.workspaces.members();
-
-					return User.query().get();
-				}),
-			),
-		).toHaveLength(2);
 
 		const elsewhere = (await app.actingAs(stranger).get('/api/v1/directory')).assertOk()
 			.json as WorkspaceMember[];
@@ -643,6 +601,132 @@ describe('account and members pages', () => {
 		expect(read).toHaveLength(2);
 
 		await expect(services.workspaces.members()).rejects.toThrow('needs a workspace to run in');
+		await expect(services.workspaces.member(owner.id)).rejects.toThrow('needs a workspace');
+		await app.run(async () => {
+			const { workspaces } = services;
+
+			expect(await workspaces.member(guest.id)).toEqual(expected[2] ?? null);
+			for (const id of [stranger.id, 0, 1.5, 2 ** 31]) {
+				expect(await workspaces.member(id)).toBeNull();
+			}
+
+			expect(await workspaces.members({ limit: 2 })).toEqual(expected.slice(0, 2));
+			expect(await workspaces.members({ after: member.id, limit: 2 })).toEqual(expected.slice(2));
+			expect(await workspaces.members({ after: Number.MAX_SAFE_INTEGER })).toEqual([]);
+
+			for (const page of [{ limit: 0 }, { limit: 1_001 }, { limit: 1.5 }, { after: -1 }]) {
+				await expect(workspaces.members(page)).rejects.toThrow(RangeError);
+			}
+		});
+	});
+
+	test('members and invitations are listed a hundred to a page', async () => {
+		const { owner } = await workspace();
+
+		const operations = new SQL({
+			...postgresUrlOptions(String(app.environment.TEST_OPERATIONS_DATABASE_URL)),
+			max: 1,
+		});
+
+		try {
+			await operations.unsafe(`
+				WITH added AS (
+					INSERT INTO users (name, email, email_lookup, password)
+						SELECT n, n, n, '' FROM (SELECT 'account ' || i AS n FROM generate_series(1, 198) i) RETURNING id
+				) INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+					SELECT 1, id, 'member', 'active' FROM added;
+				INSERT INTO workspace_invitations (tenant_id, email, email_lookup, role, created_at, expires_at)
+					SELECT 1, 'invited ' || i, 'invited ' || i, 'member', now() - (i / 40) * interval '1 hour', now() + interval '1 day'
+					FROM generate_series(1, 101) i;
+				INSERT INTO workspace_invitations (tenant_id, email, email_lookup, role, created_at, expires_at)
+					VALUES (1, 'ended', 'ended', 'member', now(), now())`);
+
+			const inOrder = async (from: string) =>
+				(await operations.unsafe<{ id: string }[]>(from)).map(({ id }) => id);
+
+			const client = app.actingAs(owner);
+
+			const page = async (path: string) => shown((await client.get(path)).assertOk()).props;
+
+			/** The pages of one list, by following its link. */
+			const pages = async (list: 'members' | 'invitations', more: keyof Shown['props']) => {
+				const found: (string | number)[][] = [];
+
+				for (let path: string | null = '/members'; path !== null;) {
+					const props: Shown['props'] = await page(path);
+
+					found.push((props[list] ?? []).map(({ id }) => id));
+					path = props[more] === null ? null : String(props[more]);
+				}
+
+				return found;
+			};
+
+			const members = await pages('members', 'moreMembers');
+
+			expect(members.map(({ length }) => length)).toEqual([100, 100]);
+			expect(members.flat().map(String)).toEqual(
+				await inOrder('SELECT user_id::text AS id FROM workspace_memberships ORDER BY user_id'),
+			);
+
+			const invited = await inOrder(
+				'SELECT id FROM workspace_invitations WHERE expires_at > now() ORDER BY id',
+			);
+
+			const invitations = await pages('invitations', 'moreInvitations');
+
+			expect(invitations.map(({ length }) => length)).toEqual([100, 1]);
+			expect(invitations.flat()).toEqual(invited);
+
+			// The second page still says that its reader owns the workspace.
+			const second = `/members?membersAfter=${members[0]?.at(-1)}`;
+
+			expect(await page(second)).toMatchObject({ owner: true });
+
+			// A change made there leads back to it, and one made from another page to the first.
+			const change = (action: string) =>
+				client.post('/members', form({ action, userId: Number(members[1]?.[0]) }));
+
+			(await change('suspend')).assertRedirect(second);
+			await client.get('/account');
+			(await change('resume')).assertRedirect('/members');
+
+			const json = async (query: string) =>
+				(await client.get(`/api/v1/workspace/invitations${query}`)).assertOk().json as {
+					invitations: { id: string }[];
+					next: string | null;
+				};
+
+			const first = await json('');
+
+			expect(first.next).toBe(invited[99] ?? '');
+			expect(await json(`?after=${first.next}`)).toMatchObject({
+				invitations: [{ id: invited[100] }],
+				next: null,
+			});
+			// Inviting the last one again keeps its place, and one that is gone leaves nothing out.
+			for (const change of [
+				'UPDATE workspace_invitations SET created_at = clock_timestamp() WHERE id = $1',
+				'DELETE FROM workspace_invitations WHERE id = $1',
+			]) {
+				await operations.unsafe(change, [first.next]);
+				expect(await json(`?after=${first.next}`)).toMatchObject({
+					invitations: [{ id: invited[100] }],
+					next: null,
+				});
+			}
+
+			for (const path of [
+				'/members?membersAfter=x',
+				'/members?membersAfter=0',
+				'/members?invitationsAfter=1',
+				'/api/v1/workspace/invitations?after=',
+			]) {
+				(await client.get(path)).assertStatus(400);
+			}
+		} finally {
+			await operations.close();
+		}
 	});
 
 	test('members() runs beside other queries of a request', async () => {

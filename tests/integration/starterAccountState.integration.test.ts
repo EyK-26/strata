@@ -42,7 +42,6 @@ type FixtureUserRow = Record<string, unknown> & {
 	password: string;
 	auth_version: number;
 	is_active: boolean;
-	tenant_id: number;
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
 };
@@ -447,7 +446,6 @@ for (const tenancy of ['rls'] as const) {
 							email_verified_at: new Date(),
 							password: await hashPassword(password),
 							is_admin: false,
-							tenant_id: 1,
 						},
 					);
 
@@ -1051,14 +1049,13 @@ for (const tenancy of ['rls'] as const) {
 					});
 
 					return Promise.all(
-						[1, 2].map((tenant_id) =>
+						[1, 2].map((workspace) =>
 							database.model(User).create(
 								{},
 								{
 									name: 'Member',
-									...emails.emailColumns(`workflow${tenant_id}@example.test`),
+									...emails.emailColumns(`workflow${workspace}@example.test`),
 									password: hash,
-									tenant_id,
 									is_admin: false,
 								},
 							),
@@ -1463,7 +1460,7 @@ test('generated password recovery stays neutral during a post-commit SMTP outage
 			).emailColumns(known);
 
 			await admin.unsafe(
-				"INSERT INTO users (tenant_id, name, email, email_lookup, password, is_admin) VALUES (1, 'Target', $1, $2, $3, false)",
+				"INSERT INTO users (name, email, email_lookup, password, is_admin) VALUES ('Target', $1, $2, $3, false)",
 				[storedKnown, knownLookup, await hashPassword('Initial!Password123')],
 			);
 			const csrf = await jsonCsrfHeaders(origin);
@@ -1539,7 +1536,7 @@ test('generated auth denies a stored account whose state is missing, without a 5
 			const { email: stored, email_lookup: lookup } = emails.emailColumns(email);
 
 			const [row] = await admin.unsafe(
-				'INSERT INTO users (tenant_id, name, email, email_lookup, password, is_admin, is_active, email_verified_at) VALUES (1, $1, $2, $3, $4, false, $5, now()) RETURNING id',
+				'INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, email_verified_at) VALUES ($1, $2, $3, $4, false, $5, now()) RETURNING id',
 				['Fixture', stored, lookup, await hashPassword(password), active],
 			);
 

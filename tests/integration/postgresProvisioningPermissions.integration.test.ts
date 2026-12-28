@@ -2,7 +2,6 @@ import { expect } from 'bun:test';
 
 import { Schema } from '#core/database/schema/schema';
 import { defineTable } from '#core/database/table';
-import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
 import { runPendingMigrations } from '../../src/core/database/migrations/runner.ts';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -19,6 +18,7 @@ import {
 	postgresSchemaAcl,
 	withPostgresProvisioningFixture,
 } from '../helpers/postgresProvisioningFixture.ts';
+import { isolateTablesSql } from '../helpers/tenantTables';
 
 function evidence(label: string, value: unknown) {
 	console.log(`PG_PROVISION_EVIDENCE ${JSON.stringify({ label, value })}`);
@@ -166,7 +166,7 @@ postgresAdminTest(
 							await db.unsafe(
 								"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,tenant_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(tenant_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
 							);
-							await db.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
+							await db.unsafe(isolateTablesSql('scoped_entries'));
 						},
 						async down(db) {
 							await db.unsafe('DROP TABLE failed_job; DROP TABLE scoped_entries');

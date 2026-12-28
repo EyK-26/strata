@@ -8,9 +8,11 @@ import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { currentTenant } from '#core/tenant/tenantContext';
 
 import {
+	findWorkspaceMember,
 	listWorkspaceMembers,
 	type StoredAccountColumns,
 	type WorkspaceMember,
+	type WorkspaceMemberPage,
 } from './membershipService';
 import { isWorkspaceSlug, WORKSPACES_PER_ACCOUNT } from './workspaceCommands';
 
@@ -33,11 +35,14 @@ export interface WorkspaceService {
 	 */
 	create(input: Readonly<{ slug: string }>): Promise<CreatedWorkspace>;
 	/**
-	 * The members of the current workspace, ordered by name, in one query: in a request, job,
-	 * listener, schedule or command that runs in a workspace, and throwing outside one. It does
-	 * not check who asks.
+	 * One page of the members of the current workspace, ordered by id and 100 unless `limit` says
+	 * otherwise: in a request, job, listener, schedule or command that runs in a workspace, and
+	 * throwing outside one. The next page starts `after` the last id of this one. It does not
+	 * check who asks.
 	 */
-	members(): Promise<WorkspaceMember[]>;
+	members(page?: WorkspaceMemberPage): Promise<WorkspaceMember[]>;
+	/** The member with this account id, or null. It runs where `members()` does. */
+	member(id: number): Promise<WorkspaceMember | null>;
 }
 
 const addressTaken = () =>
@@ -66,24 +71,33 @@ export function createWorkspaceService({
 		}
 	};
 
+	/** Where the members are read, and how their stored columns are. */
+	const members = () => {
+		assertTenancy();
+
+		if (!storedColumns) {
+			throw new Error('services.workspaces needs accounts to list members: declare `auth`.');
+		}
+
+		// Not in a transaction of its own: that would refuse every query running beside this one.
+		const session = selectedModelSession();
+
+		if (!session || !currentTenant()) {
+			throw new Error(
+				'services.workspaces needs a workspace to run in to list members: a request, withWorkspace, or a job with tenantScope: "database".',
+			);
+		}
+
+		return [session, storedColumns()] as const;
+	};
+
 	return Object.freeze<WorkspaceService>({
-		async members() {
-			assertTenancy();
+		async members(page) {
+			return listWorkspaceMembers(...members(), page);
+		},
 
-			if (!storedColumns) {
-				throw new Error('services.workspaces.members() needs accounts: declare `auth`.');
-			}
-
-			// Not in a transaction of its own: that would refuse every query running beside this one.
-			const session = selectedModelSession();
-
-			if (!session || !currentTenant()) {
-				throw new Error(
-					'services.workspaces.members() needs a workspace to run in: a request, withWorkspace, or a job with tenantScope: "database".',
-				);
-			}
-
-			return listWorkspaceMembers(session, storedColumns());
+		async member(id) {
+			return findWorkspaceMember(...members(), id);
 		},
 
 		async create({ slug }) {

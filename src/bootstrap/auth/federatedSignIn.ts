@@ -1,6 +1,8 @@
 import { isUniqueConstraintError } from '#core/database/errors';
 import { redirectResponse } from '#core/view/htmlResponse';
 
+import { addPendingMember } from '../membershipService';
+
 import { type createAccountAccess, establishedTenantId, runAuthTransaction } from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
@@ -149,7 +151,7 @@ export function createFederatedSignIn(
 							const user = await child.database.model(User).create(
 								{},
 								{
-									...accounts.newAccountColumns(workspaceId, email, name),
+									...accounts.newAccountColumns(email, name),
 									password: NO_PASSWORD,
 									email_verified_at: new Date().toISOString(),
 								},
@@ -159,10 +161,7 @@ export function createFederatedSignIn(
 
 							// Closed sign-up leaves the invitation to grant membership, or be revoked.
 							if (context.workspace && config.registrationEnabled) {
-								await child.database.execute({
-									text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'invited')",
-									params: [workspaceId, userId],
-								});
+								await addPendingMember(child.database, workspaceId, userId);
 							}
 
 							return userId;
@@ -252,7 +251,7 @@ export function createFederatedSignIn(
 						await child.database.model(User).create(
 							{},
 							{
-								...accounts.newAccountColumns(establishedTenantId(child), email, profile.name),
+								...accounts.newAccountColumns(email, profile.name),
 								password: NO_PASSWORD,
 								email_verified_at: new Date().toISOString(),
 							},

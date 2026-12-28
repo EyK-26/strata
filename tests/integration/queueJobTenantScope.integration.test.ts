@@ -11,10 +11,10 @@ import { createProductionQueue } from '../../src/core/queue/queueFactory';
 import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import { createApplication } from '../../src/core/runtime/application';
-import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
 import { runWithTenant } from '../../src/core/tenant/tenantContext';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+import { isolateTablesSql } from '../helpers/tenantTables';
 
 type Payload = { fail?: boolean };
 
@@ -28,7 +28,7 @@ postgresAdminTest(
 			await fixture.admin.unsafe(
 				`CREATE TABLE users(id INTEGER PRIMARY KEY,is_active BOOLEAN NOT NULL); CREATE TABLE workspace_memberships(tenant_id INTEGER NOT NULL,user_id INTEGER NOT NULL,role TEXT NOT NULL,status TEXT NOT NULL); INSERT INTO users VALUES(10,true),(11,true); INSERT INTO workspace_memberships VALUES(1,10,'member','active'),(2,11,'member','active')`,
 			);
-			await fixture.admin.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
+			await fixture.admin.unsafe(isolateTablesSql('scoped_entries'));
 			await fixture.admin.unsafe(
 				`GRANT USAGE ON SCHEMA public TO ${fixture.runtimeRole}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${fixture.runtimeRole}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${fixture.runtimeRole}`,
 			);

@@ -210,7 +210,7 @@ console.log("fixture.provisioned");`,
 
 	// A duplicate member is never promoted; the claim rolls back with the refusal.
 	await db.unsafe(
-		`INSERT INTO ${users} (name,email,email_lookup,password,is_admin${rls ? ',tenant_id' : ''}) VALUES ('Member','member@example.test','member@example.test','unchanged',${rls ? 'FALSE,1' : 'FALSE'})`,
+		`INSERT INTO ${users} (name,email,email_lookup,password,is_admin) VALUES ('Member','member@example.test','member@example.test','unchanged',FALSE)`,
 	);
 	const member = await command('MEMBER@example.test');
 
@@ -234,7 +234,7 @@ console.log("fixture.provisioned");`,
 		// An existing admin in another tenant must be visible through the operations role.
 		await db.unsafe("INSERT INTO tenant (slug) VALUES ('other')");
 		await db.unsafe(
-			"INSERT INTO users (name,email,email_lookup,password,is_admin,tenant_id) VALUES ('Other','other@example.test','other@example.test','unchanged',TRUE,2)",
+			"INSERT INTO users (name,email,email_lookup,password,is_admin) VALUES ('Other','other@example.test','other@example.test','unchanged',TRUE)",
 		);
 		const existingAdmin = await command('first@example.test');
 
@@ -304,9 +304,9 @@ console.log("fixture.provisioned");`,
 
 	if (rls) {
 		expect(
-			await db.unsafe(`SELECT m.tenant_id, m.role, m.status FROM workspace_memberships m
-				JOIN users u ON u.id = m.user_id WHERE u.is_admin`),
-		).toEqual([{ tenant_id: 1, role: 'owner', status: 'active' }]);
+			await db.unsafe(`SELECT u.workspace_ids::text AS workspaces, m.tenant_id, m.role, m.status
+				FROM workspace_memberships m JOIN users u ON u.id = m.user_id WHERE u.is_admin`),
+		).toEqual([{ workspaces: '{1}', tenant_id: 1, role: 'owner', status: 'active' }]);
 	}
 
 	await expect(schema.down(db)).rejects.toThrow(

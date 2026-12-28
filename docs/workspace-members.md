@@ -1,10 +1,10 @@
 # Members and access
 
-Who may do what in a [workspace](workspaces.md), and how people get into one.
+Who may do what in a [workspace](workspaces.md), and how people join.
 
 ## Who may call a route
 
-The route's `auth` decides who gets in on a workspace's host:
+On a workspace's host, the route's `auth` decides:
 
 | `auth`                       | Signed out | Member      | Signed in, not a member |
 | ---------------------------- | ---------- | ----------- | ----------------------- |
@@ -16,23 +16,23 @@ Pages ask signed-out visitors to sign in instead. Suspended and removed members 
 
 - Without `auth`, `visitor` is `null` for a non-member and reading `user` answers 403. Do not send a `null` `visitor` to `/login`, as they may be signed in: declare `auth` instead.
 - An account is one person across all workspaces, so `'account'` admits anyone registered anywhere. To accept only members of the current workspace in an input, use [`activeWorkspaceMember()`](validation.md).
-- On `'account'`, a non-member has no `role` or abilities. Use it for what any reader may do, such as commenting. Their email may be unverified: a [policy](authorization.md) can check `user.emailVerifiedAt`.
+- On `'account'`, a non-member has no `role` or abilities. Use it for what any reader may do. Their email may be unverified: a [policy](authorization.md) can check `user.emailVerifiedAt`.
 - Every member's `user.role` is `'member'`, owners included: ask `isWorkspaceAdmin(user)` for more.
 - An `ability` comes from a role, so it needs `'required'`. A token with abilities works only in its own workspace, except on `/api/v1/auth` account routes.
 
 ## List the members
 
-`services.workspaces.members()` returns the current workspace's members, ordered by name:
+`services.workspaces.members({ after, limit })` returns a page of the current workspace's members:
 `{ id, name, email, role, status, active }`. `status` is `invited`, `active` or `suspended`;
-`active` is false for a disabled account. It works in a request, job, listener,
-schedule or command of a workspace, and throws outside one. It checks no permissions, so protect the route.
+`active` is false for a disabled account. A page has 100 members (`limit`: up to 1,000) by id; the next
+starts `after` its last id. `member(id)` returns one or `null`. Both throw outside a workspace and check no
+permissions, so protect the route.
 
-For lists of people, use `members()`: a query on `users` shows only accounts that registered on
-this host. Store a name with a row only to keep history, such as a comment's author.
+A query on `users` finds present members only: store the name in a row that keeps history.
 
-To mail a member from a [job](jobs.md#jobs-in-a-workspace), keep the id, not the address. The job
-needs `tenantScope: "database"`. In `handle`, find the id in `services.workspaces.members()`, and mail only if `active` is true,
-`status` is `active` and `email` is not null.
+A [job](jobs.md#jobs-in-a-workspace) that mails a member keeps the id, not the address, and needs
+`tenantScope: "database"`. In `handle`, read `services.workspaces.member(id)`, and mail only if
+`active` is true, `status` is `active` and there is an `email`.
 
 ## Create workspaces and members
 
@@ -101,13 +101,12 @@ Where the app verifies emails, owners need a verified one (403 `email_unverified
 
 ### Invite members
 
-In a React app, owners and administrators see the members and open invitations, and make the changes
-below, on `/members` (`resources/js/pages/auth/members.tsx`).
+In a React app, `/members` (`resources/js/pages/auth/members.tsx`) does all of this for owners and administrators, except accepting.
 
 | Request (signed in)                                                                     | Effect                                             |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | `POST /api/v1/workspace/memberships` `{"action":"invite","email":"..","role":"member"}` | Records an invitation, valid 7 days, and mails it. |
-| `GET /api/v1/workspace/invitations`                                                     | Lists them.                                        |
+| `GET /api/v1/workspace/invitations`                                                     | Lists them, 100 a page: `?after=` takes `next`.    |
 | `POST .../memberships` `{"action":"revoke","email":".."}`                               | Ends one.                                          |
 | `POST /api/v1/auth/workspace-invitation`                                                | The invited user accepts.                          |
 | `{"action":"suspend" \| "resume" \| "remove","userId":5}`                               | Manages a member.                                  |
@@ -115,7 +114,7 @@ below, on `/members` (`resources/js/pages/auth/members.tsx`).
 
 The mailed `/invitation` link is signed and proves the address. A newcomer creates a verified member account with it, even with `registration: false`. An existing account is verified when it joins through it. Without it, only verified accounts join. A [front end of its own](auth.md) posts its query to `/api/v1/auth/register` or `/api/v1/auth/workspace-invitation`. With [single sign-on](single-sign-on.md) required, sign-in creates the account.
 
-An address is mailed at most once an hour. Inviting it again within the hour sends nothing; the earlier link then works.
+An address is mailed at most once an hour. Invited again within it, the earlier link works.
 
 Owners and admins manage members; only owners manage admins. Nobody changes themselves or an owner. The limit is 50 invitations per workspace per hour. Answers never reveal whether an address has an account.
 

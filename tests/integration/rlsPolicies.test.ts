@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
-import { enableTenantRlsSql, generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import {
@@ -61,19 +60,4 @@ describe('tenant RLS inventory', () => {
 				await sql.close();
 			}
 		}, 'rls_inventory'));
-
-	test('generated SQL pins identifier bypass and leaves notes tenant-only', () => {
-		const sql = generatedRlsBootstrapSql(
-			['notes', 'users'],
-			['auth_one_time_tokens', 'sessions', 'api_tokens'],
-		);
-
-		expect(sql).not.toMatch(/app[._]bypass_rls/i);
-		expect(sql).toContain('app.bypass_identifier');
-		expect(sql).toContain('app_bypass_identifier()');
-		expect(sql).toContain('id::text = app_bypass_identifier()');
-		expect(sql).toContain('email_lookup = app_bypass_identifier()');
-		expect(sql).not.toContain(' email = app_bypass_identifier()');
-		expect(enableTenantRlsSql('notes')).not.toContain('app_bypass_identifier');
-	});
 });

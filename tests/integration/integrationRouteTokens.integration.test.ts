@@ -8,9 +8,9 @@ import { composeApplication } from '../../src/bootstrap/application/compose';
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createMfaSecretCodec } from '../../src/core/crypto/mfaSecret';
-import { defineModel, field } from '../../src/core/database/modelAuthoring';
 import { generateTotp, generateTotpSecret } from '../../src/core/security/totp';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
@@ -20,36 +20,6 @@ const stripeSecret = 'whsec_integration_tokens_test';
 
 const framework = (file: string) =>
 	JSON.stringify(resolve(import.meta.dir, '../../src/bootstrap', file));
-
-/** The users model of a generated application; `tenant_id` is there with workspaces. */
-function users(rls: boolean) {
-	return class User extends defineModel({
-		table: 'users',
-		fields: {
-			id: field.number(),
-			name: field.string(),
-			email: field.string(),
-			email_lookup: field.string(),
-			password: field.string(),
-			is_admin: field.boolean(),
-			is_active: field.boolean(),
-			auth_version: field.number(),
-			...(rls ? { tenant_id: field.number() } : {}),
-			mfa_secret: field.nullable(field.string()),
-			mfa_enabled: field.boolean(),
-			mfa_recovery_codes: field.nullable(field.string()),
-			mfa_last_totp_step: field.nullable(field.string()),
-			session_valid_after: field.nullable(field.timestamp()),
-			email_verified_at: field.nullable(field.timestamp()),
-			created_at: field.timestamp(),
-			updated_at: field.timestamp(),
-		},
-		defaultOrderBy: { column: 'id', direction: 'ASC' },
-	}) {
-		static $fillable = ['name'] as const;
-		static $timestamps = false;
-	};
-}
 
 /** Billing and webhooks serve API tokens: the only credential an API-only application has. */
 test.each(['none', 'rls'] as const)(
@@ -134,7 +104,7 @@ test.each(['none', 'rls'] as const)(
 							billing,
 							webhooks: true,
 							auth: defineAuth({
-								model: users(rls),
+								model: User,
 								guards: ['api'],
 								registration: true,
 								emailVerification: false,

@@ -115,10 +115,6 @@ async function provisionInitialAdmin(
 		['is_admin', true],
 	];
 
-	if (accounts.rls) {
-		values.push(['tenant_id', tenantId]);
-	}
-
 	if (localMfa) {
 		values.push(['mfa_enabled', true], ['mfa_secret', localMfa], ['email_verified_at', new Date()]);
 	}

@@ -1,8 +1,10 @@
 /**
- * Rewrite the `fields: { ... }` object of one `defineModel` call, leaving every other byte as it
- * is. Only plain `name: field.kind()` entries are rewritten; anything else is refused.
+ * Rewrite the `fields: { ... }` object of one `defineModel` call, and import `field` when the file
+ * does not, leaving every other byte as it is. Only plain `name: field.kind()` entries are
+ * rewritten; anything else is refused.
  */
 import type { Drift } from './modelSchema.ts';
+import { importDeclarations, importsValue, withImport } from './scaffold/imports.ts';
 import { fieldSource } from './scaffold/renderFields.ts';
 import { closing, OPENING, type Token, tokenize } from './sourceText.ts';
 
@@ -363,13 +365,20 @@ function rewriteFields(
 	}
 
 	// From the end, so earlier offsets stay valid.
-	const result = edits
+	const edited = edits
 		.sort((a, b) => b.start - a.start || b.end - a.end)
 		.reduce((text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end), source);
 
-	if (result === source) {
+	if (edited === source) {
 		throw new UnsupportedFields('nothing in its fields object could be changed');
 	}
+
+	// `encrypted` is only kept where it stands, so `field` is the one name a rewrite brings in.
+	const result =
+		[...added, ...values.values()].some((text) => /\bfield\./.test(text)) &&
+		!importDeclarations(tokens).some((declared) => importsValue(declared, 'field'))
+			? withImport(edited, 'field', '@getstrata/framework/model')
+			: edited;
 
 	new Bun.Transpiler({ loader: 'ts' }).transformSync(result);
 

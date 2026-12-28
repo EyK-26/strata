@@ -216,7 +216,6 @@ for (const encryptEmail of [false, true]) {
 								...(encryptEmail ? {} : { email_lookup: 'scim-neighbor@example.test' }),
 								password,
 								is_admin: false,
-								tenant_id: 1,
 							},
 						);
 					});

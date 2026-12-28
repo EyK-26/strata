@@ -130,15 +130,23 @@ function dehydrateValue(value: unknown, cast: CastType, field: string = cast): u
 	}
 }
 
-/** A date string becomes a `Date` when it is assigned, so a model reads one before it is saved. */
-function hydrateDates<T extends object>(values: T, casts: ModelCasts): T;
-function hydrateDates(values: object, casts: ModelCasts): LoadedAttributes {
+/**
+ * What assigning `values` changes. An `undefined` value was not given, so it changes nothing. A
+ * date string becomes a `Date`, so a model reads one before it is saved.
+ */
+function assignedValues<T extends object>(values: T, casts?: ModelCasts): T;
+function assignedValues(values: object, casts: ModelCasts = {}): LoadedAttributes {
 	return Object.fromEntries(
-		Object.entries(values).map(([key, value]) => {
-			const cast = casts[key];
+		Object.entries(values)
+			.filter(([, value]) => value !== undefined)
+			.map(([key, value]) => {
+				const cast = casts[key];
 
-			return [key, cast === 'date' || cast === 'datetime' ? assignedDate(value, cast, key) : value];
-		}),
+				return [
+					key,
+					cast === 'date' || cast === 'datetime' ? assignedDate(value, cast, key) : value,
+				];
+			}),
 	);
 }
 
@@ -288,10 +296,10 @@ export {
 	applyCasts,
 	applyTimestampsOnCreate,
 	applyTimestampsOnUpdate,
+	assignedValues,
 	changedAttributes,
 	dehydrateValue,
 	filterMassAssignable,
-	hydrateDates,
 	hydrateValue,
 	snapshotAttributes,
 };

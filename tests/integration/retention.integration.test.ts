@@ -96,7 +96,7 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 
 		await admin.unsafe("INSERT INTO tenant(id,slug) VALUES (1,'one'),(2,'two')");
 		await admin.unsafe(
-			"INSERT INTO users (id,name,email,email_lookup,password,tenant_id) VALUES (1,'One','one@test','one@test','fixture',1),(2,'Two','two@test','two@test','fixture',2)",
+			"INSERT INTO users (id,name,email,email_lookup,password) VALUES (1,'One','one@test','one@test','fixture'),(2,'Two','two@test','two@test','fixture')",
 		);
 		await admin.unsafe(
 			"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active')",

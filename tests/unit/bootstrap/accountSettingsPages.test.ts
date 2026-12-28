@@ -5,7 +5,6 @@ import type { AccountViews } from '#bootstrap/auth/accountPageController';
 import { createAccountProfile } from '#bootstrap/auth/accountProfile';
 import { AccountSettingsController } from '#bootstrap/auth/accountSettingsController';
 import { MembersWebController } from '#bootstrap/auth/membersWebController';
-import { listWorkspaceMembers } from '#bootstrap/membershipService';
 import type { BusinessRouteHandler } from '#bootstrap/persistenceContracts';
 import { HttpError, ValidationError } from '#core/errors/http';
 
@@ -149,29 +148,6 @@ test('a name is not saved for a session the account has ended', async () => {
 	await expect(profile.changeName(ports, user, { name: 'New' })).rejects.toThrow(
 		'Account changed. Sign in again.',
 	);
-});
-
-test('members are listed by name, then by id, in a transaction of their own', async () => {
-	const row = (id: number, name: string) => ({
-		id,
-		name,
-		email: null,
-		role: 'member',
-		status: 'active',
-		active: true,
-	});
-
-	const rows = [row(3, 'Zed'), row(2, 'Ada'), row(1, 'Ada')];
-
-	const members = await listWorkspaceMembers(
-		{
-			transaction: async (work: (tx: unknown) => unknown) =>
-				work({ afterCommit: () => {}, execute: async () => rows }),
-		} as never,
-		{ revealName: (stored) => stored, revealEmail: (stored) => stored },
-	);
-
-	expect(members.map(({ id }) => id)).toEqual([1, 2, 3]);
 });
 
 test('a membership change that fails on the server is thrown, not shown', async () => {

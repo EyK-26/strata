@@ -13,42 +13,13 @@ import type { ModuleServices } from '../../src/bootstrap/contracts';
 import type { StripeWebhookEvent } from '../../src/bootstrap/integrations/billing';
 import { defineJob } from '../../src/bootstrap/jobs';
 import { type Context, defineRoutes, post } from '../../src/bootstrap/routes';
-import { defineModel, field } from '../../src/core/database/modelAuthoring';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	capturePostgresFailure,
 	withPostgresProvisioningFixture,
 } from '../helpers/postgresProvisioningFixture';
-
-function users(rls: boolean) {
-	return class User extends defineModel({
-		table: 'users',
-		fields: {
-			id: field.number(),
-			name: field.string(),
-			email: field.string(),
-			email_lookup: field.string(),
-			password: field.string(),
-			is_admin: field.boolean(),
-			is_active: field.boolean(),
-			auth_version: field.number(),
-			...(rls ? { tenant_id: field.number() } : {}),
-			mfa_secret: field.nullable(field.string()),
-			mfa_enabled: field.boolean(),
-			mfa_recovery_codes: field.nullable(field.string()),
-			mfa_last_totp_step: field.nullable(field.string()),
-			session_valid_after: field.nullable(field.timestamp()),
-			email_verified_at: field.nullable(field.timestamp()),
-			created_at: field.timestamp(),
-			updated_at: field.timestamp(),
-		},
-		defaultOrderBy: { column: 'id', direction: 'ASC' },
-	}) {
-		static $fillable = ['name'] as const;
-		static $timestamps = false;
-	};
-}
 
 interface Link {
 	customer: string;
@@ -269,7 +240,7 @@ test.each(['none', 'rls'] as const)(
 					},
 					routes: { api: billingRoutes(LinkJob) },
 					auth: defineAuth({
-						model: users(rls),
+						model: User,
 						guards: ['api'],
 						registration: true,
 						emailVerification: false,
@@ -332,8 +303,7 @@ test.each(['none', 'rls'] as const)(
 						const email = `${name}@example.test`;
 
 						expect(
-							(await call('/api/v1/auth/register', '', workspace, { name, email, password }))
-								.status,
+							(await call('/api/v1/auth/register', '', 1, { name, email, password })).status,
 						).toBe(201);
 
 						const [account] = await fixture.admin.unsafe(
@@ -396,8 +366,8 @@ test.each(['none', 'rls'] as const)(
 					if (rls) {
 						const email = 'dave@example.test';
 
-						await call('/api/v1/auth/register', '', 2, { name: 'dave', email, password });
-						const login = await call('/api/v1/auth/login', '', 2, { email, password });
+						await call('/api/v1/auth/register', '', 1, { name: 'dave', email, password });
+						const login = await call('/api/v1/auth/login', '', 1, { email, password });
 
 						const refused = await call('/api/v1/account-link', String(login.body.token), 1, {
 							customer: 'cus_dave',
@@ -907,8 +877,6 @@ test.each(['none', 'rls'] as const)(
 						).toBe('42501');
 
 						// A deleted workspace takes its link, subscriptions and event records.
-						await fixture.admin.unsafe('DELETE FROM workspace_memberships WHERE tenant_id = 2');
-						await fixture.admin.unsafe('DELETE FROM users WHERE tenant_id = 2');
 						await fixture.admin.unsafe('DELETE FROM tenant WHERE id = 2');
 						expect(await count('stripe_customer WHERE tenant_id = 2')).toBe(0);
 						expect(await count('stripe_customer WHERE tenant_id = 1')).toBe(1);

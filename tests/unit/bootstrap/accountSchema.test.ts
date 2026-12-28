@@ -8,7 +8,7 @@ import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accoun
 import { assertAccountSchemaMatches } from '../../../src/bootstrap/auth/accountSchemaCheck';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import type { Migration } from '../../../src/core/database/migrations/types';
-import { User, WorkspaceUser } from '../../helpers/definedUser';
+import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const migration = (options: { rls?: boolean }) =>
@@ -52,7 +52,7 @@ test.each([
 			name: 'test',
 			...(tenancy ? { tenancy } : {}),
 			auth: defineAuth({
-				model: tenancy ? WorkspaceUser : User,
+				model: User,
 				guards: ['api'],
 				mfa: false,
 			}),

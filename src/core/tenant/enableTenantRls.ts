@@ -1,108 +1,26 @@
-import {
-	assertSafeIdentifier,
-	enableTenantRlsSql,
-	tenantIsolationPolicy,
-} from './tenantRlsPolicy.ts';
+import { enableTenantRlsSql } from './tenantRlsPolicy.ts';
 
+/**
+ * A policy asks these once for each row that a plan reads. So they have no EXCEPTION block, which
+ * doubles that cost. They are not LANGUAGE sql, and policies do not wrap them in `(SELECT ...)`: the
+ * planner would then walk the accounts of every workspace by id to find a few of a middle-sized one.
+ */
 const RLS_HELPER_SQL = `
 CREATE OR REPLACE FUNCTION app_bypass_identifier()
 RETURNS TEXT AS $$
 BEGIN
   RETURN NULLIF(current_setting('app.bypass_identifier', true), '');
-EXCEPTION
-  WHEN others THEN
-    RETURN NULL;
 END;
 $$ LANGUAGE plpgsql STABLE;
 
 CREATE OR REPLACE FUNCTION app_current_tenant_id()
 RETURNS INTEGER AS $$
 BEGIN
-  RETURN NULLIF(current_setting('app.tenant_id', true), '')::INTEGER;
-EXCEPTION
-  WHEN others THEN
-    RETURN NULL;
+  RETURN CASE WHEN pg_input_is_valid(current_setting('app.tenant_id', true), 'integer')
+    THEN current_setting('app.tenant_id', true)::INTEGER END;
 END;
 $$ LANGUAGE plpgsql STABLE;
 `;
-
-/** Accounts are found by id or by `email_lookup`, the email column's normalized or keyed form. */
-function enableUsersRlsSql(): string {
-	return tenantIsolationPolicy(
-		'users',
-		`tenant_id = app_current_tenant_id()
-  OR (
-    app_bypass_identifier() IS NOT NULL
-    AND (
-      id::text = app_bypass_identifier()
-      OR email_lookup = app_bypass_identifier()
-    )
-  )`,
-		'tenant_id',
-	);
-}
-
-function userOwnedIdentifierPredicate(
-	table: string,
-	userIdColumn: string,
-	identifier: string,
-): string {
-	const userIdMatch = `${table}.${userIdColumn}::text = ${identifier}`;
-
-	if (table === 'sessions') {
-		return `(${table}.id::text = ${identifier} OR ${userIdMatch})`;
-	}
-
-	if (table === 'api_tokens' || table === 'auth_one_time_tokens') {
-		return `(${table}.token_hash = ${identifier} OR ${userIdMatch})`;
-	}
-
-	return userIdMatch;
-}
-
-function enableUserOwnedRlsSql(
-	tableName: string,
-	userIdColumn = 'user_id',
-	ownerTenantColumn?: string,
-): string {
-	const table = assertSafeIdentifier(tableName);
-
-	const column = assertSafeIdentifier(userIdColumn);
-
-	if (ownerTenantColumn !== undefined) {
-		// The caller must enforce (owner tenant, user ID) with a foreign key to users.
-		const tenant = assertSafeIdentifier(ownerTenantColumn);
-
-		return tenantIsolationPolicy(
-			table,
-			`${tenant} = (SELECT app_current_tenant_id()) OR ${userOwnedIdentifierPredicate(table, column, '(SELECT app_bypass_identifier())')}`,
-			tenant,
-		);
-	}
-
-	// Keep point lookups independent of tenant size and avoid shadowing the outer table.
-	const owner = table.toLowerCase() === 'u' ? 'owner_user' : 'u';
-
-	return tenantIsolationPolicy(
-		table,
-		`EXISTS (
-    SELECT 1 FROM users ${owner}
-    WHERE ${owner}.id = ${table}.${column} AND ${owner}.tenant_id = app_current_tenant_id()
-  )
-  OR ((SELECT app_bypass_identifier()) IS NOT NULL AND ${userOwnedIdentifierPredicate(table, column, 'app_bypass_identifier()')})`,
-	);
-}
-
-function generatedRlsBootstrapSql(
-	tables: readonly string[],
-	userOwnedTables: readonly string[] = [],
-): string {
-	return [
-		RLS_HELPER_SQL,
-		...tables.map((table) => (table === 'users' ? enableUsersRlsSql() : enableTenantRlsSql(table))),
-		...userOwnedTables.map((table) => enableUserOwnedRlsSql(table)),
-	].join('\n');
-}
 
 export {
 	type LivePostgresRole,
@@ -131,13 +49,7 @@ export {
 	resolvePostgresAdminUrl,
 	POSTGRES_ADMINISTRATIVE_ROLE_SQL,
 } from './postgresAppRole';
-export {
-	enableTenantRlsSql,
-	enableUserOwnedRlsSql,
-	generatedRlsBootstrapSql,
-	RLS_HELPER_SQL,
-	tenantIsolationPolicy,
-};
+export { enableTenantRlsSql, RLS_HELPER_SQL };
 export {
 	assertSupportedPostgresVersion,
 	MINIMUM_POSTGRES_MAJOR,

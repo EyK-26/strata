@@ -7,12 +7,12 @@ import { logServerError } from '#core/http/webErrorResponse';
 import type { OpenApiRouteMap } from '#core/openapi/registeredRoute';
 import type { AuthEvents } from '#core/security/securityEvents';
 
+import { UUID } from '../membershipService';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 
 import type { AccountDirectoryDefinition, AccountStore } from './accountDirectory';
 import { recordAuthEventAfterCommit } from './authEvents';
 import { scimOpenApi } from './scimContracts';
-import { revokeScimCredentials } from './scimLifecycle';
 import {
 	patchScimProfile,
 	readScimBody,
@@ -34,13 +34,10 @@ import {
 	scimTagMatches,
 } from './scimProtocol';
 
-const UUID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu;
-
 const NOT_FOUND = new ScimProblem(404, 'Resource not found.');
 
 interface Row {
 	id: string;
-	user_id: number;
 	user_name: string;
 	external_id: string | null;
 	email: string;
@@ -52,12 +49,29 @@ interface Row {
 	updated_at: Date;
 }
 
-const SCIM_JOIN = `FROM auth_scim_profiles p
-	JOIN users u ON u.id = p.user_id
-	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`;
+const PROFILES = 'FROM auth_scim_profiles p';
 
-const SCIM_SELECT = `SELECT p.id, p.user_id, p.user_name, p.external_id, p.email_type, p.name, p.display_name,
-	u.email, u.is_active, u.created_at, greatest(u.updated_at, p.updated_at) AS updated_at`;
+const MANAGED = 'WHERE p.tenant_id = $1 AND p.deleted_at IS NULL';
+
+/** How the account `u` of a profile is read, and the id of the account that has the address `$2`. */
+const ACCOUNTS = {
+	joined: 'JOIN users u ON u.id = p.user_id',
+	atAddress: 'SELECT id FROM users WHERE email_lookup = $2',
+};
+
+/**
+ * The same with workspaces, where a query finds the accounts of members alone: the directory keeps
+ * one it created after an administrator removed the membership.
+ */
+const WORKSPACE_ACCOUNTS = {
+	joined: `LEFT JOIN users m ON m.id = p.user_id CROSS JOIN LATERAL (
+		SELECT m.email, m.is_active, m.created_at, m.updated_at WHERE m.id IS NOT NULL
+		UNION ALL
+		SELECT r.email, r.is_active, r.created_at, r.updated_at
+			FROM strata_account(CASE WHEN m.id IS NULL THEN p.user_id::text END) r
+	) u`,
+	atAddress: 'SELECT id FROM strata_account($2) WHERE email_lookup = $2',
+};
 
 function methodNotAllowed(allow: string) {
 	return scimError(405, 'Method not allowed for this resource.', undefined, { allow });
@@ -157,6 +171,12 @@ export function createScimHandler(options: {
 
 	const { user: User } = definition.models;
 
+	const { joined, atAddress } = definition.rls ? WORKSPACE_ACCOUNTS : ACCOUNTS;
+
+	const select = `SELECT p.id, p.user_name, p.external_id, p.email_type, p.name, p.display_name,
+		u.email, u.is_active, u.created_at, greatest(u.updated_at, p.updated_at) AS updated_at
+		${PROFILES} ${joined} ${MANAGED}`;
+
 	const discovery = scimDiscovery(appUrl);
 
 	function profile(row: Row): ScimProfile {
@@ -233,7 +253,7 @@ export function createScimHandler(options: {
 		lock = false,
 	): Promise<Row> {
 		const [row] = await db.execute<Row>({
-			text: `${SCIM_SELECT} ${SCIM_JOIN} AND p.id = $2${lock ? ' FOR UPDATE OF u, p' : ''}`,
+			text: `${select} AND p.id = $2${lock ? ' FOR UPDATE OF p' : ''}`,
 			params: [tenantId, id],
 		});
 
@@ -264,7 +284,7 @@ export function createScimHandler(options: {
 					params.push(query.value);
 					break;
 				case 'emails.value':
-					filter = ' AND u.email_lookup = $2';
+					filter = ` AND p.user_id = (${atAddress})`;
 					params.push(accounts.emailIdentifier(query.value));
 					break;
 				case 'id':
@@ -280,7 +300,7 @@ export function createScimHandler(options: {
 		}
 
 		const [total] = await ports.database.execute<{ total: string }>({
-			text: `SELECT count(*) AS total ${SCIM_JOIN}${filter}`,
+			text: `SELECT count(*) AS total ${PROFILES} ${MANAGED}${filter}`,
 			params,
 		});
 
@@ -290,7 +310,7 @@ export function createScimHandler(options: {
 			count === 0 || startIndex > totalResults
 				? []
 				: await ports.database.execute<Row>({
-						text: `${SCIM_SELECT} ${SCIM_JOIN}${filter} ORDER BY p.id OFFSET $${params.length + 1} LIMIT $${params.length + 2}`,
+						text: `${select}${filter} ORDER BY p.id OFFSET $${params.length + 1} LIMIT $${params.length + 2}`,
 						params: [...params, startIndex - 1, count],
 					});
 
@@ -310,44 +330,44 @@ export function createScimHandler(options: {
 
 		const tenantId = ports.established.tenant.id;
 
-		return ports.database.transaction(async (database) => {
-			const user = await database.model(User).create(
-				{},
-				{
-					...accounts.newAccountColumns(tenantId, data.email, scimDisplayName(data)),
-					password: '',
-					is_active: data.active,
-				},
-			);
+		return ports.database.transaction((database) =>
+			definition.inAccount(database, accounts.emailIdentifier(data.email), async () => {
+				const user = await database.model(User).create(
+					{},
+					{
+						...accounts.newAccountColumns(data.email, scimDisplayName(data)),
+						password: '',
+						is_active: data.active,
+					},
+				);
 
-			const userId = Number(user.get('id'));
+				// With workspaces the profile takes its account from the membership created with it.
+				const member = definition.rls
+					? `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+						VALUES ($2, $3, 'member', 'active') RETURNING tenant_id, user_id`
+					: 'SELECT $2::integer AS tenant_id, $3::integer AS user_id';
 
-			if (definition.rls) {
 				await database.execute({
-					text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active') ON CONFLICT (tenant_id, user_id) DO NOTHING",
-					params: [tenantId, userId],
+					text: `WITH member AS (${member})
+					INSERT INTO auth_scim_profiles (id, tenant_id, user_id, user_name, user_name_key, external_id, name, display_name, email_type)
+					SELECT $1::uuid, tenant_id, user_id, $4, $5, $6, $7::jsonb, $8, $9 FROM member`,
+					params: [
+						id,
+						tenantId,
+						Number(user.get('id')),
+						data.userName,
+						data.userName.toLowerCase(),
+						data.externalId,
+						data.name,
+						data.displayName,
+						data.emailType,
+					],
 				});
-			}
+				recordAuthEventAfterCommit(database, events, 'provisioning', 'success', 'scim');
 
-			await database.execute({
-				text: `INSERT INTO auth_scim_profiles (id, tenant_id, user_id, user_name, user_name_key, external_id, name, display_name, email_type)
-				VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
-				params: [
-					id,
-					tenantId,
-					userId,
-					data.userName,
-					data.userName.toLowerCase(),
-					data.externalId,
-					data.name,
-					data.displayName,
-					data.emailType,
-				],
-			});
-			recordAuthEventAfterCommit(database, events, 'provisioning', 'success', 'scim');
-
-			return resourceResponse(request, await find(database, tenantId, id), 201);
-		});
+				return resourceResponse(request, await find(database, tenantId, id), 201);
+			}),
+		);
 	}
 
 	async function update(
@@ -365,93 +385,107 @@ export function createScimHandler(options: {
 		const tenantId = ports.established.tenant.id;
 
 		return ports.database.transaction(async (database) => {
-			const row = await find(database, tenantId, id, true);
+			const [managed] = await database.execute<{ user_id: number }>({
+				text: `SELECT p.user_id ${PROFILES} ${MANAGED} AND p.id = $2`,
+				params: [tenantId, id],
+			});
 
-			const condition = request.headers.get('if-match');
-
-			if (condition !== null && !scimTagMatches(condition, resource(row).meta.version)) {
-				throw new ScimProblem(412, 'The resource has changed.');
+			if (!managed) {
+				throw NOT_FOUND;
 			}
 
-			if (body?.id !== undefined && body.id !== id) {
-				throw new ScimProblem(400, 'id is read-only.', 'mutability');
-			}
+			const { user_id: userId } = managed;
 
-			const original = profile(row);
+			return definition.inAccount(database, userId, async () => {
+				// The account before its profile, as every other change of an account locks it.
+				const user = await database
+					.model(User)
+					.query()
+					.lockForUpdate()
+					.findOrFail(userId, () => NOT_FOUND);
 
-			const next =
-				body === null
-					? { ...original, active: false }
-					: method === 'PATCH'
-						? patchScimProfile(body, id, original)
-						: readScimProfile(body, original);
+				const row = await find(database, tenantId, id, true);
 
-			const emailChanged = next.email !== original.email;
+				const condition = request.headers.get('if-match');
 
-			const activeChanged = next.active !== original.active;
-
-			const user = await database.model(User).findOrFail(row.user_id);
-
-			await user
-				.mergeAttributes({
-					name: scimDisplayName(next),
-					is_active: next.active,
-					...(emailChanged
-						? { ...accounts.emailColumns(next.email), email_verified_at: null }
-						: {}),
-				})
-				.save();
-
-			if (body === null || activeChanged || emailChanged) {
-				if (definition.rls) {
-					await revokeScimCredentials(ports.policy, database, row.user_id);
-				} else {
-					await revokeUserSessions(database, row.user_id);
+				if (condition !== null && !scimTagMatches(condition, resource(row).meta.version)) {
+					throw new ScimProblem(412, 'The resource has changed.');
 				}
-			}
 
-			if (body === null) {
+				if (body?.id !== undefined && body.id !== id) {
+					throw new ScimProblem(400, 'id is read-only.', 'mutability');
+				}
+
+				const original = profile(row);
+
+				const next =
+					body === null
+						? { ...original, active: false }
+						: method === 'PATCH'
+							? patchScimProfile(body, id, original)
+							: readScimProfile(body, original);
+
+				const emailChanged = next.email !== original.email;
+
+				const activeChanged = next.active !== original.active;
+
+				await user
+					.mergeAttributes({
+						name: scimDisplayName(next),
+						is_active: next.active,
+						...(emailChanged
+							? { ...accounts.emailColumns(next.email), email_verified_at: null }
+							: {}),
+					})
+					.save();
+
+				if (body === null || activeChanged || emailChanged) {
+					await revokeUserSessions(database, userId);
+				}
+
+				if (body === null) {
+					await database.execute({
+						text: 'UPDATE auth_scim_profiles SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND tenant_id = $2',
+						params: [id, tenantId],
+					});
+					recordAuthEventAfterCommit(database, events, 'account-deletion', 'success', 'scim');
+
+					return new Response(null, { status: 204 });
+				}
+
+				if (emailChanged) {
+					recordAuthEventAfterCommit(database, events, 'account-email-change', 'success', 'scim');
+				}
+
+				if (activeChanged) {
+					recordAuthEventAfterCommit(
+						database,
+						events,
+						next.active ? 'account-reactivation' : 'account-suspension',
+						'success',
+						'scim',
+					);
+				}
+
 				await database.execute({
-					text: 'UPDATE auth_scim_profiles SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND tenant_id = $2',
-					params: [id, tenantId],
-				});
-				recordAuthEventAfterCommit(database, events, 'account-deletion', 'success', 'scim');
-
-				return new Response(null, { status: 204 });
-			}
-
-			if (emailChanged) {
-				recordAuthEventAfterCommit(database, events, 'account-email-change', 'success', 'scim');
-			}
-
-			if (activeChanged) {
-				recordAuthEventAfterCommit(
-					database,
-					events,
-					next.active ? 'account-reactivation' : 'account-suspension',
-					'success',
-					'scim',
-				);
-			}
-
-			await database.execute({
-				text: `UPDATE auth_scim_profiles SET user_name = $3, user_name_key = $4, external_id = $5,
+					text: `UPDATE auth_scim_profiles SET user_name = $3, user_name_key = $4, external_id = $5,
 				name = $6::jsonb, display_name = $7, email_type = $8, updated_at = CURRENT_TIMESTAMP
 				WHERE id = $1 AND tenant_id = $2 AND (user_name, user_name_key, external_id, name, display_name, email_type)
 				IS DISTINCT FROM ($3, $4, $5, $6::jsonb, $7, $8)`,
-				params: [
-					id,
-					tenantId,
-					next.userName,
-					next.userName.toLowerCase(),
-					next.externalId,
-					next.name,
-					next.displayName,
-					next.emailType,
-				],
-			});
+					params: [
+						id,
+						tenantId,
+						next.userName,
+						next.userName.toLowerCase(),
+						next.externalId,
+						next.name,
+						next.displayName,
+						next.emailType,
+					],
+				});
 
-			return resourceResponse(request, await find(database, tenantId, id));
+				return resourceResponse(request, await find(database, tenantId, id));
+			});
 		});
 	}
 

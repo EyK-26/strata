@@ -1,11 +1,12 @@
 /**
  * How the framework stores an account outside a request: in the development seed and in test
- * fixtures. Both write the same row, and under row-level security its workspace membership.
+ * fixtures. Both write the same row, and with workspaces its membership.
  */
 
 import assert from 'node:assert/strict';
 
 import { hashPassword } from '#core/auth/password';
+import type { ScopedPolicy, SelectedSession } from '#core/contracts/persistence';
 import { modelTable } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 import type { AuthEvents } from '#core/security/securityEvents';
@@ -28,12 +29,6 @@ interface NewAccount {
 	readonly attributes?: Readonly<Record<string, unknown>>;
 }
 
-interface Membership {
-	readonly tenantId: number;
-	/** `null` for an account that is no member. */
-	readonly role: string | null;
-}
-
 interface AccountStorage {
 	readonly accounts: AccountDirectoryDefinition;
 	readonly environment: Environment;
@@ -51,6 +46,12 @@ interface IdentityLinking {
 	readonly events: AuthEvents;
 }
 
+interface SeedStorage extends AccountStorage {
+	readonly linking: IdentityLinking;
+	/** Opens the scope of one account inside the workspace's. */
+	readonly policy: ScopedPolicy;
+}
+
 interface IdentityLink {
 	/** The address of the account. */
 	readonly email: string;
@@ -59,12 +60,11 @@ interface IdentityLink {
 	readonly subject: string;
 }
 
-/** Insert the account, and the membership its role names when the application has workspaces. */
+/** Insert the account, in a scope that may write it: its address, or the operations role. */
 async function insertAccount(
-	db: TransactionSession,
+	db: SelectedSession,
 	{ accounts, environment }: AccountStorage,
 	account: NewAccount,
-	{ tenantId, role }: Membership,
 ): Promise<number> {
 	const declared: readonly string[] = modelTable(accounts.models.user).columns;
 
@@ -79,7 +79,6 @@ async function insertAccount(
 		...accounts.bindEmails(environment).emailColumns(account.email),
 		password: account.passwordHash ?? (await hashPassword(account.password)),
 		email_verified_at: account.verified ? new Date().toISOString() : null,
-		...(accounts.rls ? { tenant_id: tenantId } : {}),
 		...account.attributes,
 	};
 
@@ -96,16 +95,18 @@ async function insertAccount(
 
 	assert(row, 'Account creation returned no row.');
 
-	if (accounts.rls && role !== null) {
-		const [membership] = await db.execute<{ user_id: number }>({
-			text: "INSERT INTO workspace_memberships (role, tenant_id, user_id, status) VALUES ($1, $2, $3, 'active') RETURNING user_id",
-			params: [role, tenantId, row.id],
-		});
-
-		assert(membership, 'Account workspace membership is missing.');
-	}
-
 	return row.id;
+}
+
+/** Make an account that was just inserted a member of the workspace. */
+async function insertMembership(
+	db: TransactionSession,
+	{ tenantId, userId, role }: { tenantId: number; userId: number; role: string },
+): Promise<void> {
+	await db.execute({
+		text: "INSERT INTO workspace_memberships (role, tenant_id, user_id, status) VALUES ($1, $2, $3, 'active')",
+		params: [role, tenantId, userId],
+	});
 }
 
 /**
@@ -114,13 +115,10 @@ async function insertAccount(
  */
 async function linkIdentity(
 	db: TransactionSession,
-	storage: AccountStorage,
-	linking: IdentityLinking,
+	{ accounts, environment, linking, policy }: SeedStorage,
 	workspaceId: number,
 	{ email, provider, subject }: IdentityLink,
 ): Promise<{ readonly linked: boolean; readonly id: number }> {
-	const { accounts, environment } = storage;
-
 	const target = linking.target(workspaceId, provider);
 
 	if (!target) {
@@ -166,27 +164,25 @@ async function linkIdentity(
 	}
 
 	// The identity table shows a row to the transaction that names its binding.
-	const name = (identifier: string) =>
-		db.execute({
-			text: "SELECT set_config('app.bypass_identifier', $1, true)",
-			params: [identifier],
-		});
-
-	await name(bindingKey);
-
-	const [inserted] = await db.execute<{ user_id: number }>({
-		text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING user_id',
-		params: [bindingKey, providerKey, workspaceId, id],
-	});
-
-	const [owner] = inserted
-		? [inserted]
-		: await db.execute<{ user_id: number }>({
-				text: 'SELECT user_id FROM auth_external_identities WHERE binding_key = $1',
-				params: [bindingKey],
+	const { inserted, owner } = await accounts.withAuthIdentifier(
+		{ database: db, policy },
+		bindingKey,
+		async (database) => {
+			const [inserted] = await database.execute<{ user_id: number }>({
+				text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING user_id',
+				params: [bindingKey, providerKey, workspaceId, id],
 			});
 
-	await name('');
+			const [owner] = inserted
+				? [inserted]
+				: await database.execute<{ user_id: number }>({
+						text: 'SELECT user_id FROM auth_external_identities WHERE binding_key = $1',
+						params: [bindingKey],
+					});
+
+			return { inserted, owner };
+		},
+	);
 
 	if (!owner) {
 		throw new Error(`${email} is already linked to another ${provider} subject.`);
@@ -203,10 +199,6 @@ async function linkIdentity(
 	return { linked: inserted !== undefined, id };
 }
 
-interface SeedStorage extends AccountStorage {
-	readonly linking: IdentityLinking;
-}
-
 /** The accounts of a seed or a command: created once, and left as they are when the address has one. */
 function createSeedAccounts(
 	db: TransactionSession,
@@ -218,7 +210,7 @@ function createSeedAccounts(
 	return Object.freeze({
 		/** Let an existing account sign in as a subject of the workspace's OIDC or SAML provider. */
 		async linkIdentity(link: IdentityLink): Promise<{ readonly linked: boolean }> {
-			const { linked, id } = await linkIdentity(db, storage, storage.linking, tenantId, link);
+			const { linked, id } = await linkIdentity(db, storage, tenantId, link);
 
 			report(
 				linked
@@ -230,24 +222,38 @@ function createSeedAccounts(
 		},
 
 		async create(account: NewAccount): Promise<{ readonly id: number; readonly created: boolean }> {
-			const { emailWhere } = storage.accounts.bindEmails(storage.environment);
+			const { accounts, environment, policy } = storage;
 
-			const existing = await db
-				.model(storage.accounts.models.user)
-				.where(emailWhere(account.email))
-				.first();
+			const { emailIdentifier, emailWhere } = accounts.bindEmails(environment);
 
-			if (existing) {
-				report(`Skipped ${account.email}: an account has that email.`);
+			const { id, created } = await accounts.withAuthIdentifier(
+				{ database: db, policy },
+				emailIdentifier(account.email),
+				async (database) => {
+					const existing = await database
+						.model(accounts.models.user)
+						.where(emailWhere(account.email))
+						.first();
 
-				return Object.freeze({ id: Number(existing.get('id')), created: false });
+					return existing
+						? { id: Number(existing.get('id')), created: false }
+						: { id: await insertAccount(database, storage, account), created: true };
+				},
+			);
+
+			if (created && accounts.rls) {
+				await accounts.inAccount(db, id, () =>
+					insertMembership(db, { tenantId, userId: id, role: 'member' }),
+				);
 			}
 
-			const id = await insertAccount(db, storage, account, { tenantId, role: 'member' });
+			report(
+				created
+					? `Created ${account.email}.`
+					: `Skipped ${account.email}: an account has that email.`,
+			);
 
-			report(`Created ${account.email}.`);
-
-			return Object.freeze({ id, created: true });
+			return Object.freeze({ id, created });
 		},
 	});
 }
@@ -264,4 +270,4 @@ const NO_ACCOUNTS: SeedAccounts = Object.freeze({
 });
 
 export type { IdentityLink, IdentityLinking, NewAccount };
-export { createSeedAccounts, insertAccount, NO_ACCOUNTS };
+export { createSeedAccounts, insertAccount, insertMembership, NO_ACCOUNTS };

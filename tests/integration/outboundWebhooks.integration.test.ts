@@ -477,6 +477,11 @@ test('tenant webhook attempts use the selected workspace for delivery and diagno
 			]);
 			expect(queued.payload).toHaveProperty('deliveryId', diagnostics[0]?.delivery_id);
 		});
+		// A subscription that is deleted takes the record of its deliveries with it.
+		await run((db) => sessionSql(db).unsafe('DELETE FROM webhooks'));
+		await inWorkspace(alpha, async (db) =>
+			expect(await webhooks.diagnostics(db, hook.id)).toEqual([]),
+		);
 	}));
 
 test('webhook recording errors preserve delivery failures and response cleanup alone does not retry', () =>
@@ -558,6 +563,8 @@ test('webhook recording errors preserve delivery failures and response cleanup a
 						outcome: 'delivered',
 					},
 				]);
+				await sql.unsafe('DELETE FROM webhooks');
+				expect(await webhooks.diagnostics(db, hook.id)).toEqual([]);
 			});
 		} finally {
 			fetch.mockRestore();

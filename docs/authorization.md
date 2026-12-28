@@ -1,6 +1,6 @@
 # Authorization
 
-A policy decides what a user may do with a kind of record. A policy denies everything it does not
+A policy decides what a user may do with a kind of record, and denies everything it does not
 override.
 
 ```ts
@@ -161,8 +161,8 @@ export default class ProductPolicy extends Policy {
 }
 ```
 
-Over a generated policy, change only `delete` and keep the other methods. Give the column a
-`default(false)` and set it from your own code: it is not fillable.
+In a generated policy, change only `delete`. Give the column a `default(false)` and let only
+administrators set it, with [`User.updateProfile`](models.md#accounts).
 
 ## Helpers
 

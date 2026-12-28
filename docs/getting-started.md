@@ -21,7 +21,7 @@ Choose other parts when you create it: `--tenancy rls`, `--cache redis`, `--queu
 `--mail smtp`, `--registration`, or `--frontend api`. `bunx create-strata --help` lists all.
 Without `--yes` it asks for the directory, the frontend and workspaces, unless a flag set them.
 
-Open <http://localhost:3000>. `db:seed` created a member you can sign in with:
+Open <http://localhost:3000>. Sign in as the seeded member:
 `demo@example.com`, password `StrataDemo!ChangeMe`.
 
 ## Add a resource

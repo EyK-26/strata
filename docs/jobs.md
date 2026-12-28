@@ -37,8 +37,8 @@ bun strata queue:work
 
 - The payload is plain JSON. Turn dates into ISO strings.
 - Inside a transaction, the job is published after the commit and dropped on rollback. `{ immediate: true }` publishes at once.
-- A process that dies between the commit and the publish loses the job. For work that must not be lost, use a [durable event](events.md#durable-events).
-- A job can run more than once. Make its effects safe to repeat, for example with a unique key of your own.
+- A process that dies between the commit and the publish loses the job. For work that must survive, use a [durable event](events.md#durable-events).
+- A job can run more than once. Make its effects safe to repeat, for example with a unique key.
 
 ## Options
 

@@ -54,8 +54,8 @@ interface RelatedModel {
 	readonly keyType: 'number' | 'string';
 	/** The key's column, which the referencing column must match. */
 	readonly column: KeyColumn;
-	/** Set when the related table is tenant-isolated: a reference then stays inside the tenant. */
-	readonly tenantColumn?: string;
+	/** Its rows belong to a workspace: a reference then stays inside the workspace. */
+	readonly tenant: boolean;
 	/** The `users` directory, whose identities belong to no one workspace. */
 	readonly accountDirectory: boolean;
 }

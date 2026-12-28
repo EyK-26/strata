@@ -18,12 +18,12 @@ import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices } from '#core/queue/queueServices';
 import { createApplication } from '#core/runtime/application';
-import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { withIsolatedPostgres } from '../../helpers/isolatedPostgres';
+import { isolateTablesSql } from '../../helpers/tenantTables';
 
 class ScopeFolder extends defineModel({
 	table: 'scope_folders',
@@ -262,7 +262,7 @@ test('independent RLS transactions select only the verified tenant and reject pr
 				INSERT INTO scope_folders VALUES (1, 1, 'one'), (2, 1, 'two');
 				INSERT INTO scope_documents (tenant_id, id, folder_id, body)
 					VALUES (1, 100, 1, 'one'), (2, 100, 1, 'two');
-				${generatedRlsBootstrapSql(['scope_folders', 'scope_documents'])}
+				${isolateTablesSql('scope_folders', 'scope_documents')}
 				ALTER TABLE scope_documents ALTER COLUMN tenant_id SET DEFAULT app_current_tenant_id();
 				GRANT SELECT, INSERT, UPDATE, DELETE ON scope_folders, scope_documents TO ${role};
 				GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${role};

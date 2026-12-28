@@ -12,7 +12,7 @@ import type { ApplicationInput } from '../../src/bootstrap/application/definitio
 import type { SeedAccounts } from '../../src/bootstrap/auth/accountCreation';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
-import { User, WorkspaceUser } from '../helpers/definedUser';
+import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -146,7 +146,7 @@ async function application(
 			...(rls ? { tenancy: 'rls' as const } : {}),
 			tenants: { publicHost: async () => 1 },
 			auth: defineAuth({
-				model: rls ? WorkspaceUser : User,
+				model: User,
 				guards: ['session', 'api'],
 				scim: true,
 				oidc: true,
@@ -389,7 +389,7 @@ test('a command links an existing account to a provider subject, which then sign
 				expect(await link('scim@example.test', 'subject-scim')).toEqual({ linked: true });
 
 				// Models work in both scopes, and row level security hides every row outside a workspace.
-				const emails = async () => (await DB.transaction(() => WorkspaceUser.query().get())).length;
+				const emails = async () => (await DB.transaction(() => User.query().get())).length;
 
 				const { commandScope } = command;
 
@@ -398,7 +398,7 @@ test('a command links an existing account to a provider subject, which then sign
 						await emails(),
 						await commandScope.withWorkspace('1', emails),
 						await commandScope.withWorkspace('2', emails),
-						await WorkspaceUser.query().get(),
+						await User.query().get(),
 					]),
 				).toEqual([0, 2, 0, []]);
 
@@ -482,7 +482,7 @@ test('forEachWorkspace enters every active workspace in turn, and stops at the o
 
 				// Those before it stay committed; its own work is rolled back.
 				const kept = await fixture.admin.unsafe(
-					'SELECT tenant_id FROM users WHERE email_lookup IS NOT NULL ORDER BY tenant_id',
+					'SELECT tenant_id FROM workspace_memberships ORDER BY tenant_id',
 				);
 
 				expect(kept.map((row: { tenant_id: number }) => row.tenant_id)).toEqual([1, 2, 2]);

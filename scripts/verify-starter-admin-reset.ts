@@ -92,7 +92,7 @@ try{
    const userCount=await users.query().count();const claimCount=await claimTable.count();
    if(claimCount===1){
     const claim=await claimTable.findById(1);assert.ok(claim);
-    assert.equal(await users.where({email:claim.email${tenancy === 'none' ? '' : ',tenant_id:1'}}).count(),1,'The completed claim must identify its single scoped account.');
+    assert.equal(await users.where({email:claim.email}).count(),1,'The completed claim must identify its single account.');
    }
    return {users:userCount,claims:claimCount};
   };

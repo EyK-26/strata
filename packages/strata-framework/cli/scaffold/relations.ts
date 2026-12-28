@@ -49,13 +49,11 @@ async function relatedModel(
 	// only the account directory is ever referenced across tenants.
 	const hasTenant = Object.hasOwn(modelColumns(source.model), 'tenant_id');
 
-	const tenantColumn = accountDirectory
-		? undefined
-		: (declared.tenantColumn ?? (hasTenant ? 'tenant_id' : undefined));
+	const tenant = !accountDirectory && (declared.tenant || hasTenant);
 
-	if (!accountDirectory && !tenantColumn && (declared.isolated || declared.unreadable)) {
+	if (!accountDirectory && !tenant && (declared.isolated || declared.unreadable)) {
 		throw new Error(
-			`${stem}:belongsTo cannot tell whether ${table} is tenant-isolated: ${declared.decidedBy} applies row-level security in a way that names no tenant column for it. If each row belongs to a workspace, declare the column on ${className} or state it with COMMENT ON POLICY tenant_isolation ON ${table} IS 'strata:tenant-column=<column>'. Or write the reference in a migration yourself. If every workspace shares ${table}, run this statement in a migration:\n  COMMENT ON TABLE ${table} IS 'strata:shared';`,
+			`${stem}:belongsTo cannot tell whether ${table} is tenant-isolated: ${declared.decidedBy} applies row-level security in a way that does not say so. If each row belongs to a workspace, declare tenant_id on ${className}, or write the reference in a migration yourself. If every workspace shares ${table}, run this statement in a migration:\n  COMMENT ON TABLE ${table} IS 'strata:shared';`,
 		);
 	}
 
@@ -83,7 +81,7 @@ async function relatedModel(
 		keyType,
 		column,
 		accountDirectory,
-		...(tenantColumn ? { tenantColumn } : {}),
+		tenant,
 	};
 }
 
@@ -110,7 +108,7 @@ function selfModel(self: SelfModel, root: string): RelatedModel {
 		keyType,
 		column: keyType === 'number' ? 'integer' : 'text',
 		accountDirectory: false,
-		...(tenant ? { tenantColumn: 'tenant_id' } : {}),
+		tenant,
 	};
 }
 

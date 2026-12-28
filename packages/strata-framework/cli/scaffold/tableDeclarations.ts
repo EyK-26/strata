@@ -14,8 +14,8 @@ interface TableDeclaration {
 	readonly keyColumn?: KeyColumn;
 	/** A migration enables row-level security on the table, in a form read here. */
 	readonly isolated: boolean;
-	/** The column its policy isolates rows by, when a migration states it. */
-	readonly tenantColumn?: string;
+	/** A migration creates it as a table whose rows belong to a workspace, with `tenant_id`. */
+	readonly tenant: boolean;
 	/** A migration names the table beside row-level security that cannot be read here. */
 	readonly unreadable: boolean;
 	/** The migration behind `isolated` or `unreadable`, relative to the application. */
@@ -114,17 +114,11 @@ function isolation(source: string, table: string) {
 		'i',
 	).test(source);
 
-	const commented = new RegExp(`\\bON\\s+${sql}\\s+IS\\s+'strata:tenant-column=(\\w+)'`, 'i').exec(
-		source,
-	)?.[1];
-
-	const stated = created ? 'tenant_id' : commented;
-
 	const rest = LITERAL_STATEMENTS.reduce((text, pattern) => text.replace(pattern, ''), source);
 
 	return {
 		isolated: created || altered,
-		tenantColumn: stated,
+		tenant: created,
 		// A loop or a variable names its table somewhere else in the file.
 		unreadable: ROW_SECURITY.test(rest) && names(source, table),
 	};
@@ -139,7 +133,7 @@ async function tableDeclaration(
 
 	const declaration: {
 		-readonly [Key in keyof TableDeclaration]: TableDeclaration[Key];
-	} = { created: false, isolated: false, unreadable: false };
+	} = { created: false, isolated: false, tenant: false, unreadable: false };
 
 	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table) || !existsSync(directory)) {
 		return declaration;
@@ -153,12 +147,12 @@ async function tableDeclaration(
 	for (const file of files) {
 		const { code: source, parsed } = readMigration(await Bun.file(file).text());
 
-		// A later migration may enable the policy or state its column.
+		// A later migration may enable the policy.
 		const found = parsed
 			? isolation(source, table)
 			: {
 					isolated: false,
-					tenantColumn: undefined,
+					tenant: false,
 					unreadable: ROW_SECURITY.test(source) && names(source, table),
 				};
 
@@ -174,7 +168,7 @@ async function tableDeclaration(
 				`\\bON\\s+TABLE\\s+(?:"?public"?\\.)?"?${table}"?\\s+IS\\s+'strata:shared'`,
 				'i',
 			).test(source);
-		declaration.tenantColumn ??= found.tenantColumn;
+		declaration.tenant ||= found.tenant;
 
 		const create = declaration.created ? null : createStatement(table).exec(source);
 
@@ -192,8 +186,8 @@ async function tableDeclaration(
 		declaration.keyColumn = keyColumnIn(declaration.definition, key);
 	}
 
-	// A table with a tenant column is tenant-owned whatever else is said of it.
-	if (shared && !declaration.tenantColumn) {
+	// A table created for the rows of workspaces is theirs whatever else is said of it.
+	if (shared && !declaration.tenant) {
 		declaration.isolated = false;
 		declaration.unreadable = false;
 	}

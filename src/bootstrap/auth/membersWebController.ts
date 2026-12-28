@@ -1,6 +1,7 @@
 /** The browser page at `/members`: a workspace's members and open invitations. */
 import { HttpError, ValidationError } from '#core/errors/http';
 import { flashResponse } from '#core/http/flashSession';
+import { sourcePage } from '#core/http/formState';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { normalizeFieldErrors } from '#core/http/webErrorResponse';
 import type { FrameworkText } from '#core/language/translate';
@@ -39,18 +40,27 @@ export class MembersWebController extends AccountPageController<MembersServices>
 
 		const { workflows } = this.authServices;
 
-		const members = await workflows.workspaceMembers(ports);
+		const query = new URL(request.url).searchParams;
 
-		const viewerId = user.id;
+		const members = await workflows.workspaceMembers(ports, query.get('membersAfter'));
+
+		const invitations = await workflows.workspaceInvitations(
+			ports,
+			user,
+			query.get('invitationsAfter'),
+		);
 
 		return this.show(
 			'members',
 			{
-				members,
-				invitations: await workflows.workspaceInvitations(ports, user),
-				viewerId,
+				members: members.page,
+				invitations: invitations.page,
+				// The links to the next pages: null on the last one.
+				moreMembers: members.next && `/members?membersAfter=${members.next}`,
+				moreInvitations: invitations.next && `/members?invitationsAfter=${invitations.next}`,
+				viewerId: user.id,
 				// Only an owner changes roles and manages administrators.
-				owner: members.some(({ id, role }) => id === viewerId && role === 'owner'),
+				owner: ports.established.workspaceMembershipRole === 'owner',
 			},
 			{ request, title: 'Members', ...refusal },
 		);
@@ -103,8 +113,11 @@ export class MembersWebController extends AccountPageController<MembersServices>
 			});
 		}
 
+		const page = sourcePage(request);
+
 		return flashResponse(
-			redirectResponse('/members'),
+			// Back to the hundred members or invitations that the form was among.
+			redirectResponse(page?.startsWith('/members?') ? page : '/members'),
 			{ level: 'success', message: DONE[command.action] },
 			this.authServices.flash,
 		);

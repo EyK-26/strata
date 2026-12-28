@@ -105,6 +105,41 @@ for (const [tenancy, options] of [
 		}));
 }
 
+test('the account schema migrates again over the rows its rollback left in the framework tables', () =>
+	withConnection(async (sql) => {
+		const accounts = createAccountSchemaMigration('0002', { rls: true });
+
+		const local = () => sql.unsafe("INSERT INTO tenant (slug) VALUES ('default')");
+
+		const record = (workspace: number) =>
+			sql.unsafe(
+				"INSERT INTO audit_log (tenant_id, action, subject_type) VALUES ($1, 'seen', 'note')",
+				[workspace],
+			);
+
+		const rows = async () => [
+			...(await sql.unsafe(`SELECT 'audit' AS kept, tenant_id::int FROM audit_log
+				UNION ALL SELECT 'event', tenant_id::int FROM strata_outbox_event ORDER BY kept`)),
+		];
+
+		await up(sql, [createFrameworkSchemaMigration('0001', { rls: true }), accounts]);
+		await local();
+		await record(1);
+		await sql.unsafe("INSERT INTO strata_outbox_event VALUES ('e','n',1,1,'{}',0,'t',null)");
+		await accounts.down(sql);
+		await accounts.up(sql);
+
+		expect(await rows()).toEqual([
+			{ kept: 'audit', tenant_id: 1 },
+			{ kept: 'event', tenant_id: 1 },
+		]);
+		await expect(record(2)).rejects.toMatchObject({ errno: '23503' });
+
+		await local();
+		await sql.unsafe('DELETE FROM tenant');
+		expect(await rows()).toEqual([]);
+	}));
+
 test('users hidden by row security still stop the rollback', () =>
 	withConnection(async (sql) => {
 		const accounts = createAccountSchemaMigration('0002', { rls: true });
@@ -128,7 +163,7 @@ test('users hidden by row security still stop the rollback', () =>
 		}
 	}));
 
-test('only an application with workspaces gets a workspace table and a workspace on each account', () =>
+test('only an application with workspaces gets the workspace tables', () =>
 	withConnection(async (sql) => {
 		const workspaceTables = [
 			'tenant',
@@ -137,10 +172,10 @@ test('only an application with workspaces gets a workspace table and a workspace
 			'workspace_removals',
 		];
 
-		const homes = async () =>
+		const named = async () =>
 			(
 				await sql.unsafe(
-					"SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('tenant_id', 'owner_tenant_id') AND is_nullable = 'NO' ORDER BY table_name",
+					"SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id' AND is_nullable = 'NO' ORDER BY table_name",
 				)
 			).map((row: { table_name: string }) => row.table_name);
 
@@ -150,12 +185,12 @@ test('only an application with workspaces gets a workspace table and a workspace
 		const shared = await tables(sql);
 
 		// A directory's profiles name workspace 1.
-		expect(await homes()).toEqual(['auth_scim_profiles']);
+		expect(await named()).toEqual(['auth_scim_profiles']);
 		await plain.down(sql);
 		await createAccountSchemaMigration('0002', { rls: true }).up(sql);
 
 		expect((await tables(sql)).filter((table) => !shared.includes(table))).toEqual(workspaceTables);
-		expect(await homes()).toContain('users');
+		expect(await named()).toEqual(['auth_scim_profiles', ...workspaceTables.slice(1)]);
 	}));
 
 const source = resolve(import.meta.dir, '../../src');

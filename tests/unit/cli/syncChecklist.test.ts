@@ -124,7 +124,7 @@ test('an added account reference gets the member rule only where rows are isolat
 
 		const added = [column('owner_id', 'integer', { references: 'users' })];
 
-		const fresh = addedChecklist(source, added, root, true).join('\n');
+		const fresh = addedChecklist(source, added, root, { rls: true }).join('\n');
 
 		expect(fresh).toContain('in the class body (import activeWorkspaceMember from');
 		expect(fresh).toContain('return { owner_id: activeWorkspaceMember() };');
@@ -146,7 +146,7 @@ class Request {
 }
 `,
 		);
-		const merged = addedChecklist(source, added, root, true).join('\n');
+		const merged = addedChecklist(source, added, root, { rls: true }).join('\n');
 
 		expect(merged).toContain(
 			'src/http/requests/StoreGadgetRequest.ts, in the object databaseRules() returns:\n    owner_id: activeWorkspaceMember(),',
@@ -211,7 +211,7 @@ test('the account a row belongs to is exposed as output alone', async () => {
 			source,
 			[column('user_id', 'integer', { references: 'users' })],
 			root,
-			true,
+			{ rls: true },
 		).join('\n');
 
 		expect(lines).toContain('user_id: { schema: { type: "integer" }');
@@ -232,4 +232,20 @@ test('the account a row belongs to is exposed as output alone', async () => {
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+test('an added account column is changed with updateProfile, not exposed line by line', () => {
+	const source = {
+		file: '/app/src/models/User.ts',
+		className: 'User',
+	} as Omit<ModelSource, 'model'> as ModelSource;
+
+	const computed = column('initials', 'text', { generated: true });
+
+	const added = [column('bio', 'text', { nullable: true }), column('locale', 'text'), computed];
+
+	expect(addedChecklist(source, added, '/app', { account: true })).toEqual([
+		'  Change bio, locale with User.updateProfile(id, values).',
+	]);
+	expect(addedChecklist(source, [computed], '/app', { account: true })).toEqual([]);
 });

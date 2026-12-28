@@ -1,5 +1,7 @@
+import { accountRefusal } from './accountRefusal.ts';
 import type { TableBinding } from './definitions.ts';
-import { RecordNotFoundError, withDatabaseErrorHandling } from './errors';
+import type { SqlStatement } from './driverPorts.ts';
+import { isRowSecurityRefusal, withDatabaseErrorHandling } from './errors';
 import { getBindingPorts } from './ormInternal';
 import { assertDeclaredColumns } from './queryClauses.ts';
 import { assertWriteData } from './queryExpression.ts';
@@ -16,7 +18,7 @@ import {
 	buildUpsertQuery,
 	insertedRowCount,
 } from './queryWrite.ts';
-import { type ErrorFactory, openStored, sealWrite } from './tablePorts.ts';
+import { openStored, sealWrite } from './tablePorts.ts';
 import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 
 /**
@@ -25,6 +27,23 @@ import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
  */
 
 type DeletedRow = { deleted_id: string | number };
+
+/** Runs one INSERT. A workspace may insert no account, and its refusal says what creates one. */
+async function insert<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	Row = TEntity,
+>(
+	binding: TableBinding<TEntity, PrimaryKey>,
+	statement: SqlStatement,
+	session: Pick<TableBinding<TEntity, PrimaryKey>['session'], 'execute'> = binding.session,
+): Promise<readonly Row[]> {
+	try {
+		return await session.execute<Row>(statement);
+	} catch (error) {
+		throw (isRowSecurityRefusal(error) && accountRefusal(binding, 'create')) || error;
+	}
+}
 
 export async function upsertRow<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	binding: TableBinding<TEntity, PrimaryKey>,
@@ -103,7 +122,7 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 		withDatabaseErrorHandling(async () => {
 			const statement = buildInsertQuery(binding.table, values);
 
-			const [record] = await mutating.session.execute<TEntity>(statement);
+			const [record] = await insert(mutating, statement);
 
 			if (!record) {
 				throw new Error(`Insert into ${binding.table.name} did not return a record.`);
@@ -140,7 +159,7 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 			let inserted = 0;
 
 			for (const statement of buildInsertManyQueries(table, rows)) {
-				const [result] = await tx.execute<{ count: number }>(statement);
+				const [result] = await insert<R, K, { count: number }>(binding, statement, tx);
 
 				inserted += insertedRowCount(result);
 			}
@@ -207,31 +226,6 @@ export async function updateRowById<
 
 			return entity;
 		}),
-	);
-}
-
-export async function updateRowByIdOrThrow<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	id: TEntity[PrimaryKey],
-	changes: UpdateValues<TEntity, PrimaryKey>,
-	errorFactory: ErrorFactory<TEntity[PrimaryKey]> | undefined,
-	scope?: QueryOptions<TEntity>,
-): Promise<TEntity> {
-	const record = await updateRowById(binding, id, changes, scope);
-
-	if (record) {
-		return record;
-	}
-
-	throw (
-		errorFactory?.(id) ??
-		new RecordNotFoundError({
-			model: binding.table.name,
-			id: String(id),
-		})
 	);
 }
 

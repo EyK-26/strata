@@ -4,6 +4,7 @@ import type { BoundModel, ModelBinding } from './definitions';
 import { isUniqueConstraintError, QueryInputError } from './errors';
 import type { Model } from './model.ts';
 import { getModelBinding, isModelSubclass } from './modelAccess.ts';
+import { assignedValues } from './modelAttributes.ts';
 import type { AuthoredModelClass } from './modelAuthoring';
 import { ModelMapper } from './modelMapper.ts';
 import { createOwnedModel, insertOwnedModels } from './modelPersistence.ts';
@@ -420,7 +421,7 @@ class BoundModelFacade<
 					return existing;
 				}
 
-				return facade.newFromRecord({ ...input.match, ...input.values }, false);
+				return facade.newFromRecord({ ...input.match, ...assignedValues(input.values) }, false);
 			},
 			{ match, values },
 		);
@@ -477,7 +478,12 @@ class BoundModelFacade<
 				}
 
 				try {
-					return await createOwnedModel(facade, { ...input.match, ...input.values }, {}, true);
+					return await createOwnedModel(
+						facade,
+						{ ...input.match, ...assignedValues(input.values) },
+						{},
+						true,
+					);
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) {
 						throw error;

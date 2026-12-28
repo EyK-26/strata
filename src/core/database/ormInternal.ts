@@ -22,7 +22,7 @@ import type {
 	MutationAction,
 	TableBinding,
 } from './definitions';
-import type { AccountEmails, DatabaseConnectionOptions } from './driverPorts';
+import type { AccountModelPorts, DatabaseConnectionOptions } from './driverPorts';
 import type { TableCipher } from './encryptedColumns';
 import { PersistenceError } from './errors';
 import type { Model } from './model';
@@ -63,7 +63,8 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly assertEditable: (entity: object) => void;
 	readonly assertBindable: (entity: object) => void;
 	readonly observers: readonly ModelObserver<unknown>[];
-	readonly emails: AccountEmails['where'] | undefined;
+	/** Of the account model alone. */
+	readonly accounts: AccountModelPorts | undefined;
 	/** The ciphers by table name, for a query that reaches a table through a join. */
 	readonly ciphers: ReadonlyMap<string, TableCipher>;
 	readonly instantiate: ((state: ModelState<R>) => Model<R, K>) | undefined;

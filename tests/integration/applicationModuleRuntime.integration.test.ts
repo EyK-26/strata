@@ -272,9 +272,9 @@ test('RLS account commands and schema health use the isolated operations login',
 				const readerSecret = secrets.protectMfaSecret('JBSWY3DPEHPK3PXP');
 
 				await admin.unsafe(
-					`INSERT INTO users (name, email, email_lookup, password, tenant_id, mfa_enabled, mfa_secret, mfa_recovery_codes, mfa_last_totp_step)
-					VALUES ('Owner', 'owner@example.test', 'owner@example.test', 'fixture-password-hash', 1, TRUE, $1, 'fixture-keys', 90),
-					('Reader', 'reader@example.test', 'reader@example.test', 'fixture-password-hash', 2, TRUE, $2, 'fixture-keys', 100)`,
+					`INSERT INTO users (name, email, email_lookup, password, mfa_enabled, mfa_secret, mfa_recovery_codes, mfa_last_totp_step)
+					VALUES ('Owner', 'owner@example.test', 'owner@example.test', 'fixture-password-hash', TRUE, $1, 'fixture-keys', 90),
+					('Reader', 'reader@example.test', 'reader@example.test', 'fixture-password-hash', TRUE, $2, 'fixture-keys', 100)`,
 					[secrets.protectMfaSecret('KRSXG5CCMFXGOIDB'), readerSecret],
 				);
 				await admin.unsafe('INSERT INTO sessions (id, user_id) SELECT name, id FROM users');
@@ -407,11 +407,11 @@ test('RLS account commands and schema health use the isolated operations login',
 					);
 					expect(
 						await admin.unsafe(
-							"SELECT u.tenant_id, u.is_admin, u.email_verified_at IS NOT NULL AS verified, m.tenant_id AS workspace, m.role, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'seeded@example.test'",
+							"SELECT u.workspace_ids::text AS workspaces, u.is_admin, u.email_verified_at IS NOT NULL AS verified, m.tenant_id AS workspace, m.role, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'seeded@example.test'",
 						),
 					).toEqual([
 						{
-							tenant_id: 2,
+							workspaces: '{2}',
 							is_admin: true,
 							verified: true,
 							workspace: 2,
@@ -435,6 +435,15 @@ test('RLS account commands and schema health use the isolated operations login',
 							}),
 						).rejects.toThrow('cannot create workspaces or write another workspace');
 					}
+
+					await expect(
+						command.seed(
+							() => User.create({}, { name: 'Z', email: 'z@example.test', password: 'x' }),
+							{
+								workspaceId: 2,
+							},
+						),
+					).rejects.toThrow('An account is created by registration or an invitation');
 
 					// Code a seed or a command calls reads the workspace it writes in as the current one.
 					const cache = command.services.resolve(CACHE_TOKEN);

@@ -123,9 +123,9 @@ export function createWebhooksSchemaMigration(
 					const webhook = table.foreignId('webhook_id');
 
 					if (rls) {
-						webhook.constrainedToTenant('webhooks');
+						webhook.constrainedToTenant('webhooks').cascadeOnDelete();
 					} else {
-						webhook.constrained('webhooks');
+						webhook.constrained('webhooks').cascadeOnDelete();
 					}
 
 					table.string('delivery_id', 64);

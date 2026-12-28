@@ -3,9 +3,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BoundModel, ModelBinding, ModelState } from './definitions';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
 import {
+	assignedValues,
 	changedAttributes,
 	filterMassAssignable,
-	hydrateDates,
+	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import type {
@@ -24,6 +25,7 @@ import {
 	replicateModel,
 	restoreModel,
 	saveModel,
+	unchangedRow,
 } from './modelPersistence.ts';
 import {
 	buildBelongsTo,
@@ -386,14 +388,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			}),
 			accept: (entity, record) => entity.#acceptPersistedAttributes(record),
 			acceptRelation: (entity, record, key) => entity.#acceptReturnedColumn(record, key),
-			saveRelated: (entity, forced) =>
-				entity.#mutateSnapshot(forced, (attributes, id, values) => {
-					getBindingPorts(entity.#binding).assertMutation(entity.#exists ? 'updated' : 'created');
-					entity.#attributes = attributes;
-					Object.assign(entity.#attributes, values);
-
-					return entity.#save(id);
-				}),
+			saveRelated: (entity, forced) => entity.#assign(forced, (id) => entity.#save(id)),
+			saveStored: (entity, values) =>
+				entity.#assign(values, (id) => saveModel(entity, entity.#port(), id)),
 		});
 	}
 
@@ -597,16 +594,33 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	save(): Promise<this> {
-		return this.#mutateSnapshot(undefined, (attributes, id) => {
+		return this.#assign({}, (id) => this.#save(id));
+	}
+
+	/** Set these values, whatever is fillable, and save them with the pending edits. */
+	#assign<V>(
+		values: LoadedAttributes,
+		save: (targetId: TEntity[PrimaryKey]) => Promise<V>,
+	): Promise<V> {
+		return this.#mutateSnapshot(values, (attributes, id, captured) => {
 			getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
 			this.#attributes = attributes;
+			Object.assign(this.#attributes, captured);
 
-			return this.#save(id);
+			return save(id);
 		});
 	}
 
-	#save(targetId: TEntity[PrimaryKey]): Promise<this> {
-		return saveModel(this, this.#port(), targetId);
+	async #save(targetId: TEntity[PrimaryKey], touch?: boolean): Promise<this> {
+		const port = this.#port();
+
+		const saved = await saveModel(this, port, targetId, touch);
+
+		if (!saved) {
+			throw unchangedRow(port.binding, port.binding.table.name, targetId);
+		}
+
+		return saved;
 	}
 
 	update(changes: ModelWriteValues<TEntity>): Promise<this> {
@@ -617,7 +631,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			const assignable = filterMassAssignable(ModelClass.$fillable, ModelClass.$guarded, snapshot);
 
 			this.#attributes = attributes;
-			Object.assign(this.#attributes, hydrateDates(assignable, ModelClass.$casts));
+			Object.assign(this.#attributes, assignedValues(assignable, ModelClass.$casts));
 
 			return this.#save(id);
 		});
@@ -687,9 +701,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	/** Timestamp a clean, persisted model without accidentally flushing pending edits. */
 	touch(): Promise<this> {
 		return this.#mutateSnapshot(undefined, (attributes) => {
-			const port = this.#port();
-
-			const id = persistedModelKey(port);
+			const id = persistedModelKey(this.#port());
 
 			if (
 				!modelFacade(this).$timestamps ||
@@ -704,7 +716,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 			this.#attributes = attributes;
 
-			return saveModel(this, port, id, true);
+			return this.#save(id, true);
 		});
 	}
 
@@ -1093,14 +1105,14 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 		const accepted = filterMassAssignable(facade.$fillable, facade.$guarded, values);
 
-		Object.assign(this.#attributes, hydrateDates(accepted, facade.$casts));
+		Object.assign(this.#attributes, assignedValues(accepted, facade.$casts));
 
 		return this;
 	}
 
 	mergeAttributes(patch: Partial<TEntity>): this {
 		getBindingPorts(this.#follow()).assertEditable(this);
-		Object.assign(this.attributes, patch);
+		Object.assign(this.attributes, assignedValues(patch));
 
 		return this;
 	}

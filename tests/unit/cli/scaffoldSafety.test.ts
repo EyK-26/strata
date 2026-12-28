@@ -171,6 +171,25 @@ test('package registry runs scaffold commands without generated registration', a
 	);
 });
 
+test('the account model gets no factory, because its accounts are not created by a query', async () => {
+	await setup();
+	await mkdir(join(workspace, 'src/models'), { recursive: true });
+	await writeFile(
+		join(workspace, 'src/models/User.ts'),
+		'import { defineAccountModel } from "@getstrata/framework/model";\n\nexport class User extends defineAccountModel({ fields: {} }) {}\n',
+	);
+	await writeFile(
+		join(workspace, 'src/models/Guest.ts'),
+		'// Not an account: defineAccountModel() declares those.\nexport class Guest {}\n',
+	);
+
+	await expect(makeFactoryCommand('User')).rejects.toThrow(
+		'User is the account model, which needs no factory: app.user() creates an account in a test, and accounts.create() in a seed or command.',
+	);
+	expect(await readdir(join(workspace, 'src'))).toEqual(['models']);
+	await makeFactoryCommand('Guest');
+});
+
 test('model, factory and module journey preserves factory and typechecks emitted sources', async () => {
 	await setup();
 	const repository = resolve(import.meta.dir, '../../..');

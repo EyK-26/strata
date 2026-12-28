@@ -224,6 +224,121 @@ describe('rewriting the fields block', () => {
 		expect(result.after).toBe('{ id: field.string(), extra: field.boolean() }');
 	});
 
+	describe('imports field where the file does not', () => {
+		const MODEL = '@getstrata/framework/model';
+
+		const added = (imports: string, declaration = 'defineAccountModel({ fields: {} })') => {
+			const text = `${imports}\nexport class User extends ${declaration} {}\n`;
+
+			const [table, model] = declaration.includes('Account')
+				? ['users', 'User']
+				: ['notes', 'Note'];
+
+			const drift = compareColumns({ ...shape([]), name: model, table }, [column('bio', 'text')]);
+
+			const { source: result } = rewriteFields(text, table, 'id', drift);
+
+			const [written = '', rest = ''] = result.split('\nexport class');
+
+			expect(rest).toContain('fields: { bio: field.string() }');
+
+			return written;
+		};
+
+		for (const [kind, before, after] of [
+			[
+				'beside the other names',
+				`import { defineAccountModel, type ModelAttributes } from "${MODEL}";`,
+				`import { defineAccountModel, type ModelAttributes, field } from "${MODEL}";`,
+			],
+			[
+				'in an import over several lines, past a comment',
+				`import {\n  defineAccountModel, // accounts\n  type ModelAttributes, // and rows\n} from "${MODEL}";`,
+				`import {\n  defineAccountModel, // accounts\n  type ModelAttributes, field // and rows\n} from "${MODEL}";`,
+			],
+			[
+				'whatever its quotes',
+				`import { defineAccountModel } from '${MODEL}'`,
+				`import { defineAccountModel, field } from '${MODEL}'`,
+			],
+			[
+				'under its own name, though another one reads it',
+				`import { defineAccountModel, field as column } from "${MODEL}";`,
+				`import { defineAccountModel, field as column, field } from "${MODEL}";`,
+			],
+			[
+				'in the import of values, not of types',
+				`import type { ModelAttributes } from "${MODEL}";\nimport { defineAccountModel } from "${MODEL}";`,
+				`import type { ModelAttributes } from "${MODEL}";\nimport { defineAccountModel, field } from "${MODEL}";`,
+			],
+			[
+				'in one of its own when the module is imported as a whole',
+				`import * as model from "${MODEL}"; // all\nimport { join } from "node:path";\n`,
+				`import * as model from "${MODEL}"; // all\nimport { join } from "node:path";\nimport { field } from "${MODEL}";\n`,
+			],
+			[
+				'in one of its own before code that shares the line of the last import',
+				`import * as model from "${MODEL}"; const own = model.field;`,
+				`import * as model from "${MODEL}";\nimport { field } from "${MODEL}"; const own = model.field;`,
+			],
+			[
+				'in one of its own when the file has no import',
+				'// The accounts.',
+				`import { field } from "${MODEL}";\n// The accounts.`,
+			],
+			[
+				'not again when it comes from another module',
+				'import { defineAccountModel, field } from "../lib/model";',
+				'import { defineAccountModel, field } from "../lib/model";',
+			],
+		] as const) {
+			test(kind, () => {
+				expect(added(before)).toBe(after);
+			});
+		}
+
+		test('for any model, and not for a comment or string that names it', () => {
+			expect(
+				added(
+					`// import { field } from "${MODEL}";\nimport { defineModel } from "${MODEL}";`,
+					'defineModel({ table: "notes", fields: {} })',
+				),
+			).toBe(
+				`// import { field } from "${MODEL}";\nimport { defineModel, field } from "${MODEL}";`,
+			);
+		});
+
+		test('for a type that changes, and not for a field that keeps its helper or goes', () => {
+			const before = `import { defineModel, encrypted } from "${MODEL}";`;
+
+			const imports = (columns: ReturnType<typeof column>[]) =>
+				rewriteFields(
+					`${before}\nexport class Note extends defineModel({ table: "notes", fields: { a: encrypted(), b: encrypted() } }) {}\n`,
+					'notes',
+					'id',
+					compareColumns(
+						shape(['a', 'b'].map((name) => ({ name, type: 'string', nullable: false }))),
+						columns,
+					),
+				).source.split('\n')[0];
+
+			expect(imports([column('a', 'integer'), column('b', 'text')])).toBe(
+				`import { defineModel, encrypted, field } from "${MODEL}";`,
+			);
+			expect(imports([column('a', 'text', true)])).toBe(before);
+		});
+
+		test('with the line endings of the file', () => {
+			const drift = compareColumns({ ...shape([]), table: 'users' }, [column('bio', 'text')]);
+
+			const text = `import * as model from "${MODEL}";\r\n\r\nexport class User extends model.defineAccountModel({ fields: {} }) {}\r\n`;
+
+			expect(rewriteFields(text, 'users', 'id', drift).source.split('\r\n')[1]).toBe(
+				`import { field } from "${MODEL}";`,
+			);
+		});
+	});
+
 	test('adds after a last entry without a trailing comma, and removes one', () => {
 		const added = rewrite(
 			'{\n    id: field.number()\n  }',
@@ -316,22 +431,6 @@ test('a type name cannot drive the terminal from a drift message', () => {
 	]);
 
 	expect(driftLines(drift)[0]).toContain('the column is a\\u001b[2J\\u009b (');
-});
-
-test('a column the model leaves to the database is not reported as missing from it', () => {
-	const columns = [
-		{ name: 'id', base: 'integer', type: 'integer', nullable: false },
-		{ name: 'owner_tenant_id', base: 'integer', type: 'integer', nullable: false },
-	] as never;
-
-	const declared = shape([{ name: 'id', type: 'number', nullable: false }]);
-
-	expect(compareColumns(declared, columns).map(({ problem }) => problem)).toEqual([
-		'missing-field',
-	]);
-	expect(compareColumns({ ...declared, databaseColumns: ['owner_tenant_id'] }, columns)).toEqual(
-		[],
-	);
 });
 
 test('an encrypted field keeps its helper when the column changes nullability', () => {

@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
+import { defineAccountModel } from '#core/database/accountModel';
 import { DB } from '#core/database/model';
-import { defineAccountModel } from '#core/database/modelAuthoring';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
-test('an address is looked up only where defineAuth named the account model', async () => {
+test('an address is looked up and a profile changed only where defineAuth named the account model', async () => {
 	class Account extends defineAccountModel() {}
 
 	const connection = {
@@ -24,6 +24,9 @@ test('an address is looked up only where defineAuth named the account model', as
 	await withBoundDatabase({ definition, connection }, async (database) => {
 		await expect(DB.run(database, () => Account.findByEmail('a@example.test'))).rejects.toThrow(
 			'findByEmail needs the account model that defineAuth of the application names.',
+		);
+		await expect(DB.run(database, () => Account.updateProfile(1, {}))).rejects.toThrow(
+			'updateProfile needs the account model that defineAuth of the application names.',
 		);
 	});
 });

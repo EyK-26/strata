@@ -222,7 +222,8 @@ return work(selected);
 export const services={};
 export async function boot(){
 const invoke=(selection,work)=>{calls.push(selection);return work({database,policy})};
-const commandScope=createCommandScope({environment:{},invoke,resolveTenant:undefined});
+const operations=async(_selection,work)=>work({database:{execute:async()=>[{id:3,slug:'fixture'}]}});
+const commandScope=createCommandScope({environment:{},invoke,operations,resolveTenant:async(id)=>({id,slug:'fixture'})});
 return {services,commandScope,context:{async dispose(){calls.push('disposed')}},invoke};
 }
 `,
@@ -284,7 +285,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 			},
 			{ args: {}, options: {}, environment: {} },
 		);
-		expect(calls).toContainEqual({ kind: 'tenant', tenantId: 1 });
+		expect(calls).toContainEqual({ kind: 'tenant', tenantId: 3 });
 		let given: unknown;
 
 		await runApplicationCommand(

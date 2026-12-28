@@ -10,21 +10,6 @@ function assertSafeIdentifier(identifier: string): string {
 	return identifier;
 }
 
-function tenantIsolationPolicy(table: string, predicate: string, tenantColumn?: string): string {
-	return `
-ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS tenant_isolation ON ${table};
-CREATE POLICY tenant_isolation ON ${table}
-USING (
-  ${predicate}
-)
-WITH CHECK (
-  ${predicate}
-);
-${tenantColumn === undefined ? '' : `COMMENT ON POLICY tenant_isolation ON ${table} IS 'strata:tenant-column=${tenantColumn}';\n`}`;
-}
-
 function enableTenantRlsSql(tableName: string): string {
 	const table = assertSafeIdentifier(tableName);
 
@@ -32,7 +17,14 @@ function enableTenantRlsSql(tableName: string): string {
 
 	// A call, not `(SELECT app_current_tenant_id())`: the subquery makes a read by id slower, and
 	// through the key on (tenant_id, id) a whole workspace takes one call either way.
-	return tenantIsolationPolicy(relation, 'tenant_id = app_current_tenant_id()', 'tenant_id');
+	return `
+ALTER TABLE ${relation} ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${relation} FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON ${relation};
+CREATE POLICY tenant_isolation ON ${relation}
+USING (tenant_id = app_current_tenant_id())
+WITH CHECK (tenant_id = app_current_tenant_id());
+`;
 }
 
-export { assertSafeIdentifier, enableTenantRlsSql, tenantIsolationPolicy };
+export { assertSafeIdentifier, enableTenantRlsSql };

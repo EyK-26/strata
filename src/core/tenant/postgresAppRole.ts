@@ -758,12 +758,6 @@ function postgresTenantSchemaProblemsSql(
   SELECT c.oid, c.relname, c.relkind,
     (c.relrowsecurity AND c.relforcerowsecurity) AS forced,
     COALESCE(
-      (SELECT substr(obj_description(p.oid, 'pg_policy'), length('strata:tenant-column=') + 1)
-        FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'
-          AND starts_with(obj_description(p.oid, 'pg_policy'), 'strata:tenant-column=')),
-      'tenant_id'
-    ) AS tenant_column,
-    COALESCE(
       (SELECT option_value::boolean FROM pg_options_to_table(c.reloptions)
         WHERE option_name = 'security_invoker'), false
     ) AS security_invoker
@@ -786,14 +780,14 @@ function postgresTenantSchemaProblemsSql(
     ))
 ), tenant_foreign_keys AS (
   SELECT format('%I.%I', child.relname, f.conname) AS name,
-    'foreign key between tenant tables must pair their tenant columns' AS reason
+    'foreign key between tenant tables must pair their tenant_id columns' AS reason
   FROM pg_constraint f
   JOIN relations child ON child.oid = f.conrelid AND child.forced
   JOIN relations parent ON parent.oid = f.confrelid AND parent.forced
   JOIN pg_attribute source ON source.attrelid = child.oid
-    AND source.attname = child.tenant_column AND source.attnum > 0 AND NOT source.attisdropped
+    AND source.attname = 'tenant_id' AND source.attnum > 0 AND NOT source.attisdropped
   JOIN pg_attribute target ON target.attrelid = parent.oid
-    AND target.attname = parent.tenant_column AND target.attnum > 0 AND NOT target.attisdropped
+    AND target.attname = 'tenant_id' AND target.attnum > 0 AND NOT target.attisdropped
   -- Accounts belong to no workspace: a key to them pairs no tenant columns.
   WHERE f.contype = 'f' AND f.confrelid IS DISTINCT FROM to_regclass('public.users')
     AND NOT EXISTS (

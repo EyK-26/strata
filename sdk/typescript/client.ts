@@ -118,7 +118,7 @@ export type AuthVerifyEmail = { "ok": true };
 
 export type AuthWorkspaceInvitation = { "ok": true };
 
-export type WorkspaceInvitations = { "invitations": ({ "id": string; "email": string | null; "role": "admin" | "member"; "invitedAt": string; "expiresAt": string })[] };
+export type WorkspaceInvitations = { "invitations": ({ "id": string; "email": string | null; "role": "admin" | "member"; "invitedAt": string; "expiresAt": string })[]; "next": string | null };
 
 export type WorkspaceMemberships = { "ok": true };
 
@@ -549,8 +549,8 @@ export function createClient(options: ClientOptions = {}) {
 		},
 		workspace: {
 			/** List pending workspace invitations */
-			async invitations(options?: CallOptions): Promise<Success<200, WorkspaceInvitations> | Failure<401 | 403, ErrorResponse> | OtherFailure<401 | 403>> {
-				return $call(request, { method: "GET", path: "/api/v1/workspace/invitations", options, expect: { 200: "json" } });
+			async invitations(options?: CallOptions & { query?: { "after"?: string } }): Promise<Success<200, WorkspaceInvitations> | Failure<400 | 401 | 403, ErrorResponse> | OtherFailure<400 | 401 | 403>> {
+				return $call(request, { method: "GET", path: "/api/v1/workspace/invitations" + $query(options?.query, [["after", "scalar", false]]), options, expect: { 200: "json" } });
 			},
 			/** Change a workspace membership */
 			async memberships(body: WorkspaceMembershipsInput, options?: CallOptions): Promise<Success<200, WorkspaceMemberships> | Success<202, unknown> | ValidationFailure<ErrorResponse, "action" | "email" | "role" | "invitationId" | "userId"> | Failure<400 | 401 | 403 | 404 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 404 | 415 | 422 | 429>> {

@@ -2,11 +2,10 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
-
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { isolateTablesSql } from '../helpers/tenantTables';
 
 test('a restricted request role cannot expand tenant visibility with the blanket bypass setting', () =>
 	withIsolatedPostgres(async (database) => {
@@ -14,7 +13,7 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 
 		try {
 			await admin.unsafe('CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL)');
-			await admin.unsafe(generatedRlsBootstrapSql(['notes']));
+			await admin.unsafe(isolateTablesSql('notes'));
 			await createOutboxMigration('tenant-policy-probe', { rls: true }).up(admin);
 			await admin.unsafe('INSERT INTO notes VALUES (1, 10), (2, 20)');
 			await admin.unsafe(`

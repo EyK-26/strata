@@ -16,7 +16,7 @@ import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { testDatabase } from '../helpers/testDatabase';
 
 class User extends defineModel({ table: 'users', fields: userFields }) {
-	static $fillable = ['name', 'email', 'password', 'tenant_id'] as const;
+	static $fillable = ['name', 'email', 'password'] as const;
 	static $timestamps = false;
 }
 

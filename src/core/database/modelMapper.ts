@@ -5,8 +5,8 @@ import type { Model } from './model.ts';
 import { followModel, getModelBinding, inspectModelState } from './modelAccess.ts';
 import {
 	applyCasts,
+	assignedValues,
 	filterMassAssignable,
-	hydrateDates,
 	type LoadedAttributes,
 	type ModelCasts,
 	snapshotAttributes,
@@ -130,7 +130,7 @@ class ModelMapper<R extends object, K extends keyof R & string, M extends Model<
 		assertWriteData(values);
 		const attributes = filterMassAssignable(this.$fillable, this.$guarded, values);
 
-		return this.hydrate(hydrateDates(attributes, this.$casts), false);
+		return this.hydrate(assignedValues(attributes, this.$casts), false);
 	}
 	bind(source: NoInfer<M>): M {
 		const sourceBinding = followModel(source);

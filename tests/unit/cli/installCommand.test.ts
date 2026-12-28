@@ -271,7 +271,7 @@ describe('strata install', () => {
 		for (const rls of [false, true]) {
 			const schema = `export default createAccountSchemaMigration("0001_account_schema", {\n  rls: ${rls},\n});\n`;
 
-			const model = `class User extends defineAccountModel(${rls ? '{ fields: { tenant_id: field.number() } }' : ''}) {}\n`;
+			const model = 'class User extends defineAccountModel() {}\n';
 
 			const app = application({
 				...(rls ? { 'src/app.ts': definition('  tenancy: "rls",\n') } : {}),

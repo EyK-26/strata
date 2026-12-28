@@ -19,7 +19,6 @@ class User extends defineModel({
 		id: field.number(),
 		email: field.string(),
 		name: field.string(),
-		tenant_id: field.number(),
 	},
 }) {}
 

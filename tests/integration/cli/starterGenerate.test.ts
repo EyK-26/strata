@@ -28,7 +28,6 @@ type FixtureRow = {
 	name: string;
 	email: string;
 	password: string;
-	tenant_id: number;
 	email_verified_at: string | null;
 	auth_version: number;
 	is_active: boolean;
@@ -588,11 +587,6 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$');
 		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
-		expect(schema).toContain('owner_tenant_id = (SELECT app_current_tenant_id())');
-		expect(schema).toContain('CREATE INDEX idx_sessions_owner_tenant ON sessions(owner_tenant_id)');
-		expect(schema).toContain(
-			'CREATE INDEX idx_auth_one_time_tokens_owner_tenant ON auth_one_time_tokens(owner_tenant_id)',
-		);
 		expect(schema).toContain('auth_saml_assertions');
 		const routes = await generatedRouteInventory([
 			'--frontend=react',
@@ -713,7 +707,6 @@ describe('create-strata generate', () => {
 		const userModel = await readFile(join(app, 'src/models/User.ts'), 'utf8');
 
 		expect(userModel).toContain('class User extends defineAccountModel(');
-		expect(userModel).toContain('tenant_id');
 	});
 
 	test('metrics extra writes GET /metrics and a token', async () => {
@@ -1220,7 +1213,6 @@ export default probeModule;
 						email_lookup: 'tenant-first@example.test',
 						password,
 						is_admin: false,
-						tenant_id: 1,
 					},
 				),
 			);
@@ -1233,7 +1225,6 @@ export default probeModule;
 						email_lookup: 'tenant-second@example.test',
 						password,
 						is_admin: false,
-						tenant_id: 2,
 					},
 				),
 			);
@@ -1345,12 +1336,12 @@ export default probeModule;
 
 			expect(created.status).toBe(201);
 			expect(
-				(
-					await run(async (database) =>
-						database.model(User).where({ email: 'tenant-created@example.test' }).first(),
-					)
-				)?.get('tenant_id'),
-			).toBe(2);
+				await executeFixture(
+					run,
+					'SELECT m.tenant_id, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = $1',
+					['tenant-created@example.test'],
+				),
+			).toEqual([{ tenant_id: 2, status: 'active' }]);
 			expect(
 				(
 					await scim('fixture-first', `Users/${created.body.id}`, 'PUT', {
@@ -1496,7 +1487,6 @@ export default probeModule;
 							email_lookup: 'scim-neighbor@example.test',
 							password,
 							is_admin: false,
-							...(tenancy === 'rls' ? { tenant_id: 1 } : {}),
 						},
 					),
 				);

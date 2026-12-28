@@ -101,7 +101,7 @@ postgresAdminTest(
 
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
-			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
+			INSERT INTO users(id,name,email,email_lookup,password) VALUES(1,'First','first@example.test','first@example.test','fixture'),(2,'Second','second@example.test','second@example.test','fixture');
 			INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active');
             INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
 			INSERT INTO stripe_customer(tenant_id,stripe_customer_id) VALUES(1,'cus_first'),(2,'cus_second');
@@ -278,113 +278,9 @@ postgresAdminTest(
 	},
 );
 
-postgresAdminTest(
-	'generated credential scope uses the home index and follows account moves',
-	async () => {
-		await withPostgresProvisioningFixture(async (f) => {
-			const runtimeGrants = await migrateStarter(f.admin, 'rls');
-
-			await grantPostgresAppRolePrivileges(f.admin, {
-				database: f.databases[0],
-				role: f.runtimeRole,
-				rls: true,
-				runtimeGrants,
-			});
-			await f.admin.unsafe(`
-			INSERT INTO tenant(id,slug) SELECT id, 'tenant-' || id FROM generate_series(1,1000) id;
-			INSERT INTO users(id,name,email,email_lookup,password,tenant_id)
-				SELECT id, 'User', 'user-' || id || '@example.test', 'user-' || id || '@example.test', 'fixture', 1+(id%1000)
-				FROM generate_series(1,10000) id;
-			INSERT INTO sessions(id,user_id) SELECT 'session-' || id,id FROM users;
-			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash)
-				SELECT 'reset',id,'token-' || id FROM users;
-			ANALYZE users;
-			ANALYZE sessions;
-			ANALYZE auth_one_time_tokens;
-		`);
-			const inScope = <T>(
-				setting: 'tenant_id' | 'bypass_identifier',
-				value: string,
-				work: (sql: Pick<SQL, 'unsafe'>) => Promise<T>,
-			) =>
-				f.runtime.begin(async (tx) => {
-					await tx.unsafe("SELECT set_config('app.' || $1,$2,true)", [setting, value]);
-
-					return work(tx);
-				});
-
-			await inScope('tenant_id', '1', async (sql) => {
-				for (const table of ['sessions', 'auth_one_time_tokens']) {
-					const plan = await sql.unsafe<{ 'QUERY PLAN': string }[]>(
-						`EXPLAIN (COSTS OFF) SELECT id FROM ${table}`,
-					);
-
-					expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(
-						`idx_${table}_owner_tenant`,
-					);
-					expect(await sql.unsafe(`SELECT count(*)::int AS count FROM ${table}`)).toEqual([
-						{ count: 10 },
-					]);
-				}
-			});
-
-			await inScope('bypass_identifier', '1000', async (sql) => {
-				expect(
-					await sql.unsafe(
-						"INSERT INTO sessions(id,user_id,owner_tenant_id) VALUES('owned',1000,2) RETURNING owner_tenant_id",
-					),
-				).toEqual([{ owner_tenant_id: 1 }]);
-				expect(
-					await sql.unsafe(
-						"INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash,owner_tenant_id) VALUES('reset',1000,'owned-token',2) RETURNING owner_tenant_id",
-					),
-				).toEqual([{ owner_tenant_id: 1 }]);
-			});
-			await expect(
-				inScope('tenant_id', '1', (sql) =>
-					sql.unsafe("INSERT INTO sessions(id,user_id,owner_tenant_id) VALUES('unowned',1001,1)"),
-				),
-			).rejects.toMatchObject({ errno: '23503' });
-			await expect(
-				inScope('bypass_identifier', 'owned', (sql) =>
-					sql.unsafe("UPDATE sessions SET owner_tenant_id=2 WHERE id='owned'"),
-				),
-			).rejects.toMatchObject({ errno: '23503' });
-
-			await f.admin.unsafe('UPDATE users SET tenant_id=2 WHERE id=1000');
-			for (const [tenant, visible] of [
-				['1', []],
-				['2', [{ user_id: 1000 }]],
-			] as const) {
-				await inScope('tenant_id', tenant, async (sql) => {
-					expect(await sql.unsafe("SELECT user_id FROM sessions WHERE id='owned'")).toEqual(
-						visible,
-					);
-					expect(
-						await sql.unsafe(
-							"SELECT user_id FROM auth_one_time_tokens WHERE token_hash='owned-token'",
-						),
-					).toEqual(visible);
-				});
-			}
-
-			expect(
-				await inScope('bypass_identifier', 'owned', (sql) =>
-					sql.unsafe("SELECT user_id FROM sessions WHERE id='owned'"),
-				),
-			).toEqual([{ user_id: 1000 }]);
-			expect(
-				await inScope('bypass_identifier', 'owned-token', (sql) =>
-					sql.unsafe("SELECT user_id FROM auth_one_time_tokens WHERE token_hash='owned-token'"),
-				),
-			).toEqual([{ user_id: 1000 }]);
-		});
-	},
-);
-
 for (const tenancy of ['rls', 'none'] as const) {
 	postgresAdminTest(
-		`generated ${tenancy} credentials enforce their user and home workspace boundaries`,
+		`generated ${tenancy} credentials belong to an account, and an API token to a membership`,
 		async () => {
 			await withPostgresProvisioningFixture(async (f) => {
 				await migrateStarter(f.admin, tenancy);
@@ -396,16 +292,6 @@ for (const tenancy of ['rls', 'none'] as const) {
 
 				if (tenancy === 'rls') {
 					await admin.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'one'),(2,'two')");
-					await expect(
-						admin.unsafe(
-							"INSERT INTO users(name,email,email_lookup,password) VALUES('Nobody','none@example.test','none@example.test','fixture')",
-						),
-					).rejects.toMatchObject({ errno: '23502' });
-					await expect(
-						admin.unsafe(
-							"INSERT INTO users(name,email,email_lookup,password,tenant_id) VALUES('Nobody','none@example.test','none@example.test','fixture',3)",
-						),
-					).rejects.toMatchObject({ errno: '23503' });
 				}
 
 				for (const query of [
@@ -416,16 +302,14 @@ for (const tenancy of ['rls', 'none'] as const) {
 					await expect(admin.unsafe(query)).rejects.toMatchObject({ errno: '23503' });
 				}
 
+				await admin.unsafe(
+					"INSERT INTO users(id,name,email,email_lookup,password) VALUES(1,'One','one@example.test','one@example.test','fixture')",
+				);
+
 				if (tenancy === 'rls') {
-					await admin.unsafe(
-						"INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'Home','home@example.test','home@example.test','fixture',1)",
-					);
 					await admin.unsafe(
 						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,1,'member','active')",
 					);
-					await expect(admin.unsafe('DELETE FROM tenant WHERE id=1')).rejects.toMatchObject({
-						errno: '23503',
-					});
 					// No workspace 3, and no membership in one that exists.
 					await admin.unsafe("INSERT INTO tenant(id,slug) VALUES(4,'four')");
 					for (const workspace of [3, 4]) {
@@ -436,7 +320,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 						).rejects.toMatchObject({ errno: '23503', constraint: 'token_membership' });
 					}
 
-					// A workspace nobody registered in goes, with its memberships and tokens.
+					// A workspace goes with its memberships and tokens, and the account stays.
 					await admin.unsafe(`
 				INSERT INTO api_tokens(name,user_id,token_hash,tenant_id) VALUES('other',1,'other',2);
 				DELETE FROM tenant WHERE id=2;
@@ -445,10 +329,6 @@ for (const tenancy of ['rls', 'none'] as const) {
 						{ tenant_id: 1 },
 					]);
 					expect(await admin.unsafe('SELECT id FROM api_tokens')).toEqual([]);
-				} else {
-					await admin.unsafe(
-						"INSERT INTO users(id,name,email,email_lookup,password) VALUES(1,'Home','home@example.test','home@example.test','fixture')",
-					);
 				}
 
 				await admin.unsafe(`

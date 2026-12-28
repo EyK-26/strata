@@ -1854,14 +1854,14 @@ describe('Generated application security', () => {
 		])) as Array<{ password: string }>;
 
 		await sql.unsafe(
-			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4, $5) ON CONFLICT (email) DO UPDATE SET tenant_id = $4, password = $3',
-			[
-				'Second Tenant',
-				'second-tenant@example.test',
-				demo[0]?.password,
-				tenantId,
-				new Date().toISOString(),
-			],
+			'INSERT INTO users (name, email, email_lookup, password, is_admin, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4) ON CONFLICT (email) DO UPDATE SET password = $3',
+			['Second Tenant', 'second-tenant@example.test', demo[0]?.password, new Date().toISOString()],
+		);
+		await sql.unsafe(
+			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			 SELECT $1, id, 'member', 'active' FROM users WHERE email = 'second-tenant@example.test'
+			 ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+			[tenantId],
 		);
 
 		const loginPage = await fetch(`${origin}/login`);
@@ -1995,7 +1995,7 @@ describe('Generated application security', () => {
 		expect(signedIn.status).toBe(302);
 	});
 
-	test('FORCE RLS hides other-tenant users, sessions, and api_tokens from a NOBYPASSRLS login role', async () => {
+	test('FORCE RLS hides other-tenant users and api_tokens, and every session, from a NOBYPASSRLS login role', async () => {
 		const role = `strata_e2e_${crypto.randomUUID().replaceAll('-', '')}`;
 
 		const password = 'strata-app-e2e-secret';
@@ -2055,14 +2055,8 @@ describe('Generated application security', () => {
 			])) as Array<{ id: number; password: string }>;
 
 			await sql.unsafe(
-				'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4, $5) ON CONFLICT (email) DO UPDATE SET tenant_id = $4, password = $3',
-				[
-					'RLS Probe Other',
-					'rls-other@example.test',
-					demo[0]?.password,
-					otherTenantId,
-					new Date().toISOString(),
-				],
+				'INSERT INTO users (name, email, email_lookup, password, is_admin, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4) ON CONFLICT (email) DO UPDATE SET password = $3',
+				['RLS Probe Other', 'rls-other@example.test', demo[0]?.password, new Date().toISOString()],
 			);
 			const otherUsers = (await sql.unsafe('SELECT id FROM users WHERE email = $1', [
 				'rls-other@example.test',
@@ -2140,18 +2134,8 @@ describe('Generated application security', () => {
 						'demo@example.com',
 					])) as Array<{ email: string }>,
 				).toEqual(expect.arrayContaining([{ email: 'demo@example.com' }]));
-				expect(
-					(await appSql.unsafe('SELECT id FROM sessions WHERE id = $1', [
-						'rls-other-session',
-					])) as unknown[],
-				).toHaveLength(0);
-				expect(
-					(await appSql.unsafe('SELECT id FROM sessions WHERE id = $1', [
-						'rls-same-session',
-					])) as Array<{
-						id: string;
-					}>,
-				).toEqual([{ id: 'rls-same-session' }]);
+				// A session belongs to its account: no workspace shows one, not even a member's.
+				expect((await appSql.unsafe('SELECT id FROM sessions')) as unknown[]).toHaveLength(0);
 				expect(
 					(await appSql.unsafe('SELECT name FROM api_tokens WHERE token_hash = $1', [
 						'rls-other-token-hash',
@@ -2162,6 +2146,13 @@ describe('Generated application security', () => {
 						'rls-same-token-hash',
 					])) as Array<{ name: string }>,
 				).toEqual([{ name: 'rls-same-token' }]);
+				await appSql.unsafe(
+					"SELECT set_config('app.tenant_id', '', true), set_config('app.bypass_identifier', $1, true)",
+					['rls-same-session'],
+				);
+				expect([
+					...((await appSql.unsafe('SELECT id FROM sessions')) as Array<{ id: string }>),
+				]).toEqual([{ id: 'rls-same-session' }]);
 			});
 		} catch (error) {
 			failures.push(error);

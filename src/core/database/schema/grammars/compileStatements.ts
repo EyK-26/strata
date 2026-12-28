@@ -58,7 +58,7 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 	const tenantKeys = blueprint.columns.flatMap((column) => {
 		const key = column.foreignKey;
 
-		if (!key?.tenantColumn) {
+		if (!key?.withTenant) {
 			return [];
 		}
 
@@ -70,7 +70,7 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 					: '';
 
 		return [
-			`FOREIGN KEY (${columns([key.tenantColumn, column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns([key.referencesTenantColumn ?? key.tenantColumn, key.referencesColumn])})${deletion}`,
+			`FOREIGN KEY (${columns(['tenant_id', column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns(['tenant_id', key.referencesColumn])})${deletion}`,
 		];
 	});
 
@@ -203,7 +203,7 @@ function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): stri
 		parts.push(`CHECK (${column.checkExpression})`);
 	}
 
-	if (column.foreignKey && !column.foreignKey.tenantColumn) {
+	if (column.foreignKey && !column.foreignKey.withTenant) {
 		const { referencesTable, referencesColumn, onDelete } = column.foreignKey;
 
 		const reference = `${quoteIdentifier(referencesTable)}(${quoteIdentifier(referencesColumn)})`;

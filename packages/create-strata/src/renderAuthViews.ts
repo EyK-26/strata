@@ -410,11 +410,14 @@ interface Props {
     active: boolean;
   }[];
   invitations: readonly { id: string; email: string | null; role: Role; expiresAt: string }[];
+  /** Links to the next pages, null on the last one. */
+  moreMembers: string | null;
+  moreInvitations: string | null;
   viewerId: number;
   owner: boolean;
 }
 
-export default function Members({ members, invitations, viewerId, owner }: Props) {
+export default function Members({ members, invitations, moreMembers, moreInvitations, viewerId, owner }: Props) {
   const { t } = useLanguage();
 
   // Every form of the page posts to the same route, told apart by its "action".
@@ -467,6 +470,7 @@ export default function Members({ members, invitations, viewerId, owner }: Props
           </li>
         ))}
       </ul>
+      {moreMembers && <p><a href={moreMembers}>{t("More members")}</a></p>}
       <h2>{t("Invitations")}</h2>
       {invitations.length === 0 ? (
         <p className="muted">{t("No open invitations.")}</p>
@@ -485,6 +489,7 @@ export default function Members({ members, invitations, viewerId, owner }: Props
           ))}
         </ul>
       )}
+      {moreInvitations && <p><a href={moreInvitations}>{t("More invitations")}</a></p>}
       <h2>{t("Invite someone")}</h2>
       <Form form={form}>
         <input type="hidden" name="action" value="invite" />

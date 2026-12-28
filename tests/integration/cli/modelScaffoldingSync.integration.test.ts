@@ -9,12 +9,12 @@ describeScaffoldedApps('model:sync and existing tables', (project) => {
 
 	beforeAll(project.addCatalog);
 
-	const migration = async (suffix: string) => {
+	const migrationFile = async (suffix: string) => {
 		const directory = join(project.app.directory, 'src/db/migrations');
 
-		const [file] = (await readdir(directory)).filter((name) => name.endsWith(`${suffix}.ts`));
+		const file = (await readdir(directory)).find((name) => name.endsWith(`${suffix}.ts`));
 
-		return readFile(join(directory, file ?? ''), 'utf8');
+		return join(directory, file ?? '');
 	};
 
 	const model = () => readFile(join(project.app.directory, 'src/models/Product.ts'), 'utf8');
@@ -85,15 +85,7 @@ export default defineMigration({
 		await undo();
 		await succeed('migrate:rollback');
 		await writeFile(depot, synced);
-		await rm(
-			join(
-				project.app.directory,
-				'src/db/migrations',
-				(await readdir(join(project.app.directory, 'src/db/migrations'))).find((name) =>
-					name.endsWith('_add_shop_to_depots.ts'),
-				) ?? '',
-			),
-		);
+		await rm(await migrationFile('_add_shop_to_depots'));
 	});
 
 	test('a migration that adds a column is reported, synced and reversible', async () => {
@@ -151,9 +143,35 @@ export default defineMigration({
 		expect(await model()).toBe(before);
 	});
 
+	test('a column added to the accounts is synced into a model that imports no field', async () => {
+		const file = join(project.app.directory, 'src/models/User.ts');
+
+		const before = await readFile(file, 'utf8');
+
+		expect(before).not.toMatch(/\bfield\b/);
+		await succeed('make:migration', 'add_bio_to_users', '--fields=bio:text?');
+		await succeed('migrate');
+
+		const synced = await succeed('model:sync', 'User');
+
+		// $fillable limits no write of an account.
+		expect(synced).not.toContain('$fillable');
+		expect(synced).toContain('Change bio with User.updateProfile(id, values).');
+		expect(await readFile(file, 'utf8')).toContain('bio: field.nullable(field.string())');
+		// The command loads the application, so the model imports what it names.
+		await succeed('model:check', 'User');
+		await typeCheck();
+
+		await succeed('migrate:rollback');
+		await writeFile(file, before);
+		await rm(await migrationFile('_add_bio_to_users'));
+	});
+
 	test('a column still listed in $fillable is not removed from the fields', async () => {
 		await succeed('make:migration', 'remove_qty_from_products', '--fields=qty:integer');
-		expect(await migration('_remove_qty_from_products')).toContain('table.dropColumn("qty")');
+		expect(await readFile(await migrationFile('_remove_qty_from_products'), 'utf8')).toContain(
+			'table.dropColumn("qty")',
+		);
 		await succeed('migrate');
 		const before = await model();
 

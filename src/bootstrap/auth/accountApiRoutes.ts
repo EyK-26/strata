@@ -496,9 +496,18 @@ function workspaceRoutes(
 				ability: 'workspace:manage',
 				openApi: {
 					summary: 'List pending workspace invitations',
+					parameters: [
+						{
+							in: 'query',
+							name: 'after',
+							required: false,
+							description: 'The `next` of the page before.',
+							schema: { type: 'string', format: 'uuid' },
+						},
+					],
 					responses: {
 						200: {
-							description: 'Invitations that can still be accepted',
+							description: 'Invitations that can still be accepted, 100 to a page, oldest first',
 							content: jsonContent({
 								type: 'object',
 								properties: {
@@ -520,10 +529,16 @@ function workspaceRoutes(
 											required: ['id', 'email', 'role', 'invitedAt', 'expiresAt'],
 										},
 									},
+									next: {
+										type: ['string', 'null'],
+										format: 'uuid',
+										description: 'Null on the last page.',
+									},
 								},
-								required: ['invitations'],
+								required: ['invitations', 'next'],
 							}),
 						},
+						400: { description: '`after` is not an id' },
 					},
 				},
 			}),

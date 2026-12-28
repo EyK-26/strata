@@ -40,7 +40,6 @@ import {
 	type TenantContext,
 } from '#core/tenant/tenantContext';
 
-import { bindScimCredentialRevocation } from './auth/scimLifecycle';
 import type { FormCheck, GuestRedirect } from './httpRoutePolicy';
 import type {
 	BusinessRequestPorts,
@@ -537,8 +536,6 @@ function enter<T extends Request>(
 ) {
 	const identity = record.audience === 'identity';
 
-	const scim = record.audience === 'scim';
-
 	const { transport } = currentRequestMeta();
 
 	const policy: import('#core/contracts/persistence').ScopedPolicy = Object.freeze<
@@ -557,10 +554,6 @@ function enter<T extends Request>(
 			return ports.policy.run(selected, mode, work);
 		},
 	});
-
-	if (scim && tenancy === 'rls') {
-		bindScimCredentialRevocation(policy, ports.policy, established.tenant.id);
-	}
 
 	const { tenant, workspaceHostname: host } = established;
 

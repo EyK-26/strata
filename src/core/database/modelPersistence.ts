@@ -1,3 +1,4 @@
+import { accountRefusal } from './accountRefusal.ts';
 import { RecordNotFoundError } from './errors';
 import type { Model } from './model.ts';
 import {
@@ -18,7 +19,7 @@ import {
 } from './modelAttributes.ts';
 import { type ModelMapper, recordMapper } from './modelMapper.ts';
 import { runObservers } from './modelObservers.ts';
-import { getBindingPorts, type Session } from './ormInternal';
+import { getBindingPorts, type ModelBinding, type Session } from './ormInternal';
 import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { JsonScalarParameter } from './querySql.ts';
@@ -31,7 +32,7 @@ import {
 	insertRows,
 	restoreRowById,
 	softDeleteReturning,
-	updateRowByIdOrThrow,
+	updateRowById,
 } from './tableWrites.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
 
@@ -153,7 +154,34 @@ function isLockedModel<T extends object, K extends keyof T & string>(
 	);
 }
 
-/** Observer-wrapped insert/update of one model; the caller has already snapshotted its state. */
+/** Why an update changed no row: the row is gone, or it is an account, which the scope only reads. */
+function unchangedRow<R extends object, K extends keyof R & string>(
+	binding: ModelBinding<R, K>,
+	model: string,
+	id: R[K],
+): Error {
+	return accountRefusal(binding, 'update') ?? new RecordNotFoundError({ model, id: String(id) });
+}
+
+async function deleteRow<R extends object, K extends keyof R & string>(
+	binding: ModelBinding<R, K>,
+	id: R[K],
+): Promise<boolean> {
+	const deleted = await forceDeleteRowById(binding, id);
+
+	const refusal = deleted ? undefined : accountRefusal(binding, 'delete');
+
+	if (refusal) {
+		throw refusal;
+	}
+
+	return deleted;
+}
+
+/**
+ * Observer-wrapped insert/update of one model; the caller has already snapshotted its state. Null
+ * when the update changed no row.
+ */
 async function saveModel<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
@@ -163,7 +191,7 @@ async function saveModel<
 	port: ModelPort<TEntity, PrimaryKey>,
 	targetId: TEntity[PrimaryKey],
 	touch = false,
-): Promise<Self> {
+): Promise<Self | null> {
 	const ports = getBindingPorts(port.binding);
 
 	ports.assertMutation(port.exists() ? 'updated' : 'created');
@@ -205,13 +233,16 @@ async function saveModel<
 			ModelClass.$casts,
 		);
 
-		const record = await updateRowByIdOrThrow(
+		const record = await updateRowById(
 			port.binding,
 			targetId,
 			changes,
-			undefined,
 			touch ? ModelClass.tableQuery().getOptions() : undefined,
 		);
+
+		if (!record) {
+			return null;
+		}
 
 		port.accept(record, Object.keys(changes));
 
@@ -271,7 +302,7 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 			acceptRelationRecord(entity, row, key);
 		}
 	} else {
-		if (!(await forceDeleteRowById(port.binding, targetId))) {
+		if (!(await deleteRow(port.binding, targetId))) {
 			return false;
 		}
 
@@ -294,7 +325,7 @@ async function forceDeleteModel<TEntity extends object, PrimaryKey extends keyof
 		return false;
 	}
 
-	const deleted = await forceDeleteRowById(port.binding, targetId);
+	const deleted = await deleteRow(port.binding, targetId);
 
 	if (deleted) {
 		port.markDeleted();
@@ -585,10 +616,7 @@ async function incrementModel<
 		const record = await incrementRowById(binding, id, column, amount, extras, scope);
 
 		if (!record) {
-			throw new RecordNotFoundError({
-				model: facade.name,
-				id: String(id),
-			});
+			throw unchangedRow(port.binding, facade.name, id);
 		}
 
 		await getBindingPorts(binding).publish('updated', record);
@@ -616,5 +644,6 @@ export {
 	refreshModel,
 	restoreModel,
 	saveModel,
+	unchangedRow,
 	withLockedModel,
 };

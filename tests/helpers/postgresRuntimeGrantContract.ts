@@ -4,16 +4,14 @@ import { SQL } from 'bun';
 
 import type { MigrationDatabase } from '#core/database/migrations/types';
 import { defineModel, field } from '#core/database/modelAuthoring';
-import {
-	generatedRlsBootstrapSql,
-	grantPostgresAppRolePrivileges,
-} from '#core/tenant/enableTenantRls';
+import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
 
 import { runPendingMigrations } from '../../src/core/database/migrations/runner';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { createNativePersistenceApplication } from './nativePersistenceApplication';
 import { ensurePostgresAppRole } from './postgresAppRole';
+import { isolateTablesSql } from './tenantTables';
 
 function sqlState(error: unknown): string {
 	if (!(error instanceof Error)) {
@@ -96,7 +94,7 @@ export async function observePostgresRuntimeGrants(
 				name: '001_notes',
 				async up(db: Pick<MigrationDatabase, 'unsafe'>) {
 					await db.unsafe(
-						`CREATE TABLE tenant (id INTEGER PRIMARY KEY); INSERT INTO tenant VALUES (1),(2); CREATE TABLE notes (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), body TEXT NOT NULL); ${generatedRlsBootstrapSql(['notes'])}`,
+						`CREATE TABLE tenant (id INTEGER PRIMARY KEY); INSERT INTO tenant VALUES (1),(2); CREATE TABLE notes (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), body TEXT NOT NULL); ${isolateTablesSql('notes')}`,
 					);
 				},
 				async down(db: Pick<MigrationDatabase, 'unsafe'>) {
@@ -107,7 +105,7 @@ export async function observePostgresRuntimeGrants(
 				name: '002_later_notes',
 				async up(db: Pick<MigrationDatabase, 'unsafe'>) {
 					await db.unsafe(
-						`CREATE TABLE later_notes (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), body TEXT NOT NULL); ${generatedRlsBootstrapSql(['later_notes'])}`,
+						`CREATE TABLE later_notes (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), body TEXT NOT NULL); ${isolateTablesSql('later_notes')}`,
 					);
 				},
 				async down(db: Pick<MigrationDatabase, 'unsafe'>) {

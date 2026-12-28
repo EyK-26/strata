@@ -2,7 +2,7 @@ import type { OpenOutcome } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
 
 import type { DatabasePoolMetrics, DatabasePoolSnapshot } from './acquisitionMetrics';
-import type { DatabaseSession } from './session';
+import type { DatabaseSession, TransactionSession } from './session';
 
 type SqlStatement = Readonly<{ text: string; params: readonly unknown[] }>;
 
@@ -28,18 +28,27 @@ type DatabaseDefinition = Readonly<{
 	models?: readonly import('./modelAuthoring').AnyModelClass[];
 	modelEffects?: readonly import('./definitions').ModelEffectsDeclaration[];
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];
-	/** How the account model stores and finds email addresses. */
-	accountEmails?: AccountEmails;
+	/** The account model, and how its rows are found and written. */
+	accounts?: AccountModelPorts;
 	/** The keyring of the encrypted columns; read when a model declares one. */
 	fieldKeys?: () => import('../crypto/fieldEncryption').FieldEncryptionKeyring | undefined;
 }>;
 
-interface AccountEmails {
+interface AccountModelPorts {
 	readonly model: import('./modelAuthoring').AnyModelClass;
 	/** `email` is an encrypted column whose lookup is `email_lookup`. */
-	readonly encrypted: boolean;
+	readonly encryptEmail: boolean;
 	/** The predicate that finds an account by this address. */
-	readonly where: (email: string) => Readonly<{ email?: string; email_lookup?: string }>;
+	readonly emailWhere: (email: string) => Readonly<{ email?: string; email_lookup?: string }>;
+	/**
+	 * With workspaces, which read the accounts of their members and write none: runs `work` in a
+	 * scope that names this account beside the workspace.
+	 */
+	readonly inAccount?: <T>(
+		database: TransactionSession,
+		id: number,
+		work: () => Promise<T>,
+	) => Promise<T>;
 }
 
 type TransactionCharacteristics = Readonly<{
@@ -138,7 +147,7 @@ interface RawPool {
 }
 
 export type {
-	AccountEmails,
+	AccountModelPorts,
 	DatabasePoolMetrics,
 	DatabasePoolSnapshot,
 	CheckoutOptions,

@@ -21,7 +21,7 @@ import type {
 	TableBinding,
 } from './definitions';
 import { assertModelEffectsDeclaration } from './definitions';
-import type { AccountEmails, RawPool } from './driverPorts';
+import type { AccountModelPorts, RawPool } from './driverPorts';
 import {
 	type EncryptedColumn,
 	encryptedColumnsOf,
@@ -112,7 +112,7 @@ interface PreparedModel {
 	readonly definition: AnyModelDefinition;
 	readonly observers: readonly ModelObserver<unknown>[];
 	/** Set on the account model. */
-	readonly emails: AccountEmails['where'] | undefined;
+	readonly accounts: AccountModelPorts | undefined;
 }
 
 interface PreparedRegistry {
@@ -314,7 +314,7 @@ function prepareRegistry(
 	snapshot: RegistrySnapshot,
 	values: readonly unknown[],
 	app: object,
-	accountEmails?: AccountEmails,
+	accounts?: AccountModelPorts,
 	fieldKeys?: () => FieldEncryptionKeyring | undefined,
 ): PreparedRegistry {
 	const supplied = new Map(
@@ -386,7 +386,7 @@ function prepareRegistry(
 				transactional,
 				afterCommit,
 				bulk,
-				emails: model === accountEmails?.model ? accountEmails.where : undefined,
+				accounts: model === accounts?.model ? accounts : undefined,
 				observers: Object.freeze(
 					declared.flatMap((item) => item.observers ?? []).map(resolve),
 				) as readonly ModelObserver<unknown>[],
@@ -396,7 +396,7 @@ function prepareRegistry(
 
 	const encrypted = bindCiphers(
 		[...snapshot.models.values()],
-		accountEmails?.encrypted ? snapshot.models.get(accountEmails.model) : undefined,
+		accounts?.encryptEmail ? snapshot.models.get(accounts.model) : undefined,
 		fieldKeys,
 	);
 
@@ -685,7 +685,7 @@ function createBoundRegistryFactory(
 					assertEditable: mutation.assertEditable,
 					assertBindable: mutation.assertBindable,
 					observers: model?.observers ?? [],
-					emails: model?.emails,
+					accounts: model?.accounts,
 					ciphers: prepared.encrypted,
 					modelDefinition: model?.definition,
 					instantiate: model

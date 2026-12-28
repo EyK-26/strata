@@ -4,13 +4,14 @@ import { hashPassword } from '#core/auth/password';
  * issued by the code that signing in uses, so a request cannot tell them from real ones.
  */
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { isAccountColumn } from '#core/database/accountModel';
 import { DB } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
 import type { TenantContext } from '#core/tenant/tenantContext';
 import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
-import { insertAccount } from '../auth/accountCreation';
+import { insertAccount, insertMembership } from '../auth/accountCreation';
 import { insertWorkspace } from '../workspaceCommands';
 
 import type { Credential } from './client';
@@ -53,27 +54,6 @@ export interface RunOptions {
 	/** Workspace 1 by default. */
 	readonly workspace?: number | TenantContext;
 }
-
-/** The columns the framework writes; `attributes` are the application's own. */
-const FRAMEWORK_COLUMNS = [
-	'id',
-	'name',
-	'email',
-	'email_lookup',
-	'password',
-	'is_admin',
-	'is_active',
-	'auth_version',
-	'email_verified_at',
-	'session_valid_after',
-	'mfa_secret',
-	'mfa_enabled',
-	'mfa_recovery_codes',
-	'mfa_last_totp_step',
-	'tenant_id',
-	'created_at',
-	'updated_at',
-];
 
 const DEFAULT_PASSWORD = `Test-${crypto.randomUUID()}`;
 
@@ -171,9 +151,7 @@ export function createTestAccounts(tools: TestTools) {
 			throw new TypeError('This application has no MFA.');
 		}
 
-		const reserved = Object.keys(input.attributes ?? {}).filter((key) =>
-			FRAMEWORK_COLUMNS.includes(key),
-		);
+		const reserved = Object.keys(input.attributes ?? {}).filter(isAccountColumn);
 
 		if (reserved.length) {
 			throw new TypeError(
@@ -204,8 +182,8 @@ export function createTestAccounts(tools: TestTools) {
 		const target = operations ?? invoke;
 
 		const id = await target(execution, ({ database }) =>
-			database.transaction((db) =>
-				insertAccount(
+			database.transaction(async (db) => {
+				const userId = await insertAccount(
 					db,
 					{ accounts: definition, environment },
 					{
@@ -226,9 +204,14 @@ export function createTestAccounts(tools: TestTools) {
 								: {}),
 						},
 					},
-					{ tenantId: tenant?.id ?? 1, role },
-				),
-			),
+				);
+
+				if (tenant && role !== null) {
+					await insertMembership(db, { tenantId: tenant.id, userId, role });
+				}
+
+				return userId;
+			}),
 		);
 
 		return Object.freeze({

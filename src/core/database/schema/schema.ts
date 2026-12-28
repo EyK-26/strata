@@ -23,7 +23,8 @@ class SchemaBuilder {
 
 	/**
 	 * Create a table whose rows belong to a workspace: a `tenant_id` that defaults to the current
-	 * one, forced row-level security and a unique key on `tenant_id` and the primary key.
+	 * one, forced row-level security and a unique key on `tenant_id` and the primary key. Its rows
+	 * go when the workspace is deleted.
 	 */
 	createTenantTable(table: string, callback: BlueprintCallback): this {
 		const blueprint = new Blueprint(table, 'create');
@@ -31,7 +32,8 @@ class SchemaBuilder {
 		const owner = blueprint
 			.foreignId('tenant_id')
 			.defaultRaw('app_current_tenant_id()')
-			.constrained('tenant');
+			.constrained('tenant')
+			.cascadeOnDelete();
 
 		callback(blueprint);
 

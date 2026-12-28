@@ -46,7 +46,7 @@ export interface ApplicationTenants {
 	) => Promise<number | null>;
 	/**
 	 * Tenant metadata for SCIM, jobs and durable delivery. It replaces the built-in lookup, so it
-	 * also owns refusing a suspended workspace.
+	 * also owns refusing a suspended workspace. Needs `tenancy: 'rls'`.
 	 */
 	readonly resolve?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 }
@@ -161,6 +161,12 @@ function defineApplication(input: ApplicationInput): ApplicationDefinition {
 
 	if (input.tenants?.subdomains && input.tenancy !== 'rls') {
 		throw new TypeError('defineApplication: "tenants.subdomains" needs "tenancy: \'rls\'".');
+	}
+
+	if (input.tenants?.resolve && input.tenancy !== 'rls') {
+		throw new TypeError(
+			'defineApplication: "tenants.resolve" needs "tenancy: \'rls\'": without workspaces only workspace 1 exists.',
+		);
 	}
 
 	const definition = Object.freeze({

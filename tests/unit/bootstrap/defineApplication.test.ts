@@ -16,6 +16,7 @@ import {
 	findApplicationRoot,
 } from '../../../src/bootstrap/application';
 import { NO_AUTH } from '../../../src/bootstrap/application/accountServices';
+import type { ApplicationTenants } from '../../../src/bootstrap/application/definition';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -196,7 +197,7 @@ test('a definition passes its hosts, logging, cache and metrics on to the boot',
 		auth,
 		metrics: {},
 		cache: { tenantScoped: false, invalidateOnModelWrite: false },
-		tenants: { publicHost: async () => 1, resolve: async () => null },
+		tenants: { publicHost: async () => 1 },
 		logging: { authEvents: { info: () => {}, warn: () => {} } },
 	});
 
@@ -446,12 +447,13 @@ test('inspection describes a value service without replacing it', async () => {
 	expect(inventory.length).toBeGreaterThan(0);
 });
 
-test('subdomains serve workspaces, so they need tenancy', () => {
-	const tenants = { subdomains: true };
-
+test.each<[string, ApplicationTenants]>([
+	['subdomains', { subdomains: true }],
+	['resolve', { resolve: async () => null }],
+])('tenants.%s is about workspaces, so it needs tenancy', (name, tenants) => {
 	expect(() => defineApplication({ name: 'shop', tenancy: 'rls', auth, tenants })).not.toThrow();
 	expect(() => defineApplication({ name: 'shop', auth, tenants })).toThrow(
-		'"tenants.subdomains" needs "tenancy: \'rls\'"',
+		`"tenants.${name}" needs "tenancy: 'rls'"`,
 	);
 });
 

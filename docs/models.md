@@ -1,6 +1,6 @@
 # Models
 
-A model is a class for one table. You declare its fields once and get typed reads and writes.
+A model is a class for one table. Its fields give typed reads and writes.
 
 ```ts
 // src/models/Article.ts
@@ -87,7 +87,7 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | `firstOrCreate(match, values)`, `updateOrCreate(match, values)` | Add a unique index on the matched columns.                                   |
 | `insertMany(rows)`                                              | Saves many rows without observers.                                           |
 | `article.get("title")`, `set("title", v)`, `save()`             | Read, assign and save. `set` skips `$fillable`; never pass it request input. |
-| `article.update(values)`, `fill(values)`                        | Assign with `$fillable`; `update` also saves.                                |
+| `article.update(values)`, `fill(values)`                        | Assign with `$fillable`, skipping `undefined`; `update` also saves.          |
 | `article.isDirty()`, `wasChanged()`, `refresh()`, `fresh()`     | Inspect and reload.                                                          |
 | `article.increment("views")`, `touch()`, `replicate()`          | Count up, bump `updated_at`, copy.                                           |
 | `article.delete()`, `restore()`                                 | With `softDeletes`, mark and unmark the row.                                 |
@@ -95,15 +95,28 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 
 `JSON.stringify(article)` includes appended and loaded relation values and leaves out hidden columns. For a stable public response, return a [resource](routing.md) with explicit fields. Decimal and bigint columns are read as strings: declare them `field.string()`.
 
-A field declared `encrypted()` in place of `field.string()` is [stored as ciphertext](encryption.md).
+An `encrypted()` field is a string [stored as ciphertext](encryption.md).
 
-Find an account by its address with `User.findByEmail(email)`. It works whether or not addresses
-are [encrypted](encryption.md), and returns `null` when no account has the
-address, for an account outside the current workspace, and for a value that is not a string.
+## Accounts
+
+`User.findByEmail(email)` finds an account by its address, [encrypted](encryption.md) or not. It
+returns `null` for an unknown address, an account outside the current workspace and a value that is
+not a string.
+
+Add your own `users` columns to the `fields` of `defineAccountModel`. Change them with:
+
+```ts fragment
+await User.updateProfile(user.id, { bio: input.bio });
+```
+
+Await it before the next query. It takes no other column and returns the record, or `null` for an
+unknown id. `$fillable` does not limit it, so name each column. It also changes accounts outside the
+current workspace. For an id other than the signed-in user's, check first who may change it and,
+with workspaces, the `status` of `services.workspaces.member(id)`.
 
 ## Search over a relation
 
-A callback given to `where` or `orWhere` is a group in parentheses. It filters like the query does, relations included, and a related model still leaves out its deleted records and stays in the workspace. This finds tickets whose subject matches, or that have a message that does:
+A callback given to `where` or `orWhere` is a group in parentheses. It filters like the query, relations included; related models still leave out deleted records and stay in the workspace. Tickets whose subject or a message matches:
 
 ```ts
 // src/models/Ticket.ts
@@ -148,6 +161,6 @@ Filters added after the group apply to both sides of it: `searchTickets('refund'
 | `Product 999 not found.`                                 | `findOrFail` found no row. Over HTTP it answers 404.                                           |
 | `Queries require an active model scope`                  | Run the query in a request, job or scheduled task, or inside `withDatabase` / `withWorkspace`. |
 | `model:check` reports `column stock is not in the model` | Run `bun strata model:sync Product`.                                                           |
-| Type error in a factory after you add a column           | Add the column to the factory's `definition`.                                                  |
+| Type error in a factory after adding a column            | Add the column to the factory's `definition`.                                                  |
 
 A response body that is still streaming is outside its request: [read the rows first](responses.md#export-rows-as-a-file).

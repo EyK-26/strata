@@ -22,8 +22,8 @@ import {
 	valueService,
 } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
+import { defineAccountModel } from '#core/database/accountModel';
 import { DB } from '#core/database/model';
-import { defineAccountModel, field } from '#core/database/modelAuthoring';
 import { Notification } from '#core/notifications/index';
 import { Job } from '#core/queue/index';
 import * as queueFactory from '#core/queue/queueFactory';
@@ -44,6 +44,7 @@ import { errorLine } from '../../src/bootstrap/testing/start';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { observed, Plan, Project } from '../helpers/harnessProject';
+import { openAccount } from '../helpers/openAccount';
 import { inProcess } from '../helpers/openServer';
 import { testDatabase as scratchDatabase } from '../helpers/testDatabase';
 
@@ -191,9 +192,7 @@ export default defineMigration({
 	};
 }
 
-class User extends defineAccountModel({ fields: { tenant_id: field.number() } }) {}
-
-class Plain extends defineAccountModel({ fields: {} }) {}
+class User extends defineAccountModel() {}
 
 const refusing = defineObserver(Project, {
 	created(project) {
@@ -210,7 +209,7 @@ function definition(rls: boolean) {
 		// Each workspace of a test is served on the subdomain its slug names.
 		...(rls ? { tenants: { subdomains: true } } : {}),
 		auth: defineAuth({
-			model: rls ? User : Plain,
+			model: User,
 			guards: ['session', 'api'],
 			encryptEmail: rls,
 			// An application with workspace grants admits only members to a workspace.
@@ -414,17 +413,13 @@ function recordsAcrossTransactions(app: ReturnType<typeof useApplication>): void
 }
 
 /** `findByEmail` finds as sign-in does, whether or not addresses are encrypted. */
-function accountsByEmail(
-	app: ReturnType<typeof useApplication>,
-	Account: typeof User | typeof Plain,
-	sealed: boolean,
-): void {
+function accountsByEmail(app: ReturnType<typeof useApplication>, sealed: boolean): void {
 	test(`a notification reaches a user record, its address ${sealed ? 'encrypted' : 'in plain text'}`, async () => {
 		notified.length = 0;
 		const user = await app.user();
 
 		await app.run(async () => {
-			const record = await Account.findByEmail(user.email);
+			const record = await User.findByEmail(user.email);
 
 			await app.app.context.container.resolve(EVENTS_TOKEN).dispatch('harness.welcome', record);
 		});
@@ -476,9 +471,9 @@ function accountsByEmail(
 		const user = await app.user({ email: 'Ünï.Çode+tag@exämple.test' });
 
 		await app.run(async () => {
-			expect((await Account.findByEmail('  ÜNÏ.ÇODE+TAG@EXÄMPLE.TEST\n'))?.id).toBe(user.id);
-			expect(await Account.findByEmail('uni.code+tag@example.test')).toBeNull();
-			expect(await Account.findByEmail('ünï. çode+tag@exämple.test')).toBeNull();
+			expect((await User.findByEmail('  ÜNÏ.ÇODE+TAG@EXÄMPLE.TEST\n'))?.id).toBe(user.id);
+			expect(await User.findByEmail('uni.code+tag@example.test')).toBeNull();
+			expect(await User.findByEmail('ünï. çode+tag@exämple.test')).toBeNull();
 		});
 	});
 
@@ -486,10 +481,13 @@ function accountsByEmail(
 		const user = await app.user();
 
 		await app.run(async () => {
-			const found = await Account.findByEmail(user.email);
+			await DB.transaction(async (db) => {
+				const found = await User.findByEmail(user.email);
 
-			await found?.delete();
-			expect(await Account.findByEmail(user.email)).toBeNull();
+				await openAccount(db, user.id);
+				expect(await found?.delete()).toBe(true);
+			});
+			expect(await User.findByEmail(user.email)).toBeNull();
 		});
 	});
 
@@ -497,19 +495,19 @@ function accountsByEmail(
 		const user = await app.user();
 
 		await app.run(async () => {
-			const found = await Account.findByEmail(`  ${user.email.toUpperCase()} `);
+			const found = await User.findByEmail(`  ${user.email.toUpperCase()} `);
 
 			expect(found?.id).toBe(user.id);
-			expect(await Account.findByEmail('nobody@example.test')).toBeNull();
+			expect(await User.findByEmail('nobody@example.test')).toBeNull();
 			// What a request left out, or sent as something else.
 			for (const value of [undefined, null, 7, ['a@example.test'], '']) {
-				expect(await Account.findByEmail(value as never)).toBeNull();
+				expect(await User.findByEmail(value as never)).toBeNull();
 			}
 
 			// Equality on the address works on the account model, encrypted or not.
-			expect((await Account.where({ email: user.email }).first())?.id).toBe(user.id);
-			expect((await Account.query().whereIn('email', [user.email]).get()).length).toBe(1);
-			expect(await Account.where({ email: user.email }).update({ name: 'Moved' })).toBe(1);
+			expect((await User.where({ email: user.email }).first())?.id).toBe(user.id);
+			expect((await User.query().whereIn('email', [user.email]).get()).length).toBe(1);
+			expect(await User.where({ email: user.email }).count()).toBe(1);
 		});
 	});
 }
@@ -696,7 +694,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 	afterAll(database.drop);
 
 	recordsAcrossTransactions(app);
-	accountsByEmail(app, User, true);
+	accountsByEmail(app, true);
 
 	test('a server starting without any workspace says which command creates one', async () => {
 		const environment = { ...app.environment, PORT: '0' };
@@ -845,7 +843,6 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 	test('an account that is no member uses the account routes alone', async () => {
 		const customer = await app.user({ role: null });
 
-		await app.assertDatabaseHas('users', { id: customer.id });
 		await app.assertDatabaseMissing('workspace_memberships', { user_id: customer.id });
 		(await app.actingAs(customer).get('/api/v1/account'))
 			.assertOk()
@@ -879,12 +876,13 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		const client = app.actingAs(user);
 
 		(await client.get('/api/v1/auth/me')).assertOk();
-		await app.run((db) =>
-			db.execute({
+		await app.run(async (db) => {
+			await openAccount(db, user.id);
+			await db.execute({
 				text: 'UPDATE users SET auth_version = auth_version + 1 WHERE id = $1',
 				params: [user.id],
-			}),
-		);
+			});
+		});
 		(await client.get('/api/v1/auth/me')).assertUnauthorized();
 
 		const suspended = await app.user();
@@ -892,12 +890,13 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		const signedIn = app.actingAs(suspended);
 
 		(await signedIn.get('/api/v1/auth/me')).assertOk();
-		await app.run((db) =>
-			db.execute({
+		await app.run(async (db) => {
+			await openAccount(db, suspended.id);
+			await db.execute({
 				text: 'UPDATE users SET is_active = false WHERE id = $1',
 				params: [suspended.id],
-			}),
-		);
+			});
+		});
 		(await signedIn.get('/api/v1/auth/me')).assertUnauthorized();
 		await expect(app.actingAs(suspended).get('/api/v1/auth/me')).rejects.toThrow(
 			`User ${suspended.id} is suspended and cannot sign in.`,
@@ -1368,7 +1367,7 @@ describe('an application without tenancy', () => {
 
 	afterAll(database.drop);
 
-	accountsByEmail(app, Plain, false);
+	accountsByEmail(app, false);
 
 	// Read while the file is collected, before anything has booted.
 	expect(() => app.environment).toThrow('inside tests and their hooks');

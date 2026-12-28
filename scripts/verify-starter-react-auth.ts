@@ -280,13 +280,13 @@ try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  await app.invoke(envelope,async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const mutate=async(selected:Database)=>{
-   const user=await selected.model(User).where({email:'demo@example.com'${tenancy !== 'none' ? ',tenant_id:1' : ''}}).first();assert.ok(user,'Missing fixture user');
+   const user=await selected.model(User).where({email:'demo@example.com'}).first();assert.ok(user,'Missing fixture user');
    const active=process.argv.includes('--active');
    await user.set('is_active',active).save();
    const saved=await selected.model(User).where({id:user.get('id')}).first();
    assert.equal(saved?.get('is_active'),active);
   };
-  await ${tenancy === 'rls' ? "policy.run(database,{kind:'tenant',tenantId:1},mutate)" : 'mutate(database)'};
+  await ${tenancy === 'rls' ? "policy.run(database,{kind:'identifier',identifier:'demo@example.com'},mutate)" : 'mutate(database)'};
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'React account state probe complete'});if(!stopped.successful)throw new Error('React account owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
@@ -327,11 +327,13 @@ async function invitationJourney(
 	try {
 		await admin`UPDATE workspace_memberships SET role = 'owner'
 			WHERE user_id = (SELECT id FROM users WHERE email = ${owner.email ?? ''})`;
-		// An account whose home is another workspace, which this workspace can also invite.
+		// A member of another workspace, whom this workspace can also invite.
 		await admin`INSERT INTO tenant (id, slug) VALUES (900, 'elsewhere')`;
 		await admin`INSERT INTO users SELECT (jsonb_populate_record(u,
-			'{"id": 900, "tenant_id": 900, "email": "away@example.test", "email_lookup": "away@example.test"}')).*
+			'{"id": 900, "workspace_ids": [], "email": "away@example.test", "email_lookup": "away@example.test"}')).*
 			FROM users u WHERE email = ${owner.email ?? ''}`;
+		await admin`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			VALUES (900, 900, 'member', 'active')`;
 	} finally {
 		await admin.close();
 	}

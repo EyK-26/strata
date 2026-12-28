@@ -24,6 +24,10 @@ interface ModelAccess {
 		entity: Model<R, K>,
 		forced: LoadedAttributes,
 	): Promise<Model<R, K>>;
+	saveStored<R extends object, K extends keyof R & string>(
+		entity: Model<R, K>,
+		values: LoadedAttributes,
+	): Promise<Model<R, K> | null>;
 }
 
 /**
@@ -121,6 +125,14 @@ function saveRelatedModel<R extends object, K extends keyof R & string>(
 	return access.saveRelated(entity, forced);
 }
 
+/** Save these values of a stored record, whatever is fillable. Null when its row is gone. */
+function saveStoredModel<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+	values: LoadedAttributes,
+): Promise<Model<R, K> | null> {
+	return access.saveStored(entity, values);
+}
+
 export type { ModelPort };
 export {
 	acceptModelRecord,
@@ -135,4 +147,5 @@ export {
 	modelPrototype,
 	loadedRelations,
 	saveRelatedModel,
+	saveStoredModel,
 };

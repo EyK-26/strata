@@ -9,8 +9,6 @@ import { modelDefinition } from './definitions';
 import type { EncryptedColumn, EncryptedColumns } from './encryptedColumns';
 import { Model } from './model';
 import type { CastType } from './modelAttributes';
-import { modelStatics } from './modelFacade';
-import { currentModelSession, getBindingPorts } from './ormInternal';
 import type { TableDefinition } from './table';
 
 const fieldBrand: unique symbol = Symbol('database.model.field');
@@ -447,104 +445,6 @@ function modelFieldKind(model: AnyModelClass, column: string): ModelFieldKind | 
 	return type === 'number' || type === 'string' ? type : undefined;
 }
 
-/** The account columns are the framework's, so an application declares only its own. */
-const ACCOUNT_FIELDS = Object.freeze({
-	id: field.number(),
-	name: field.string(),
-	email: field.string(),
-	email_lookup: field.string(),
-	password: field.string(),
-	is_admin: field.boolean(),
-	is_active: field.boolean(),
-	auth_version: field.number(),
-	mfa_secret: field.nullable(field.string()),
-	mfa_enabled: field.boolean(),
-	mfa_recovery_codes: field.nullable(field.string()),
-	mfa_last_totp_step: field.nullable(field.string()),
-	session_valid_after: field.nullable(field.timestamp()),
-	email_verified_at: field.nullable(field.timestamp()),
-	created_at: field.timestamp(),
-	updated_at: field.timestamp(),
-});
-
-const SECRET_COLUMNS = Object.freeze([
-	'password',
-	'email_lookup',
-	'mfa_secret',
-	'mfa_recovery_codes',
-	'mfa_last_totp_step',
-]);
-
-type AccountRow<F extends ModelFields> = InferModelFields<typeof ACCOUNT_FIELDS & F>;
-
-type AccountModelClass<F extends ModelFields> = AuthoredModelClass<
-	AccountRow<F>,
-	'id',
-	Model<AccountRow<F>, 'id'>
-> & {
-	/**
-	 * The account with this address in what the current scope can see, or null. The address is
-	 * normalised as at sign-in, and found whether or not addresses are encrypted.
-	 */
-	findByEmail<C extends AnyModelClass>(
-		this: C,
-		email: string,
-	): Promise<ClassModelInstance<C> | null>;
-};
-
-async function findAccountByEmail(account: AnyModelClass, email: string) {
-	const facade = currentModelSession().model(account);
-
-	const emails = getBindingPorts(modelStatics(facade).binding).emails;
-
-	if (!emails) {
-		throw new TypeError(
-			'findByEmail needs the account model that defineAuth of the application names.',
-		);
-	}
-
-	// What a request did not send, or sent as something else, is nobody's address.
-	if (typeof email !== 'string') {
-		return null;
-	}
-
-	return facade.query().where(emails(email)).first();
-}
-
-/** `fields` are the columns the application added to `users`. */
-function defineAccountModel<F extends ModelFields = Record<never, never>>(options?: {
-	readonly fields?: F;
-}): AccountModelClass<F>;
-function defineAccountModel({ fields }: { readonly fields?: ModelFields } = {}): unknown {
-	const own = Object.keys(fields ?? {}).filter((name) => Object.hasOwn(ACCOUNT_FIELDS, name));
-
-	if (own.length > 0) {
-		throw new TypeError(`defineAccountModel already declares ${own.join(', ')}.`);
-	}
-
-	const model = declareModel<typeof ACCOUNT_FIELDS & ModelFields, 'id'>(
-		{
-			table: 'users',
-			fields: { ...ACCOUNT_FIELDS, ...fields },
-			defaultOrderBy: { column: 'id', direction: 'ASC' },
-		},
-		SECRET_COLUMNS,
-	);
-
-	// Defaults a subclass may replace; the database sets the timestamps.
-	Object.defineProperties(model, {
-		findByEmail: {
-			value: function findByEmail(this: AnyModelClass, email: string) {
-				return findAccountByEmail(this, email);
-			},
-		},
-		$fillable: { value: Object.freeze(['name']) },
-		$timestamps: { value: false },
-	});
-
-	return model;
-}
-
 export type {
 	AnyModelClass,
 	AuthoredModelClass,
@@ -560,7 +460,7 @@ export type {
 };
 export {
 	createModelDefinition,
-	defineAccountModel,
+	declareModel,
 	defineModel,
 	encrypted,
 	field,

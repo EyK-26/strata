@@ -166,8 +166,8 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 		const columns = services.accounts.emailColumns(fixture.email);
 
 		const [user] = await admin.unsafe(
-			`INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, tenant_id, mfa_enabled, email_verified_at)
-			VALUES ('Traffic', $1, $2, $3, false, true, 1, false, now()) RETURNING id`,
+			`INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, mfa_enabled, email_verified_at)
+			VALUES ('Traffic', $1, $2, $3, false, true, false, now()) RETURNING id`,
 			[
 				columns.email,
 				columns.email_lookup,

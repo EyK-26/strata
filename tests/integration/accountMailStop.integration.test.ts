@@ -4,28 +4,19 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
-import { defineModel } from '#core/database/modelAuthoring';
 import type { MailMessage } from '#core/mail/mailer';
 
 import type { BootstrappedAppFor } from '../../src/bootstrap/application/boot';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { userFields } from '../helpers/accountFlowFixture';
+import { User } from '../helpers/accountFlowFixture';
 import { withAdminConnection } from '../helpers/adminConnection';
 import { defineTestApplication } from '../helpers/definedApplication';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection } from '../helpers/isolatedPostgres';
 
 const EMAIL = 'new@example.test';
-
-const { tenant_id: _workspace, ...fields } = userFields;
-
-/** An account of an application without workspaces. */
-class User extends defineModel({ table: 'users', fields }) {
-	static $fillable = ['name', 'email', 'email_lookup', 'password'] as const;
-	static $timestamps = false;
-}
 
 /** An application with accounts, served, over a mail server that answers when told to. */
 async function serving(

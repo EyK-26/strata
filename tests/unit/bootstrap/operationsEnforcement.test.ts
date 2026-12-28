@@ -10,7 +10,7 @@ import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { assertRlsLiveDatabaseRole } from '../../../src/bootstrap/secretsGuard.ts';
 import type { PersistenceInvocation } from '../../../src/core/contracts/persistence.ts';
 import { applicationServices } from '../../helpers/applicationServices';
-import { WorkspaceUser } from '../../helpers/definedUser';
+import { User } from '../../helpers/definedUser';
 
 const runtimeUrl =
 	'postgresql://runtime:runtime-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
@@ -25,7 +25,7 @@ function fixture(tenancy?: 'rls') {
 		{
 			name: 'test',
 			...(tenancy
-				? { tenancy, auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }) }
+				? { tenancy, auth: defineAuth({ model: User, guards: ['api'], mfa: false }) }
 				: {}),
 			mail: () => {
 				effects.drivers++;

@@ -203,10 +203,10 @@ function accountApplication(url: string) {
 	return createNativePersistenceApplication({
 		main: { url },
 		models: [User, ApiToken, AuthOneTimeToken],
-		accountEmails: {
+		accounts: {
 			model: User,
-			encrypted: directory.encryptEmail,
-			where: (email) => services.accounts.emailWhere(email),
+			encryptEmail: directory.encryptEmail,
+			emailWhere: (email) => services.accounts.emailWhere(email),
 		},
 		fieldKeys: () => resolveFieldEncryptionKeyring(options.environment)?.keyring,
 	});
@@ -229,8 +229,8 @@ async function createUser(
 	const hash = await hashPassword(values.password ?? password);
 
 	const [row] = await admin.unsafe<{ id: number }[]>(
-		`INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, tenant_id, mfa_enabled, mfa_secret, email_verified_at)
-		VALUES ('Flow', $1, $2, $3, $4, $5, 1, $6, $7, $8) RETURNING id`,
+		`INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, mfa_enabled, mfa_secret, email_verified_at)
+		VALUES ('Flow', $1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
 		[
 			services.accounts.storedEmailColumns(email).email,
 			lookup(email),
@@ -244,8 +244,6 @@ async function createUser(
 	);
 
 	const id = Number(row?.id);
-
-	await admin.unsafe('DELETE FROM workspace_memberships WHERE user_id=$1', [id]);
 
 	if (values.membership !== null) {
 		await admin.unsafe(
@@ -670,13 +668,11 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(provisioned.response.headers.getSetCookie().join('\n')).toContain(
 			'strata_password_confirmed',
 		);
-		const [created] = await admin.unsafe<
-			{ tenant_id: number; email_verified_at: Date | null; password: string }[]
-		>('SELECT tenant_id, email_verified_at, password FROM users WHERE email_lookup=$1', [
-			lookup(fresh),
-		]);
+		const [created] = await admin.unsafe<{ email_verified_at: Date | null; password: string }[]>(
+			'SELECT email_verified_at, password FROM users WHERE email_lookup=$1',
+			[lookup(fresh)],
+		);
 
-		expect(created?.tenant_id).toBe(1);
 		expect(created?.email_verified_at).not.toBeNull();
 		expect(created?.password).toBe('');
 
@@ -709,14 +705,14 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			run(
 				(ports) =>
 					flows.completeSsoLogin(
-						{ ...ports, established: { tenant: { id: 0 } } as never },
+						ports,
 						request(),
-						profile(`sso-${++sequence}@example.test`),
+						{ ...profile(`sso-${++sequence}@example.test`), name: 'No text\0' },
 						'github',
 					),
 				1,
 			),
-		).rejects.toThrow('Established tenant identity is required.');
+		).rejects.toThrow('NUL character');
 
 		const inactive = await createUser({ is_active: false });
 
@@ -1147,6 +1143,17 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			).rejects.toBeInstanceOf(ValidationError);
 		}
 
+		// The rules of a workspace are not guessed when the request names none.
+		await expect(
+			run((ports) =>
+				flows.register({ ...ports, established: { tenant: { id: 0 } } as never }, request(), {
+					name: 'New',
+					email,
+					password: newPassword,
+				}),
+			),
+		).rejects.toThrow('Established tenant identity is required.');
+
 		expect(
 			await run((ports) =>
 				flows.register(
@@ -1161,12 +1168,11 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(mails.map(({ to, subject }) => ({ to, subject }))).toEqual([
 			{ to: email, subject: 'Verify your email' },
 		]);
-		const [row] = await admin.unsafe<{ id: number; tenant_id: number; password: string }[]>(
-			'SELECT id, tenant_id, password FROM users WHERE email_lookup=$1',
+		const [row] = await admin.unsafe<{ id: number; password: string }[]>(
+			'SELECT id, password FROM users WHERE email_lookup=$1',
 			[lookup(email)],
 		);
 
-		expect(row?.tenant_id).toBe(1);
 		expect(await verifyPassword(newPassword, String(row?.password))).toBe(true);
 
 		const link = request(new URL(lastLink()).pathname + new URL(lastLink()).search);

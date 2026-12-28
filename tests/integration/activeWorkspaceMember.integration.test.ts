@@ -82,17 +82,18 @@ test('the rule puts the row-level-security identifier back', async () => {
 	});
 });
 
-test('row-level security shows the rule a member whose home is another workspace', async () => {
+test('row-level security shows the rule a member who also belongs to another workspace', async () => {
 	await withIsolatedBoundDatabase('member_rls', { definition: {} }, async (database) => {
 		const role = `member_probe_${crypto.randomUUID().replaceAll('-', '')}`;
 
 		const run = (text: string) => database.execute({ text, params: [] });
 
 		const users = [
-			[10, 1, true],
-			[11, 1, false],
-			[20, 2, true],
-			[21, 2, false],
+			[10, [1], true],
+			[11, [1], false],
+			[20, [2, 1], true],
+			[21, [2, 1], false],
+			[30, [2], true],
 		] as const;
 
 		await database.transaction((transaction) =>
@@ -103,10 +104,15 @@ test('row-level security shows the rule a member whose home is another workspace
 		);
 		await run("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
 
-		for (const [id, home, active] of users) {
-			await run(`INSERT INTO users (id, tenant_id, name, email, email_lookup, password, is_active)
-					VALUES (${id}, ${home}, 'n', 'e${id}', 'l${id}', 'p', ${active})`);
-			await run(`INSERT INTO workspace_memberships VALUES (1, ${id}, 'member', 'active')`);
+		for (const [id, workspaces, active] of users) {
+			await run(`INSERT INTO users (id, name, email, email_lookup, password, is_active)
+					VALUES (${id}, 'n', 'e${id}', 'l${id}', 'p', ${active})`);
+
+			for (const workspace of workspaces) {
+				await run(
+					`INSERT INTO workspace_memberships VALUES (${workspace}, ${id}, 'member', 'active')`,
+				);
+			}
 		}
 
 		await run(`CREATE ROLE ${role}`);

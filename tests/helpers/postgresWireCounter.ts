@@ -8,7 +8,7 @@ const REPLY_DELAY_MS = 20;
 interface Exchange {
 	/** The statements in execution order, with their SQL text. */
 	readonly statements: readonly string[];
-	/** The text-format parameters each statement was bound with. */
+	/** The parameters each statement was bound with: text, and integers in digits. */
 	readonly parameters: readonly (readonly (string | null)[])[];
 	/** Times a client wrote after it had received a reply. */
 	readonly roundTrips: number;
@@ -35,7 +35,9 @@ function text(body: Buffer, offset: number): [string, number] {
 
 /** The parameter values of a Bind message, from the format codes onward. */
 function boundParameters(body: Buffer, offset: number): (string | null)[] {
-	let at = offset + 2 + body.readInt16BE(offset) * 2;
+	const formats = body.readInt16BE(offset);
+
+	let at = offset + 2 + formats * 2;
 
 	const count = body.readInt16BE(at);
 
@@ -47,7 +49,17 @@ function boundParameters(body: Buffer, offset: number): (string | null)[] {
 		const length = body.readInt32BE(at);
 
 		at += 4;
-		values.push(length < 0 ? null : body.toString('utf8', at, at + length));
+
+		// One format code per parameter, 1 for binary.
+		const integer =
+			length === 4 && index < formats && body.readInt16BE(offset + 2 + index * 2) === 1;
+
+		if (length < 0) {
+			values.push(null);
+		} else {
+			values.push(integer ? String(body.readInt32BE(at)) : body.toString('utf8', at, at + length));
+		}
+
 		at += Math.max(length, 0);
 	}
 
@@ -181,6 +193,17 @@ export function createPostgresWireCounter(databaseUrl: string, replyDelayMs = RE
 	return {
 		/** `databaseUrl` through the relay. */
 		url: url.href,
+		/** The same for every login of one server, by name. */
+		through: (urls: Readonly<Record<string, string>>): Record<string, string> =>
+			Object.fromEntries(
+				Object.entries(urls).map(([name, value]) => {
+					const login = new URL(value);
+
+					login.host = url.host;
+
+					return [name, login.href];
+				}),
+			),
 		/** What clients sent while `work` ran. */
 		async record<T>(work: () => Promise<T>): Promise<Exchange & { result: T }> {
 			statements = [];

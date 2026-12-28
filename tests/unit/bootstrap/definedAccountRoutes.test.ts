@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import type { AppModule } from '#bootstrap/contracts';
 import { defineRoutes, post, resource } from '#bootstrap/routes';
 import { Policy } from '#core/auth/policy';
-import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { composeApplication } from '../../../src/bootstrap/application/compose';
 import type { ApplicationInput } from '../../../src/bootstrap/application/definition';
@@ -15,7 +14,7 @@ import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowser
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { PASSKEY_SCRIPT_PATH } from '../../../src/bootstrap/auth/passkeyRoutes';
 import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
-import { User, WorkspaceUser } from '../../helpers/definedUser';
+import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const environment = {
@@ -47,7 +46,7 @@ function pages(
 			name: 'test',
 			frontend: 'react',
 			auth: defineAuth({
-				model: overrides.tenancy ? WorkspaceUser : User,
+				model: User,
 				...selection,
 			} as never),
 			...overrides,
@@ -186,26 +185,6 @@ test('command boots leave a provider without settings unconnected', async () => 
 	);
 
 	await app.inspectRoutes({ ...bare, ENTERPRISE_SSO_REQUIRED: 'true' });
-});
-
-test('workspaces are refused on a users model without the workspace field', () => {
-	class Member extends defineModel({
-		table: 'users',
-		fields: { id: field.number(), email: field.string() },
-	}) {}
-
-	const compose = (tenancy?: 'rls') => () =>
-		composeApplication(
-			{
-				name: 'test',
-				tenancy,
-				auth: defineAuth({ model: Member, guards: ['api'] } as never),
-			},
-			{ root: tmpdir() },
-		);
-
-	expect(compose('rls')).toThrow('needs "tenant_id: field.number()" among the fields');
-	expect(compose()).not.toThrow();
 });
 
 test('a route asking for an ability no role holds refuses the boot, naming where to grant it', async () => {
