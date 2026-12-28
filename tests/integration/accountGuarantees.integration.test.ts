@@ -483,7 +483,8 @@ describe('a proof is good once', () => {
 
 		const link = await resetLink(user.email);
 
-		const accept = await refuse('UPDATE OF password ON users');
+		// The sessions are revoked after the new password is written: it goes with them.
+		const accept = await refuse('UPDATE OF auth_version ON users');
 
 		(await visitor().post(link, { password: NEW_PASSWORD })).assertStatus(500);
 		await accept();

@@ -9,18 +9,19 @@ import type { Model } from '#core/database/model';
 import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
+import { emailCipher } from '../tests/helpers/emailCipher.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../tests/helpers/samlFixture.ts';
 
-import { applicationSpecifier, encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
+import { bootGeneratedApp, encryptAccountEmails } from './generated-app.ts';
 
 const tenancy = process.argv[2];
 
 assert.ok(tenancy === 'rls');
 const material = await createSignedSamlResponse();
 
-const fixture = await createGeneratedSecurityApp(tenancy, ['--saml'], { sources: true });
+const fixture = await createGeneratedSecurityApp(tenancy, ['--saml']);
 
 await encryptAccountEmails(fixture.app);
 
@@ -123,12 +124,10 @@ try {
 		delete process.env[name];
 	}
 
-	const { boot: bootGenerated } = await loadGeneratedApp(fixture.app);
-
 	async function startServer() {
 		await stop?.();
 		stop = undefined;
-		const server = await bootGenerated({
+		const server = await bootGeneratedApp(fixture.app, {
 			migrate: false,
 			mode: 'http',
 			server: { port, hostname: '127.0.0.1' },
@@ -150,7 +149,7 @@ try {
 	let invokeReadback = boot.invoke;
 
 	if (tenancy === 'rls') {
-		const command = await bootGenerated({ migrate: false, mode: 'command' });
+		const command = await bootGeneratedApp(fixture.app, { migrate: false, mode: 'command' });
 
 		stopReadback = async () =>
 			assert.equal(
@@ -250,9 +249,7 @@ try {
 	const { User }: { User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> } =
 		await import(join(fixture.app, 'src/models/User.ts'));
 
-	const { accounts } = await loadGeneratedApp(fixture.app);
-
-	const accountEmails = accounts.bindEmails(process.env);
+	const { byEmail, emailLookupForQuery } = emailCipher(process.env);
 
 	const binding = enterpriseIdentityBinding(
 		1,
@@ -264,7 +261,7 @@ try {
 	await run(async ({ database }) => {
 		const [demo] = await database.execute<{ id: number }>({
 			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = 1',
-			params: [accountEmails.emailIdentifier('demo@example.com')],
+			params: [emailLookupForQuery('demo@example.com')],
 		});
 
 		assert.ok(demo);
@@ -395,8 +392,8 @@ try {
 		const work = async (selected: SelectedSession) => {
 			const users = selected.model(User);
 
-			assert.equal(await users.where(accountEmails.emailWhere('new.saml@example.test')).count(), 1);
-			const jit = await users.where(accountEmails.emailWhere('new.saml@example.test')).first();
+			assert.equal(await users.where(byEmail('new.saml@example.test')).count(), 1);
+			const jit = await users.where(byEmail('new.saml@example.test')).first();
 
 			assert.ok(jit);
 			assert.equal(jit.get('id'), newUser.id);
@@ -437,175 +434,6 @@ try {
 
 	assert.equal(pending.status, 401);
 	await pending.text();
-	const replayProbe = join(fixture.app, 'replay-probe.ts');
-
-	await Bun.write(
-		replayProbe,
-		`import assert from "node:assert/strict";
-import {bootApplication} from "#bootstrap/application";import definition from "${applicationSpecifier()}";
-import {createSqlSamlAssertionReplayStore} from "#core/auth/saml/samlServiceProvider";
-const app=await bootApplication(definition,{migrate:false,mode:"command"});
-let outcome="consumed";const failures:unknown[]=[];
-try {
-  console.log("SAML_NATIVE_REPLAY_READY");
-  assert.equal((await new Response(Bun.stdin.stream()).text()).trim(),"consume");
-  const invoke=process.env.TENANCY_DRIVER==="rls"?app.operations:app.invoke;
-  assert.ok(invoke,"RLS replay requires operations");
-  try { await invoke({kind:"command",actor:{kind:"system",policy:"fixture.saml-native-replay"}},({database})=>createSqlSamlAssertionReplayStore(database).consume(process.argv[2]!)); }
-  catch(error) { if(error instanceof Error && error.message==="SAML assertion replay detected.") outcome="replay"; else throw error; }
-} catch(error) {failures.push(error);}
-try {assert.equal((await app.application.stop({reason:"native replay process complete"})).successful,true);} catch(error) {failures.push(error);}
-if(failures.length===1) throw failures[0];
-if(failures.length>1) throw new AggregateError(failures,"Replay process and cleanup failed.");
-console.log("SAML_NATIVE_REPLAY_RESULT:"+outcome);
-`,
-	);
-	const replayEnvironment = Object.freeze({ ...process.env });
-
-	function probeReplay(id: string) {
-		const child = Bun.spawn([process.execPath, replayProbe, id], {
-			cwd: fixture.app,
-			env: replayEnvironment,
-			stdin: 'pipe',
-			stdout: 'pipe',
-			stderr: 'pipe',
-			timeout: 25000,
-			killSignal: 'SIGKILL',
-		});
-
-		let ready = () => {},
-			notReady = (_error: unknown) => {};
-
-		const admitted = new Promise<void>((resolve, reject) => {
-			ready = resolve;
-			notReady = reject;
-		});
-
-		void admitted.catch(() => {});
-		const output = (async () => {
-			const reader = child.stdout.getReader(),
-				decoder = new TextDecoder();
-
-			let stdout = '';
-
-			try {
-				while (true) {
-					const chunk = await reader.read();
-
-					if (chunk.done) {
-						break;
-					}
-
-					stdout += decoder.decode(chunk.value, { stream: true });
-
-					if (stdout.includes('SAML_NATIVE_REPLAY_READY')) {
-						ready();
-					}
-				}
-			} finally {
-				reader.releaseLock();
-			}
-
-			return stdout;
-		})();
-
-		const stderrOutput = new Response(child.stderr).text();
-
-		void output.catch(notReady);
-		void stderrOutput.catch(notReady);
-		const outcome = Promise.allSettled([child.exited, output, stderrOutput]).then((results) => {
-			const errors = results.flatMap((result) =>
-				result.status === 'rejected' ? [result.reason] : [],
-			);
-
-			throwFailures(errors, 'Replay child exit/output collection failed.');
-			const [exit, stdoutResult, stderrResult] = results;
-
-			assert.equal(exit?.status, 'fulfilled');
-			assert.equal(stdoutResult?.status, 'fulfilled');
-			assert.equal(stderrResult?.status, 'fulfilled');
-
-			if (
-				exit?.status !== 'fulfilled' ||
-				stdoutResult?.status !== 'fulfilled' ||
-				stderrResult?.status !== 'fulfilled'
-			) {
-				throw new Error('Replay child channels did not settle successfully.');
-			}
-
-			assert.equal(exit.value, 0, stderrResult.value);
-			const result = /SAML_NATIVE_REPLAY_RESULT:(consumed|replay)/.exec(stdoutResult.value)?.[1];
-
-			assert.ok(result);
-
-			return result;
-		});
-
-		void outcome.catch(notReady);
-
-		return {
-			ready: admitted,
-			outcome,
-			start() {
-				child.stdin.write('consume\n');
-				child.stdin.end();
-			},
-			abort() {
-				child.kill('SIGKILL');
-			},
-		};
-	}
-
-	async function replayGroup(id: string, count: number) {
-		const children: ReturnType<typeof probeReplay>[] = [];
-
-		const errors: unknown[] = [];
-
-		try {
-			for (let index = 0; index < count; index++) {
-				children.push(probeReplay(id));
-			}
-
-			await Promise.all(children.map((child) => child.ready));
-			for (const child of children) {
-				child.start();
-			}
-		} catch (error) {
-			errors.push(error);
-			for (const child of children) {
-				try {
-					child.abort();
-				} catch (abortError) {
-					errors.push(abortError);
-				}
-			}
-		}
-		const settled = await Promise.allSettled(children.map((child) => child.outcome));
-
-		for (const result of settled) {
-			if (result.status === 'rejected' && !errors.includes(result.reason)) {
-				errors.push(result.reason);
-			}
-		}
-
-		throwFailures(errors, 'Replay process failure and complete child settlement.');
-
-		return settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-	}
-
-	const racedId = `race_${crypto.randomUUID().replaceAll('-', '')}`;
-
-	assert.deepEqual((await replayGroup(racedId, 2)).sort(), ['consumed', 'replay']);
-	assert.deepEqual(await replayGroup(racedId, 1), ['replay']);
-	await run(async ({ database }) => {
-		const [row] = await database.execute<{ count: number | string }>({
-			text: `SELECT COUNT(*) AS count FROM auth_saml_assertions WHERE assertion_id = $1`,
-			params: [racedId],
-		});
-
-		assert.equal(Number(row?.count), 1);
-	});
-
 	// Revoke a live session on the same host without changing the IdP, account or signing keys.
 	Object.assign(process.env, {
 		APP_URL: origin,

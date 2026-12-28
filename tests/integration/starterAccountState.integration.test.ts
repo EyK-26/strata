@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,16 +27,13 @@ import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { installOnCheckout } from '../helpers/checkoutFramework';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { fixtureUserObserver } from '../helpers/fixtureObserver';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
-import {
-	installGeneratedAppDependencies,
-	repoRoot,
-	useRepositoryPackages,
-} from '../unit/cli/helpers';
+import { repoRoot } from '../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
 	id: number;
@@ -97,12 +94,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			flags: flags,
 			templateRoot: resolveTemplateRoot(),
 		});
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
-
-		await useRepositoryPackages(pkg, app);
-
-		await writeFile(join(app, 'package.json'), JSON.stringify(pkg));
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 		process.chdir(app);
 		Object.assign(process.env, {
 			APP_ENV: 'local',
@@ -971,7 +963,7 @@ for (const tenancy of ['rls'] as const) {
 				join(app, 'src/config/auth.ts')
 			);
 
-			// The framework account services of the installed package, as the app composes them.
+			// The framework's account services, as the app composes them.
 			const { createAccountServices } = await import(
 				Bun.resolveSync('#bootstrap/auth/accounts', app)
 			);

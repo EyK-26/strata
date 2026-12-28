@@ -46,11 +46,11 @@ for (const profile of profiles) {
 				env: process.env,
 				stdout: 'inherit',
 				stderr: 'inherit',
-				timeout: 120000,
+				timeout: 110000,
 				killSignal: 'SIGTERM',
 			},
 		);
 
 		expect(await child.exited).toBe(0);
-	}, 130000);
+	});
 }

@@ -31,7 +31,7 @@ async function withSession(work: (session: DatabaseSession) => Promise<void>) {
 	}
 }
 
-describe('published PostgreSQL async transactions', () => {
+describe('PostgreSQL async transactions', () => {
 	const run = (
 		session: Pick<DatabaseSession, 'execute'>,
 		text: string,

@@ -48,6 +48,27 @@ describe('safeFetch', () => {
 		expect(host).toBe('example.com');
 	});
 
+	test('asks the resolver for each request and refuses a private answer before connecting', async () => {
+		const answers = ['1.1.1.1', '2.2.2.2', '127.0.0.1'];
+
+		lookup = async () => [{ address: String(answers.shift()), family: 4 }];
+		const connected: string[] = [];
+
+		globalThis.fetch = mock((input: string | URL | Request) => {
+			connected.push(new URL(String(input)).hostname);
+
+			return Promise.resolve(new Response('ok'));
+		}) as unknown as typeof fetch;
+
+		await safeFetch('https://example.com/first', {}, { production: true });
+		await safeFetch('https://example.com/second', {}, { production: true });
+		await expect(
+			safeFetch('https://example.com/third', {}, { production: true }),
+		).rejects.toThrow();
+
+		expect(connected).toEqual(['1.1.1.1', '2.2.2.2']);
+	});
+
 	test('follows redirects up to maxRedirects', async () => {
 		mockPublicDns();
 		let callCount = 0;

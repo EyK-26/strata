@@ -8,7 +8,7 @@ test('installed CLI views render React without creating routes or migrations', a
 			cwd: join(import.meta.dir, '../..'),
 			stdout: 'pipe',
 			stderr: 'pipe',
-			timeout: 120000,
+			timeout: 110000,
 		},
 	);
 
@@ -22,4 +22,4 @@ test('installed CLI views render React without creating routes or migrations', a
 	expect(stdout).toContain('"installedViewGenerator":true');
 	expect(stdout).toContain('"reactRendered":true');
 	expect(stdout).toContain('"noImplicitRoutesOrMigrations":true');
-}, 125000);
+});

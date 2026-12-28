@@ -48,7 +48,7 @@ test('the getting-started guide works as written', async () => {
 			env,
 			stdout: 'pipe',
 			stderr: 'pipe',
-			timeout: 180_000,
+			timeout: 110_000,
 		});
 
 		const [code, stdout, stderr] = await Promise.all([
@@ -132,7 +132,7 @@ test('the getting-started guide works as written', async () => {
 			// The candidate package stands in for the published one.
 			const manifest = await Bun.file(join(directory, 'package.json')).json();
 
-			useStrataPackage(manifest, await candidatePackage('package', parent), 'package');
+			useStrataPackage(manifest, await candidatePackage(parent));
 			await writeFile(join(directory, 'package.json'), JSON.stringify(manifest, null, 2));
 		} else if (words[0] === 'docker') {
 			// The test's PostgreSQL server stands in for the Compose service.
@@ -247,4 +247,4 @@ test('the getting-started guide works as written', async () => {
 		await Promise.all(databases.map((database) => database.drop()));
 		await rm(parent, { recursive: true, force: true });
 	}
-}, 420_000);
+});

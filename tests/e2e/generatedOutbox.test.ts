@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { captureStream, processGroupMembers } from '../helpers/childSupervisor';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
@@ -231,7 +230,7 @@ beforeAll(async () => {
 		'--queue=sync',
 		'--mail=log',
 	]);
-	sql = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
+	sql = new SQL(fixture.migrationUrl, { max: 1 });
 	env = {
 		PATH: process.env.PATH,
 		HOME: process.env.HOME,

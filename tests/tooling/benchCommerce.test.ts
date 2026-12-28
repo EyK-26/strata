@@ -5,7 +5,9 @@ import { join } from 'node:path';
 
 import { parseOptions } from '../../scripts/bench-commerce-options';
 import {
+	committedFile,
 	extractCommit,
+	frameworkSources,
 	generatorNames,
 	packageIdentity,
 	packageNames,
@@ -36,9 +38,9 @@ describe('commerce benchmark options', () => {
 			fixed: true,
 			wire: 0,
 		});
-		expect(parseOptions([output, '--base=a1b2', '--redis-control=core.tgz'])).toMatchObject({
+		expect(parseOptions([output, '--base=a1b2', '--redis-control'])).toMatchObject({
 			fixed: true,
-			redisControl: 'core.tgz',
+			redisControl: true,
 		});
 	});
 
@@ -49,8 +51,8 @@ describe('commerce benchmark options', () => {
 		['--base=a', '--other=b'],
 		['--base=a', '--fixed-source=yes'],
 		['--base=a', '--wire=-1'],
-		['--base=a', '--wire=0', '--redis-control=a.tgz'],
-		['--base=a', '--redis-control=a.tar'],
+		['--base=a', '--wire=0', '--redis-control'],
+		['--base=a', '--redis-control=a.tgz'],
 		['--base=a', '--quick='],
 	]) {
 		test(`rejects ${args.join(' ') || 'a run without a base'}`, () => {
@@ -89,6 +91,8 @@ describe('commerce base checkout', () => {
 			await extractCommit(repository, commit, join(root, 'base'));
 			expect(await Bun.file(join(root, 'base/package.json')).text()).toBe('committed');
 			expect(await Bun.file(join(root, 'base/untracked')).exists()).toBe(false);
+			expect(committedFile(repository, commit, 'package.json').toString()).toBe('committed');
+			expect(() => committedFile(repository, commit, 'untracked')).toThrow('Cannot read');
 			expect(() => resolveCommit(repository, 'missing')).toThrow('git rev-parse');
 			expect(() => resolveCommit(repository, '--all')).toThrow('git rev-parse');
 		} finally {
@@ -97,8 +101,29 @@ describe('commerce base checkout', () => {
 	});
 });
 
+describe('commerce framework identity', () => {
+	test('names the framework sources of a checkout by their bytes', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'bench-commerce-sources-'));
+
+		try {
+			await expect(frameworkSources(root)).rejects.toThrow('No framework sources');
+			await Bun.write(join(root, 'packages/strata-framework/package.json'), '{}');
+			await Bun.write(join(root, 'src/core/a.ts'), 'one');
+
+			const first = await frameworkSources(root);
+
+			expect(first.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
+			expect(await frameworkSources(root)).toEqual(first);
+			await Bun.write(join(root, 'src/core/a.ts'), 'two');
+			expect((await frameworkSources(root)).integrity).not.toBe(first.integrity);
+		} finally {
+			await rm(root, { force: true, recursive: true });
+		}
+	});
+});
+
 describe('commerce package identity', () => {
-	test('requires all five local package names and derives the version from their manifests', () => {
+	test('requires every local package name and derives the version from their manifests', () => {
 		const manifests = packageNames.map((name) => ({ name, version: '15.0.0' }));
 
 		expect(validatePackageVersion(manifests)).toBe('15.0.0');

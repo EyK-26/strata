@@ -60,7 +60,7 @@ const fixture = await createGeneratedSecurityApp(
 		`--queue=${redisServices ? 'redis' : 'sync'}`,
 		'--mail=smtp',
 	],
-	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{ parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
 
 let origin = '';
@@ -483,38 +483,38 @@ try {
 		await writeFile(
 			grantFile,
 			`import assert from "node:assert/strict";
-import {bootApplication} from '#bootstrap/application';import definition from "${applicationSpecifier()}";
-import type {Application} from '#core/contracts/application';
-import { ApiToken } from "#bootstrap/auth/accountModels";
+import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from "${applicationSpecifier()}";
+import { createHmac } from "node:crypto";
 import { User } from "./src/models/User.ts";
-import { hashApiToken, resolveTokenPepper } from "#core/auth/tokenHash";
-let owner:Application|undefined;const errors:unknown[]=[];
+// The stored form of an API token: its HMAC-SHA-256 under the application's pepper.
+const hashApiToken=(plain:string)=>createHmac('sha256',String(process.env.TOKEN_HASH_PEPPER)).update(plain).digest('hex');
+let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];
 try {
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const plain=process.env.MODULE_QUALIFICATION_TOKEN;assert.ok(plain);
  assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.module-issued-token-grant'}},async({database})=>{
-  const tokens=database.model(ApiToken);const hash=hashApiToken(plain, resolveTokenPepper(process.env));
-  const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
-  assert.equal(token.get('token_hash'),hash);
+  const hash=hashApiToken(plain);
+  const read=async()=>(await database.execute<{token_hash:string;abilities:string;user_id:number}>({text:'SELECT token_hash, abilities, user_id FROM api_tokens WHERE token_hash=$1',params:[hash]}))[0];
+  const token=await read();assert.ok(token,'Grant only the token issued through actual login.');
+  assert.equal(token.token_hash,hash);
   if(process.env.MODULE_QUALIFICATION_ROLE==='list-only'){
-   assert.deepEqual(JSON.parse(String(token.get('abilities'))), ['targets:list']);
+   assert.deepEqual(JSON.parse(String(token.abilities)), ['targets:list']);
    return;
   }
   const targets=['targets:list','targets:view','targets:create','targets:update','targets:delete'];
   const role=process.env.MODULE_QUALIFICATION_ROLE;
   assert.ok(role==='unscoped' || role==='admin' || role==='member');
   if(role==='unscoped'){
-   const granted=JSON.parse(String(token.get('abilities')));
+   const granted=JSON.parse(String(token.abilities));
    assert.deepEqual([...granted].sort(), [...targets].sort(), 'Login must issue only the requested role grants.');
   }
   const abilities=role==='unscoped' ? ['targets:list'] : targets;
-  token.set('abilities', JSON.stringify(abilities));
-  await token.save();
-  const stored=await tokens.where({token_hash:hash}).first();assert.ok(stored);
-  assert.deepEqual(JSON.parse(String(stored.get('abilities'))), abilities);
+  await database.execute({text:'UPDATE api_tokens SET abilities=$1 WHERE token_hash=$2',params:[JSON.stringify(abilities),hash]});
+  const stored=await read();assert.ok(stored);
+  assert.deepEqual(JSON.parse(String(stored.abilities)), abilities);
   if(role==='unscoped') return;
-  const user=await database.model(User).where({id:Number(token.get('user_id'))}).first();assert.ok(user);
+  const user=await database.model(User).where({id:Number(token.user_id)}).first();assert.ok(user);
   assert.equal(user.get('email'),'demo@example.com');
   const admin=role==='admin';
   user.set('is_admin', admin);

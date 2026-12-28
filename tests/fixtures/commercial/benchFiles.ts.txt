@@ -73,18 +73,16 @@ export async function measureFiles({
 	);
 	const guard = createBodyLimit(limit);
 	async function guarded(req: Request, work: () => Promise<void>) {
-		let completed = false;
+		const done = new Response();
 		const response = await guard(
 			req,
 			async () => {
 				await work();
-				completed = true;
-				return undefined;
+				return done;
 			},
-			false
+			false,
 		);
-		assert.equal(response, undefined, 'Upload middleware returned a rejection');
-		assert(completed, 'Upload middleware skipped the measured operation');
+		assert.equal(response, done, 'The body limit answered instead of the measured operation');
 	}
 	const url = 'http://benchmark.test/attachment';
 	const upload = async (label: string, size: number, n = samples) => {

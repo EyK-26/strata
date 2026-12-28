@@ -12,9 +12,9 @@ import {
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+import { installOnCheckout } from '../../helpers/checkoutFramework';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { publicAuthFlags } from '../../helpers/starterFixture';
-import { installGeneratedAppDependencies, useRepositoryPackages } from '../../unit/cli/helpers';
 
 const adminSource = process.env.MIGRATION_DATABASE_URL;
 
@@ -198,12 +198,7 @@ for (const mode of ['token', 'cookie', 'cookie-token'] as const) {
 					]),
 					templateRoot: resolveTemplateRoot(),
 				});
-				const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
-
-				await useRepositoryPackages(manifest, app);
-
-				await writeFile(join(app, 'package.json'), JSON.stringify(manifest));
-				installGeneratedAppDependencies(app);
+				await installOnCheckout(app);
 
 				await control.unsafe(`CREATE DATABASE ${name}`);
 				// Production boot refuses the development logins' placeholder passwords.

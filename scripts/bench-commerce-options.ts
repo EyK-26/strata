@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export function parseOptions([output, ...args]: string[]) {
 	assert(
 		output && !output.startsWith('-'),
-		'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl --base=COMMIT [--quick] [--shop-only] [--fixed-source] [--wire=MS | --redis-control=FRAMEWORK.tgz]',
+		'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl --base=COMMIT [--quick] [--shop-only] [--fixed-source] [--wire=MS | --redis-control]',
 	);
 	const values = new Map<string, string | undefined>();
 
@@ -12,13 +12,10 @@ export function parseOptions([output, ...args]: string[]) {
 
 		assert(key && !values.has(key), `Invalid or repeated benchmark option: ${arg}`);
 
-		if (['--quick', '--shop-only', '--fixed-source'].includes(key)) {
+		if (['--quick', '--shop-only', '--fixed-source', '--redis-control'].includes(key)) {
 			assert(value === undefined, `Unexpected option value: ${arg}`);
 		} else {
-			assert(
-				['--base', '--wire', '--redis-control'].includes(key) && value,
-				`Invalid benchmark option: ${arg}`,
-			);
+			assert(['--base', '--wire'].includes(key) && value, `Invalid benchmark option: ${arg}`);
 		}
 
 		values.set(key, value);
@@ -27,12 +24,8 @@ export function parseOptions([output, ...args]: string[]) {
 	const base = values.get('--base');
 
 	assert(base, 'Name the commit to compare the working tree with: --base=COMMIT');
-	const redisControl = values.get('--redis-control');
+	const redisControl = values.has('--redis-control');
 
-	assert(
-		!redisControl || redisControl.endsWith('.tgz'),
-		'Redis control must be a framework tarball',
-	);
 	const wireInput = values.get('--wire');
 
 	const wire = wireInput === undefined ? null : Number(wireInput);
@@ -41,7 +34,7 @@ export function parseOptions([output, ...args]: string[]) {
 		wire === null || (/^[0-9]+$/.test(wireInput ?? '') && Number.isSafeInteger(wire)),
 		'Wire delay must be a nonnegative integer',
 	);
-	const fixed = Boolean(redisControl) || values.has('--fixed-source');
+	const fixed = redisControl || values.has('--fixed-source');
 
 	const quick = values.has('--quick');
 

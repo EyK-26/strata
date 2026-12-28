@@ -53,14 +53,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          control=$(mktemp -d)
-          git archive HEAD | tar -x -C "$control"
-          worker=src/core/queue/redisStreamsWorker.ts
-          base=$(git rev-parse --verify --end-of-options "$COMMERCE_BASE^{commit}")
-          git show "$base:$worker" > "$control/$worker"
-          archive=$(bun scripts/candidate-packages.ts "$control" "$control")
-          mv "$archive" "$control/redis-control.tgz"
-          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/redis.jsonl --base="$COMMERCE_BASE" --redis-control="$control/redis-control.tgz"
+          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/redis.jsonl --base="$COMMERCE_BASE" --redis-control
       - name: Compare generated shops in four balanced rounds
         if: ${{ !inputs.redis }}
         shell: bash

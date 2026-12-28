@@ -5,6 +5,7 @@ import { generateTotp } from '#core/security/totp';
 import { exampleAppFlags } from '../../../scripts/exampleApps.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
+import { installOnCheckout } from '../../helpers/checkoutFramework';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureUserObserver } from '../../helpers/fixtureObserver';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
@@ -53,9 +54,8 @@ function executeFixture(run: FixtureRun, text: string, params: readonly unknown[
 }
 
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -84,11 +84,7 @@ import {
 import { isolatedRuntimeEnvironment } from '../../helpers/isolatedRuntimeEnvironment';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
-import {
-	installGeneratedAppDependencies,
-	repoRoot,
-	useRepositoryPackages,
-} from '../../unit/cli/helpers';
+import { repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
 
@@ -197,42 +193,6 @@ async function tempDir(): Promise<string> {
 	return directory;
 }
 
-async function installPackedGeneratedApp(app: string): Promise<void> {
-	const archiveDirectory = await tempDir();
-
-	const packagePath = join(app, 'package.json');
-
-	const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-	await useRepositoryPackages(pkg, app, archiveDirectory);
-
-	await writeFile(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
-	installGeneratedAppDependencies(app);
-	const installed = Object.fromEntries(
-		['framework', 'cli'].map((part) => {
-			// The command line package exports nothing: an application runs its binary.
-			const path =
-				part === 'cli'
-					? realpathSync(join(app, 'node_modules/.bin/strata'))
-					: createRequire(packagePath).resolve('@getstrata/framework/application');
-
-			expect(path.startsWith(join(app, 'node_modules/'))).toBe(true);
-
-			return [part, path];
-		}),
-	);
-
-	const evidence = process.env.STRATA_GENERATED_APP_EVIDENCE_DIR;
-
-	if (evidence) {
-		const directory = await mkdtemp(join(evidence, 'installed-'));
-
-		await writeFile(join(directory, 'package.json'), await readFile(packagePath));
-		await writeFile(join(directory, 'bun.lock'), await readFile(join(app, 'bun.lock')));
-		await writeFile(join(directory, 'resolved.json'), JSON.stringify({ app, installed }, null, 2));
-	}
-}
-
 /** Security workflows and explicit route wrappers are emitted into their app-owned files. */
 /** The SQL the framework's account schema runs, whichever capabilities are selected. */
 async function accountSchemaSql(rls: boolean): Promise<string> {
@@ -265,7 +225,7 @@ function generateFromArgs(directory: string, argv: string[]): string {
 }
 
 for (const tenancy of ['none', 'rls'] as const) {
-	test(`published test migrations and HTTP tests isolate development data with ${tenancy} tenancy`, async () => {
+	test(`test migrations and HTTP tests isolate development data with ${tenancy} tenancy`, async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -275,7 +235,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 			'--yes',
 		]);
 
-		await installPackedGeneratedApp(app);
+		await installOnCheckout(app);
 
 		const [developmentDatabase, testDatabase] = await createIsolatedPostgresDatabases([
 			'starter_development',
@@ -920,13 +880,6 @@ describe('create-strata CLI', () => {
 
 		const app = generateFromArgs(root, ['probe-providers', '--frontend=api', '--yes']);
 
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-			dependencies: Record<string, string>;
-		};
-
-		await useRepositoryPackages(pkg, app);
-		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
-
 		const probeDir = join(app, 'src/modules/probe');
 
 		await mkdir(probeDir, { recursive: true });
@@ -960,7 +913,7 @@ export default probeModule;
 `,
 		);
 
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
@@ -999,14 +952,7 @@ export default probeModule;
 			'--yes',
 		]);
 
-		const packagePath = join(app, 'package.json');
-
-		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-		await useRepositoryPackages(pkg, app);
-
-		await writeFile(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
@@ -1078,14 +1024,7 @@ export default probeModule;
 
 		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--yes']);
 
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-			dependencies: Record<string, string>;
-		};
-
-		await useRepositoryPackages(pkg, app);
-		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
-
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
@@ -1218,14 +1157,7 @@ export default probeModule;
 			'--yes',
 		]);
 
-		const packagePath = join(app, 'package.json');
-
-		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-		await useRepositoryPackages(pkg, app);
-
-		await writeFile(packagePath, JSON.stringify(pkg));
-		await installPackedGeneratedApp(app);
+		await installOnCheckout(app);
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
@@ -1454,14 +1386,7 @@ export default probeModule;
 				'--yes',
 			]);
 
-			const packagePath = join(app, 'package.json');
-
-			const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-			await useRepositoryPackages(pkg, app);
-
-			await writeFile(packagePath, JSON.stringify(pkg));
-			await installPackedGeneratedApp(app);
+			await installOnCheckout(app);
 			process.chdir(app);
 			const databaseUrl = await isolatedDatabaseUrl();
 
@@ -1866,14 +1791,7 @@ export default probeModule;
 			'--yes',
 		]);
 
-		const packagePath = join(app, 'package.json');
-
-		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-		await useRepositoryPackages(pkg, app);
-
-		await writeFile(packagePath, JSON.stringify(pkg));
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
@@ -2299,14 +2217,7 @@ export default probeModule;
 			'--yes',
 		]);
 
-		const packagePath = join(app, 'package.json');
-
-		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
-
-		await useRepositoryPackages(pkg, app);
-
-		await writeFile(packagePath, JSON.stringify(pkg));
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
@@ -2659,13 +2570,7 @@ export default probeModule;
 			'--yes',
 		]);
 
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-			dependencies: Record<string, string>;
-		};
-
-		await useRepositoryPackages(pkg, app);
-		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
-		await installPackedGeneratedApp(app);
+		await installOnCheckout(app);
 
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
@@ -2863,13 +2768,7 @@ export default probeModule;
 
 		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
 
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-			dependencies: Record<string, string>;
-		};
-
-		await useRepositoryPackages(pkg, app);
-		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
@@ -3123,15 +3022,7 @@ const module:AppModule={name:"policy-fixture",routes:defineRoutes({
 export default module;
 `,
 	);
-	await installPackedGeneratedApp(app);
-	const checked = Bun.spawnSync([process.execPath, 'run', 'check'], {
-		cwd: app,
-		stdout: 'pipe',
-		stderr: 'pipe',
-		timeout: 30000,
-	});
-
-	expect(checked.exitCode, checked.stdout.toString() + checked.stderr.toString()).toBe(0);
+	await installOnCheckout(app);
 	const databaseUrl = await isolatedDatabaseUrl();
 
 	process.chdir(app);

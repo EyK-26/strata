@@ -161,7 +161,7 @@ async function withArchive(
 		manifest: {
 			version: number;
 			root: string;
-			archives: Record<string, { file: string; sha256: string; manifestSha256: string }>;
+			archive: { file: string; sha256: string; manifestSha256: string };
 		},
 	) => Promise<void>,
 ) {
@@ -178,14 +178,10 @@ async function withArchive(
 	const manifest = {
 		version: 1,
 		root,
-		archives: {
-			package: {
-				file: 'framework.tgz',
-				sha256: digest(bytes),
-				manifestSha256: digest(
-					await readFile(join(root, 'packages/strata-framework/package.json')),
-				),
-			},
+		archive: {
+			file: 'framework.tgz',
+			sha256: digest(bytes),
+			manifestSha256: digest(await readFile(join(root, 'packages/strata-framework/package.json'))),
 		},
 	};
 
@@ -208,9 +204,9 @@ async function withArchive(
 describe('run-scoped candidate archives', () => {
 	test('reuses the same verified bytes for independent consumers', async () => {
 		await withArchive(async (directory) => {
-			const first = await candidatePackage('package', join(directory, 'one'));
+			const first = await candidatePackage(join(directory, 'one'));
 
-			const second = await candidatePackage('package', join(directory, 'two'));
+			const second = await candidatePackage(join(directory, 'two'));
 
 			expect(first).toBe(join(directory, 'framework.tgz'));
 			expect(second).toBe(first);
@@ -219,27 +215,17 @@ describe('run-scoped candidate archives', () => {
 	test('corrupt archives fail rather than falling back to unverified repacking', async () => {
 		await withArchive(async (directory) => {
 			await writeFile(join(directory, 'framework.tgz'), 'changed');
-			await expect(candidatePackage('package', directory)).rejects.toThrow(
-				'Candidate archive changed',
-			);
+			await expect(candidatePackage(directory)).rejects.toThrow('Candidate archive changed');
 		});
 	});
 	test('stale package manifests and another checkout are refused', async () => {
 		await withArchive(async (directory, manifest) => {
-			const entry = manifest.archives.package;
-
-			expect(entry).toBeDefined();
-
-			if (!entry) {
-				throw new Error('Missing owned contract entry');
-			}
-
-			entry.manifestSha256 = 'outdated';
+			manifest.archive.manifestSha256 = 'outdated';
 			await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest));
-			await expect(candidatePackage('package', directory)).rejects.toThrow('Package changed');
+			await expect(candidatePackage(directory)).rejects.toThrow('Package changed');
 			manifest.root = join(directory, 'another-checkout');
 			await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest));
-			await expect(candidatePackage('package', directory)).rejects.toThrow('another checkout');
+			await expect(candidatePackage(directory)).rejects.toThrow('another checkout');
 		});
 	});
 });

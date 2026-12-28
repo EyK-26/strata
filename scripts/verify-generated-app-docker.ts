@@ -274,13 +274,13 @@ try {
 		dependencies: Record<string, string>;
 	};
 
-	const tarball = await candidatePackage('package', vendor);
+	const tarball = await candidatePackage(vendor);
 
 	if (!tarball.startsWith(`${vendor}/`)) {
 		await copyFile(tarball, join(vendor, basename(tarball)));
 	}
 
-	useStrataPackage(manifest, `./vendor/${basename(tarball)}`, 'package');
+	useStrataPackage(manifest, `./vendor/${basename(tarball)}`);
 
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 	const dockerfilePath = join(app, 'Dockerfile');

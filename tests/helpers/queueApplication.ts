@@ -1,7 +1,7 @@
 /**
  * A small application for the queue, schedule and worker commands: one job that records its runs
  * in `queue_effects`, and one scheduled task. It is built as an application would build it, so
- * the published commands run in a directory whose src/app.ts exports it.
+ * the commands run in a directory whose src/app.ts exports it.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

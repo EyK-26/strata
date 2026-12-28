@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import type { ModelAttributes } from "@getstrata/framework/model";
+import { createFixtureProductFactory } from "../db/factories/FixtureProductFactory.ts";
+import { createWidgetFactory } from "../db/factories/WidgetFactory.ts";
+import type { Widget } from "../models/Widget.ts";
+
+type WidgetRecord = ModelAttributes<Widget>;
+
+const complete = (): Omit<WidgetRecord, "id"> => ({ name: "complete", parent_id: null, factory_row_id: null });
+const pure = createWidgetFactory(complete);
+assert.deepEqual(pure.make(), complete());
+await assert.rejects(() => pure.create(), /active model scope/);
+
+// These are compiled by the generated app's actual check, never invoked.
+export function generatedFactoryTypeContracts() {
+  // @ts-expect-error the shipped helper requires a fixture definition
+  createWidgetFactory();
+  // @ts-expect-error the shipped helper requires a complete definition callback
+  createWidgetFactory({});
+  // @ts-expect-error generated definition returns every required field
+  createWidgetFactory(() => ({ id: 0 }));
+  // @ts-expect-error the generated factory persists its own model
+  createWidgetFactory(complete, async () => ({ id: 1 }));
+  // @ts-expect-error afterMaking is synchronous
+  pure.afterMaking(async (record) => {
+    record.name = "async";
+  });
+  const sku: string = createFixtureProductFactory().state({ sku: "blue-001" }).make().sku;
+  // @ts-expect-error a string primary key stays a string in the generated factory
+  createFixtureProductFactory().state({ sku: 123 });
+  const rows: Omit<WidgetRecord, "id">[] = pure.count(1).make();
+  const models: Promise<Widget[]> = pure.count(1).create();
+  return { sku, rows, models };
+}

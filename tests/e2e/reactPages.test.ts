@@ -9,8 +9,6 @@ import { join, resolve } from 'node:path';
 import type { SQL } from 'bun';
 import type { Browser, Page } from 'playwright';
 
-import { quoteSqlIdentifier, quoteSqlLiteral } from '#core/tenant/postgresAppRole';
-
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -39,26 +37,25 @@ let finish: () => void;
 let running: Promise<void>;
 
 async function migrationsIn(directory: string): Promise<void> {
-	const schema = resolve(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts');
-
-	const rls = resolve(import.meta.dir, '../../src/core/tenant/tenantRlsPolicy.ts');
-
 	await writeFile(
 		join(directory, '0001_account_schema.ts'),
-		`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
+		`import { createAccountSchemaMigration } from '@getstrata/framework/migrations';\n` +
 			`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
 	);
 	await writeFile(
 		join(directory, '0002_projects.ts'),
-		`import { enableTenantRlsSql } from ${JSON.stringify(rls)};\n` +
-			`export default {\n` +
+		`import { defineMigration } from '@getstrata/framework/database';\n` +
+			`export default defineMigration({\n` +
 			`  name: '0002_projects',\n` +
-			`  async up(db) {\n` +
-			`    await db.unsafe('CREATE TABLE projects (id SERIAL PRIMARY KEY, name TEXT NOT NULL, cover TEXT, tenant_id INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES tenant(id))');\n` +
-			`    await db.unsafe(enableTenantRlsSql('projects'));\n` +
+			`  up(schema) {\n` +
+			`    schema.createTenantTable('projects', (table) => {\n` +
+			`      table.id();\n` +
+			`      table.text('name');\n` +
+			`      table.text('cover').nullable();\n` +
+			`    });\n` +
 			`  },\n` +
-			`  async down() {},\n` +
-			`};\n`,
+			`  down() {},\n` +
+			`});\n`,
 	);
 }
 
@@ -86,7 +83,7 @@ beforeAll(async () => {
 
 		await migrationsIn(migrations);
 		await fixture.admin.unsafe(
-			`CREATE ROLE ${quoteSqlIdentifier(operationsRole)} LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`,
+			`CREATE ROLE "${operationsRole}" LOGIN PASSWORD '${fixture.password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`,
 		);
 		fixture.ownRole(operationsRole);
 
@@ -137,20 +134,18 @@ beforeAll(async () => {
 		}
 	});
 	await Promise.race([ready.promise, running]);
-}, 120_000);
+});
 
 afterAll(async () => {
 	finish();
 	await running;
-}, 60_000);
+});
 
 async function seed(...names: string[]): Promise<void> {
 	await admin.unsafe('TRUNCATE projects RESTART IDENTITY');
 
 	for (const name of names) {
-		await admin.unsafe(
-			`INSERT INTO projects (name, tenant_id) VALUES (${quoteSqlLiteral(name)}, 1)`,
-		);
+		await admin.unsafe('INSERT INTO projects (name, tenant_id) VALUES ($1, 1)', [name]);
 	}
 }
 

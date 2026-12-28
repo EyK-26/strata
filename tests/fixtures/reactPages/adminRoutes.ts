@@ -1,9 +1,7 @@
 /** A resource, for the form types of its actions; nothing serves it. */
-import { defineModel, field } from '#core/database/modelAuthoring';
-import { WebFormRequest } from '#core/http/webFormRequest';
-import { rule } from '#core/validation/rules';
-
-import { type Context, defineRoutes, post, resource } from '../../../src/bootstrap/routes';
+import { defineModel, field } from '@getstrata/framework/model';
+import { type Context, defineRoutes, post, resource } from '@getstrata/framework/routes';
+import { rule, WebFormRequest } from '@getstrata/framework/validation';
 
 class StoreNote extends WebFormRequest.rules({ body: [rule.required(), rule.string()] }) {}
 

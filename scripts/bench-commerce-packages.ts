@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 
-import { stageSources } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 import { checkReleaseReadiness } from './release-readiness';
 
@@ -26,6 +24,13 @@ export type PackageArtifact = {
 	version: string;
 	integrity: string;
 	archive: string;
+};
+
+/** The framework one side runs: the sources of `checkout`, identified by their bytes. */
+export type FrameworkSources = {
+	name: (typeof runtimeNames)[number];
+	integrity: string;
+	checkout: string;
 };
 
 export function validatePackageVersion(
@@ -102,11 +107,29 @@ export async function packedArtifact(
 	return { name, version, archive, integrity: hash };
 }
 
+export async function frameworkSources(checkout: string): Promise<FrameworkSources> {
+	const hash = createHash('sha512');
+
+	const files = ['src', 'packages/strata-framework/src', 'packages/strata-framework/cli']
+		.flatMap((directory) => Array.from(new Bun.Glob(`${directory}/**/*`).scanSync(checkout)))
+		.sort();
+
+	assert(files.length > 0, `No framework sources in ${checkout}`);
+
+	for (const file of [...files, 'packages/strata-framework/package.json']) {
+		const bytes = await readFile(join(checkout, file));
+
+		hash.update(`${file}\0${bytes.length}\0`).update(bytes);
+	}
+
+	return { name: '@getstrata/framework', integrity: `sha512-${hash.digest('base64')}`, checkout };
+}
+
 /**
- * Pack the packages of the checkout at `source` into `destination`. The workloads reach past the
- * public API, so the framework is packed as its sources; the generator is built.
+ * Build the checkout at `source` and pack its generator into `destination`. The workloads reach
+ * past the public API, so their applications run the framework of the checkout, not a package.
  */
-export async function buildPackages(source: string, destination: string) {
+export async function buildGenerator(source: string, destination: string) {
 	const version = validatePackageVersion(
 		await Promise.all(
 			packageNames.map((name) =>
@@ -117,30 +140,34 @@ export async function buildPackages(source: string, destination: string) {
 
 	await mkdir(destination);
 	run(source, [process.execPath, 'run', 'build:packages'], 600000);
-	const staging = await mkdtemp(join(tmpdir(), 'strata-bench-sources-'));
 
 	const artifacts: PackageArtifact[] = [];
 
-	try {
-		for (const name of packageNames) {
-			const directory =
-				name === '@getstrata/framework'
-					? await stageSources(staging, source)
-					: join(source, 'packages', packageFolders[name]);
+	for (const name of generatorNames) {
+		const directory = join(source, 'packages', packageFolders[name]);
 
-			const file = run(directory, ['npm', 'pack', '--silent', '--pack-destination', destination]);
+		const file = run(directory, ['npm', 'pack', '--silent', '--pack-destination', destination]);
 
-			assert(
-				file === basename(file) && file.endsWith('.tgz'),
-				`Invalid archive filename for ${name}`,
-			);
-			artifacts.push(await packedArtifact(name, version, join(destination, file)));
-		}
-	} finally {
-		await rm(staging, { recursive: true, force: true });
+		assert(
+			file === basename(file) && file.endsWith('.tgz'),
+			`Invalid archive filename for ${name}`,
+		);
+		artifacts.push(await packedArtifact(name, version, join(destination, file)));
 	}
 
 	return artifacts;
+}
+
+/** A file as `commit` has it. */
+export function committedFile(root: string, commit: string, file: string) {
+	const child = Bun.spawnSync(['git', 'show', `${commit}:${file}`], {
+		cwd: root,
+		env: installerEnvironment(),
+	});
+
+	assert.equal(child.exitCode, 0, `Cannot read ${file} of ${commit}: ${child.stderr}`);
+
+	return child.stdout;
 }
 
 export function packageSpec(artifact: PackageArtifact) {

@@ -12,7 +12,7 @@ import {
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 
 import { candidatePackage, useStrataPackage } from './candidate-packages';
-import { loadGeneratedApp } from './generated-app.ts';
+import { bootGeneratedApp } from './generated-app.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) {
@@ -20,7 +20,7 @@ function assert(condition: unknown, message: string): asserts condition {
 	}
 }
 
-type ApplicationOwner = import('#core/contracts/application').Application;
+type ApplicationOwner = import('@getstrata/framework/application').BootstrappedApp['application'];
 
 type ChildOwner = Pick<ReturnType<typeof Bun.spawn>, 'exited' | 'kill'>;
 
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
 			dependencies: Record<string, string>;
 		};
 
-		useStrataPackage(pkg, await candidatePackage('sources', root), 'sources');
+		useStrataPackage(pkg, await candidatePackage(root));
 		await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		await runChild(['bun', 'install'], app, children);
@@ -107,9 +107,7 @@ async function main(): Promise<void> {
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
 
-		const { boot: bootGenerated } = await loadGeneratedApp(app);
-
-		const bootstrapped = await bootGenerated({
+		const bootstrapped = await bootGeneratedApp(app, {
 			mode: 'http',
 			migrate: true,
 			server: { port: 0, hostname: '127.0.0.1' },

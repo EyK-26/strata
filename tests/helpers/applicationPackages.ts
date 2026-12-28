@@ -1,5 +1,7 @@
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+import { shareCheckoutReact } from './checkoutFramework';
 
 /**
  * Installs the third-party packages of a generated application beside it, where its own imports
@@ -36,11 +38,8 @@ async function installApplicationPackages(directory: string): Promise<void> {
 
 	await mkdir(modules, { recursive: true });
 
-	// The framework sources bring the repository's React; a page renders with one copy only.
-	for (const name of ['react', 'react-dom'].filter((name) => manifest.dependencies[name])) {
-		await rm(join(modules, name), { recursive: true, force: true });
-		await symlink(resolve(import.meta.dir, '../../node_modules', name), join(modules, name));
-	}
+	// The framework sources bring the repository's React.
+	await shareCheckoutReact(modules);
 }
 
 export { installApplicationPackages };

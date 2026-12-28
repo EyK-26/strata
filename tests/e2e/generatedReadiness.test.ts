@@ -7,9 +7,10 @@ test('literal generated onboarding waits for postgres/Redis/SMTP and rejects unh
 		env: process.env,
 		stdout: 'inherit',
 		stderr: 'inherit',
-		timeout: 350000,
+		timeout: 290_000,
 		killSignal: 'SIGTERM',
 	});
 
 	expect(await child.exited).toBe(0);
-}, 360000);
+	// A machine without the images of the four services pulls them first.
+}, 300_000);

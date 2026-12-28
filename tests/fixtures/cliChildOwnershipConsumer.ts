@@ -4,8 +4,6 @@ import { join } from 'node:path';
 
 const marker = process.env.STRATA_CHILD_OWNERSHIP_MARKER;
 assert.ok(marker, 'Fixture environment must reach the actual child');
-const core = import.meta.resolve('#core/runtime/application');
-assert.ok(core.includes('/node_modules/@getstrata/framework/'), 'Child resolved a source alias');
 let first: string | undefined;
 const keepAlive = setInterval(() => {}, 1000);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -32,7 +30,6 @@ await writeFile(
 		cwd: process.cwd(),
 		argv: process.argv.slice(2),
 		marker,
-		core,
 	}),
 );
 await rename(join(process.cwd(), 'ready.tmp'), join(process.cwd(), 'ready.json'));

@@ -1,5 +1,5 @@
-import type { AppModule } from "#bootstrap/contracts";
-import { defineRoutes, get, type ModuleServices } from "#bootstrap/routes";
+import type { AppModule, ModuleServices } from "@getstrata/framework/application";
+import { defineRoutes, get } from "@getstrata/framework/routes";
 
 const tag = "qualification-json-tag";
 

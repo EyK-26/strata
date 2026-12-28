@@ -11,7 +11,7 @@ const FAKE = join(import.meta.dir, 'fakeBootstrap.ts');
 
 const ENTRY = join(import.meta.dir, '../../src/bootstrap/application.ts');
 
-/** The command line's files that load the bootstrap entry, in this checkout or an installed copy. */
+/** The command line's files that load the bootstrap entry. */
 const LOADERS = /[\\/]cli[\\/](loadApplication|serveEntry)\.ts$/;
 
 /** Taken before any mock replaces the entry's exports. */

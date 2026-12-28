@@ -311,6 +311,36 @@ describe('GitHubOAuthProvider', () => {
 		);
 	});
 
+	test('sends every request to the address its resolver gives and none to a private one', async () => {
+		let address = '1.1.1.1';
+
+		mockGitHub({ profile: { id: 7, login: 'octo', email: 'octo@github.com' } });
+
+		const answer = globalThis.fetch;
+
+		const connected: string[] = [];
+
+		globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
+			connected.push(
+				`${new URL(String(input)).hostname} ${new Headers(init?.headers).get('host')}`,
+			);
+
+			return answer(input, init);
+		}) as unknown as typeof fetch;
+
+		const provider = githubProvider({ ...options, lookup: async () => [{ address, family: 4 }] });
+
+		await provider.exchangeCode('gh-code', undefined, pkce);
+		address = '127.0.0.1';
+		await expect(provider.exchangeCode('gh-code', undefined, pkce)).rejects.toThrow();
+
+		expect(connected).toEqual([
+			'1.1.1.1 github.com',
+			'1.1.1.1 api.github.com',
+			'1.1.1.1 api.github.com',
+		]);
+	});
+
 	test('uses login as the display name when GitHub omits name', async () => {
 		mockPublicDns();
 		mockGitHub({
@@ -420,29 +450,34 @@ test('a malformed GitHub email response cannot supply a verified identity', asyn
 	await expect(provider.exchangeCode('code', undefined, pkce)).rejects.toThrow('verified email');
 });
 
-test('GitHub OAuth snapshots explicit outbound policy and refuses incomplete configuration', async () => {
-	expect(() =>
-		githubProvider({
-			clientId: 'id',
-			clientSecret: 'secret',
-			redirectUri: 'https://app.test/callback',
-			production: undefined as unknown as boolean,
-			userAgent: 'owned',
-		}),
-	).toThrow('Explicit GitHub OAuth');
+test('GitHub OAuth keeps the options it was created with and refuses incomplete ones', async () => {
 	const options = {
 		clientId: 'id',
 		clientSecret: 'secret',
 		redirectUri: 'https://app.test/callback',
 		production: true,
 		userAgent: 'owned',
+		lookup: async () => [{ address: '1.1.1.1', family: 4 }],
 	};
 
-	const provider = githubProvider(options);
+	expect(
+		() => new GitHubOAuthProvider({ ...options, production: undefined as unknown as boolean }),
+	).toThrow('Explicit GitHub OAuth');
+	expect(() => new GitHubOAuthProvider({ ...options, userAgent: ' ' })).toThrow(
+		'Explicit GitHub OAuth',
+	);
 
-	options.production = false;
+	const agents: (string | null)[] = [];
+
+	mockGitHub({
+		profile: { id: 7, login: 'octo', email: 'octo@github.com' },
+		onProfile: (headers) => agents.push(headers.get('user-agent')),
+	});
+
+	// Not `githubProvider`, which hands the provider a copy of its own.
+	const provider = new GitHubOAuthProvider(options);
+
 	options.userAgent = 'changed';
-	lookup = async () => [{ address: '127.0.0.1', family: 4 }];
-	// The caller cannot weaken this provider's captured production policy after creation.
-	await expect(provider.exchangeCode('code', undefined, pkce)).rejects.toThrow();
+	await provider.exchangeCode('code', undefined, pkce);
+	expect(agents).toEqual(['owned']);
 });

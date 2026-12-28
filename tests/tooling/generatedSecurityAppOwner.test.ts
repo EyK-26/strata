@@ -257,7 +257,7 @@ test('injected default pack observer failures join exit AND streams through canc
 
 	const setup = owner.observeSetup(
 		(async () => {
-			await candidatePackage('package', '/unused-injected-pack-destination');
+			await candidatePackage('/unused-injected-pack-destination');
 			owner.admit();
 			admitted = true;
 		})(),
@@ -298,7 +298,7 @@ test('injected default pack observer failures join exit AND streams through canc
 
 		if (error instanceof AggregateError) {
 			expect(error.errors.slice(0, 2)).toEqual([false, null]);
-			expect(error.errors[2].message).toContain('Candidate package pack failed');
+			expect(error.errors[2].message).toContain('Candidate pack failed');
 		}
 
 		await close;
@@ -476,7 +476,7 @@ test('injected actual candidate fallback rejected exit conveys exact ownership u
 	};
 	const setup = owner.observeSetup(
 		(async () => {
-			await candidatePackage('package', root);
+			await candidatePackage(root);
 			owner.admit();
 			seen.push('must-not-admit');
 		})(),

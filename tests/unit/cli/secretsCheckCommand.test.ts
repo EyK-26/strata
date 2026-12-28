@@ -17,7 +17,7 @@ const production = Object.freeze({
 	MAIL_DRIVER: 'smtp',
 });
 
-describe('published secrets:check', () => {
+describe('secrets:check', () => {
 	test("resolves the environment through the application's own check, with its defaults", async () => {
 		const seen: Readonly<Record<string, string | undefined>>[] = [];
 

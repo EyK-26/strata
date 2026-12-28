@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
+import { installOnCheckout } from '../helpers/checkoutFramework';
 import { writeFakeApplication } from '../helpers/fakeApplication';
 import { unusedPort } from '../helpers/freePort';
 
@@ -15,18 +15,13 @@ async function ready(path: string) {
 		await Bun.sleep(10);
 	}
 
-	assert.equal(
-		await Bun.file(path).exists(),
-		true,
-		`Packed child did not report readiness: ${path}`,
-	);
+	assert.equal(await Bun.file(path).exists(), true, `Child did not report readiness: ${path}`);
 
 	return JSON.parse(await readFile(path, 'utf8')) as {
 		pid: number;
 		cwd: string;
 		argv: string[];
 		marker: string;
-		core: string;
 	};
 }
 
@@ -59,24 +54,16 @@ function killExitedOrRunning(pid: number) {
 	}
 }
 
-test('installed CLI start, run and dev supervise real children through candidate packages', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-packed-child-'));
+test('the CLI start, run and dev commands supervise real children', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'strata-cli-child-'));
 
 	const reports: unknown[] = [];
 
 	try {
 		const manifest = { private: true, type: 'module', dependencies: {} };
 
-		useStrataPackage(manifest, await candidatePackage('sources', directory), 'sources');
 		await writeFile(join(directory, 'package.json'), JSON.stringify(manifest));
-		const install = Bun.spawnSync([process.execPath, 'install', '--ignore-scripts'], {
-			cwd: directory,
-			stdout: 'pipe',
-			stderr: 'pipe',
-			timeout: 20000,
-		});
-
-		assert.equal(install.exitCode, 0, install.stderr.toString());
+		await installOnCheckout(directory);
 
 		const cli = join(directory, 'node_modules/.bin/strata');
 
@@ -137,7 +124,6 @@ test('installed CLI start, run and dev supervise real children through candidate
 					report.argv,
 					command === 'run' ? ['literal argument', '--literal-flag'] : [],
 				);
-				assert.ok(report.core.startsWith(`file://${directory}/node_modules/@getstrata/framework/`));
 				parent.kill(command === 'run' ? 'SIGINT' : 'SIGTERM');
 				const exitCode = await parent.exited;
 
@@ -153,7 +139,7 @@ test('installed CLI start, run and dev supervise real children through candidate
 				);
 				assert.ok((await output).includes(`child-stdout:${marker}`));
 				assert.ok((await errors).includes(`child-stderr:${marker}`));
-				reports.push({ command, parentPid: parent.pid, childPid, exitCode, core: report.core });
+				reports.push({ command, parentPid: parent.pid, childPid, exitCode });
 			} finally {
 				if (parent.exitCode === null && parent.signalCode === null) {
 					parent.kill('SIGKILL');

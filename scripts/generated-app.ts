@@ -37,9 +37,9 @@ async function encryptAccountEmails(root: string): Promise<void> {
 	await Bun.write(path, enabled);
 }
 
-/** A boot, with the listener, the observers and the extra services a test gives it. */
+/** A boot, with the listener and the observers a test gives it. */
 type GeneratedBootOptions<M extends BootMode> = ApplicationBootOptions<M> &
-	Pick<BootstrapOptions, 'server' | 'onConstructed' | 'services'>;
+	Pick<BootstrapOptions, 'server' | 'onConstructed'>;
 
 /**
  * A generated application composed in this process, with the framework it was installed with, so
@@ -66,4 +66,30 @@ async function loadGeneratedApp(root: string, overrides?: Partial<ApplicationInp
 	return { ...application, ...(definition.auth && framework.accountsOf(definition)), boot };
 }
 
-export { APPLICATION_ENTRY, applicationSpecifier, encryptAccountEmails, loadGeneratedApp };
+/**
+ * Boots an application that installed the published package, in this process: with the public
+ * `bootApplication` of its own copy of the framework.
+ */
+async function bootGeneratedApp<M extends BootMode = 'command'>(
+	root: string,
+	options: GeneratedBootOptions<M> = {},
+): Promise<BootstrappedAppFor<M>> {
+	const framework: typeof import('@getstrata/framework/application') = await import(
+		Bun.resolveSync('@getstrata/framework/application', root)
+	);
+
+	const { default: definition } = await import(join(root, APPLICATION_ENTRY));
+
+	return (await framework.bootApplication(definition, {
+		...options,
+		root,
+	})) as BootstrappedAppFor<M>;
+}
+
+export {
+	APPLICATION_ENTRY,
+	bootGeneratedApp,
+	applicationSpecifier,
+	encryptAccountEmails,
+	loadGeneratedApp,
+};

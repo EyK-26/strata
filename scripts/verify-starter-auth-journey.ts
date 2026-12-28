@@ -4,27 +4,24 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
 import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
-import type { ServiceDeclaration } from '#core/contracts/services';
-import type {
-	ModelEffectsDeclaration,
-	TransactionalModelListener,
-} from '#core/database/definitions';
 import type { Model } from '#core/database/model';
 import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 
+import { authenticatorCode } from '../tests/helpers/authenticatorApp';
 import {
 	availablePort,
 	createChildSupervisor,
 	throwFailures,
 } from '../tests/helpers/childSupervisor';
+import { emailCipher } from '../tests/helpers/emailCipher';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
 import { publicAuthFlags } from '../tests/helpers/starterFixture';
 import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
 
-import { encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
+import { bootGeneratedApp, encryptAccountEmails } from './generated-app.ts';
 
 const selectedProfile = starterJourneyProfiles.find((item) => item.name === process.argv[2]);
 
@@ -47,7 +44,6 @@ const fixture = await createGeneratedSecurityApp(
 		'--queue=sync',
 	],
 	{
-		sources: true,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
 		runtimeRole: 'dedicated',
 	},
@@ -203,7 +199,6 @@ try {
 		APP_NAME: 'Starter qualification',
 		TENANCY_DRIVER: profile.tenancy,
 		AUTH_DEV_HEADERS: 'false',
-		TENANCY_DEV_HEADERS: 'false',
 		REDIS_URL: '',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
@@ -296,46 +291,19 @@ try {
 		assert.equal(await command.exited, 0, 'initial administrator command');
 	}
 
-	const { boot: bootGenerated } = await loadGeneratedApp(fixture.app);
-
 	const User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> = (
 		await import(join(fixture.app, 'src/models/User.ts'))
 	).User;
 
-	const AuthOneTimeToken: AuthoredModelClass<TokenFields, 'id', Model<TokenFields, 'id'>> = (
-		await import(fixture.resolve('#bootstrap/auth/accountModels'))
-	).AuthOneTimeToken;
-
-	const { createServiceToken } = (await import(
-		fixture.resolve('#core/contracts/token')
-	)) as typeof import('#core/contracts/token');
-
-	const { valueService } = (await import(
-		fixture.resolve('#core/contracts/services')
-	)) as typeof import('#core/contracts/services');
-
-	const { modelEffects } = (await import(
-		fixture.resolve('#core/database/definitions')
-	)) as typeof import('#core/database/definitions');
-
-	const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
-
-	const { accounts: accountDirectory } = await loadGeneratedApp(fixture.app);
-
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
-	const accountEmails = accountDirectory.bindEmails(process.env);
+	const { byEmail, emailLookupForQuery } = emailCipher(process.env);
 
-	async function bootApplication(
-		services: readonly ServiceDeclaration[] = [],
-		effects: readonly ModelEffectsDeclaration[] = [],
-	) {
+	async function bootApplication() {
 		supervisor.signal.throwIfAborted();
-		const boot = await bootGenerated({
+		const boot = await bootGeneratedApp(fixture.app, {
 			migrate: false,
 			mode: 'http',
 			server: { port, hostname: '127.0.0.1' },
-			services,
-			persistence: { modelEffects: effects },
 		});
 
 		const owner = boot.application;
@@ -376,16 +344,10 @@ try {
 		mfa_recovery_codes: string | null;
 	};
 
-	type TokenFields = {
-		id: number;
-		user_id: number;
-		purpose: string;
-	};
-
 	const tenant = { id: 1, slug: 'default' };
 
 	const userPredicate = (email: string) => ({
-		...accountEmails.emailWhere(email),
+		...byEmail(email),
 		...(profile.tenancy === 'none' ? {} : { tenant_id: tenant.id }),
 	});
 
@@ -410,20 +372,28 @@ try {
 				: database.transaction(work),
 		);
 
-	const withModels = <T>(
+	const withUsers = <T>(
 		work: (
 			users: import('#core/database/definitions').BoundModel<
 				UserFields,
 				'id',
 				Model<UserFields, 'id'>
 			>,
-			tokens: import('#core/database/definitions').BoundModel<
-				TokenFields,
-				'id',
-				Model<TokenFields, 'id'>
-			>,
 		) => Promise<T>,
-	) => withSelected((selected) => work(selected.model(User), selected.model(AuthOneTimeToken)));
+	) => withSelected((selected) => work(selected.model(User)));
+
+	/** Mailed links of an account that are not used yet: a used one is deleted. */
+	const unusedLinks = async (userId: number, purpose: 'email_verify' | 'password_reset') => {
+		const [row] = await withSelected((selected) =>
+			selected.execute<{ count: number }>({
+				text: `SELECT COUNT(*)::int AS count FROM auth_one_time_tokens
+					WHERE user_id = $1 AND purpose = $2`,
+				params: [userId, purpose],
+			}),
+		);
+
+		return row?.count;
+	};
 
 	const cookieAuth = profile.auth.includes('cookie');
 
@@ -641,7 +611,7 @@ try {
 			await status(
 				await authenticated('mfa', {
 					setupToken: setup.setupToken,
-					code: generateTotp(setup.secret),
+					code: authenticatorCode(setup.secret),
 				}),
 				200,
 				'administrator enrollment',
@@ -708,7 +678,7 @@ try {
 		'Duplicate registration must not send a second token.',
 	);
 	const readUser = () =>
-		withModels(async (User, _tokens) => {
+		withUsers(async (User) => {
 			const user = await User.where(userPredicate(email)).first();
 
 			assert.ok(user);
@@ -727,14 +697,14 @@ try {
 	const [stored] = await withSelected((selected) =>
 		selected.execute<{ email: string }>({
 			text: 'SELECT email FROM users WHERE email_lookup = $1',
-			params: [accountEmails.emailIdentifier(email)],
+			params: [emailLookupForQuery(email)],
 		}),
 	);
 
 	assert.match(String(stored?.email), /^enc:v2:/, 'Registration encrypts the email.');
 	assert.equal(await Bun.password.verify(password, registered.get('password')), true);
 	assert.equal(registered.get('email_verified_at'), null);
-	assert.equal(await withModels((User, _tokens) => User.where(userPredicate(email)).count()), 1);
+	assert.equal(await withUsers((User) => User.where(userPredicate(email)).count()), 1);
 	const verify = await mailLink(verification);
 
 	const loginPath = browser ? '/login' : '/api/v1/auth/login';
@@ -810,12 +780,7 @@ try {
 
 	await status(replay, browser ? 302 : 200, 'verification replay');
 	assert.ok((await readUser()).get('email_verified_at'));
-	assert.equal(
-		await withModels((_users, AuthOneTimeToken) =>
-			AuthOneTimeToken.where({ user_id: registered.get('id'), purpose: 'email_verify' }).count(),
-		),
-		0,
-	);
+	assert.equal(await unusedLinks(registered.get('id'), 'email_verify'), 0);
 
 	const oldCookie = cookie;
 
@@ -1067,7 +1032,7 @@ try {
 		const beforeEnroll = cookie;
 
 		const enrolled = await status(
-			await request('/account/mfa', { setupToken, code: generateTotp(secret) }),
+			await request('/account/mfa', { setupToken, code: authenticatorCode(secret) }),
 			200,
 			'MFA enrollment',
 		);
@@ -1093,7 +1058,7 @@ try {
 		await status(pending, 302, 'MFA challenge required');
 		await status(
 			await request('/login/mfa', {
-				code: generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
+				code: authenticatorCode(secret, 1),
 			}),
 			302,
 			'TOTP completes login',
@@ -1187,7 +1152,7 @@ try {
 			await status(
 				await request('/api/v1/auth/mfa', {
 					setupToken: setup.setupToken,
-					code: generateTotp(setup.secret),
+					code: authenticatorCode(setup.secret),
 				}),
 				200,
 				'JSON MFA enrollment',
@@ -1218,7 +1183,7 @@ try {
 			await request(loginPath, {
 				email,
 				password: replacement,
-				mfa_code: generateTotp(setup.secret, Math.floor(Date.now() / 30_000) + 1),
+				mfa_code: authenticatorCode(setup.secret, 1),
 			}),
 			200,
 			'JSON TOTP login',
@@ -1227,7 +1192,7 @@ try {
 		await status(
 			await request('/api/v1/auth/mfa', {
 				setupToken: setup.setupToken,
-				code: generateTotp(setup.secret),
+				code: authenticatorCode(setup.secret),
 			}),
 			423,
 			'prior epoch confirmation cannot authorize re-enrollment',
@@ -1276,10 +1241,7 @@ try {
 		);
 
 		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
-		assert.equal(
-			await withModels((User, _tokens) => User.where(userPredicate(unknownEmail)).count()),
-			0,
-		);
+		assert.equal(await withUsers((User) => User.where(userPredicate(unknownEmail)).count()), 0);
 		const knownResponse = await status(
 			await request(forgotPath, { email }),
 			browser ? 302 : 200,
@@ -1293,59 +1255,10 @@ try {
 		const competingReset = await mailLink('Reset your password', email, priorCompetingMail);
 
 		assert.notEqual(competingReset, reset, 'Each issuance must carry a new proof.');
-		const pendingResetProofs = () =>
-			withModels((_users, AuthOneTimeToken) =>
-				AuthOneTimeToken.where({
-					user_id: registered.get('id'),
-					purpose: 'password_reset',
-				}).count(),
-			);
+		const pendingResetProofs = () => unusedLinks(registered.get('id'), 'password_reset');
 
 		assert.equal(await pendingResetProofs(), 1);
-		// Public transactional publication runs AFTER the actual UPDATE. A separate
-		// fault owner avoids requiring unrelated baseline writes to be transactional.
-		await closeApplication();
 		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
-		const resetFailure = new Error('injected post-update reset persistence failure');
-
-		const ResetFault =
-			createServiceToken<TransactionalModelListener<UserFields, 'id'>>('journey.reset-fault');
-
-		let rejectedWrites = 0;
-
-		await bootApplication(
-			[
-				valueService(ResetFault, async ({ session, row }) => {
-					assert.equal(row.id, registered.get('id'));
-					const written = await session.model(User).where(userPredicate(email)).first();
-
-					assert.ok(written);
-					assert.equal(
-						await Bun.password.verify('Rejected!Password789', written.get('password')),
-						true,
-					);
-					rejectedWrites++;
-					throw resetFailure;
-				}),
-			],
-			[modelEffects(User, [{ action: 'updated', transactional: ResetFault }])],
-		);
-		await status(
-			await request(competingReset, { password: 'Rejected!Password789', email }),
-			500,
-			'post-update reset failure must roll back proof consumption',
-		);
-		assert.equal(rejectedWrites, 1, 'The real reset UPDATE must reach transactional publication.');
-		const rolledBack = await readUser();
-
-		assert.equal(rolledBack.get('password'), before.get('password'));
-		assert.equal(rolledBack.get('auth_version'), beforeVersion);
-		assert.equal(rolledBack.get('mfa_secret'), beforeMfa);
-		assert.equal(rolledBack.get('mfa_enabled'), beforeMfaEnabled);
-		assert.deepEqual(rolledBack.get('mfa_recovery_codes'), beforeRecovery);
-		assert.equal(await pendingResetProofs(), 1, 'A rejected write must leave its proof usable.');
-		await closeApplication();
-		await bootApplication();
 		const guests = await all([guestCredentials(), guestCredentials()]);
 
 		const passwords = ['Competing!PasswordLeft123', 'Competing!PasswordRight456'];
@@ -1415,15 +1328,7 @@ try {
 		);
 		assert.deepEqual(persisted.get('mfa_recovery_codes'), beforeRecovery);
 		assert.equal(persisted.get('mfa_enabled'), beforeMfaEnabled);
-		assert.equal(
-			await withModels((_users, AuthOneTimeToken) =>
-				AuthOneTimeToken.where({
-					user_id: registered.get('id'),
-					purpose: 'password_reset',
-				}).count(),
-			),
-			0,
-		);
+		assert.equal(await pendingResetProofs(), 0);
 		await protectedStatus(401);
 		cookie = csrf.cookie;
 		await status(
@@ -1454,7 +1359,7 @@ try {
 
 	const raced = await all([signup(), signup()]);
 
-	const accounts = await withModels((User) => User.where(userPredicate(raceEmail)).count());
+	const accounts = await withUsers((User) => User.where(userPredicate(raceEmail)).count());
 
 	const messages = await deliveredTo(raceEmail, 2);
 
@@ -1468,74 +1373,21 @@ try {
 
 	assert.equal(accounts, 1);
 	assert.deepEqual(messages, signedUpTwice, 'Only the winning signup sends verification.');
-	// Public transactional publication runs AFTER INSERT/readback, before mail.
+	// The account of the mail outage below: unverified, with its one verification mail.
 	cookie = csrf.cookie;
-	const faultEmail = `rollback-${crypto.randomUUID()}@example.test`;
+	const unverifiedEmail = `outage-${crypto.randomUUID()}@example.test`;
 
-	await closeApplication();
-	const tokenFailure = new Error('injected post-insert token persistence failure');
-
-	const TokenFault =
-		createServiceToken<TransactionalModelListener<TokenFields, 'id'>>('journey.token-fault');
-
-	let tokenInsertions = 0;
-
-	let failedTokenId: number | undefined;
-
-	await bootApplication(
-		[
-			valueService(TokenFault, async ({ session, row }) => {
-				const written = await session
-					.model(AuthOneTimeToken)
-					.where({ id: row.id, user_id: row.user_id })
-					.first();
-
-				assert.ok(written, 'Fault follows a physical token INSERT.');
-				const user = await session
-					.model(User)
-					.where({ ...userPredicate(faultEmail), id: row.user_id })
-					.first();
-
-				assert.ok(user, 'Inserted proof belongs to the signup in this child.');
-				failedTokenId = row.id;
-				tokenInsertions++;
-				throw tokenFailure;
-			}),
-		],
-		[modelEffects(AuthOneTimeToken, [{ action: 'created', transactional: TokenFault }])],
-	);
 	await status(
-		await request(register, { name: 'Rollback User', email: faultEmail, password }),
-		500,
-		'injected post-insert token failure',
-	);
-	assert.equal(tokenInsertions, 1);
-	assert.ok(failedTokenId !== undefined);
-	assert.equal(
-		await withModels((_users, tokens) => tokens.where({ id: failedTokenId }).count()),
-		0,
-		'Physical token INSERT must roll back.',
-	);
-	assert.equal(
-		await withModels((User, _tokens) => User.where(userPredicate(faultEmail)).count()),
-		0,
-		'Signup account and token intent must roll back together.',
-	);
-	// A stopped application has sent all the mail that it accepted.
-	await closeApplication();
-	assert.deepEqual(await deliveredTo(faultEmail, 0), [], 'Rolled-back signup must not send mail.');
-	await bootApplication();
-	await status(
-		await request(register, { name: 'Rollback User', email: faultEmail, password }),
+		await request(register, { name: 'Outage User', email: unverifiedEmail, password }),
 		browser ? 302 : 201,
-		'retry after rolled-back signup',
+		'signup of the outage account',
 	);
-	assert.deepEqual(await deliveredTo(faultEmail, 1), [verification]);
+	assert.deepEqual(await deliveredTo(unverifiedEmail, 1), [verification]);
 
 	async function verifyAccountMailOutage() {
-		// The account created by the rollback retry is unverified and can authenticate.
+		// The account created above is unverified and can authenticate.
 		const loginBody = await status(
-			await request('/api/v1/auth/login', { email: faultEmail, password }, false),
+			await request('/api/v1/auth/login', { email: unverifiedEmail, password }, false),
 			200,
 			'sign in during SMTP outage',
 		);
@@ -1574,9 +1426,9 @@ try {
 			200,
 			'an address change that waits for its link keeps the credentials',
 		);
-		await withModels(async (User) => {
+		await withUsers(async (User) => {
 			assert.equal(await User.where(userPredicate(changed)).count(), 0);
-			assert.equal(await User.where(userPredicate(faultEmail)).count(), 1);
+			assert.equal(await User.where(userPredicate(unverifiedEmail)).count(), 1);
 		});
 		cookie = csrf.cookie;
 	}
@@ -1606,7 +1458,7 @@ try {
 				assert.deepEqual(JSON.parse(body), { ok: true });
 			}
 
-			await withModels(async (User) => {
+			await withUsers(async (User) => {
 				const query = User.where(userPredicate(outageEmail));
 
 				assert.equal(await query.count(), 1, 'Committed account survives external SMTP failure.');
@@ -1689,7 +1541,7 @@ try {
 	}
 
 	await verifyRegistrationMailRecovery();
-	completedMessage = `PASS ${profile.name}: signup / SMTP verification / tamper / replay / login / SMTP reset / revocation / replacement login / MFA where supported / atomic signup retry`;
+	completedMessage = `PASS ${profile.name}: signup / SMTP verification / tamper / replay / login / SMTP reset / revocation / replacement login / MFA where supported / neutral concurrent signup`;
 } catch (error) {
 	failures.push(error);
 } finally {

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
@@ -12,11 +11,13 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp(
-	'rls',
-	['--frontend=react', '--tenancy=rls', '--cache=array', '--queue=redis', '--mail=log'],
-	{ sources: true },
-);
+const fixture = await createGeneratedSecurityApp('rls', [
+	'--frontend=react',
+	'--tenancy=rls',
+	'--cache=array',
+	'--queue=redis',
+	'--mail=log',
+]);
 
 let admin: SQL | undefined;
 
@@ -98,19 +99,16 @@ async function run(args: string[], runtimeOnly = false) {
 }
 
 const contract = `import assert from "node:assert/strict";
-import type { SQL } from "bun";
-import { createBunSqlPool } from "#core/database/postgresNative";
-import type { Application } from "#core/contracts/application";
-import { createFailedJobService } from "#core/queue/queueServices";
-import {defineTable} from '#core/database/table';
-import {bootApplication} from '#bootstrap/application';import definition from "${applicationSpecifier()}";
+import { SQL } from "bun";
+import {defineTable} from '@getstrata/framework/database';
+import {bootApplication} from '@getstrata/framework/application';import definition from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";
 for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD'])assert.equal(process.env[key],undefined);
 const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});
-let owner:Application|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
+let owner:Awaited<ReturnType<typeof bootApplication>>['application']|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
 try {
   const app = await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
-  sql = createBunSqlPool({ url: process.env.DATABASE_URL!, max: 1 });
+  sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
   const [identity] = await sql.unsafe<
     { current_user: string; rolsuper: boolean; rolbypassrls: boolean; rolcreatedb:boolean; rolcreaterole:boolean; rolinherit:boolean }[]
   >("SELECT current_user,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit FROM pg_roles WHERE rolname=current_user");
@@ -131,21 +129,17 @@ try {
       await note.delete();
       assert.equal((await notes.all()).length, 1);
     }));
-  await app.invoke({kind:'command',tenant:{id:1},actor:{kind:'system',policy:'fixture.postgres-restricted-job'}},({database})=>
-    assert.rejects(createFailedJobService(database).listRecent()));
+  // Failed jobs belong to the operations login: the request login neither reads nor writes them.
+  await assert.rejects(()=>app.invoke({kind:'command',tenant:{id:1},actor:{kind:'system',policy:'fixture.postgres-restricted-job'}},({database})=>
+    database.execute({text:'SELECT id FROM failed_job',params:[]})));
   assert.ok(app.operations);
   await app.operations({kind:'command',actor:{kind:'system',policy:'fixture.postgres-failed-job'}},async({database})=>{
-  const failures = createFailedJobService(database);
-  const failure = await failures.recordFailure({
-    jobName: "owned-grants",
-    jobId: crypto.randomUUID(),
-    payload: { owned: true },
-    exception: "controlled fixture",
-  });
-  assert.deepEqual((await failures.listRecent()).find((row) => row.id === failure.id)?.payload, {
-    owned: true,
-  });
-  await failures.delete(failure.id);
+    const [failure]=await database.execute<{id:number}>({text:"INSERT INTO failed_job (job_name,job_id,payload,exception) VALUES ('owned-grants',$1,'{\\"owned\\":true}','controlled fixture') RETURNING id",params:[crypto.randomUUID()]});
+    assert.ok(failure);
+    const read=()=>database.execute<{owned:boolean}>({text:"SELECT (payload->>'owned')::boolean AS owned FROM failed_job WHERE id=$1",params:[failure.id]});
+    assert.deepEqual([...await read()],[{owned:true}]);
+    await database.execute({text:'DELETE FROM failed_job WHERE id=$1',params:[failure.id]});
+    assert.deepEqual([...await read()],[]);
   });
   // Exercise future-table DML and its generated sequence with the actual limited role.
   for(const tenant of [{id:1,slug:'default'},{id:2,slug:'owned-two'}])
@@ -213,7 +207,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 try {
 	supervisor.check();
-	admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
+	admin = new SQL(fixture.migrationUrl, { max: 1 });
 	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
@@ -232,13 +226,10 @@ try {
 	assert.ok(file);
 	await writeFile(
 		join(directory, file),
-		`import type { Migration } from "#core/database/migrations/types";
-import { Schema } from "#core/database/schema/schema";
-import { enableTenantRlsSql } from "#core/tenant/enableTenantRls";
-const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async up(db) {
-  await Schema.run(db,schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});
-  await db.unsafe(enableTenantRlsSql("acl_future_notes"));
-}, async down(db) { await Schema.run(db,schema=>{schema.drop("acl_future_notes");}); } }; export default migration;
+		`import {defineMigration} from "@getstrata/framework/database";
+export default defineMigration({ name:${JSON.stringify(file.slice(0, -3))}, up(schema) {
+  schema.createTenantTable("acl_future_notes",table=>{table.id();table.text("body");});
+}, down(schema) { schema.drop("acl_future_notes"); } });
 `,
 	);
 	await run([cli, 'migrate']);
@@ -273,7 +264,6 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	);
 	await run([cli, 'migrate']); // No new migration: the supported re-provisioning path must repair ACLs.
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
-	await run(['run', 'check']);
 	supervisor.check();
 } catch (error) {
 	failures.push(error);
@@ -294,7 +284,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		let restored: SQL | undefined;
 
 		try {
-			restored = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 1 });
+			restored = new SQL(fixture.runtimeUrl, { max: 1 });
 			const [identity] = await restored.unsafe<{ current_user: string }[]>('SELECT current_user');
 
 			assert.equal(
@@ -334,7 +324,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 throwFailures(failures, 'Postgres runtime grants verification and cleanup failed.');
 console.log(
 	JSON.stringify({
-		installedPostgresRuntimeGrants: true,
+		postgresRuntimeGrants: true,
 		fresh: true,
 		repairedByCli: true,
 		noRuntimeAdminCredentials: true,

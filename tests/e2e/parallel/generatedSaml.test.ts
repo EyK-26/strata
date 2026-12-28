@@ -14,11 +14,11 @@ for (const tenancy of ['rls']) {
 				env: process.env,
 				stdout: 'inherit',
 				stderr: 'inherit',
-				timeout: 150000,
+				timeout: 110_000,
 				killSignal: 'SIGTERM',
 			},
 		);
 
 		expect(await child.exited).toBe(0);
-	}, 160000);
+	});
 }

@@ -240,7 +240,7 @@ try {
 	await writeFile(join(app, '.env'), text);
 	const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-	useStrataPackage(manifest, await candidatePackage('package', root), 'package');
+	useStrataPackage(manifest, await candidatePackage(root));
 
 	await writeFile(join(app, 'package.json'), JSON.stringify(manifest));
 	await command([process.execPath, 'install'], app, 0, 180000, installerEnv);

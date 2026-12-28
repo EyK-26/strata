@@ -1,6 +1,8 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { SQL } from 'bun';
+
 import {
 	createSqlSamlAssertionReplayStore,
 	type SamlAssertionReplayStore,
@@ -166,5 +168,72 @@ test('selected SQL replay retention is atomic with consume, including a failing 
 		});
 	} finally {
 		assert.equal((await app.stop()).successful, true);
+	}
+});
+
+test('one of two applications that consume an assertion at once on one database is refused', async () => {
+	const database = await createIsolatedPostgres('b3_saml');
+
+	// The first application owns the database, the second only connects to it.
+	const apps = [[isolatedPostgresProvider(database)], []].map((providers) =>
+		createApplication({
+			providers,
+			services: createDatabaseBindings({ main: isolatedConnection(database) }),
+		}),
+	);
+
+	const [first, second] = apps;
+
+	assert.ok(first && second);
+
+	try {
+		await startIsolatedPostgresApplication(first, [database]);
+		await second.start();
+		await first.run((scope) =>
+			scope.resolve(DATABASE_SESSION_TOKEN).execute({ text: REPLAY_TABLE, params: [] }),
+		);
+		const consumed = Promise.withResolvers<void>();
+
+		const commit = Promise.withResolvers<void>();
+
+		const winner = first.run((scope) =>
+			scope.resolve(DATABASE_SESSION_TOKEN).transaction(async (tx) => {
+				await createSqlSamlAssertionReplayStore(tx).consume('raced');
+				consumed.resolve();
+				await commit.promise;
+			}),
+		);
+
+		await consumed.promise;
+		const loser = assert.rejects(
+			second.run((scope) =>
+				createSqlSamlAssertionReplayStore(scope.resolve(DATABASE_SESSION_TOKEN)).consume('raced'),
+			),
+			/replay/,
+		);
+
+		// The second application waits for the first one's transaction before it has an answer.
+		const observer = new SQL(database.url, { max: 1 });
+
+		try {
+			while (
+				!(
+					await observer`SELECT pid FROM pg_stat_activity
+						WHERE datname = current_database() AND wait_event_type = 'Lock'`
+				).length
+			) {
+				await Bun.sleep(5);
+			}
+		} finally {
+			await observer.close();
+			commit.resolve();
+		}
+
+		await winner;
+		await loser;
+	} finally {
+		// The owner stops last: stopping it drops the database.
+		assert.equal((await second.stop()).successful, true);
+		assert.equal((await first.stop()).successful, true);
 	}
 });

@@ -1,8 +1,10 @@
 import { afterAll, expect, test } from 'bun:test';
 
 import { ValidationError } from '#core/errors/http';
-import { createWebErrorMiddleware } from '#core/http/response';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { createWebErrorMiddleware, errorResponse, withErrorHandling } from '#core/http/response';
 import { tooManyRequestsResponse } from '#core/http/throttleResponse';
+import { webErrorResponse } from '#core/http/webErrorResponse';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 import * as view from '#core/view/webErrorView';
 
@@ -186,4 +188,44 @@ test('two transports render their own missing assets and paths with isolated saf
 	} finally {
 		await Promise.all(servers.map((server) => server.stop(true)));
 	}
+});
+
+test("an error answered inside a request renders with that request's error page", async () => {
+	const render = view.createWebErrorView({ render: (input) => `application:${input.message}` });
+
+	const request = new Request('https://app.test/profile', { headers: { accept: 'text/html' } });
+
+	await runWithRequestMeta(
+		{ ipAddress: null, userAgent: null, webErrorView: render, viewsEnabled: true },
+		async () => {
+			const error = new ValidationError('first', { name: ['required'] });
+
+			const refuse = (message: string) =>
+				withErrorHandling((_request: Request): Response => {
+					throw new ValidationError(message);
+				})(request);
+
+			const [first, second] = await Promise.all([refuse('first'), refuse('second')]);
+
+			for (const [response, text] of [
+				[
+					await view.htmlErrorResponse({ status: 422, title: 'first', message: 'first', request }),
+					'application:first',
+				],
+				[await webErrorResponse(error, request), 'application:first'],
+				[first, 'application:first'],
+				[second, 'application:second'],
+			] as const) {
+				expect(response?.headers.get('cache-control')).toBe('no-store');
+				expect(await response?.text()).toBe(text);
+			}
+
+			// A refusal for an API stays JSON, whatever page the request has.
+			expect(await errorResponse(error).json()).toEqual({
+				error: 'first',
+				code: 'validation_failed',
+				details: { name: ['required'] },
+			});
+		},
+	);
 });

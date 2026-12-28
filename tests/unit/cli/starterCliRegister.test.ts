@@ -119,7 +119,7 @@ describe('the commands of a generated app', () => {
 		await symlink(join(repoRoot, 'node_modules'), join(app, 'node_modules'), 'dir');
 		const commands = await loadAppCommands(await resolveApp(app));
 
-		// The published CLI owns auth:provision-admin; the application only names its accounts.
+		// The command line owns auth:provision-admin; the application only names its accounts.
 		expect(commands).toEqual({});
 		await expect(access(join(app, 'src/cli/initialAdmin.ts'))).rejects.toThrow();
 		await expect(access(join(app, 'src/cli/encryptionRotation.ts'))).rejects.toThrow();
@@ -148,7 +148,7 @@ describe('the commands of a generated app', () => {
 
 			const commands = await loadAppCommands(resolved);
 
-			// The published CLI provides every starter command.
+			// The command line provides every starter command.
 			expect(Object.keys(commands)).toEqual([]);
 			expect(resolved.application).toBe(join(app, 'src/app.ts'));
 

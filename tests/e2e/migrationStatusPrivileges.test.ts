@@ -12,7 +12,7 @@ test('installed PostgreSQL migration status is read-only while explicit mutation
 			env: process.env,
 			stdout: 'pipe',
 			stderr: 'pipe',
-			timeout: 120000,
+			timeout: 110000,
 		},
 	);
 
@@ -25,4 +25,4 @@ test('installed PostgreSQL migration status is read-only while explicit mutation
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
 	expect(stdout).toContain('"installedMigrationStatusReadOnly":true');
 	expect(stdout).toContain('"explicitMigrationAndRollbackGrantsRetained":true');
-}, 125000);
+});

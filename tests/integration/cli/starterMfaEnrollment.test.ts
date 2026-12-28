@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,15 +27,12 @@ import {
 } from '../../../packages/create-strata/src/generate.ts';
 import { encryptAccountEmails, loadGeneratedApp } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+import { installOnCheckout } from '../../helpers/checkoutFramework';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
-import {
-	installGeneratedAppDependencies,
-	repoRoot,
-	useRepositoryPackages,
-} from '../../unit/cli/helpers';
+import { repoRoot } from '../../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
 	id: number;
@@ -128,12 +125,7 @@ async function withApp(
 			flags: flags,
 			templateRoot: resolveTemplateRoot(),
 		});
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
-
-		await useRepositoryPackages(pkg, app);
-
-		await writeFile(join(app, 'package.json'), JSON.stringify(pkg));
-		installGeneratedAppDependencies(app);
+		await installOnCheckout(app);
 		process.chdir(app);
 		Object.assign(process.env, {
 			APP_ENV: 'local',

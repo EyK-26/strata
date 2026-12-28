@@ -76,12 +76,14 @@ const SCAFFOLDS: readonly (readonly string[])[] = [
 	['make:task', 'RefreshCatalog'],
 	['make:language', 'de'],
 	['make:resource', 'Order'],
+	['make:resource', 'Shop/Widget', '--crud'],
 	['make:test', 'Orders'],
 	['make:test', 'Pricing', '--unit'],
 	['make:rule', 'Reference'],
 	['make:exception', 'Unavailable'],
 	['make:observer', 'AuthoringProbe'],
 	['make:model', 'Shop/Order', '-mfs'],
+	['make:model', 'StockItem', '-mfs', '--key-type=string', '--primary-key=sku'],
 	['make:controller', 'ProductsController', '--resource'],
 ];
 
@@ -237,7 +239,7 @@ try {
 
 		const manifest = JSON.parse(await readFile(file, 'utf8'));
 
-		useStrataPackage(manifest, await candidatePackage('package', root), 'package');
+		useStrataPackage(manifest, await candidatePackage(root));
 
 		// The generated range is a minimum: that compiler is the one every profile typechecks with.
 		const compiler: string = manifest.devDependencies.typescript.replace(/^\^/, '');

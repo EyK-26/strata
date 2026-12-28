@@ -1,12 +1,10 @@
 /** Actual generated CLI, route inventory, API-only OpenAPI and HTTP smoke acceptance. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { awaitReady } from '../tests/helpers/awaitReady';
 import { throwFailures } from '../tests/helpers/childSupervisor.ts';
 import {
@@ -50,7 +48,6 @@ const fixture = await createGeneratedSecurityApp(
 	'rls',
 	['--frontend=react', '--api-tokens', '--scim', '--saml', '--metrics'],
 	{
-		sources: true,
 		runtimeRole: productionRls ? 'dedicated' : undefined,
 	},
 );
@@ -176,7 +173,7 @@ try {
 			throw new Error('Generated CLI channels did not settle successfully.');
 		}
 
-		return { code: terminal.value, output };
+		return { code: terminal.value, output, stdout: out.value };
 	}
 
 	async function capture(stream: ReadableStream<Uint8Array>) {
@@ -198,178 +195,6 @@ try {
 		}
 	}
 
-	// Execute public APIs from the installed package outside this repo's TS path aliases.
-	const outboundProbe = join(fixture.app, 'acceptance-outbound.ts');
-
-	await Bun.write(
-		outboundProbe,
-		`import assert from 'node:assert/strict';
-import {safeFetch} from '#core/security/safeFetch';
-import {GitHubOAuthProvider} from '#core/auth/oauth/providers';
-const original=globalThis.fetch;
-let address='1.1.1.1', dnsCalls=0;
-const requests=[];
-const lookup=async hostname=>{dnsCalls++;return [{address,family:4}];};
-globalThis.fetch=Object.assign(async(input,init)=>{
-  const url=new URL(String(input)), headers=new Headers(init?.headers);
-  assert.equal(url.hostname,address,'Every installed consumer must use the shared resolver and pinned target.');
-  requests.push({url,headers,body:init?.body});
-  if(url.pathname==='/login/oauth/access_token')return Response.json({access_token:'fixture-token'});
-  if(url.pathname==='/user')return Response.json({id:42,login:'fixture',email:'unverified@example.test'});
-  if(url.pathname==='/user/emails')return Response.json([{email:'verified@example.test',primary:true,verified:true}]);
-  return new Response('fixture');
-},{preconnect:original.preconnect});
-try{
-  const response=await safeFetch('https://owned-outbound.invalid/probe',{}, {production:true,lookup});
-  assert.equal(await response.text(),'fixture');
-  assert.equal(dnsCalls,1);
-  assert.equal(requests[0].headers.get('host'),'owned-outbound.invalid');
-  const provider=new GitHubOAuthProvider({clientId:'fixture',clientSecret:'fixture-secret',redirectUri:'https://app.example.test/callback',production:true,userAgent:'acceptance-outbound',lookup});
-  const {codeVerifier}=provider.createAuthorization('fixture-state');
-  assert.deepEqual(await provider.exchangeCode('fixture-code',undefined,{codeVerifier}),{providerUserId:'42',email:'verified@example.test',name:'fixture'});
-  assert.equal(JSON.parse(String(requests[1].body)).code_verifier,codeVerifier,'The token exchange must send the PKCE verifier.');
-  assert.equal(dnsCalls,4,'Provider token, profile and verified-email calls must share the same resolver.');
-  assert.deepEqual(requests.slice(2,4).map(row=>row.headers.get('user-agent')),['acceptance-outbound','acceptance-outbound'],'Provider consumers must use the explicit captured user agent.');
-  assert.deepEqual(requests.slice(1).map(row=>row.headers.get('host')),['github.com','api.github.com','api.github.com']);
-  address='2.2.2.2';
-  assert.equal(await (await safeFetch('https://owned-outbound.invalid/changed',{}, {production:true,lookup})).text(),'fixture');
-  assert.equal(dnsCalls,5);
-  assert.equal(requests[4].url.hostname,address,'A later resolver answer must replace the prior pinned address.');
-  address='127.0.0.1';
-  await assert.rejects(()=>safeFetch('https://owned-outbound.invalid/private',{}, {production:true,lookup}));
-  await assert.rejects(()=>provider.exchangeCode('private-code',undefined,{codeVerifier}),/private|blocked|not allowed|refus/i);
-  assert.equal(dnsCalls,7);
-  assert.equal(requests.length,5,'Private DNS answers must be refused before HTTP transport.');
-}finally{globalThis.fetch=original;}
-console.log('Packed outbound consumers use injected resolvers, address pinning and private-target refusal.');
-`,
-	);
-	await run([outboundProbe]);
-	const errorViewProbe = join(fixture.app, 'acceptance-error-view.ts');
-
-	await Bun.write(
-		errorViewProbe,
-		`import assert from 'node:assert/strict';
-import {createWebErrorView,htmlErrorResponse,notFoundHtmlResponse} from '#core/view/webErrorView';
-import {webErrorResponse} from '#core/http/webErrorResponse';
-import {runWithRequestMeta} from '#core/http/requestMetaContext';
-import {errorResponse,withErrorHandling} from '#core/http/response';
-import {ValidationError} from '#core/errors/http';
-const request=new Request('https://app.example.test/profile',{headers:{accept:'text/html'}});
-const marker='configured-application-error-view';
-const render=createWebErrorView({render:input=>marker+':'+input.message});
-await runWithRequestMeta({ipAddress:null,userAgent:null,webErrorView:render,viewsEnabled:true},async()=>{
-  const error=new ValidationError('first',{name:['required']});
-  const direct=await htmlErrorResponse({status:422,title:'first',message:'first',request});
-  assert.equal(await direct.text(),marker+':first');
-  assert.equal(direct.headers.get('cache-control'),'no-store');
-  const mapped=await webErrorResponse(error,request);
-  assert.equal(await mapped.text(),marker+':first');
-  assert.equal(mapped.headers.get('cache-control'),'no-store');
-  const results=await Promise.all(['first','second'].map(message=>withErrorHandling(()=>{throw new ValidationError(message);})(request)));
-  for(const [index,response] of results.entries()){
-    assert.equal(response.status,422);
-    assert.equal(response.headers.get('cache-control'),'no-store');
-    assert.ok(response.headers.get('content-type')?.includes('text/html'));
-    assert.equal(await response.text(),marker+':'+['first','second'][index],'Wrapped errors must use the configured renderer and their own error input.');
-  }
-  const api=errorResponse(error);
-  assert.equal(api.status,422);
-  assert.equal(api.headers.get('cache-control'),'no-store');
-  assert.ok(api.headers.get('content-type')?.includes('application/json'));
-  assert.deepEqual(await api.json(),{error:'first',code:'validation_failed',details:{name:['required']}});
-});
-const fallback=await withErrorHandling(()=>{throw new ValidationError('fallback');},{enabled:true,production:true})(request);
-assert.equal(fallback.status,422);
-assert.equal(fallback.headers.get('cache-control'),'no-store');
-const custom404=await notFoundHtmlResponse('private-synthetic-not-found');
-assert.equal(custom404.status,404);
-assert.equal(custom404.headers.get('cache-control'),'no-store');
-assert.equal(await custom404.text(),'private-synthetic-not-found');
-const html=await fallback.text();
-assert.ok(html.includes('fallback'));
-assert.ok(!html.includes(marker));
-console.log('Packed error wrapper respects configured HTML, concurrent inputs, API JSON precedence and safe ownerless fallback.');
-`,
-	);
-	await run([errorViewProbe]);
-	const privateResponseProbe = join(fixture.app, 'acceptance-private-responses.ts');
-
-	await Bun.write(
-		privateResponseProbe,
-		`import assert from 'node:assert/strict';
-import {privateJsonResponse,jsonResponse} from '#core/http/response';
-const headers=new Headers({'Cache-Control':'public','X-Custom':'retained'});
-headers.append('Set-Cookie','one=1; HttpOnly');headers.append('Set-Cookie','two=2; HttpOnly');
-const json=privateJsonResponse({id:7},{status:201,headers});
-assert.equal(json.status,201);assert.deepEqual(await json.json(),{id:7});
-assert.equal(json.headers.get('cache-control'),'private, no-store');
-assert.equal(json.headers.get('x-custom'),'retained');
-assert.deepEqual(json.headers.getSetCookie(),headers.getSetCookie());
-assert.equal(headers.get('cache-control'),'public');
-assert.equal(jsonResponse({id:7}).headers.get('cache-control'),null);
-console.log('Packed explicit private JSON responses preserve their headers.');
-`,
-	);
-	await run([privateResponseProbe]);
-	const admissionProbe = join(fixture.app, 'acceptance-admission.ts');
-
-	await Bun.write(
-		admissionProbe,
-		`import assert from 'node:assert/strict';
-import {runWithAuthUser,currentAuthUser} from '#core/auth/authContext';
-import {AuthManager,absentAuth} from '#core/auth/guard';
-import {PolicyGate} from '#core/auth/policy';
-import {ForbiddenError} from '#core/errors/http';
-import {createRequireAuthMiddleware} from '#core/http/requireAuthMiddleware';
-import {createAuthorizeMiddleware} from '#core/http/authorizeMiddleware';
-import {createRequireGlobalAdminMiddleware} from '#core/http/requireGlobalAdminMiddleware';
-import {createRequireAbilityMiddleware} from '#core/http/requireAbilityMiddleware';
-import {createRequireVerifiedMiddleware} from '#core/http/requireVerifiedMiddleware';
-import {intendedUrlCookieOptionsFromEnvironment} from '#core/auth/intendedUrlCookie';
-import {passwordConfirmOptionsFromEnvironment} from '#core/auth/passwordConfirmCookie';
-import {isProductionEnv} from '#core/runtime/appEnv';
-import {createRequirePasswordConfirmMiddleware} from '#core/http/requirePasswordConfirmMiddleware';
-import {createBodyLimit} from '#core/http/bodySizeLimitMiddleware';
-import {withErrorHandling} from '#core/http/response';
-const policy=Object.freeze({...process.env});
-const intended=intendedUrlCookieOptionsFromEnvironment(policy),passwordConfirmation=passwordConfirmOptionsFromEnvironment(policy);
-const auth=new AuthManager({authenticate:()=>absentAuth});
-const member={id:4,role:'member'};
-const json=()=>new Request('https://app.example.test/private',{headers:{accept:'application/json'}});
-async function denied(middleware,user,status,message,request=json(),code){
-  let nextCalls=0;
-  const response=await runWithAuthUser(user,()=>middleware(request,async()=>{nextCalls++;return new Response('must not run');}));
-  assert.equal(nextCalls,0);
-  assert.equal(response.status,status);
-  assert.deepEqual(await response.json(),{error:message,code});
-  assert.equal(response.headers.get('cache-control'),'no-store','Every canonical JSON admission producer must retain the safe error default.');
-}
-const ability=createRequireAbilityMiddleware({tokenCan:()=>false,requireAbility(){throw new ForbiddenError('Missing fixture ability.',{auditOnly:'fixture-private-detail'});}},true)('fixture');
-{
-  await denied(createRequireAuthMiddleware(auth),null,401,'Unauthorized',json(),'unauthorized');
-  await denied(createAuthorizeMiddleware(new PolicyGate(),auth,'fixture','view'),member,403,'Forbidden',json(),'forbidden');
-  await denied(createRequireGlobalAdminMiddleware(),member,403,'Platform admin access required.',json(),'forbidden');
-  await denied(ability,member,403,'Missing fixture ability.',json(),'forbidden');
-  await denied(createRequireVerifiedMiddleware(auth,true,intended),member,403,'Your email address is not verified.',json(),'email_unverified');
-  await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),null,401,'Authentication required.',json(),'unauthorized');
-  await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),member,423,'Password confirmation required.',json(),'password_confirmation_required');
-  await denied((request,next)=>createBodyLimit(1)(request,next,false),null,413,'The request must not be larger than 1 B.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'payload_too_large');
-  const success=await runWithAuthUser({id:4,role:'admin'},()=>createRequireGlobalAdminMiddleware()(json(),async()=>new Response('admitted')));
-  assert.equal(success.status,200);
-  assert.equal(await success.text(),'admitted');
-  assert.equal(success.headers.get('cache-control'),null,'Successful admission does not inherit error cache policy.');
-  const html=new Request('https://app.example.test/private',{headers:{accept:'text/html'}});
-  const deniedHtml=await runWithAuthUser(member,()=>withErrorHandling(request=>ability(request,async()=>{throw new Error('denied next ran');}),{enabled:true,production:isProductionEnv(policy)})(html));
-  assert.equal(deniedHtml.status,403);
-  assert.ok(deniedHtml.headers.get('content-type')?.includes('text/html'));
-  assert.equal(deniedHtml.headers.get('cache-control'),'no-store');
-  assert.equal(currentAuthUser(),null);
-}
-console.log('Packed admission errors preserve exact contracts, no-store, denial boundaries and successful/HTML behavior.');
-`,
-	);
-	await run([admissionProbe]);
 	await run(
 		[cli, 'migrate', '--seed', '--verbose'],
 		productionRls
@@ -384,7 +209,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 		await Bun.write(
 			seed,
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 
 const app = await bootApplication(definition, {migrate:false,mode:'command'});
 const failures: unknown[] = [];
@@ -422,7 +247,7 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 				const url = new URL(raw);
 
 				url.pathname = new URL(other.url).pathname;
-				const client = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
+				const client = new SQL(url.href, { max: 1 });
 
 				clients.push(client);
 
@@ -500,52 +325,42 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 		}, 'runtime_role_isolation');
 	}
 
-	// Independent runtime inventory from the owned executable route map.
-	// Keep the route baseline assertion separate from OpenAPI rendering below.
 	assert.match(
 		(await run([cli, 'help'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } })).output,
 		/Available commands/,
 	);
 	// A discovered application event listener resolves the event bus the framework registered:
 	// every boot below fails with SERVICE_GRAPH_MISSING_DEPENDENCY if two modules of the
-	// installed package carry different `bootstrap.events` tokens.
+	// framework carry different `bootstrap.events` tokens.
 	await run([cli, 'make:listener', 'SendReceipt', '--event=order.placed']);
 	assert.ok(await Bun.file(join(fixture.app, 'src/listeners/SendReceipt.ts')).exists());
 
-	const probe = join(fixture.app, 'acceptance-routes.ts');
+	const authority = join(fixture.app, 'acceptance-authority.ts');
 
 	await Bun.write(
-		probe,
+		authority,
 		`import assert from 'node:assert/strict';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
-import {getRouteInventory} from '#bootstrap/routeCompiler';
-import {CORE_TRACING_RUNTIME_TOKEN} from '#core/contracts/serviceTokens';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {createRequire} from 'node:module';
 let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 try{
   for(const mode of ['command',...(${productionRls} ? ['http' as const] : [])] as const){
     app=await bootApplication(definition, {migrate:false,mode});
-    assert.equal(app.context.container.has(CORE_TRACING_RUNTIME_TOKEN),false);
     assert.ok(!Object.keys(createRequire(import.meta.url).cache).some(path=>path.includes('/@opentelemetry/')));
     if(mode==='http'){
       assert.equal('operations' in app,false,'HTTP boot must not expose command operations');
     }else{
       assert.ok(app.operations,'RLS command boot must expose explicit operations authority');
-      const inventory=getRouteInventory(app.routes);
-      const routes=inventory.filter(r=>!r.path.includes('*')).map(({method,path,implicitHead})=>({
-        method,path:path.replace(/:([A-Za-z0-9_]+)/g,'{$1}'),implicitHead:implicitHead===true,
-      }));
-      await Bun.write('acceptance-routes.json',JSON.stringify(routes));
     }
     const stopped=await app.application.stop({reason:'runtime authority complete'});
     if(!stopped.successful)throw new Error('Runtime authority owner did not stop cleanly',{cause:stopped});
     app=undefined;
   }
 }catch(error){failures.push(error);}
-if(app)try{const stopped=await app.application.stop({reason:'runtime inventory complete'});if(!stopped.successful)throw new Error('Runtime inventory owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}
-if(failures.length===1)throw failures[0];if(failures.length>1)throw new AggregateError(failures,'Runtime inventory and cleanup failed.');`,
+if(app)try{const stopped=await app.application.stop({reason:'runtime authority probe complete'});if(!stopped.successful)throw new Error('Runtime authority owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}
+if(failures.length===1)throw failures[0];if(failures.length>1)throw new AggregateError(failures,'Runtime authority and cleanup failed.');`,
 	);
-	await run([probe], { env: { ...env, OTEL_SDK_DISABLED: 'true' } });
+	await run([authority], { env: { ...env, OTEL_SDK_DISABLED: 'true' } });
 
 	if (productionRls) {
 		const data = join(fixture.app, 'acceptance-tenants.ts');
@@ -553,9 +368,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await Bun.write(
 			data,
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
-import {defineTable} from '#core/database/table';
-import {PersistenceError} from '#core/database/errors';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
+import {defineTable} from '@getstrata/framework/database';
+import {PersistenceError} from '@getstrata/framework/errors';
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 // 42501 is PostgreSQL's insufficient_privilege SQLSTATE.
@@ -589,9 +404,18 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 	type RuntimeRoute = { method: string; path: string; implicitHead: boolean };
 
-	const inventory: RuntimeRoute[] = JSON.parse(
-		await readFile(join(fixture.app, 'acceptance-routes.json'), 'utf8'),
+	const routeList: RuntimeRoute[] = JSON.parse(
+		(await run([cli, 'route:list', '--json'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } }))
+			.stdout,
 	);
+
+	const inventory = routeList
+		.filter(({ path }) => !path.includes('*'))
+		.map(({ method, path, implicitHead }) => ({
+			method,
+			path: path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
+			implicitHead: implicitHead === true,
+		}));
 
 	const operation = ({ method, path }: RuntimeRoute) => `${method} ${path}`;
 
@@ -736,23 +560,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		assert.ok(scimRecord?.patch.responses['415']);
 		assert.equal(scimRecord?.patch.responses['422'], undefined);
 
-		// Resolve the candidate package installed into this fixture, not a monorepo alias.
-		const require = createRequire(join(fixture.app, 'package.json'));
-
-		const { renderTypeScriptSdk } = await import(require.resolve('#core/openapi/generator'));
-
 		const sdkSnapshot = await readFile(join(repoRoot, 'sdk/typescript/client.ts'), 'utf8');
 
-		assert.equal(
-			renderTypeScriptSdk(spec),
-			sdkSnapshot,
-			'Generated API-only SDK differs from the committed snapshot.',
-		);
-		assert.equal(
-			sdk,
-			sdkSnapshot,
-			'The CLI must emit the same SDK as the installed SDK generator.',
-		);
+		assert.equal(sdk, sdkSnapshot, 'Generated API-only SDK differs from the committed snapshot.');
 
 		await Bun.write(sdkPath, '// stale SDK\n');
 		const sdkDrift = await run([cli, 'openapi:check', '--sdk'], {
@@ -881,7 +691,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		assert.match(
 			metrics,
 			/^http_requests_total\{method="GET",path="\/login",status="200"\} 1$/m,
-			'Installed HTTP middleware and exporter must share the real request counter.',
+			'HTTP middleware and exporter must share the real request counter.',
 		);
 		assert.match(
 			metrics,

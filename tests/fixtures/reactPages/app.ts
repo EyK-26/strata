@@ -1,11 +1,8 @@
-import { defineModel, field } from '#core/database/modelAuthoring';
 /** A small application for the pages in `resources/js`, over PostgreSQL with row-level security. */
-import { ValidationError } from '#core/errors/http';
-import { WebFormRequest } from '#core/http/webFormRequest';
-import { rule } from '#core/validation/rules';
-
-import { buildApplication, defineApplication } from '../../../src/bootstrap/application';
-import { defineAuth } from '../../../src/bootstrap/auth/accounts';
+import { bootApplication, defineApplication } from '@getstrata/framework/application';
+import { defineAuth } from '@getstrata/framework/auth';
+import { ValidationError } from '@getstrata/framework/errors';
+import { defineModel, field } from '@getstrata/framework/model';
 import {
 	type Context,
 	defineRoutes,
@@ -16,7 +13,8 @@ import {
 	put,
 	redirect,
 	view,
-} from '../../../src/bootstrap/routes';
+} from '@getstrata/framework/routes';
+import { rule, WebFormRequest } from '@getstrata/framework/validation';
 
 import Create from './resources/js/pages/projects/create';
 import Edit from './resources/js/pages/projects/edit';
@@ -198,12 +196,10 @@ async function startPagesApp(
 	});
 
 	// `root` holds this fixture's `resources`, linked, and the migrations of the test.
-	const composed = await buildApplication(app, { root });
-
-	await composed.migrations.migrate(environment);
-
-	return composed.boot({
+	return bootApplication(app, {
+		root,
 		mode: 'http',
+		migrate: true,
 		environment: { ...environment, PORT: String(port) },
 	});
 }

@@ -17,11 +17,11 @@ for (const profile of starterJourneyProfiles) {
 				env: { ...process.env },
 				stdout: 'inherit',
 				stderr: 'inherit',
-				timeout: 180000,
+				timeout: 110_000,
 				killSignal: 'SIGTERM',
 			},
 		);
 
 		expect(await child.exited).toBe(0);
-	}, 190000);
+	});
 }

@@ -24,7 +24,7 @@ for (const [name, flags] of [
 					env,
 					stdout: 'inherit',
 					stderr: 'inherit',
-					timeout: 170000,
+					timeout: 110_000,
 					killSignal: 'SIGTERM',
 				},
 			);
@@ -37,5 +37,5 @@ for (const [name, flags] of [
 		} else {
 			await verify(process.env);
 		}
-	}, 180000);
+	});
 }

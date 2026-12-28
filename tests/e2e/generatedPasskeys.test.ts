@@ -5,9 +5,8 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 import type { Page } from 'playwright';
 
-import { generateTotp } from '#core/security/totp';
-
 import { launchChromium } from '../../scripts/playwright-chromium';
+import { authenticatorCode } from '../helpers/authenticatorApp';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { publicAuthFlags } from '../helpers/starterFixture';
 
@@ -240,7 +239,7 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 
 		const enrollment = await page.request.post(mfa, {
 			headers: { ...proven, origin },
-			data: { setupToken, code: generateTotp(secret) },
+			data: { setupToken, code: authenticatorCode(secret) },
 		});
 
 		expect(enrollment.status()).toBe(200);

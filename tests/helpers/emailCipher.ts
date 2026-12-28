@@ -16,6 +16,9 @@ export function emailCipher(environment: Readonly<Record<string, string | undefi
 		configured.keyring,
 	);
 
+	const emailLookupForQuery = (email: string): string =>
+		cipher.lookup('email', email.trim().toLowerCase());
+
 	return Object.freeze({
 		protectEmail(email: string) {
 			const stored = cipher.seal({ email: email.trim().toLowerCase() } as {
@@ -26,7 +29,10 @@ export function emailCipher(environment: Readonly<Record<string, string | undefi
 			return { storedEmail: stored.email, emailLookup: String(stored.email_lookup) };
 		},
 		revealEmail: (stored: string): string => cipher.open({ email: stored }).email,
-		emailLookupForQuery: (email: string): string =>
-			cipher.lookup('email', email.trim().toLowerCase()),
+		emailLookupForQuery,
+		/** The condition of a query on `users` that finds an address. */
+		byEmail: (email: string): Record<string, string> => ({
+			email_lookup: emailLookupForQuery(email),
+		}),
 	});
 }

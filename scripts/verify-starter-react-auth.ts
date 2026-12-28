@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 import type { Browser, Locator, Page, Response as BrowserResponse } from 'playwright';
 
+import { authenticatorCode } from '../tests/helpers/authenticatorApp';
 import {
 	availablePort,
 	createChildSupervisor,
@@ -496,11 +497,11 @@ async function nonMemberJourney(browserPage: Page, owner?: Record<string, string
 		await browserPage.getByLabel('Current password', { exact: true }).fill(password);
 		assert.equal((await press('Confirm')).status(), 302);
 		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
-		const { generateTotp } = await import('../src/core/security/totp');
-
 		const secret = (await browserPage.getByText('Setup key:').locator('code').textContent()) ?? '';
 
-		await browserPage.getByLabel('Confirmation code', { exact: true }).fill(generateTotp(secret));
+		await browserPage
+			.getByLabel('Confirmation code', { exact: true })
+			.fill(authenticatorCode(secret));
 		assert.equal((await press('Enable MFA')).status(), 200);
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
 		invitee.mfa_code = (await browserPage.locator('li code').first().textContent()) ?? '';
@@ -796,8 +797,6 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			(await browserPage.getByText('Setup key:').locator('code').textContent()) === secret,
 			'The setup key must also be available for manual entry',
 		);
-		const { generateTotp } = await import('../src/core/security/totp');
-
 		const enroll = browserPage.getByRole('button', { name: 'Enable MFA', exact: true });
 
 		const setupToken = await browserPage
@@ -819,7 +818,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await browserPage.reload();
 		await browserPage.goto(`${origin}/account/mfa`);
 		assert.equal(await secretField.textContent(), secret, 'A reload keeps the secret');
-		await confirmationCode.fill(generateTotp(secret));
+		await confirmationCode.fill(authenticatorCode(secret));
 		assertNoStore(await submit(enroll, '/account/mfa'));
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
 		assert.equal(await setupQr.count(), 0, 'Enrollment removes the setup QR code');
@@ -903,7 +902,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			.waitFor();
 		await browserPage
 			.getByLabel('Authenticator or recovery code', { exact: true })
-			.fill(generateTotp(secret, Math.floor(Date.now() / 30_000) + 1));
+			.fill(authenticatorCode(secret, 1));
 		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	} else {

@@ -48,7 +48,7 @@ async function createTempApp(): Promise<string> {
 	return workspace;
 }
 
-describe('published strata CLI', () => {
+describe('strata CLI', () => {
 	test('resolveApp finds the application at or above the working directory', async () => {
 		const workspace = await createTempApp();
 

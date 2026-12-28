@@ -1,5 +1,4 @@
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,10 +6,11 @@ import { SQL } from 'bun';
 
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
-import { candidatePackage, type Kind, useStrataPackage } from '../../scripts/candidate-packages';
+import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 
+import { installOnCheckout } from './checkoutFramework';
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 import { generatedRuntimeGrants } from './generatedStarterMigrations';
 import { generateWorkTrackerProject } from './workTracker/generateWorkTracker.ts';
@@ -18,8 +18,8 @@ import { generateWorkTrackerProject } from './workTracker/generateWorkTracker.ts
 const repoRoot = join(import.meta.dir, '../..');
 
 /**
- * Owned acceptance infrastructure; no checked-in app or source-path runtime dependencies.
- * Every fixture is a PostgreSQL app with its own database. A `--tenancy` entry in
+ * A generated application of its own for one caller, on the published package unless `checkout` is
+ * given. Every fixture is a PostgreSQL app with its own database. A `--tenancy` entry in
  * `extraFlags` comes later and overrides `tenancy` (for example `--tenancy=none`).
  *
  * `runtimeRole: 'dedicated'` gives the fixture its own restricted login with a random
@@ -30,16 +30,19 @@ export async function createGeneratedSecurityApp(
 	tenancy: 'rls' | 'none' = 'rls',
 	extraFlags: readonly string[] = [],
 	options: {
-		/** A public CLI and the runtime archives to install, for comparisons. */
-		installed?: { generator: string; archive: string };
-		/** For an application that reaches past the public API: the framework as its sources. */
-		sources?: boolean;
+		/** An installed `create-strata` entry to generate with, for comparisons. */
+		generator?: string;
+		/**
+		 * For an application that reaches past the public API: it runs the framework of the
+		 * checkout at this path instead of the published package.
+		 */
+		checkout?: string;
 		parentDirectory?: string;
 		reference?: 'work-tracker';
 		runtimeRole?: 'dedicated';
 	} = {},
 ) {
-	const installedGenerator = options.installed?.generator;
+	const { generator: installedGenerator, checkout } = options;
 
 	if (installedGenerator && options.reference) {
 		throw new Error(
@@ -138,31 +141,27 @@ export async function createGeneratedSecurityApp(
 		}
 
 		owner.admit();
-		const manifestPath = join(app, 'package.json');
+		const install = (directory: string) =>
+			owner.runChild(['bun', 'install', '--prefer-offline'], directory, 30000);
 
-		const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+		if (checkout) {
+			await installOnCheckout(app, { checkout, install });
+		} else {
+			const manifestPath = join(app, 'package.json');
 
-		if (!installedGenerator) {
+			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+
 			const samlPeer = JSON.parse(
 				await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
 			);
 
 			// This suite enables SAML at runtime; an external app must install its optional peer.
 			manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
+			useStrataPackage(manifest, await candidatePackage(root));
+			owner.admit();
+			await writeFile(manifestPath, JSON.stringify(manifest));
+			await install(app);
 		}
-
-		owner.admit();
-		const kind: Kind = options.sources ? 'sources' : 'package';
-
-		useStrataPackage(
-			manifest,
-			options.installed?.archive ?? (await candidatePackage(kind, root)),
-			kind,
-		);
-
-		owner.admit();
-		await writeFile(manifestPath, JSON.stringify(manifest));
-		await owner.runChild(['bun', 'install', '--prefer-offline'], app, 30000);
 
 		owner.admit();
 		owner.database = 'attempted';
@@ -211,7 +210,6 @@ export async function createGeneratedSecurityApp(
 			migrationUrl: admin.href,
 			runtimeUrl: runtime.href,
 			operationsUrl,
-			resolve: createRequire(join(app, 'package.json')).resolve,
 			close: owner.close,
 		};
 	})();

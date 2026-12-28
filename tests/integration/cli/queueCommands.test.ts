@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { join } from 'node:path';
 
 import { presentError } from '#cli/presentError';
 import {
@@ -110,14 +109,6 @@ async function failLastAttempt(
 }
 
 describe('queueWorkCommand', () => {
-	test('published queue worker helper delegates boot and never asserts production secrets', async () => {
-		const source = await Bun.file(
-			join(import.meta.dir, '../../../packages/strata-framework/cli/queueWorker.ts'),
-		).text();
-
-		expect(source).toContain('await options.boot()');
-		expect(source).not.toContain('assertProductionSecrets');
-	});
 	test('requires an explicitly configured application-owned worker', async () => {
 		const fixture = await failedFixture();
 

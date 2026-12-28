@@ -14,16 +14,14 @@ import {
 import { authLabel } from '../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
-import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
-import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { installOnCheckout } from '../helpers/checkoutFramework';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { publicAuthFlags } from '../helpers/starterFixture';
-import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
 for (const [frontend, auth, tenancy] of [
 	['react', 'cookie', 'none'],
@@ -91,27 +89,7 @@ for (const [frontend, auth, tenancy] of [
 
 				expect(plan.extras.registration).toBe(false);
 
-				const manifest = await Bun.file(join(app, 'package.json')).json();
-
-				useStrataPackage(manifest, await candidatePackage('sources', dir), 'sources');
-
-				await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
-				installGeneratedAppDependencies(app);
-				const checked = await collectSpawnOutput(
-					Bun.spawn([process.execPath, '--no-env-file', 'run', 'check'], {
-						cwd: app,
-						stdout: 'pipe',
-						stderr: 'pipe',
-						timeout: 10000,
-						killSignal: 'SIGKILL',
-					}),
-				);
-
-				expect({
-					exit: checked.exitCode,
-					output: checked.exitCode === 0 ? '' : checked.output,
-				}).toEqual({ exit: 0, output: '' });
-
+				await installOnCheckout(app);
 				const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 				const productionDocs = readme.slice(readme.indexOf('## Production'));

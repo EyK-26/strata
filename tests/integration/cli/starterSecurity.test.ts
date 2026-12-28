@@ -14,17 +14,14 @@ import {
 } from '../../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import type { SeedContext } from '../../../src/bootstrap/contracts';
+import { installOnCheckout } from '../../helpers/checkoutFramework';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
-import {
-	installGeneratedAppDependencies,
-	repoRoot,
-	useRepositoryPackages,
-} from '../../unit/cli/helpers';
+import { repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
 
@@ -137,16 +134,6 @@ function cookieHeader(response: Response, previous = ''): string {
 	return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
-async function installWorkspaceApp(app: string): Promise<void> {
-	const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-		dependencies: Record<string, string>;
-	};
-
-	await useRepositoryPackages(pkg, app);
-	await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
-	installGeneratedAppDependencies(app);
-}
-
 describe('starter security flows', () => {
 	test('generated security configuration selects framework accounts and the account schema', async () => {
 		const root = await tempDir();
@@ -184,7 +171,7 @@ describe('starter security flows', () => {
 			'--yes',
 		]);
 
-		await installWorkspaceApp(app);
+		await installOnCheckout(app);
 		const database = await createIsolatedPostgres('starter_security');
 
 		databases.push(database);

@@ -1,6 +1,6 @@
 /** Every kind of control a form can hold, for comparing what JavaScript posts with a plain form. */
 import { Form, type FormHandle, useForm } from '@getstrata/framework/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 export const hydrate = true;
 
@@ -34,9 +34,9 @@ export default function Controls() {
 		step: 'one',
 	});
 
-	useEffect(() => {
-		Reflect.set(globalThis, 'ready', true);
-	}, []);
+	const [hydrated, setHydrated] = useState(false);
+
+	useEffect(() => setHydrated(true), []);
 
 	const option = (name: string, value: string, type: string) => (
 		<input type={type} data-option={`${name}-${value}`} {...form.field(name, value)} />
@@ -81,7 +81,7 @@ export default function Controls() {
 				<input key={chip} type='hidden' name='chips[]' value={chip} />
 			))}
 			<input type='file' {...form.field('cover')} />
-			<output>{JSON.stringify(form.values)}</output>
+			<output data-hydrated={hydrated}>{JSON.stringify(form.values)}</output>
 			<button type='submit' name='action' value='publish' disabled={form.processing}>
 				Publish
 			</button>

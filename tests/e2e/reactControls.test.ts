@@ -6,26 +6,30 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 
-import type { Browser, Page } from 'playwright';
+import { bootApplication, defineApplication } from '@getstrata/framework/application';
+import { ValidationError } from '@getstrata/framework/errors';
+import { defineRoutes, get, group, post, redirect, view } from '@getstrata/framework/routes';
+import type { Browser, BrowserContext, Page } from 'playwright';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
-import { createPageRenderer } from '../../src/bootstrap/react/renderer';
-
-const ROOT = resolve(import.meta.dir, '../fixtures/reactControls');
+import Controls from '../fixtures/reactControls/resources/js/pages/controls';
+import { unusedPort } from '../helpers/freePort';
 
 type Posted = Record<string, string[]>;
 
 const posts: Posted[] = [];
 
 /** The path and query each post was sent to. */
-const addresses: string[] = [];
+const addresses = new Set<string>();
 
-/** Held while the browser is to see the HTML alone. */
-let script = Promise.resolve();
+let origin: string;
 
-let server: ReturnType<typeof Bun.serve>;
+let stop: () => Promise<unknown>;
 
 let browser: Browser;
+
+/** One visitor for every run, so that each posts the same token. */
+let visitor: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 
 async function received(request: Request): Promise<Posted> {
 	const fields: Posted = {};
@@ -103,10 +107,11 @@ interface Run {
 	readonly values: string | null;
 }
 
-async function post(mode: Mode, fill: boolean): Promise<Run> {
+async function submit(mode: Mode, fill: boolean): Promise<Run> {
 	const context = await browser.newContext({
 		javaScriptEnabled: mode !== 'off',
-		baseURL: server.url.href,
+		baseURL: origin,
+		storageState: visitor,
 	});
 
 	context.setDefaultTimeout(10_000);
@@ -115,14 +120,19 @@ async function post(mode: Mode, fill: boolean): Promise<Run> {
 
 	const arrival = Promise.withResolvers<void>();
 
-	script = mode === 'late' ? arrival.promise : Promise.resolve();
+	if (mode === 'late') {
+		await page.route('**/_strata/pages/**', async (route) => {
+			await arrival.promise;
+			await route.continue();
+		});
+	}
 
 	// A module script holds back `DOMContentLoaded`, so wait for the HTML alone.
 	await page.goto('/', { waitUntil: 'commit' });
 	await page.getByRole('button', { name: 'Draft' }).waitFor();
 
 	if (mode === 'on') {
-		await page.waitForFunction('window.ready === true');
+		await page.locator('output[data-hydrated=true]').waitFor();
 	}
 
 	for (const enter of fill ? entries : []) {
@@ -132,86 +142,107 @@ async function post(mode: Mode, fill: boolean): Promise<Run> {
 	arrival.resolve();
 
 	if (mode !== 'off') {
-		await page.waitForFunction('window.ready === true');
+		await page.locator('output[data-hydrated=true]').waitFor();
 	}
 
 	const values = await page.locator('output').textContent();
 
 	await page.getByRole('button', { name: 'Draft' }).click();
 	await page.waitForURL('**/done');
+	visitor ??= await context.storageState();
 	await context.close();
 
 	return { posted: posts.pop() ?? {}, values };
 }
 
 beforeAll(async () => {
-	const pages = await createPageRenderer({
-		root: ROOT,
-		production: false,
-		route: () => ['POST', '/'],
-	});
+	const definition = defineApplication({
+		name: 'controls',
+		frontend: 'react',
+		routes: {
+			web: defineRoutes({
+				controls: group(
+					{},
+					{
+						show: get('/', () => view(Controls, {})),
+						store: post('/', async ({ request }) => {
+							const fields = await received(request);
 
-	server = Bun.serve({
-		hostname: '127.0.0.1',
-		port: 0,
-		async fetch(request) {
-			const { pathname } = new URL(request.url);
+							const { pathname, search } = new URL(request.url);
 
-			if (pathname.startsWith('/_strata/')) {
-				await script;
+							addresses.add(pathname + search);
 
-				return pages.asset(request);
-			}
+							if (fields.elements?.[0] === 'refused') {
+								throw new ValidationError('Not these.', { elements: ['Not these.'] });
+							}
 
-			if (request.method === 'POST') {
-				const fields = await received(request);
+							posts.push(fields);
 
-				addresses.push(request.url.slice(new URL(request.url).origin.length));
-
-				if (fields.elements?.[0] === 'refused') {
-					return Response.json({ details: { elements: ['Not these.'] } }, { status: 422 });
-				}
-
-				posts.push(fields);
-
-				return request.headers.has('strata-form')
-					? new Response(null, { status: 204, headers: { 'strata-location': '/done' } })
-					: new Response(null, { status: 303, headers: { location: '/done' } });
-			}
-
-			const html =
-				pathname === '/done'
-					? '<h1>done</h1>'
-					: await pages.render('controls', {}, { csrfToken: 'token' });
-
-			return new Response(html, { headers: { 'content-type': 'text/html' } });
+							return redirect('/done');
+						}),
+						done: get('/done', () => new Response('done')),
+					},
+				),
+			}),
+		},
+		register: {
+			models: [],
+			policies: [],
+			jobs: [],
+			providers: [],
+			modules: [],
+			listeners: [],
+			observers: [],
+			schedule() {},
+			languages: [],
 		},
 	});
+
+	const port = unusedPort();
+
+	origin = `http://127.0.0.1:${port}`;
+
+	const { application } = await bootApplication(definition, {
+		root: resolve(import.meta.dir, '../fixtures/reactControls'),
+		mode: 'http',
+		environment: {
+			APP_ENV: 'test',
+			APP_URL: origin,
+			PORT: String(port),
+			DATABASE_URL: process.env.APP_DATABASE_URL,
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+			MAIL_DRIVER: 'log',
+			SESSION_SECRET: 'react-controls-session-secret-of-sufficient-length',
+			SIGNED_URL_SECRET: 'react-controls-signing-secret-of-sufficient-length',
+		},
+	});
+
+	stop = () => application.stop();
 	browser = await launchChromium();
-}, 120_000);
+});
 
 afterAll(async () => {
 	await browser?.close();
-	await server?.stop(true);
+	await stop?.();
 });
 
 test('a refusal is shown, and its control takes the focus', async () => {
-	const context = await browser.newContext({ baseURL: server.url.href });
+	const context = await browser.newContext({ baseURL: origin });
 
 	context.setDefaultTimeout(10_000);
 
 	const page = await context.newPage();
 
-	script = Promise.resolve();
 	await page.goto('/');
-	await page.waitForFunction('window.ready === true');
+	await page.locator('output[data-hydrated=true]').waitFor();
 	await retype(page, 'elements', 'refused');
 	await page.getByRole('button', { name: 'Draft' }).click();
-	await page.waitForFunction("document.activeElement?.getAttribute('name') === 'elements'");
+	await page.locator('[name=elements]:focus').waitFor();
 
 	expect(await control(page, 'elements').getAttribute('aria-invalid')).toBe('true');
 	await context.close();
-}, 60_000);
+});
 
 for (const fill of [true, false]) {
 	describe(fill ? 'every control changed' : 'no control touched', () => {
@@ -221,12 +252,12 @@ for (const fill of [true, false]) {
 
 		beforeAll(async () => {
 			for (const mode of ['off', 'on', 'late'] as const) {
-				const run = await post(mode, fill);
+				const run = await submit(mode, fill);
 
 				sent[mode] = run.posted;
 				held[mode] = run.values;
 			}
-		}, 90_000);
+		});
 
 		test.each(['on', 'late'] as const)('JavaScript %s posts the same fields', (mode) => {
 			expect(Object.keys(sent[mode]).sort()).toEqual(Object.keys(sent.off).sort());
@@ -240,7 +271,7 @@ for (const fill of [true, false]) {
 		});
 
 		test('every mode posts to the address of the route', () => {
-			expect(new Set(addresses)).toEqual(new Set(['/']));
+			expect([...addresses]).toEqual(['/']);
 		});
 
 		if (fill) {

@@ -3,6 +3,7 @@ import { get as httpGet } from 'node:http';
 
 import type { BootstrappedApp } from '#bootstrap/application';
 import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
+import { assertRlsLiveDatabaseRole } from '#bootstrap/secretsGuard';
 import { hashOneTimeToken } from '#core/auth/oneTimeToken';
 import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
@@ -11,18 +12,19 @@ import type { ServiceToken } from '#core/contracts/token';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { MailMessage, MailSender } from '#core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
-import type { LivePostgresRole } from '#core/tenant/enableTenantRls';
+import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from '#core/tenant/enableTenantRls';
 
-import { loadGeneratedApp } from '../../../scripts/generated-app.ts';
-import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
-import { grantPostgresAppRolePrivileges } from '../../../src/core/tenant/postgresAppRole';
-import { encryptionKeyring } from '../../helpers/encryptionKeyring';
-import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp';
-import { generatedRuntimeGrants } from '../../helpers/generatedStarterMigrations';
-import { waitForHealthStatus } from '../../helpers/healthProbeExpiry';
-import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
-import { createSignedSamlResponse, samlFixtureRequestId } from '../../helpers/samlFixture';
-import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
+import { loadGeneratedApp } from '../../scripts/generated-app.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { repository } from '../helpers/checkoutFramework';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
+import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
+import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
+import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
+import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
+import { seedGeneratedApp } from '../helpers/seedGeneratedApp';
 
 let fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>;
 
@@ -234,7 +236,7 @@ function idpShapedHeaders(): Record<string, string> {
 
 beforeAll(async () => {
 	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim', '--metrics'], {
-		sources: true,
+		checkout: repository,
 	});
 	// The app resolves paths from its own root. Changing cwd splits Bun’s JUnit file identity.
 	appRoot = fixture.app;
@@ -386,7 +388,7 @@ beforeAll(async () => {
 
 		return { origin, serverUrl: server.url.href, wire };
 	};
-}, 150000);
+});
 
 afterAll(async () => {
 	const failures: unknown[] = [];
@@ -486,8 +488,6 @@ describe('Generated application security', () => {
 	});
 
 	test('live role denylist rejects a postgres runtime URL', async () => {
-		const { assertRlsLiveDatabaseRole } = await import(fixture.resolve('#bootstrap/secretsGuard'));
-
 		const previousDatabaseUrl = process.env.DATABASE_URL;
 
 		const previousAppUrl = process.env.APP_DATABASE_URL;
@@ -540,12 +540,6 @@ describe('Generated application security', () => {
 	test('live pg_roles inspect of the application request pool', async () => {
 		expect(process.env.APP_ENV).toBe('local');
 		expect(process.env.TENANCY_DRIVER).toBe('rls');
-		const { assertRlsLiveDatabaseRole } = await import(fixture.resolve('#bootstrap/secretsGuard'));
-
-		const { POSTGRES_RUNTIME_ROLE_SQL } = await import(
-			fixture.resolve('#core/tenant/enableTenantRls')
-		);
-
 		const [role] = await runtimeQuery<LivePostgresRole>(POSTGRES_RUNTIME_ROLE_SQL);
 
 		await expect(

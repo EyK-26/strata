@@ -10,13 +10,12 @@ import type { MigrationDatabase } from '#core/database/migrations/types';
 import { authLabel, decide } from '../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
-import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { installOnCheckout } from '../helpers/checkoutFramework';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
-import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
 const secret = 'independent-private-bootstrap-secret';
 
@@ -42,12 +41,7 @@ async function exercise(
 		flags,
 		templateRoot: resolveTemplateRoot(),
 	});
-	const manifest = await Bun.file(join(app, 'package.json')).json();
-
-	useStrataPackage(manifest, await candidatePackage('sources', directory), 'sources');
-
-	await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
-	installGeneratedAppDependencies(app);
+	await installOnCheckout(app);
 
 	const schema = createAccountSchemaMigration('0001_account_schema', { rls });
 
@@ -75,8 +69,8 @@ async function exercise(
 
 	const claims = 'initial_admin_provisioning';
 
-	// Negative cases observe the cause behind the published command's redacted failure; the
-	// other runs go through the published CLI itself.
+	// Negative cases observe the cause behind the command's redacted failure; the
+	// other runs go through the command line itself.
 	await Bun.write(
 		join(app, 'observe.ts'),
 		`import { runInitialAdminCommand } from ${JSON.stringify(join(import.meta.dir, '../../packages/strata-framework/cli/initialAdmin.ts'))};
@@ -288,7 +282,7 @@ console.log("fixture.provisioned");`,
 	]);
 
 	expect(results.map((result) => result.code === 0).filter(Boolean)).toHaveLength(1);
-	// The published command reports success and redacts the loser's failure.
+	// The command reports success and redacts the loser's failure.
 	expect(results.map((result) => result.stdout).join('')).toContain('Initial admin provisioned.');
 	expect(results.map((result) => result.stderr).join('')).toContain(
 		'The one-time initial admin has already been provisioned.',

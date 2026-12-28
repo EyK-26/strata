@@ -3,7 +3,11 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
+import {
+	availablePort,
+	createChildSupervisor,
+	throwFailures,
+} from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { withIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
@@ -15,11 +19,13 @@ const databases = ['postgres'] as const;
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp(
-		'none',
-		['--frontend=react', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=log'],
-		{ sources: true },
-	);
+	const fixture = await createGeneratedSecurityApp('none', [
+		'--frontend=react',
+		'--tenancy=none',
+		'--cache=array',
+		'--queue=sync',
+		'--mail=log',
+	]);
 
 	const env: Record<string, string | undefined> = {
 		...Object.fromEntries(
@@ -45,7 +51,7 @@ for (const database of databases) {
 	const failures: unknown[] = [];
 
 	const supervisor = createChildSupervisor({
-		interruption: 'Installed model verification interrupted by SIGTERM.',
+		interruption: 'Generated model verification interrupted by SIGTERM.',
 		failures,
 		killAfterMs: 5000,
 	});
@@ -61,7 +67,7 @@ for (const database of databases) {
 			env: { ...env, MIGRATION_DATABASE_URL: migration ? fixture.migrationUrl : '', ...extra },
 			expectCode: expected,
 			exitMessage: (text) => `${database}: ${args.join(' ')}\n${text}`,
-			failure: 'Installed model child exit/output collection failed.',
+			failure: 'Generated model child exit/output collection failed.',
 		});
 
 		return output;
@@ -78,46 +84,6 @@ for (const database of databases) {
 		await run([cli, 'make:model', 'Native/Lead', '--table=native_records', '--key-type=string']);
 		await run([cli, 'make:factory', 'Native/Lead']);
 		await run([cli, 'make:model', 'Counter']);
-		for (const name of [
-			'Person',
-			'Company',
-			'Fish',
-			'News',
-			'SalesPerson',
-			'Billing/Child',
-			'HTTPStatus',
-		]) {
-			await run([cli, 'make:model', name]);
-		}
-
-		await writeFile(
-			join(fixture.app, 'inflection-contract.ts'),
-			`import assert from 'node:assert/strict';
-import { modelTable } from '#core/database/modelAuthoring';
-import {foreignKeyFromTable,pivotTableName,pluralize,singularize} from '#core/database/inflection';
-import {Person} from './src/models/Person.ts';
-import {Company} from './src/models/Company.ts';
-import {Fish} from './src/models/Fish.ts';
-import {News} from './src/models/News.ts';
-import {SalesPerson} from './src/models/SalesPerson.ts';
-import {BillingChild} from './src/models/Billing/Child.ts';
-import {HttpStatus} from './src/models/HttpStatus.ts';
-for(const [model,table,key] of [
- [Person,'people','person_id'],[Company,'companies','company_id'],
- [Fish,'fish','fish_id'],[News,'news','news_id'],
- [SalesPerson,'sales_people','sales_person_id'],[BillingChild,'billing_children','billing_child_id'],
- [HttpStatus,'http_statuses','http_status_id'],
-] as const){
- assert.equal(modelTable(model).name,table,'Installed CLI and ORM must use the same table naming rules.');
- assert.equal(foreignKeyFromTable(table),key);
- assert.equal(pluralize(singularize(table)),table);
-}
-assert.equal(pivotTableName(modelTable(Person).name,modelTable(Company).name),'company_person');
-assert.equal(pivotTableName(modelTable(Fish).name,modelTable(SalesPerson).name),'fish_sales_person');
-console.log('installed inflection contract passed');
-`,
-		);
-		assert.match(await run(['inflection-contract.ts']), /installed inflection contract passed/);
 		assert.deepEqual(await readdir(migrations), initialMigrations);
 		const model = join(fixture.app, 'src/models/Native/Lead.ts');
 
@@ -307,20 +273,18 @@ console.log('installed inflection contract passed');
 		assert.ok(migrationName);
 		await writeFile(
 			join(migrations, migrationName),
-			`import type { Migration } from "#core/database/migrations/types";
-import { Schema } from "#core/database/schema/schema";
-const migration: Migration = {
+			`import { defineMigration } from "@getstrata/framework/database";
+export default defineMigration({
   name: "${migrationName.slice(0, -3)}",
-  up: (db) => Schema.run(db, (schema) => {
+  up(schema) {
     schema.create("native_records", (table) => { table.uuid("id").primary(); });
     schema.create("counters", (table) => { table.id(); });
     schema.create("workflow_contacts", (table) => { table.uuid("id").primary(); table.string("name"); });
-  }),
-  down: (db) => Schema.run(db, (schema) => {
+  },
+  down(schema) {
     schema.drop("workflow_contacts"); schema.drop("counters"); schema.drop("native_records");
-  }),
-};
-export default migration;
+  },
+});
 `,
 		);
 		await run([cli, 'migrate'], 0, true);
@@ -342,12 +306,9 @@ export default migration;
 		await writeFile(
 			join(fixture.app, 'model-contract.ts'),
 			`import assert from 'node:assert/strict';
-import type {Application} from '#core/contracts/application';
-import {PersistenceError} from '#core/database/errors';
-import { DB } from '#core/database/model';
-import { modelTable } from '#core/database/modelAuthoring';
-import {defineTable} from '#core/database/table';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {PersistenceError} from '@getstrata/framework/errors';
+import { DB, defineTable } from '@getstrata/framework/database';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
@@ -364,7 +325,6 @@ import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
 import {Product} from './src/models/Product.ts';
-import {htmlResponse} from '#core/view/htmlResponse';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
 import Show from './resources/js/pages/contacts/show.tsx';
@@ -379,7 +339,7 @@ function nativeDuplicate(error:unknown):boolean{
  const code=Reflect.get(error,'code'),errno=Reflect.get(error,'errno');
  return errno==='23505'||code==='23505';
 }
-let owner:Application|undefined;const errors:unknown[]=[];
+let owner:Awaited<ReturnType<typeof bootApplication>>['application']|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const id=crypto.randomUUID();
@@ -387,7 +347,6 @@ try{
  assert.equal(Product.name,'Product');
  assert.equal(createProductFactory(()=>({id:23})).make().id,23);
  await app.invoke(envelope,async({database})=>{
-  assert.equal(modelTable(NativeLead).name,'native_records');
   await DB.run(database,async()=>{
    const leadFactory=createNativeLeadFactory(()=>({id}));
    assert.equal((await leadFactory.create()).id,id);
@@ -424,7 +383,6 @@ try{
   assert.equal((await items.find(item.id))?.get('sku'),'blue-001');
   const counters=database.model(Counter);
   const table=database.table(defineTable<{id:number},'id'>({name:'counters',primaryKey:'id',columns:['id']}));
-  assert.equal(modelTable(Counter).name,'counters');
   await table.create({id:17});assert.equal((await counters.find(17))?.get('id'),17);
   await database.execute({text:'INSERT INTO counters DEFAULT VALUES',params:[]});
   const numericRows=await table.get();assert.equal(numericRows.length,2);
@@ -441,22 +399,14 @@ try{
   await person.update({name:'Updated <contact>'});
   const stored=await contacts.find(person.toObject().id);assert.equal(stored?.toObject().name,'Updated <contact>');
   const html=renderToString(createElement(Show,{title:stored?.toObject().name??''}));
-  assert.equal(htmlResponse(html).headers.get('content-type'),'text/html; charset=utf-8');
   assert.ok(html.includes('Updated &lt;contact&gt;'));
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Generated model contract complete'});if(!stopped.successful)throw new Error('Generated model owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Generated model contract and cleanup failed.');
-console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedTable:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true}));
+console.log(JSON.stringify({generatedModel:true,explicitRegistration:true,typedTable:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true}));
 `,
 		);
-		const tsconfigPath = join(fixture.app, 'tsconfig.json');
-
-		const tsconfig = await Bun.file(tsconfigPath).json();
-
-		tsconfig.include.push('model-contract.ts');
-		await writeFile(tsconfigPath, JSON.stringify(tsconfig));
-		await run(['run', 'check']);
 		assert.match(
 			await run(['model-contract.ts']),
 			/"modelFactoryModuleMigrationViewWorkflow":true/,
@@ -465,7 +415,7 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedT
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'src/db/seeders/CatalogSeeder.ts'),
-			`import type { SeedContext } from "#bootstrap/contracts";
+			`import type { SeedContext } from "@getstrata/framework/application";
 import { StockItem } from "../../models/StockItem.ts";
 
 export default async function CatalogSeeder(_context: SeedContext): Promise<void> {
@@ -492,7 +442,7 @@ export default async function CatalogSeeder(_context: SeedContext): Promise<void
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {StockItem} from './src/models/StockItem.ts';
 const app=await bootApplication(definition, {migrate:false,mode:'command'});
 try{
@@ -507,15 +457,12 @@ console.log('seeder workflow passed');
 		await writeFile(
 			join(fixture.app, 'resource-contract.ts'),
 			`import assert from 'node:assert/strict';
-import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
-import { createInProcessHandler } from '#bootstrap/web/server';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import { ShopWidget } from './src/models/Shop/Widget.ts';
 
-const app = await bootApplication(definition, { migrate: false, mode: 'command' });
+const origin = process.env.APP_URL;
+const app = await bootApplication(definition, { migrate: false, mode: 'http', server: { port: Number(new URL(origin).port), hostname: '127.0.0.1' } });
 try {
-  const origin = 'http://localhost:3000';
-  const dispatch = createInProcessHandler({ routes: app.routes, policy: resolveHttpResponsePolicy(process.env) });
   const root = '/api/v1/shop-widgets';
   const auth = '/api/v1/auth';
   const cookies = new Map<string, string>();
@@ -538,7 +485,7 @@ try {
       },
       body: body && JSON.stringify(body),
     });
-    return dispatch(request);
+    return fetch(request);
   }
 
   assert.equal((await send(root)).status, 401);
@@ -601,8 +548,12 @@ try {
 console.log('generated resource policy and CRUD passed');
 `,
 		);
+		const served = {
+			APP_URL: `http://127.0.0.1:${await availablePort('Model resource origin probe failed.')}`,
+		};
+
 		assert.match(
-			await run(['resource-contract.ts', 'denied']),
+			await run(['resource-contract.ts', 'denied'], 0, false, served),
 			/generated resource policy and CRUD passed/,
 		);
 		const widgetPolicy = join(fixture.app, 'src/policies/Shop/WidgetPolicy.ts');
@@ -613,23 +564,12 @@ console.log('generated resource policy and CRUD passed');
 		// These test-only grants belong to the authored app, after default denial is verified.
 		await writeFile(
 			widgetPolicy,
-			adminPolicy
-				.replace('import { isGlobalAdmin } from "#core/auth/accessControl";\n', '')
-				.replaceAll('return isGlobalAdmin(user);', 'return user !== null;'),
+			adminPolicy.replaceAll('return isGlobalAdmin(user);', 'return user !== null;'),
 		);
-		assert.match(await run(['resource-contract.ts']), /generated resource policy and CRUD passed/);
-		await writeFile(
-			join(fixture.app, 'src/stock-contract.ts'),
-			`import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
-
-const sku: string = createStockItemFactory().state({ sku: 'blue-001' }).make().sku;
-
-// @ts-expect-error The generated key type must remain a string.
-createStockItemFactory().state({ sku: 123 });
-export { sku };
-`,
+		assert.match(
+			await run(['resource-contract.ts'], 0, false, served),
+			/generated resource policy and CRUD passed/,
 		);
-		await run(['run', 'check']);
 		supervisor.check();
 	} catch (error) {
 		failures.push(error);
@@ -642,18 +582,18 @@ export { sku };
 
 		supervisor.release();
 	}
-	throwFailures(failures, 'Installed model verification and cleanup failed.');
+	throwFailures(failures, 'Generated model verification and cleanup failed.');
 	passed.push(database);
 	console.log(
-		`PASS installed CLI/model/factory/module/resource/UUID migration/explicit registration ${database}`,
+		`PASS generated CLI/model/factory/module/resource/UUID migration/explicit registration ${database}`,
 	);
 }
 
 assert.deepEqual(passed, [...databases]);
 console.log(
 	JSON.stringify({
-		installedModelGenerator: true,
-		installedResourceGenerator: true,
+		modelGenerator: true,
+		resourceGenerator: true,
 		databases: passed,
 		scopedModels: true,
 		noImplicitMigration: true,

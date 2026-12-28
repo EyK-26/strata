@@ -6,7 +6,7 @@ async function runQualification(script: string): Promise<string> {
 		cwd: join(import.meta.dir, '../..'),
 		stdout: 'pipe',
 		stderr: 'pipe',
-		timeout: 180000,
+		timeout: 110_000,
 	});
 
 	const [stdout, stderr, exit] = await Promise.all([
@@ -23,14 +23,14 @@ async function runQualification(script: string): Promise<string> {
 test('installed CLI models register explicitly and persist through owned model scopes on PostgreSQL', async () => {
 	const stdout = await runQualification('verify-model-generator.ts');
 
-	expect(stdout).toContain('"installedModelGenerator":true');
+	expect(stdout).toContain('"modelGenerator":true');
 	expect(stdout).toContain('"scopedModels":true');
 	expect(stdout).toContain('"databases":["postgres"]');
-}, 185000);
+});
 
 test('installed RLS resources isolate workspaces through browser sessions and opaque tokens on PostgreSQL', async () => {
 	const stdout = await runQualification('verify-rls-resource-generator.ts');
 
 	expect(stdout).toContain('PASS installed RLS resource lifecycle react-cookie-rls');
 	expect(stdout).toContain('PASS installed RLS resource lifecycle api-token-rls');
-}, 185000);
+});

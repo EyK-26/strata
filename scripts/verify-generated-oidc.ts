@@ -10,15 +10,16 @@ import type { AuthoredModelClass } from '#core/database/modelAuthoring';
 import type { TransactionSession } from '#core/database/session';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
+import { emailCipher } from '../tests/helpers/emailCipher.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
-import { encryptAccountEmails, loadGeneratedApp } from './generated-app.ts';
+import { bootGeneratedApp, encryptAccountEmails } from './generated-app.ts';
 
 const tenancy = process.argv[2];
 
 assert.ok(tenancy === 'rls');
-const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc'], { sources: true });
+const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc']);
 
 await encryptAccountEmails(fixture.app);
 
@@ -343,10 +344,8 @@ try {
 		environment({ [name]: undefined });
 	}
 
-	const { boot: bootGenerated } = await loadGeneratedApp(fixture.app);
-
 	async function bootApplication() {
-		const boot = await bootGenerated({
+		const boot = await bootGeneratedApp(fixture.app, {
 			migrate: false,
 			mode: 'http',
 			server: { port, hostname: '127.0.0.1' },
@@ -497,10 +496,8 @@ try {
 	const { User }: { User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> } =
 		await import(join(fixture.app, 'src/models/User.ts'));
 
-	const { accounts } = await loadGeneratedApp(fixture.app);
-
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
-	const accountEmails = accounts.bindEmails(process.env);
+	const { byEmail, emailLookupForQuery } = emailCipher(process.env);
 
 	const binding = enterpriseIdentityBinding(
 		tenant.id,
@@ -512,7 +509,7 @@ try {
 	const [demo] = await withTenant((database) =>
 		database.execute<{ id: number }>({
 			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = $2',
-			params: [accountEmails.emailIdentifier('demo@example.com'), tenant.id],
+			params: [emailLookupForQuery('demo@example.com'), tenant.id],
 		}),
 	);
 
@@ -549,13 +546,11 @@ try {
 		const users = selected.model(User);
 
 		assert.equal(
-			await users
-				.where({ ...accountEmails.emailWhere('new.q01@example.test'), tenant_id: tenant.id })
-				.count(),
+			await users.where({ ...byEmail('new.q01@example.test'), tenant_id: tenant.id }).count(),
 			1,
 		);
 		const jit = await users
-			.where({ ...accountEmails.emailWhere('new.q01@example.test'), tenant_id: tenant.id })
+			.where({ ...byEmail('new.q01@example.test'), tenant_id: tenant.id })
 			.first();
 
 		assert.ok(jit);
