@@ -1,11 +1,31 @@
 import { expect, test } from 'bun:test';
 
+import { defineRoutes, get } from '#bootstrap/routes';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { moduleRoutes } from '../helpers/compileRoutes';
 import { record } from '../helpers/routeRules';
 
+import { createMockDependencies } from './testHelpers';
+
 const model = { parameter: 'id', action: 'view', etagEnabled: true };
+
+/** A resource as `output` takes it, with a schema of its own. */
+const resourceOf = (schema: object) => Object.assign(() => ({}), { schema });
+
+function declared(options: object) {
+	return moduleRoutes(createMockDependencies(new ServiceContainer()), {
+		modules: [
+			{
+				name: 'application',
+				// As a caller without types would write it.
+				routes: defineRoutes({ find: get('/find', () => null, options as never) }),
+			},
+		],
+	});
+}
 
 test('OpenAPI describes enabled credential alternatives and refuses conflicting browser cookie ownership', () => {
 	const account: RegisteredRoute = {
@@ -188,4 +208,65 @@ test('gives every refusal the error body unless it declares its own or is SCIM',
 	expect(responses('/plain')[404].content).toHaveProperty('application/json');
 	expect(responses('/plain')[409].content).toEqual(own);
 	expect(responses('/scim')[404]).not.toHaveProperty('content');
+});
+
+test.each<[string, object]>([
+	[
+		'a request body',
+		{
+			openApi: {
+				requestBody: {
+					content: {
+						'application/json': {
+							schema: { properties: { note: { type: 'string', nullable: true } } },
+						},
+					},
+				},
+			},
+		},
+	],
+	[
+		'a parameter',
+		{ openApi: { parameters: [{ name: 'q', in: 'query', schema: { nullable: true } }] } },
+	],
+	[
+		'the default response',
+		{
+			openApi: {
+				responses: {
+					default: {
+						description: 'Other',
+						content: { 'application/json': { schema: { type: 'string', nullable: true } } },
+					},
+				},
+			},
+		},
+	],
+	['an output schema', { output: resourceOf({ type: 'object', allOf: [{ nullable: false }] }) }],
+])('%s with "nullable" stops the boot and names the route', (_where, options) => {
+	expect(() => declared(options)).toThrow(
+		`Route "api.find": An OpenAPI schema says "nullable", which OpenAPI 3.1 does not have: write type: ['string', 'null'].`,
+	);
+});
+
+test('a schema that contains itself is refused as a cycle', () => {
+	const schema: Record<string, unknown> = { type: 'object' };
+
+	schema.items = schema;
+
+	expect(() => declared({ output: resourceOf(schema) })).toThrow(
+		'Route "api.find": Route metadata must not contain cycles',
+	);
+});
+
+test('a property and an example may be called nullable', () => {
+	expect(() =>
+		declared({
+			output: resourceOf({
+				type: 'object',
+				properties: { nullable: { type: 'boolean' } },
+				example: { nullable: true },
+			}),
+		}),
+	).not.toThrow();
 });

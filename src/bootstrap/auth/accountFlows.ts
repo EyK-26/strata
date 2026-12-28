@@ -160,7 +160,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 	);
 
 	const mfa = createMfaEnrollment(
-		{ mfaSecrets: context.mfaSecrets, session: context.session, accounts, config },
+		{ mfaSecrets: context.mfaSecrets, session: context.session, config },
 		context.definition.models,
 		identity,
 		sessions,

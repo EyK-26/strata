@@ -121,8 +121,8 @@ test('inspection uses offline registration data, filters routes and does not pri
 		'  listener\n  stock.listener',
 		'  resource\n  catalog',
 	]);
-	await expect(run('route:show', ['absent'])).rejects.toThrow('route:list shows the names');
-	await expect(run('route:show')).rejects.toThrow('route:show requires <name>.');
+	await expect(run('route:show', ['absent'])).rejects.toThrow('route:list shows both');
+	await expect(run('route:show')).rejects.toThrow('route:show requires <route>.');
 	await expect(run('about', [], { missing: true })).rejects.toThrow('configuration');
 	// A boot failure says what is wrong; the caller that prints it redacts it.
 	await expect(run('config:show', [], { invalid: true })).rejects.toThrow('No route to');

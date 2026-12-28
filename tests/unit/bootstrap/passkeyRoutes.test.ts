@@ -318,11 +318,19 @@ describe('listing and managing devices', () => {
 		world.fresh = true;
 		const attempt = () => status(routes().manage(post({ action: 'remove', id: 'abc' }), ports));
 
+		const options = () => status(routes().manage(post({ action: 'options' }), ports));
+
+		expect(await options()).toBe(200);
 		expect(await attempt()).toBe(200);
 		world.record = { ...record };
 		expect(await attempt()).toBe(422);
 		world.fresh = false;
 		expect(await attempt()).toBe(423);
+		world.record = passwordless;
+		expect(await options()).toBe(423);
+		// An account with a password gives it when the passkey is saved.
+		world.record = { ...record };
+		expect(await options()).toBe(200);
 	});
 });
 

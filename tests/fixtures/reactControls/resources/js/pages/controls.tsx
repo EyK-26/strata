@@ -27,7 +27,10 @@ export default function Controls() {
 		source: 'seed',
 		chips: ['p', 'q'],
 		cover: null,
+		// Names that a form element has properties under.
 		action: 'none',
+		method: 'post',
+		elements: 'all',
 		step: 'one',
 	});
 
@@ -47,6 +50,8 @@ export default function Controls() {
 				Step
 			</button>
 			<input {...form.field('step')} />
+			<input {...form.field('method')} />
+			<input {...form.field('elements')} />
 			<input type='number' step='any' {...form.field('price')} />
 			<input type='number' step='any' {...form.field('quantity')} />
 			<input type='date' {...form.field('due')} />

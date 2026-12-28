@@ -57,9 +57,14 @@ interface Control {
 
 type Named = Control & { getAttribute(name: string): string | null; focus?(): void };
 
-interface FormElement {
-	readonly action: string;
-	readonly elements: ArrayLike<Named>;
+declare const HTMLFormElement: { readonly prototype: object };
+
+/**
+ * A control's name replaces the property of its form (`elements`, `action`), so the controls are
+ * read through the prototype.
+ */
+function controlsOf(form: object): Named[] {
+	return Array.from(Reflect.get(HTMLFormElement.prototype, 'elements', form));
 }
 
 type Restored = (event: { persisted: boolean }) => void;
@@ -211,7 +216,7 @@ interface FormTarget {
 	/** Absent when the browser posts the form itself. */
 	readonly submit?: (event: FormEvent<object>) => void;
 	/** Take over what the controls hold: a visitor may type before the script has run. */
-	adopt(form: FormElement): void;
+	adopt(form: object): void;
 }
 
 /** The values a refused post left, in the shape of the initial ones. */
@@ -497,8 +502,10 @@ function useForm<Name extends FormName>(
 		return () => window.removeEventListener('pageshow', restored);
 	}, []);
 
-	const adopt = (form: FormElement) => {
-		const controls = Array.from(form.elements).filter((control) => !BUTTONS.has(control.type));
+	const action = method === 'POST' ? path : `${path}?_method=${method}`;
+
+	const adopt = (form: object) => {
+		const controls = controlsOf(form).filter((control) => !BUTTONS.has(control.type));
 
 		const found = Object.entries(start).flatMap(([field, initialValue]) => {
 			const own = controls.filter((control) => fieldName(control) === field);
@@ -538,8 +545,8 @@ function useForm<Name extends FormName>(
 
 	const errorId = (field: string) => `${id}${field}-error`;
 
-	const focusInvalid = (form: FormElement, invalid: Record<string, string>) => {
-		const control = Array.from(form.elements).find((candidate) => {
+	const focusInvalid = (form: object, invalid: Record<string, string>) => {
+		const control = controlsOf(form).find((candidate) => {
 			const field = fieldName(candidate);
 
 			return field !== undefined && Object.hasOwn(invalid, field);
@@ -551,7 +558,7 @@ function useForm<Name extends FormName>(
 	const submit = async (event: FormEvent<object>) => {
 		event.preventDefault();
 
-		const form: FormElement = Object(event.currentTarget);
+		const form: object = Object(event.currentTarget);
 
 		if (busy.current) {
 			return;
@@ -571,7 +578,7 @@ function useForm<Name extends FormName>(
 
 		// The controls are sent as a browser sends them, the clicked button among them; only a
 		// field that no element of the form carries comes from the state.
-		const carried = new Set(Array.from(form.elements, fieldName));
+		const carried = new Set(controlsOf(form).map(fieldName));
 
 		for (const [field, value] of Object.entries(raw)) {
 			if (Object.hasOwn(start, field) && !carried.has(field)) {
@@ -582,7 +589,7 @@ function useForm<Name extends FormName>(
 		setProcessing(true);
 		setErrors({});
 
-		const answer = await send(form.action, data, page.csrfToken, setProgress);
+		const answer = await send(action, data, page.csrfToken, setProgress);
 
 		const next = destination(answer);
 
@@ -675,7 +682,7 @@ function useForm<Name extends FormName>(
 		},
 		errorId,
 		target: {
-			action: method === 'POST' ? path : `${path}?_method=${method}`,
+			action,
 			multipart: Object.values(start).some((value) => value === null || value instanceof File),
 			csrfToken: page.csrfToken,
 			// An account route answers with a page or a redirect, which a plain post follows.
@@ -701,9 +708,9 @@ function Form<Fields extends object>({ form, children, ...attributes }: FormProp
 	// Once, when the form has mounted: hydration leaves what the visitor entered on screen.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: at mount only; a later run would read back what React wrote.
 	useEffect(() => {
-		const mounted: FormElement = Object(element.current);
+		const mounted: object = Object(element.current);
 
-		for (const control of Array.from(mounted.elements)) {
+		for (const control of controlsOf(mounted)) {
 			const value = typed.get(control);
 
 			if (value !== undefined) {

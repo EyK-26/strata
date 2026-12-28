@@ -699,6 +699,21 @@ for (const tenancy of ['rls'] as const) {
 						expect(await challenge.text()).toContain('name="code"');
 					}
 
+					// The sign-in by single sign-on is completed with the authenticator's code.
+					const code = (value: string) =>
+						post('/login/mfa', new URLSearchParams({ code: value }), pendingSso);
+
+					const mistyped = await code('000000');
+
+					expect(mistyped.status).toBe(422);
+					expect(await mistyped.text()).toContain('That authentication code is not valid.');
+
+					const accepted = await code(generateTotp(secret));
+
+					expect([accepted.status, accepted.headers.get('location')]).toEqual([302, '/']);
+					expect(await authStatus(mergeCookies(accepted, csrf.cookie))).toBe(200);
+					await accepted.text();
+
 					const confirmation = await post(
 						'/confirm-password',
 						new URLSearchParams({ password }),
@@ -762,7 +777,7 @@ for (const tenancy of ['rls'] as const) {
 							await post('/api/v1/auth/login', {
 								email: 'target@example.test',
 								password,
-								mfa_code: generateTotp(secret),
+								mfa_code: nextProof(),
 							})
 						).status,
 					).toBe(422);
@@ -771,7 +786,7 @@ for (const tenancy of ['rls'] as const) {
 							await post('/api/v1/auth/tokens', {
 								email: 'target@example.test',
 								password,
-								mfa_code: generateTotp(secret),
+								mfa_code: nextProof(),
 							})
 						).status,
 					).toBe(422);

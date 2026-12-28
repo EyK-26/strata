@@ -338,49 +338,65 @@ function fieldRows(schema: OpenApiSchema | undefined): string[][] {
 	});
 }
 
-/** Everything known about one named route. */
-export function showRoute(routes: readonly RegisteredRoute[], name: string) {
-	const matches = routes.filter(
-		(route) => route.record?.declared?.name === name && !route.implicitHead,
-	);
-
-	const [route] = matches;
-
-	const record = route?.record;
-
+/** What one method of a route says of itself, without the lines that name it. */
+function routeFacts({ record, openApi }: RegisteredRoute): string[] {
 	const declared = record?.declared;
 
-	if (!route || !record || !declared) {
-		throw new Error('No route has that name; route:list shows the names.');
-	}
-
-	const { action, source, input, query, output, throttle, middleware } = declared;
+	const { action, source, input, query, output, throttle, middleware } = declared ?? {};
 
 	const inputRows = fieldRows(input?.schema);
 
 	const outputRows = fieldRows(output);
 
-	const operation = route.openApi?.operationId;
-
-	const facts = [
-		declared.name,
-		...matches.map((entry) => `${entry.method} ${entry.path}`),
-		`Action: ${action}`,
-		...(source ? [`Declared at: ${source}`] : []),
-		`Access: ${accessRules(record).join(', ') || 'public'}`,
-		...(throttle ? [`Throttle: ${throttle}`] : []),
-		...(middleware ? [`Middleware: ${middleware.join(', ')}`] : []),
-		...(query ? [`Query: ${query}`] : []),
-		...(input ? [`Input: ${input.class}`] : []),
-		`OpenAPI operation: ${operation ?? `${route.method} ${route.path}`}`,
-	].map(escapeUnprintable);
+	const operation = openApi?.operationId;
 
 	const table = (title: string, rows: string[][]) =>
 		rows.length ? [`${title}:`, textTable(['field', 'type', 'rules'], rows)] : [];
 
-	console.log(
-		[...facts, ...table('Input fields', inputRows), ...table('Output fields', outputRows)].join(
-			'\n',
-		),
+	return [
+		...[
+			action && `Action: ${action}`,
+			source && `Declared at: ${source}`,
+			`Access: ${(record && accessRules(record).join(', ')) || 'public'}`,
+			throttle && `Throttle: ${throttle}`,
+			middleware && `Middleware: ${middleware.join(', ')}`,
+			query && `Query: ${query}`,
+			input && `Input: ${input.class}`,
+			operation && `OpenAPI operation: ${operation}`,
+		]
+			.filter((fact) => typeof fact === 'string')
+			.map(escapeUnprintable),
+		...table('Input fields', inputRows),
+		...table('Output fields', outputRows),
+	];
+}
+
+/**
+ * Everything known about the route of a name, or else of a path. Methods that say the same are
+ * shown together.
+ */
+export function showRoute(routes: readonly RegisteredRoute[], target: string) {
+	const served = routes.filter((route) => !route.implicitHead);
+
+	const named = served.filter((route) => route.record?.declared?.name === target);
+
+	const matches = named.length ? named : served.filter((route) => route.path === target);
+
+	if (!matches.length) {
+		throw new Error('No route has that name or path; route:list shows both.');
+	}
+
+	const alike = Map.groupBy(matches, (route) => routeFacts(route).join('\n'));
+
+	const blocks = [...alike].map(([facts, entries]) =>
+		[
+			...[
+				...new Set(entries.flatMap(({ record }) => record?.declared?.name ?? [])),
+				...entries.map((entry) => `${entry.method} ${entry.path}`),
+			].map(escapeUnprintable),
+			facts,
+		].join('\n'),
 	);
+
+	console.log(blocks.join('\n\n'));
 }

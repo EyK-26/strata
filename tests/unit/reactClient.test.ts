@@ -320,7 +320,7 @@ describe('a form with JavaScript', () => {
 		answer = { status: 422, body: { details: { title: ['Taken.'], count: 'Too many.' } } };
 		await submit();
 
-		expect(sent.url).toBe('https://app.test/things/3?_method=PUT');
+		expect(sent.url).toBe('/things/3?_method=PUT');
 		expect(sent.headers).toEqual({
 			accept: 'application/json',
 			'x-csrf-token': 'token-1',

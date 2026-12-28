@@ -131,8 +131,11 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		inApplication: true,
 		load: async () => (await import('./commands/diagnostics.ts')).routeShow,
 		description: 'Show one route: its access rules, input, output and source',
-		arguments: [{ name: 'name', description: 'A route name, as route:list shows it' }],
-		examples: ['bun strata route:show api.projects.show'],
+		arguments: [{ name: 'route', description: 'A route name or path, as route:list shows it' }],
+		examples: [
+			'bun strata route:show api.projects.show',
+			'bun strata route:show /api/v1/auth/login',
+		],
 		guide: 'routing.md',
 	},
 	{

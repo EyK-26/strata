@@ -1471,25 +1471,25 @@
 		},
 		"route:show": {
 			"help": [
-				"Description:\n  Show one route: its access rules, input, output and source\n\nUsage:\n  bun strata route:show <name>\n\nArguments:\n  name  A route name, as route:list shows it\n\nExamples:\n  bun strata route:show api.projects.show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/routing.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Show one route: its access rules, input, output and source\n\nUsage:\n  bun strata route:show <route>\n\nArguments:\n  route  A route name or path, as route:list shows it\n\nExamples:\n  bun strata route:show api.projects.show\n  bun strata route:show /api/v1/auth/login\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/routing.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
-				"[] → 1 \"route:show requires <name>.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--typo\"] → 1 \"Unknown option for route:show: --typo.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"Name\"] → 0 [{\"args\":{\"name\":\"Name\"},\"rest\":[],\"options\":{}}]",
-				"[\"one\",\"two\",\"three\"] → 1 \"route:show received too many arguments.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--force\"] → 1 \"Unknown option for route:show: --force.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for route:show: --force.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--seed\"] → 1 \"Unknown option for route:show: --seed.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for route:show: --migrate.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for route:show: -mfsc.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for route:show: --email.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"route:show received too many arguments.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
+				"[] → 1 \"route:show requires <route>.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--typo\"] → 1 \"Unknown option for route:show: --typo.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"Name\"] → 0 [{\"args\":{\"route\":\"Name\"},\"rest\":[],\"options\":{}}]",
+				"[\"one\",\"two\",\"three\"] → 1 \"route:show received too many arguments.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--force\"] → 1 \"Unknown option for route:show: --force.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--force=yes\"] → 1 \"Unknown option for route:show: --force.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--seed\"] → 1 \"Unknown option for route:show: --seed.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--migrate\"] → 1 \"Unknown option for route:show: --migrate.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for route:show: -mfsc.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for route:show: --email.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--\",\"-event\",\"listener\"] → 1 \"route:show received too many arguments.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
 				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for route:show: --web.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for route:show: --frontend.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\""
+				"[\"--web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for route:show: --web.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\"",
+				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for route:show: --frontend.\\nUsage: bun strata route:show <route>\\nRun bun strata help route:show for details.\""
 			],
-			"production": "1 route:show requires <name>.\nUsage: bun strata route:show <name>\nRun bun strata help route:show for details."
+			"production": "1 route:show requires <route>.\nUsage: bun strata route:show <route>\nRun bun strata help route:show for details."
 		},
 		"run": {
 			"help": [

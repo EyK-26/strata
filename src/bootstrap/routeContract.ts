@@ -81,6 +81,33 @@ function immutableCopy(value: unknown, ancestors = new Set<object>()): unknown {
 
 type RouteContract = Pick<RouteRecord, 'openApi' | 'credentials'>;
 
+/** Keywords whose value is data of the application, whatever its keys are called. */
+const DATA_KEYWORDS = new Set(['example', 'examples', 'default', 'const', 'enum']);
+
+/** Keywords whose value is keyed by names, which are not keywords themselves. */
+const NAMED_KEYWORDS = new Set(['properties', 'patternProperties', '$defs', 'responses']);
+
+/** `nullable` is OpenAPI 3.0; the 3.1 document would carry it and nothing would read it. */
+function saysNullable(value: unknown): boolean {
+	if (value === null || typeof value !== 'object') {
+		return false;
+	}
+
+	return Object.entries(value).some(([key, entry]) => {
+		if (key === 'nullable' && typeof entry === 'boolean') {
+			return true;
+		}
+
+		if (DATA_KEYWORDS.has(key)) {
+			return false;
+		}
+
+		return NAMED_KEYWORDS.has(key)
+			? Object.values(Object(entry)).some(saysNullable)
+			: saysNullable(entry);
+	});
+}
+
 const PAGINATION_PARAMETERS: readonly OpenApiParameter[] = [
 	{
 		name: 'page',
@@ -248,10 +275,19 @@ function describeContract(
 		workspace: http?.tenancy !== 'rls' ? undefined : member ? 'required' : 'account',
 	};
 
-	return immutableCopy({
+	const contract: RouteContract = immutableCopy({
 		...(Object.keys(openApi).length ? { openApi } : {}),
 		...(http ? { credentials } : {}),
 	});
+
+	// Looked for in the copy, which has no cycles.
+	if (saysNullable(contract.openApi)) {
+		throw new TypeError(
+			"An OpenAPI schema says \"nullable\", which OpenAPI 3.1 does not have: write type: ['string', 'null'].",
+		);
+	}
+
+	return contract;
 }
 
 function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {

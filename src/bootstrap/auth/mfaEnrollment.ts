@@ -21,7 +21,6 @@ import type { AccountDirectoryDefinition } from './accountDirectory';
 import type {
 	AccountFlowContext,
 	AccountPrincipal,
-	AccountQueries,
 	AccountRequestPorts,
 	AccountSettings,
 	Refused,
@@ -36,7 +35,6 @@ const SETUP_TOKEN = /^([0-9]{13})[.]([A-Za-z0-9_-]{22})[.]([A-Za-z0-9_-]{43})$/;
 
 export function createMfaEnrollment(
 	context: Pick<AccountFlowContext, 'mfaSecrets' | 'session'> &
-		AccountQueries<'directory'> &
 		AccountSettings<'appName' | 'passwordConfirmation' | 'signatureSecret' | 'tokenPepper'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	identity: Pick<
@@ -46,7 +44,7 @@ export function createMfaEnrollment(
 	sessions: Pick<ReturnType<typeof createBrowserSessions>, 'startSession'>,
 	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
 ) {
-	const { accounts, config } = context;
+	const { config } = context;
 
 	const pepper = config.tokenPepper;
 
@@ -115,51 +113,50 @@ export function createMfaEnrollment(
 		 * returns the setup cookie keeps the same proposal until it expires; a token client keeps
 		 * the `setupToken`. The routes that call this require a recent password confirmation.
 		 */
-		async beginMfaEnrollment(ports: AccountRequestPorts, user: AccountPrincipal, request: Request) {
-			const record = await accounts.directory(ports).findByIdOrThrow(user.id);
+		beginMfaEnrollment: (ports: AccountRequestPorts, user: AccountPrincipal, request: Request) =>
+			identity.withPrincipal(ports, user, async (record) => {
+				if (record.mfa_enabled) {
+					return {
+						mfaEnabled: true,
+						recoveryCodesRemaining: parseRecoveryHashes(record.mfa_recovery_codes).length,
+						secret: '',
+						otpauth: '',
+						setupToken: '',
+					};
+				}
 
-			if (record.mfa_enabled) {
-				return {
-					mfaEnabled: true,
-					recoveryCodesRemaining: parseRecoveryHashes(record.mfa_recovery_codes).length,
-					secret: '',
-					otpauth: '',
-					setupToken: '',
-				};
-			}
+				const browser = !usesHeaderConfirmation();
 
-			const browser = !usesHeaderConfirmation();
+				const pending = browser
+					? readProposal(
+							readRequestCookie(request, setupCookie) ?? '',
+							record.id,
+							record.auth_version,
+						)
+					: null;
 
-			const pending = browser
-				? readProposal(
-						readRequestCookie(request, setupCookie) ?? '',
+				const { secret, setupToken, seconds } =
+					pending ??
+					proposal(
 						record.id,
 						record.auth_version,
-					)
-				: null;
+						Date.now() + PROPOSAL_SECONDS * 1000,
+						randomBytes(16).toString('base64url'),
+					);
 
-			const { secret, setupToken, seconds } =
-				pending ??
-				proposal(
-					record.id,
-					record.auth_version,
-					Date.now() + PROPOSAL_SECONDS * 1000,
-					randomBytes(16).toString('base64url'),
-				);
-
-			return {
-				...(browser ? { setCookie: proposalCookie(setupToken, seconds) } : {}),
-				mfaEnabled: false,
-				recoveryCodesRemaining: 0,
-				secret,
-				otpauth: buildOtpauthUrl({
+				return {
+					...(browser ? { setCookie: proposalCookie(setupToken, seconds) } : {}),
+					mfaEnabled: false,
+					recoveryCodesRemaining: 0,
 					secret,
-					account: record.email ?? 'user',
-					issuer: config.appName,
-				}),
-				setupToken,
-			};
-		},
+					otpauth: buildOtpauthUrl({
+						secret,
+						account: record.email ?? 'user',
+						issuer: config.appName,
+					}),
+					setupToken,
+				};
+			}),
 
 		/** Enroll the proposed TOTP factor once and replace the current credential. */
 		async enrollMfa(

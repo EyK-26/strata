@@ -58,6 +58,11 @@ if(panel && window.PublicKeyCredential?.parseCreationOptionsFromJSON && window.P
   const post = async(path,data) => {
     const {token} = await (await fetch("${API_PREFIX}/auth/csrf")).json();
     const response = await fetch(endpoint+path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":token},body:JSON.stringify(data)});
+    if(response.status === 423) {
+      // The confirmation page, told where the visitor was; nothing is left to show meanwhile.
+      location.assign("/confirm-password?redirect="+encodeURIComponent(location.pathname+location.search));
+      return new Promise(()=>{});
+    }
     if(!response.ok) throw new Error("Request rejected");
     return response.json();
   };

@@ -1649,6 +1649,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 					}),
 				confirmPassword: (ports) => flows.confirmPassword(ports, request(), user, password),
 				manageCredentials: (ports) => flows.manageCredentials(ports, request(), user, { password }),
+				beginMfaEnrollment: (ports) => flows.beginMfaEnrollment(ports, user, request()),
 				enrollMfa: (ports) =>
 					flows.enrollMfa(ports, request(), user, { setupToken: 'token', code: '000000' }),
 				manageMfa: (ports) =>

@@ -112,7 +112,6 @@ test('route:show prints one route with its access rules, input, output and sourc
 		'Input: UpdateTask',
 		'Input fields:',
 		'Output fields:',
-		'OpenAPI operation: PUT /api/v1/tasks/:id',
 	]) {
 		expect(shown).toContain(line);
 	}
@@ -130,8 +129,41 @@ test('route:show prints one route with its access rules, input, output and sourc
 });
 
 test('route:show refuses a missing or unknown name', () => {
-	expect(() => showRoute(routes, '')).toThrow('No route has that name');
-	expect(() => showRoute(routes, 'nope')).toThrow('No route has that name');
+	for (const target of ['', 'nope', '/api/v1/tasks']) {
+		expect(() => showRoute(routes, target)).toThrow('No route has that name or path');
+	}
+});
+
+test('route:show takes a path, and shows every method it answers', () => {
+	const signIn: readonly RegisteredRoute[] = [
+		{ method: 'GET', path: '/login', record: record({ auth: 'guest', surface: 'web' }) },
+		{ method: 'HEAD', path: '/login', implicitHead: true, record: record({ auth: 'guest' }) },
+		{ method: 'POST', path: '/login', record: record({ auth: 'verified', csrf: true }) },
+		{ method: 'GET', path: '/file' },
+	];
+
+	expect(printed(() => showRoute(signIn, '/login'))).toBe(
+		[
+			'GET /login',
+			'Access: no CSRF check, guests only',
+			'',
+			'POST /login',
+			'Access: verified email',
+		].join('\n'),
+	);
+	expect(printed(() => showRoute(signIn, '/file'))).toContain('Access: public');
+
+	// A path of named routes reads as the name does; a name wins over a path spelled alike.
+	expect(printed(() => showRoute(routes, '/api/v1/tasks/:id'))).toBe(
+		printed(() => showRoute(routes, 'tasks.update')),
+	);
+
+	const alike: readonly RegisteredRoute[] = [
+		{ method: 'GET', path: '/a', record: record({ declared: { name: '/b', action: 'named' } }) },
+		{ method: 'GET', path: '/b', record: record({}) },
+	];
+
+	expect(printed(() => showRoute(alike, '/b'))).toContain('GET /a');
 });
 
 test('a route that any visitor reads a record from says so in every listing', () => {
@@ -218,5 +250,5 @@ test.each<[string, Parameters<typeof record>[0], string]>([
 		},
 	];
 
-	expect(printed(() => showRoute(listed, 'a'))).toContain(`Access: ${words}\n`);
+	expect(printed(() => showRoute(listed, 'a'))).toEndWith(`Access: ${words}`);
 });

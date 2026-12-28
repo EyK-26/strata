@@ -10,7 +10,7 @@ import { language, t } from '#core/language/language';
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineJob } from '../../src/bootstrap/jobs';
 import { createModuleServices } from '../../src/bootstrap/moduleServices';
-import { defineRoutes, get } from '../../src/bootstrap/routes';
+import { asset, defineRoutes, get } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import { testDatabase } from '../helpers/testDatabase';
 
@@ -28,6 +28,7 @@ let dispatch: () => Promise<unknown>;
 
 const routes = {
 	api: defineRoutes({
+		page: asset('/page', Bun.file(new URL('../fixtures/native/index.html', import.meta.url))),
 		home: get('/home', async () => {
 			await dispatch();
 
@@ -92,6 +93,12 @@ describe.each([
 			.assertSee('de Start');
 		(await harness.get('/api/v1/home')).assertOk().assertSee(unasked);
 		expect(read).toEqual([inJob, inJob]);
+	});
+
+	// The harness replaces the global `fetch`, which a file route must not depend on.
+	test('the test client is answered by a file route', async () => {
+		(await harness.get('/api/v1/page')).assertOk().assertSee('Native route fixture');
+		harness.http.assertNothingSent();
 	});
 
 	test('a command speaks the language of the application', async () => {

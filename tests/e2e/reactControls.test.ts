@@ -17,6 +17,9 @@ type Posted = Record<string, string[]>;
 
 const posts: Posted[] = [];
 
+/** The path and query each post was sent to. */
+const addresses: string[] = [];
+
 /** Held while the browser is to see the HTML alone. */
 let script = Promise.resolve();
 
@@ -49,6 +52,8 @@ async function retype(page: Page, name: string, text: string) {
 const entries: ((page: Page) => Promise<unknown>)[] = [
 	(page) => retype(page, 'title', 'second'),
 	(page) => page.locator('input[name="step"]').fill('two'),
+	(page) => retype(page, 'method', 'put'),
+	(page) => retype(page, 'elements', 'some'),
 	(page) => retype(page, 'price', '1.05'),
 	(page) => retype(page, 'quantity', '-0.50'),
 	(page) => control(page, 'due').fill('2026-02-03'),
@@ -85,6 +90,8 @@ const NAMES = [
 	'chips[]',
 	'cover',
 	'action',
+	'method',
+	'elements',
 	'step',
 ];
 
@@ -157,7 +164,15 @@ beforeAll(async () => {
 			}
 
 			if (request.method === 'POST') {
-				posts.push(await received(request));
+				const fields = await received(request);
+
+				addresses.push(request.url.slice(new URL(request.url).origin.length));
+
+				if (fields.elements?.[0] === 'refused') {
+					return Response.json({ details: { elements: ['Not these.'] } }, { status: 422 });
+				}
+
+				posts.push(fields);
 
 				return request.headers.has('strata-form')
 					? new Response(null, { status: 204, headers: { 'strata-location': '/done' } })
@@ -179,6 +194,24 @@ afterAll(async () => {
 	await browser?.close();
 	await server?.stop(true);
 });
+
+test('a refusal is shown, and its control takes the focus', async () => {
+	const context = await browser.newContext({ baseURL: server.url.href });
+
+	context.setDefaultTimeout(10_000);
+
+	const page = await context.newPage();
+
+	script = Promise.resolve();
+	await page.goto('/');
+	await page.waitForFunction('window.ready === true');
+	await retype(page, 'elements', 'refused');
+	await page.getByRole('button', { name: 'Draft' }).click();
+	await page.waitForFunction("document.activeElement?.getAttribute('name') === 'elements'");
+
+	expect(await control(page, 'elements').getAttribute('aria-invalid')).toBe('true');
+	await context.close();
+}, 60_000);
 
 for (const fill of [true, false]) {
 	describe(fill ? 'every control changed' : 'no control touched', () => {
@@ -205,6 +238,16 @@ for (const fill of [true, false]) {
 				late: sent.off[name],
 			});
 		});
+
+		test('every mode posts to the address of the route', () => {
+			expect(new Set(addresses)).toEqual(new Set(['/']));
+		});
+
+		if (fill) {
+			test('a script that arrives late holds what the visitor entered', () => {
+				expect(JSON.parse(held.late ?? '')).toMatchObject({ elements: 'some', step: 'two' });
+			});
+		}
 
 		// A control nobody touched leaves the state alone, whatever it is able to show of it.
 		if (!fill) {

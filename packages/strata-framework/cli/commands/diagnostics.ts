@@ -211,9 +211,9 @@ const routeList = inspectDefinition('route:list', ({ inventory }, { options }) =
 );
 
 const routeShow = inspectDefinition('route:show', ({ inventory }, { args }, stage) => {
-	stage('route name; route:list shows the names');
+	stage('route name or path; route:list shows both');
 
-	showRoute(inventory, args.name ?? '');
+	showRoute(inventory, args.route ?? '');
 });
 
 const policyList = inspectDefinition('policy:list', (inspected, { options }) =>

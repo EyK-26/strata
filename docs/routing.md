@@ -28,7 +28,7 @@ export default defineRoutes({
 
 The key names the route, after its groups' keys: `api.version`, `api.reports.rebuild`, and on the
 web `products.index`. Use it with `url()`, `route()`, `useForm` and
-`bun strata route:show`. `route:list` lists all.
+`bun strata route:show`, which also takes a path. `route:list` lists all.
 
 Verbs: `get`, `post`, `put`, `patch`, `del` and `match(['GET', 'POST'], ...)`. A path
 parameter is written `:id`. Paths are exact, trailing slash included.

@@ -268,6 +268,15 @@ export function passkeyRoutes(
 
 			if (body.action === 'options') {
 				return services.workflows.withPrincipal(ports, user, async (record, child) => {
+					// Asked before the device makes a passkey, not only when it is saved.
+					if (
+						cookie &&
+						!record.password &&
+						!services.workflows.hasFreshConfirmation(request, user)
+					) {
+						return confirmationRequired();
+					}
+
 					const keys = await passkeysOf(request, child, record);
 
 					return keys instanceof Response

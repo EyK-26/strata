@@ -62,7 +62,7 @@ export function createAccountMail(
 	schema: Pick<AccountDirectoryDefinition['schema'], 'passkeys'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
-		'recordSuccess' | 'runAuthWrite' | 'withAccount' | 'withPrincipal'
+		'recordSuccess' | 'runAuthWrite' | 'withAccount' | 'withAttempt' | 'withPrincipal'
 	>,
 ) {
 	const { events, accounts, config } = context;
@@ -438,30 +438,23 @@ export function createAccountMail(
 				options: { readonly link: string },
 			): Promise<Refused | { readonly status: 'accepted' }> {
 				return identity.withPrincipal(ports, user, async (account, child) => {
-					if (!account.email) {
+					const { email } = account;
+
+					if (!email) {
 						throw accountChanged();
 					}
 
-					const refused = await context.credentialAdmission(request, account.email);
+					return identity.withAttempt(request, email, async () => {
+						if (!account.email_verified_at) {
+							const message = await prepareVerificationMail(child, email, options.link, account.id);
 
-					if (refused) {
-						return { status: 'refused', response: refused };
-					}
+							await deferAuthEffect(child, async () => {
+								await deliverAccountMail(context.mail, message, 'Verification resend');
+							});
+						}
 
-					if (!account.email_verified_at) {
-						const message = await prepareVerificationMail(
-							child,
-							account.email,
-							options.link,
-							account.id,
-						);
-
-						await deferAuthEffect(child, async () => {
-							await deliverAccountMail(context.mail, message, 'Verification resend');
-						});
-					}
-
-					return { status: 'accepted' };
+						return { status: 'accepted' as const };
+					});
 				});
 			},
 		},

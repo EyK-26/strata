@@ -970,7 +970,7 @@ function jsonDefault(value: unknown, ancestors = new Set<object>()): OpenApiJson
  * callbacks and database rules remain runtime checks; they need no schema to run.
  */
 function validationObjectSchema(schema: ValidationSchema): RuleSchema {
-	const properties: Array<[string, OpenApiJson]> = [];
+	const properties: Array<[string, OpenApiSchema]> = [];
 
 	const requiredFields: string[] = [];
 

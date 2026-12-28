@@ -85,3 +85,13 @@ const custom: ValidationRule = (value) => {
 };
 
 void custom;
+
+// OpenAPI 3.1 has no `nullable`: a schema and what it holds say `type: ['string', 'null']`.
+export const nullableSchemas: OpenApiSchema[] = [
+	// @ts-expect-error
+	{ type: 'string', nullable: true },
+	// @ts-expect-error
+	{ type: 'object', properties: { note: { type: 'string', nullable: true } } },
+	// @ts-expect-error
+	{ type: 'array', items: { type: 'string', nullable: true } },
+];

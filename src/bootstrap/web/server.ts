@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import type { HTMLBundle, Server } from 'bun';
 
@@ -748,10 +749,67 @@ export function webServerResource(options: WebServerOptions): ResourceSpec<Serve
 	};
 }
 
+/** Marks what the socket server does not serve, for the handler to answer itself. */
+const UNSERVED = 'x-strata-unserved';
+
 /**
- * Socket-free application dispatch: the routes, refusals and response policy of the server.
- * A request that reaches a file, directory or HTML bundle route fails: Bun serves those.
+ * Files, directories and HTML bundles are answered by Bun alone, so the in-process handler asks a
+ * server of the same routes on a Unix socket of its own, opened on demand. No application code
+ * runs there: what Bun does not serve is answered in process, for the request as it came.
  */
+function nativeDispatch(options: HttpTransport, transport: ReturnType<typeof createTransport>) {
+	let opened: { server: Server<unknown>; unix: string } | undefined;
+
+	const open = () => {
+		const unix = join(tmpdir(), `strata-${crypto.randomUUID()}.sock`);
+
+		const server = Bun.serve({
+			unix,
+			development: !options.policy.securityHeaders.production,
+			routes: transport.native,
+			fetch: () => new Response(null, { headers: { [UNSERVED]: '1' } }),
+		});
+
+		// A handler that is never drained must not keep the process alive.
+		server.unref();
+
+		return { server, unix };
+	};
+
+	return {
+		async forward(request: Request): Promise<Response> {
+			opened ??= open();
+
+			// The socket carries plain HTTP, and Bun's development server answers only a local host.
+			const { pathname, search } = new URL(request.url);
+
+			const headers = new Headers(request.headers);
+
+			headers.delete('host');
+
+			// `Bun.fetch`: a test replaces the global `fetch` to keep requests from leaving it.
+			// No route of Bun's reads a body, so the request keeps its own.
+			const response = await Bun.fetch(`http://localhost${pathname}${search}`, {
+				method: request.method,
+				headers,
+				redirect: 'manual',
+				unix: opened.unix,
+			});
+
+			return response.headers.has(UNSERVED)
+				? transport.unrouted(request, undefined, false)
+				: response;
+		},
+		async close() {
+			const server = opened?.server;
+
+			opened = undefined;
+			await server?.stop(true);
+		},
+	};
+}
+
+/** Application dispatch without a listening port: the routes, refusals and policy of the server. */
 export function createInProcessHandler(
 	options: HttpTransport,
 ): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
@@ -764,12 +822,28 @@ export function createInProcessHandler(
 		{ socket: false, active, isStopping: () => false },
 	);
 
-	const assets = Object.keys(transport.native).map((path) => [
-		path,
-		async () => {
-			throw new TypeError('In-process requests do not support native asset routes: ' + path);
-		},
-	]);
+	const native = nativeDispatch(options, transport);
+
+	// Bun serves a bundle's GET and HEAD; the other methods of its path are handlers.
+	const assets = Object.entries(transport.native).map(([path, route]) => {
+		const handler: BunRouteHandler = (request) => {
+			const own = 'GET' in route ? route[request.method] : undefined;
+
+			return typeof own === 'function' ? own(request) : native.forward(request);
+		};
+
+		return [path, handler];
+	});
+
+	// A bundle's scripts and styles have paths of Bun's own choosing.
+	const bundled = Object.values(transport.native).some((route) => 'GET' in route);
+
+	const unmatched: typeof transport.unrouted = bundled
+		? (request, server, undecodable, url) =>
+				undecodable
+					? transport.unrouted(request, server, undecodable, url)
+					: native.forward(request)
+		: transport.unrouted;
 
 	const select = indexRoutes<BunRouteHandler>({
 		...transport.handlers,
@@ -780,7 +854,7 @@ export function createInProcessHandler(
 		throw new TypeError('Unsupported in-process route pattern: ' + select);
 	}
 
-	const dispatch = indexedFetch(select, transport.unrouted);
+	const dispatch = indexedFetch(select, unmatched);
 
 	const handle = async (request: Request): Promise<Response> => {
 		const response = await dispatch(request);
@@ -801,6 +875,7 @@ export function createInProcessHandler(
 	return Object.assign(handle, {
 		async drain() {
 			await Promise.allSettled([...active]);
+			await native.close();
 		},
 	});
 }

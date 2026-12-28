@@ -2,7 +2,14 @@
 type OpenApiJson =
 	null | boolean | number | string | OpenApiJson[] | { [key: string]: OpenApiJson | undefined };
 
-type OpenApiSchema = boolean | { [keyword: string]: OpenApiJson | undefined };
+type OpenApiSchema =
+	| boolean
+	| {
+			[keyword: string]: OpenApiJson | undefined;
+			readonly nullable?: never;
+			readonly properties?: { [name: string]: OpenApiSchema };
+			readonly items?: OpenApiSchema;
+	  };
 
 interface OpenApiParameter {
 	name: string;
