@@ -219,7 +219,6 @@ test.each(['none', 'rls'] as const)(
 				...(rls
 					? {
 							OPERATIONS_DATABASE_URL: fixture.connectionUrl(operationsRole),
-							TENANT_DEV_HEADERS: 'true',
 						}
 					: {}),
 				CACHE_DRIVER: 'array',
@@ -248,7 +247,7 @@ test.each(['none', 'rls'] as const)(
 			const app = composeApplication(
 				defineApplication({
 					name: 'test',
-					...(rls ? { tenancy: 'rls' as const } : {}),
+					...(rls ? { tenancy: 'rls' as const, tenants: { subdomains: true } } : {}),
 					billing: {
 						plans: { price_pro: 'pro', price_team: 'team' },
 						onEvent: async (event: StripeWebhookEvent) => {
@@ -305,9 +304,13 @@ test.each(['none', 'rls'] as const)(
 				try {
 					const url = (path: string) => new URL(path, server.server.url);
 
+					const hosts = { 1: 'localhost', 2: 'second.localhost', 5: 'fifth.localhost' };
+
+					type Workspace = keyof typeof hosts;
+
 					const post = (change: Change) => fetch(url(PATH), delivery(change));
 
-					const call = async (path: string, token: string, workspace: number, body?: object) => {
+					const call = async (path: string, token: string, workspace: Workspace, body?: object) => {
 						const response = await fetch(url(path), {
 							method: body ? 'POST' : 'GET',
 							body: body && JSON.stringify(body),
@@ -315,7 +318,7 @@ test.each(['none', 'rls'] as const)(
 								accept: 'application/json',
 								'content-type': 'application/json',
 								...(token ? { authorization: `Bearer ${token}` } : {}),
-								...(rls ? { 'x-tenant-id': String(workspace) } : {}),
+								host: hosts[workspace],
 							},
 						});
 
@@ -325,7 +328,7 @@ test.each(['none', 'rls'] as const)(
 					};
 
 					/** A signed-in user; in a workspace application, the member of one workspace. */
-					const owner = async (name: string, workspace: number) => {
+					const owner = async (name: string, workspace: Workspace) => {
 						const email = `${name}@example.test`;
 
 						expect(
@@ -375,12 +378,12 @@ test.each(['none', 'rls'] as const)(
 							'SELECT stripe_customer_id FROM stripe_customer ORDER BY stripe_customer_id',
 						);
 
-					expect((await fetch(url('/api/v1/billing/subscription'))).status).toBe(401);
+					expect((await call('/api/v1/billing/subscription', '', 1)).status).toBe(401);
 					expect(await alice.read()).toEqual(free);
 					expect(await alice.customer()).toBeNull();
 
 					// A visitor nobody signed in cannot link, in either kind of application.
-					const anonymous = (path: string, workspace: number, body: object) =>
+					const anonymous = (path: string, workspace: Workspace, body: object) =>
 						call(path, '', workspace, body);
 
 					expect(

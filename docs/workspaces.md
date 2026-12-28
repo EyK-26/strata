@@ -80,7 +80,7 @@ The function returns the workspace id or `null`. The host is lower-cased and has
 
 Behind a proxy, `X-Forwarded-Host` counts only with `TRUST_FORWARDED_HOST=true` and the proxy listed in `TRUSTED_PROXIES`. That proxy must overwrite the header.
 
-In development, subdomains of `localhost` reach your machine in most browsers. Outside production, `TENANT_DEV_HEADERS=true` lets an `x-tenant-id` header pick the workspace.
+In development, subdomains of `localhost` reach your machine in most browsers. Outside production, `TENANT_DEV_HEADERS=true` lets an `x-tenant-id` header pick the workspace. Such a request names no host, so routes that mail a link, registration included, also need `subdomains`.
 
 [Members and access](workspace-members.md) says who may call a route in a workspace and how people join one.
 
