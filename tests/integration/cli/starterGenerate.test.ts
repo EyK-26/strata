@@ -29,7 +29,6 @@ type FixtureRow = {
 	password: string;
 	tenant_id: number;
 	email_verified_at: string | null;
-	consumed_at: string | null;
 	auth_version: number;
 	is_active: boolean;
 	[key: string]: unknown;
@@ -1485,7 +1484,7 @@ export default probeModule;
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				SCIM_BEARER_TOKEN: '',
-				SCIM_TENANT_TOKENS: '1:fixture-scim-one,2:fixture-scim-two',
+				SCIM_TENANT_TOKENS: `1:fixture-scim-one${tenancy === 'rls' ? ',2:fixture-scim-two' : ''}`,
 				REDIS_URL: '',
 			});
 			const observer = await fixtureUserObserver(app);
@@ -1548,17 +1547,20 @@ export default probeModule;
 					run = fixtureRun({ invoke: command.operations });
 				}
 
-				// SCIM always authenticates a real tenant, including apps without ordinary tenant scoping.
-				const missingTenant = await request('Users');
+				// Without workspaces a directory manages workspace 1, and no other workspace exists.
+				const [workspace, directory, other] =
+					tenancy === 'rls'
+						? ([2, 'fixture-scim-two', 'fixture-scim-one'] as const)
+						: ([1, 'fixture-scim-one', 'fixture-scim-two'] as const);
 
-				expect(missingTenant.status).toBe(401);
-				expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
+				if (tenancy === 'rls') {
+					const missingTenant = await request('Users', 'GET', undefined, 'fixture-scim-two');
 
-				if (tenancy !== 'rls') {
-					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+					expect(missingTenant.status).toBe(401);
+					expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
+					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 				}
 
-				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 				const password = await hashPassword('Initial!Password123');
 
 				const neighbor = await run(async (database) =>
@@ -1569,7 +1571,7 @@ export default probeModule;
 							email_lookup: 'scim-neighbor@example.test',
 							password,
 							is_admin: false,
-							tenant_id: 1,
+							...(tenancy === 'rls' ? { tenant_id: 1 } : {}),
 						},
 					),
 				);
@@ -1578,7 +1580,7 @@ export default probeModule;
 					path: string,
 					method = 'GET',
 					body?: unknown,
-					token = 'fixture-scim-two',
+					token: string = directory,
 				) {
 					const response = await fetch(`${origin}/scim/v2/${path}`, {
 						method,
@@ -1644,8 +1646,8 @@ export default probeModule;
 				});
 
 				expect((await request(`Users/${id}`)).status).toBe(200);
-				expect((await request(`Users/${id}`, 'GET', undefined, 'fixture-scim-one')).status).toBe(
-					404,
+				expect((await request(`Users/${id}`, 'GET', undefined, other)).status).toBe(
+					tenancy === 'rls' ? 404 : 401,
 				);
 				for (const body of [
 					patch([{ op: 'replace', path: 'active', value: '0' }]),
@@ -1822,12 +1824,12 @@ export default probeModule;
 
 				expect(created.status).toBe(201);
 				expect(
-					(
-						await run(async (database) =>
-							database.model(User).where({ email: 'created@example.test' }).first(),
-						)
-					)?.get('tenant_id'),
-				).toBe(2);
+					await executeFixture(
+						run,
+						'SELECT p.tenant_id FROM auth_scim_profiles p JOIN users u ON u.id = p.user_id WHERE u.email = $1',
+						['created@example.test'],
+					),
+				).toEqual([{ tenant_id: workspace }]);
 				const replaced = await request(`Users/${id}`, 'PUT', {
 					schemas,
 					userName: 'replaced@example.test',
@@ -2053,31 +2055,29 @@ export default probeModule;
 						body: html ? undefined : '{}',
 					});
 
-				const consumed = async (row: { get(key: string): unknown }) =>
-					(
-						await run(async (database) =>
-							database.model(AuthOneTimeToken).findOrFail(Number(row.get('id'))),
-						)
-					).get('consumed_at');
+				const usable = async (row: { get(key: string): unknown }) =>
+					(await run(async (database) =>
+						database.model(AuthOneTimeToken).find(Number(row.get('id'))),
+					)) !== null;
 
 				const valid = await issue(AUTH_ONE_TIME_PURPOSES.emailVerify);
 
 				expect((await submit(`${valid.link}&tampered=true`)).status).toBe(403);
-				expect(await consumed(valid.row)).toBeNull();
+				expect(await usable(valid.row)).toBe(true);
 
 				if (!html) {
 					expect((await submit(valid.link, false)).status).toBe(403);
-					expect(await consumed(valid.row)).toBeNull();
+					expect(await usable(valid.row)).toBe(true);
 				}
 
 				const wrong = await issue(AUTH_ONE_TIME_PURPOSES.passwordReset);
 
 				expect((await submit(wrong.link)).status).toBe(html ? 302 : 403);
-				expect(await consumed(wrong.row)).toBeNull();
+				expect(await usable(wrong.row)).toBe(true);
 				const expired = await issue(AUTH_ONE_TIME_PURPOSES.emailVerify, Date.now() - 1000);
 
 				expect((await submit(expired.link)).status).toBe(html ? 302 : 403);
-				expect(await consumed(expired.row)).toBeNull();
+				expect(await usable(expired.row)).toBe(true);
 				expect(
 					(await run(async (database) => database.model(User).findOrFail(id))).get(
 						'email_verified_at',
@@ -2091,7 +2091,7 @@ export default probeModule;
 				} finally {
 					await owner.unsafe('DROP TRIGGER reject_verification ON users');
 				}
-				expect(await consumed(valid.row)).toBeNull();
+				expect(await usable(valid.row)).toBe(true);
 				expect(
 					(await run(async (database) => database.model(User).findOrFail(id))).get(
 						'email_verified_at',
@@ -2106,7 +2106,7 @@ export default probeModule;
 				} finally {
 					observerFailureId = undefined;
 				}
-				expect(await consumed(valid.row)).toBeNull();
+				expect(await usable(valid.row)).toBe(true);
 				expect(
 					(await run(async (database) => database.model(User).findOrFail(id))).get(
 						'email_verified_at',
@@ -2127,7 +2127,7 @@ export default probeModule;
 						mechanism: 'signed-link',
 					},
 				]);
-				expect(await consumed(valid.row)).not.toBeNull();
+				expect(await usable(valid.row)).toBe(false);
 				const verified = (await run(async (database) => database.model(User).findOrFail(id))).get(
 					'email_verified_at',
 				);
@@ -2562,12 +2562,10 @@ export default probeModule;
 					{ method: html ? 'GET' : 'POST' },
 				);
 
-				const consumed = async () =>
-					(
-						await run(async (database) =>
-							database.model(AuthOneTimeToken).query().where({ token_hash: issued.hash }).first(),
-						)
-					)?.get('consumed_at');
+				const usable = async () =>
+					(await run(async (database) =>
+						database.model(AuthOneTimeToken).query().where({ token_hash: issued.hash }).first(),
+					)) !== null;
 
 				const submit = (value: string) =>
 					post(
@@ -2584,16 +2582,16 @@ export default probeModule;
 				const short = await submit('short');
 
 				expect(short.status, await short.text()).toBe(422);
-				expect(await consumed()).toBeNull();
+				expect(await usable()).toBe(true);
 
 				if (!html) {
 					for (const value of [null, 123456789, {}, []]) {
 						expect((await post(link, { password: value })).status).toBe(422);
-						expect(await consumed()).toBeNull();
+						expect(await usable()).toBe(true);
 					}
 
 					expect((await post(link, '{', true)).status).toBeGreaterThanOrEqual(400);
-					expect(await consumed()).toBeNull();
+					expect(await usable()).toBe(true);
 				}
 
 				await owner.unsafe(REJECT_WRITE_FUNCTION);
@@ -2609,7 +2607,7 @@ export default probeModule;
 					} finally {
 						await owner.unsafe(`DROP TRIGGER reject_reset ON ${table}`);
 					}
-					expect(await consumed()).toBeNull();
+					expect(await usable()).toBe(true);
 					expect(
 						await verifyPassword(
 							password,
@@ -2622,7 +2620,7 @@ export default probeModule;
 				}
 
 				expect((await submit(replacement)).status).toBe(html ? 302 : 200);
-				expect(await consumed()).not.toBeNull();
+				expect(await usable()).toBe(false);
 				expect(
 					await verifyPassword(
 						replacement,

@@ -55,7 +55,6 @@ const PROGRAM_SOURCES = new Set([
 	'src/bootstrap/router/define.ts',
 	'src/bootstrap/secretsGuard.ts',
 	'src/bootstrap/webhooks.ts',
-	'src/core/auth/accountStateMigration.ts',
 	'src/core/auth/policy.ts',
 	'src/core/auth/scimAuthMiddleware.ts',
 	'src/core/http/developmentError.ts',

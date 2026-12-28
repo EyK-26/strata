@@ -104,12 +104,9 @@ async function provisionInitialAdmin(
 
 	const emails = accounts.bindEmails(environment);
 
-	const lookup: readonly [string, unknown][] = Object.entries(emails.emailWhere(input.email));
+	const lookup = emails.emailIdentifier(input.email);
 
-	const [[lookupColumn, lookupValue] = ['email', input.email]] = lookup;
-
-	// With tenancy the operator names the tenant; a tenant column without it is the home tenant.
-	const tenantId = accounts.rls ? input.tenantId : accounts.schema.tenantColumn ? 1 : undefined;
+	const { tenantId } = input;
 
 	const values: [string, unknown][] = [
 		['name', input.name],
@@ -118,7 +115,7 @@ async function provisionInitialAdmin(
 		['is_admin', true],
 	];
 
-	if (tenantId !== undefined) {
+	if (accounts.rls) {
 		values.push(['tenant_id', tenantId]);
 	}
 
@@ -136,7 +133,7 @@ async function provisionInitialAdmin(
 			const [claim] = await db.execute<{ id: number }>({
 				text: 'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1) ON CONFLICT (id) DO NOTHING RETURNING id',
 				// The claim records which address took it, as it is looked up.
-				params: [lookupValue],
+				params: [lookup],
 			});
 
 			if (!claim) {
@@ -157,8 +154,8 @@ async function provisionInitialAdmin(
 			if (
 				(
 					await db.execute({
-						text: `SELECT id FROM users WHERE ${lookupColumn} = $1`,
-						params: [lookupValue],
+						text: 'SELECT id FROM users WHERE email_lookup = $1',
+						params: [lookup],
 					})
 				).length
 			) {
@@ -215,8 +212,8 @@ async function createWorkspace(
 	slug: string,
 	owner?: string,
 ) {
-	const [lookup] =
-		owner === undefined ? [] : Object.entries(accounts.bindEmails(environment).emailWhere(owner));
+	const lookup =
+		owner === undefined ? undefined : accounts.bindEmails(environment).emailIdentifier(owner);
 
 	const app = await boot();
 
@@ -229,15 +226,13 @@ async function createWorkspace(
 				database.transaction(async (db) => {
 					const workspace = await insertWorkspace(db, slug);
 
-					if (lookup) {
-						const [column, value] = lookup;
-
+					if (lookup !== undefined) {
 						const [membership] = await db.execute({
 							text: `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
 								SELECT $1, id, 'owner', 'active' FROM users
-								WHERE ${column} = $2 AND is_active
+								WHERE email_lookup = $2 AND is_active
 								RETURNING user_id`,
-							params: [workspace.id, value],
+							params: [workspace.id, lookup],
 						});
 
 						// The workspace goes with the refusal.
@@ -275,7 +270,7 @@ async function resetAccountMfa(
 			({ database }) =>
 				database.transaction(async (selected) => {
 					const [user] = await selected.execute<{ id: number }>({
-						text: `SELECT id FROM users WHERE ${accounts.emailLookup ? 'email_lookup' : 'email'} = $1 AND is_active FOR UPDATE`,
+						text: 'SELECT id FROM users WHERE email_lookup = $1 AND is_active FOR UPDATE',
 						params: [lookup.emailIdentifier(email)],
 					});
 

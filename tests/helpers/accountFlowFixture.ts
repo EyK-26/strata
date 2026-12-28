@@ -45,54 +45,6 @@ class User extends defineModel({
 	static $timestamps = false;
 }
 
-class ApiToken extends defineModel({
-	table: 'api_tokens',
-	fields: {
-		id: field.number(),
-		user_id: field.number(),
-		tenant_id: field.nullable(field.number()),
-		name: field.string(),
-		token_hash: field.string(),
-		abilities: field.string(),
-		expires_at: field.nullable(field.timestamp()),
-		last_used_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = [
-		'user_id',
-		'tenant_id',
-		'name',
-		'token_hash',
-		'abilities',
-		'expires_at',
-		'last_used_at',
-	] as const;
-	static $timestamps = false;
-}
-
-class AuthOneTimeToken extends defineModel({
-	table: 'auth_one_time_tokens',
-	fields: {
-		id: field.number(),
-		purpose: field.string(),
-		user_id: field.number(),
-		token_hash: field.string(),
-		expires_at: field.timestamp(),
-		consumed_at: field.nullable(field.timestamp()),
-		email: field.nullable(field.string()),
-	},
-}) {
-	static $fillable = [
-		'purpose',
-		'user_id',
-		'token_hash',
-		'expires_at',
-		'consumed_at',
-		'email',
-	] as const;
-	static $timestamps = false;
-}
-
 async function createAccountFlowSchema(admin: SQL) {
 	const plan = decide(
 		parseFlags(['--frontend=react', '--api-tokens', '--passkeys', '--oidc', '--tenancy=rls']),
@@ -107,4 +59,4 @@ async function createAccountFlowSchema(admin: SQL) {
 	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
 }
 
-export { ApiToken, AuthOneTimeToken, createAccountFlowSchema, User, userFields };
+export { createAccountFlowSchema, User, userFields };

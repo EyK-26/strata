@@ -1,8 +1,6 @@
 /**
  * The base account schema: every table the account features use, whatever an application
  * currently turns on, so enabling a capability in `defineAuth` never needs a migration.
- * The one exception is SCIM without tenancy: its workspace table and users column exist
- * only when the schema is written for it.
  */
 import { whileTablesEmptySql } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
@@ -17,13 +15,11 @@ import { WORKSPACES_PER_ACCOUNT } from '../workspaceCommands';
 interface AccountSchemaMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspaces and forced row-level security. */
 	readonly rls?: boolean;
-	/** SCIM provisioning without tenancy. An RLS schema always carries its tables. */
-	readonly scim?: boolean;
 }
 
 /** What a migration wrote, compared with the application's configuration before it runs. */
 interface AccountSchemaMigration extends Migration {
-	readonly accountSchema: { readonly rls?: boolean; readonly scim: boolean };
+	readonly accountSchema: { readonly rls: boolean };
 }
 
 /** Keeps users.updated_at (SCIM meta.lastModified) current for every writer. */
@@ -83,34 +79,18 @@ function tokenPolicies(): string[] {
 /** The workspace the framework itself creates. */
 export const LOCAL_WORKSPACE_SLUG = 'default';
 
-const HOME_TENANT_INDEX = 'CREATE UNIQUE INDEX idx_users_tenant_id ON users(tenant_id,id)';
-
-function homeTenantColumn(rls: boolean): string {
-	return `    tenant_id INTEGER NOT NULL${rls ? '' : ' DEFAULT 1'} REFERENCES tenant(id) ON DELETE NO ACTION,\n`;
-}
-
-/** The workspace table; without tenancy it holds the one built-in workspace. */
-function tenantStatements(rls: boolean): string[] {
-	return [
-		`CREATE TABLE tenant (
+const TENANT_TABLE = `CREATE TABLE tenant (
     id SERIAL PRIMARY KEY,
     slug TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))
-  )`,
-		...(rls
-			? []
-			: [
-					`INSERT INTO tenant (slug) VALUES ('${LOCAL_WORKSPACE_SLUG}') ON CONFLICT (slug) DO NOTHING`,
-				]),
-	];
-}
+  )`;
 
-function accountTables(rls: boolean, tenants: boolean): string[] {
+function accountTables(rls: boolean): string[] {
 	// Under RLS the credential tables take their user reference from the home tenant constraint.
 	const userReference = rls ? '' : ' REFERENCES users(id) ON DELETE CASCADE';
 
 	return [
-		...(tenants ? tenantStatements(rls) : []),
+		...(rls ? [TENANT_TABLE] : []),
 		`CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
@@ -120,7 +100,7 @@ function accountTables(rls: boolean, tenants: boolean): string[] {
     is_admin BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
-${tenants ? homeTenantColumn(rls) : ''}    mfa_secret TEXT,
+${rls ? '    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE NO ACTION,\n' : ''}    mfa_secret TEXT,
     mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     mfa_recovery_codes TEXT,
     mfa_last_totp_step BIGINT,
@@ -130,14 +110,13 @@ ${tenants ? homeTenantColumn(rls) : ''}    mfa_secret TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
 		...USERS_UPDATED_AT_TRIGGER,
-		...(tenants ? [HOME_TENANT_INDEX] : []),
+		...(rls ? ['CREATE UNIQUE INDEX idx_users_tenant_id ON users(tenant_id,id)'] : []),
 		`CREATE TABLE auth_one_time_tokens (
     id SERIAL PRIMARY KEY,
     purpose TEXT NOT NULL,
     user_id INTEGER NOT NULL${userReference},
     token_hash TEXT NOT NULL UNIQUE,
     expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    consumed_at TIMESTAMPTZ,
     email TEXT
   )`,
 		`CREATE TABLE sessions (
@@ -163,7 +142,8 @@ ${tenants ? homeTenantColumn(rls) : ''}    mfa_secret TEXT,
 		`CREATE TABLE api_tokens (
     id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-${rls ? '    tenant_id INTEGER REFERENCES tenant(id),\n' : ''}    name TEXT NOT NULL,
+    tenant_id INTEGER,
+    name TEXT NOT NULL,
     token_hash TEXT NOT NULL UNIQUE,
     abilities TEXT NOT NULL DEFAULT '[]',
     expires_at TIMESTAMPTZ,
@@ -308,12 +288,13 @@ function enterpriseIdentityStatements(rls: boolean): string[] {
 	];
 }
 
+/** Without workspaces `tenant_id` is always 1, as in `auth_external_identities`. */
 function scimProfileStatements(rls: boolean): string[] {
 	return [
 		`CREATE TABLE auth_scim_profiles (
     id UUID PRIMARY KEY,
-    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
-    user_id INTEGER NOT NULL UNIQUE,
+    tenant_id INTEGER NOT NULL${rls ? ' REFERENCES tenant(id) ON DELETE CASCADE' : ''},
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     user_name TEXT NOT NULL CHECK (length(user_name) BETWEEN 1 AND 254),
     user_name_key TEXT NOT NULL,
     external_id TEXT,
@@ -323,10 +304,15 @@ function scimProfileStatements(rls: boolean): string[] {
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMPTZ,
     UNIQUE (tenant_id, user_name_key),
-    UNIQUE (tenant_id, external_id),
-    FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+    UNIQUE (tenant_id, external_id)
   )`,
-		...(rls ? [enableTenantRlsSql('auth_scim_profiles')] : []),
+		...(rls
+			? [
+					`ALTER TABLE auth_scim_profiles ADD CONSTRAINT auth_scim_profiles_home_user
+    FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE`,
+					enableTenantRlsSql('auth_scim_profiles'),
+				]
+			: []),
 	];
 }
 
@@ -420,12 +406,12 @@ function credentialIndexes(): string[] {
 	]);
 }
 
-function schemaStatements(rls: boolean, tenants: boolean): string[] {
+function schemaStatements(rls: boolean): string[] {
 	return [
-		...accountTables(rls, tenants),
+		...accountTables(rls),
 		...(rls ? workspaceStatements() : []),
 		...enterpriseIdentityStatements(rls),
-		...(tenants ? scimProfileStatements(rls) : []),
+		...scimProfileStatements(rls),
 		...passkeyStatements(rls),
 		...credentialIndexes(),
 		// The one-row claim that serializes `auth:provision-admin`.
@@ -438,12 +424,12 @@ function schemaStatements(rls: boolean, tenants: boolean): string[] {
 }
 
 /** Every table of the schema. */
-function schemaTables(rls: boolean, tenants: boolean): string[] {
+function schemaTables(rls: boolean): string[] {
 	return [
 		'initial_admin_provisioning',
 		'auth_passkey_challenges',
 		'auth_passkeys',
-		...(tenants ? ['auth_scim_profiles'] : []),
+		'auth_scim_profiles',
 		'auth_external_identities',
 		'auth_saml_requests',
 		'auth_saml_assertions',
@@ -452,7 +438,7 @@ function schemaTables(rls: boolean, tenants: boolean): string[] {
 		'auth_one_time_tokens',
 		...(rls ? ['workspace_invitations', 'workspace_removals', 'workspace_memberships'] : []),
 		'users',
-		...(tenants ? ['tenant'] : []),
+		...(rls ? ['tenant'] : []),
 	];
 }
 
@@ -462,20 +448,18 @@ export function createAccountSchemaMigration(
 ): AccountSchemaMigration {
 	const rls = options.rls === true;
 
-	const tenants = rls || options.scim === true;
-
 	return {
 		name,
-		accountSchema: Object.freeze({ rls, scim: tenants }),
+		accountSchema: Object.freeze({ rls }),
 		async up(db) {
-			for (const statement of schemaStatements(rls, tenants)) {
+			for (const statement of schemaStatements(rls)) {
 				await db.unsafe(statement);
 			}
 		},
 		async down(db) {
 			const drops = [
 				// In one statement: policies of these tables refer to one another.
-				`DROP TABLE ${schemaTables(rls, tenants).join(', ')}`,
+				`DROP TABLE ${schemaTables(rls).join(', ')}`,
 				'DROP FUNCTION strata_touch_updated_at()',
 				...(rls
 					? [
@@ -486,8 +470,7 @@ export function createAccountSchemaMigration(
 					: []),
 			];
 
-			// Without row-level security the one workspace is the migration's own row. With it, the
-			// local workspace `migrate` creates does not count either.
+			// The local workspace `migrate` creates does not count.
 			await db.unsafe(
 				whileTablesEmptySql({
 					tables: [
@@ -496,42 +479,6 @@ export function createAccountSchemaMigration(
 						...(rls ? [{ name: 'tenant', holding: `slug <> '${LOCAL_WORKSPACE_SLUG}'` }] : []),
 					],
 					message: `Cannot roll back the account schema while it holds users${rls ? ', workspaces' : ''} or a provisioning claim.`,
-					statements: drops,
-				}),
-			);
-		},
-	};
-}
-
-/**
- * SCIM for an application without tenancy whose account schema was written without it: the
- * built-in workspace, the users column and the provisioning profiles.
- */
-export function createScimSchemaMigration(name: string): AccountSchemaMigration {
-	return {
-		name,
-		accountSchema: Object.freeze({ scim: true }),
-		async up(db) {
-			for (const statement of [
-				...tenantStatements(false),
-				`ALTER TABLE users ADD COLUMN ${homeTenantColumn(false).trim().slice(0, -1)}`,
-				HOME_TENANT_INDEX,
-				...scimProfileStatements(false),
-			]) {
-				await db.unsafe(statement);
-			}
-		},
-		async down(db) {
-			const drops = [
-				'DROP TABLE auth_scim_profiles',
-				'ALTER TABLE users DROP COLUMN tenant_id',
-				'DROP TABLE tenant',
-			];
-
-			await db.unsafe(
-				whileTablesEmptySql({
-					tables: ['auth_scim_profiles'],
-					message: 'Cannot roll back the SCIM schema while it holds provisioned profiles.',
 					statements: drops,
 				}),
 			);

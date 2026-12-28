@@ -1545,7 +1545,7 @@ describe('a verification link', () => {
 
 		await whileHeld(
 			app,
-			'BEFORE UPDATE ON auth_one_time_tokens FOR EACH STATEMENT',
+			'BEFORE DELETE ON auth_one_time_tokens FOR EACH STATEMENT',
 			async (held) => {
 				const clicks = Promise.all([1, 2].map(() => app.actingAs({ id: user.id }).get(link)));
 

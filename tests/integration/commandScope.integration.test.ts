@@ -5,7 +5,6 @@ import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { DB } from '#core/database/model';
-import { defineModel, field } from '#core/database/modelAuthoring';
 
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import { defineApplication } from '../../src/bootstrap/application/definition';
@@ -13,35 +12,10 @@ import type { ApplicationInput } from '../../src/bootstrap/application/definitio
 import type { SeedAccounts } from '../../src/bootstrap/auth/accountCreation';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { User, WorkspaceUser } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
-
-class User extends defineModel({
-	table: 'users',
-	fields: {
-		id: field.number(),
-		name: field.string(),
-		email: field.string(),
-		email_lookup: field.string(),
-		password: field.string(),
-		is_admin: field.boolean(),
-		is_active: field.boolean(),
-		auth_version: field.number(),
-		tenant_id: field.number(),
-		mfa_secret: field.nullable(field.string()),
-		mfa_enabled: field.boolean(),
-		mfa_recovery_codes: field.nullable(field.string()),
-		mfa_last_totp_step: field.nullable(field.string()),
-		session_valid_after: field.nullable(field.timestamp()),
-		email_verified_at: field.nullable(field.timestamp()),
-		created_at: field.timestamp(),
-		updated_at: field.timestamp(),
-	},
-	defaultOrderBy: { column: 'id', direction: 'ASC' },
-}) {
-	static $fillable = ['name'] as const;
-}
 
 const SCIM_TOKEN = 'link-identity-provisioning-token';
 
@@ -121,7 +95,7 @@ async function application(
 	await Bun.write(
 		join(root, 'src/db/migrations/0001_account_schema.ts'),
 		`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
-			`export default createAccountSchemaMigration('0001_account_schema', { rls: ${rls}, scim: true });\n`,
+			`export default createAccountSchemaMigration('0001_account_schema', { rls: ${rls} });\n`,
 	);
 
 	const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_link_ops_');
@@ -172,7 +146,7 @@ async function application(
 			...(rls ? { tenancy: 'rls' as const } : {}),
 			tenants: { publicHost: async () => 1 },
 			auth: defineAuth({
-				model: User,
+				model: rls ? WorkspaceUser : User,
 				guards: ['session', 'api'],
 				scim: true,
 				oidc: true,
@@ -417,7 +391,8 @@ test(
 					expect(await link('scim@example.test', 'subject-scim')).toEqual({ linked: true });
 
 					// Models work in both scopes, and row level security hides every row outside a workspace.
-					const emails = async () => (await DB.transaction(() => User.query().get())).length;
+					const emails = async () =>
+						(await DB.transaction(() => WorkspaceUser.query().get())).length;
 
 					const { commandScope } = command;
 
@@ -426,7 +401,7 @@ test(
 							await emails(),
 							await commandScope.withWorkspace('1', emails),
 							await commandScope.withWorkspace('2', emails),
-							await User.query().get(),
+							await WorkspaceUser.query().get(),
 						]),
 					).toEqual([0, 2, 0, []]);
 

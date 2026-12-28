@@ -266,10 +266,6 @@ export function createAccountServices(
 	// The modules' workspace grants join the application's; a shared ability is refused.
 	const workspaceGrants = withModuleWorkspaceGrants(declared, options.moduleWorkspaceGrants);
 
-	if (authConfig.token !== accounts.hasTokens) {
-		throw new TypeError('Account models must match the configured guards.');
-	}
-
 	const { mail, dispatchAccountMail, runInTenant } = options;
 
 	if (typeof mail?.send !== 'function') {

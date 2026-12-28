@@ -78,7 +78,7 @@ column, and `model:check` reports differences; see [models](models.md).
 
 `bun strata install` lists the capabilities and which are on. `bun strata install passkeys` (or
 `github`, `oidc`, `saml`, `scim`, `api-tokens`, `billing`, `webhooks`) adds the package, settings,
-flag and migration, and prints what is left. `metrics` can only be chosen with
+flag and any migration, and prints what is left. `metrics` can only be chosen with
 `create-strata --metrics`.
 
 ## Run code

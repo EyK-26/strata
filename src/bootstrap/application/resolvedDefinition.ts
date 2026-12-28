@@ -6,6 +6,7 @@ import { apiTokenScheme } from '#core/auth/guard';
 import { composeEnvSchemas, type EnvSchema } from '#core/config/envSchema';
 import type { FrontendMode } from '#core/runtime/frontendMode';
 import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
+import { DEFAULT_TENANT } from '#core/tenant/requestTenant';
 import { resolveTenant } from '#core/tenant/resolveTenant';
 
 import { definedAccounts } from '../auth/definedAccounts';
@@ -62,6 +63,10 @@ export interface ResolvedDefinition
 
 const NO_ROUTES = defineRoutes({});
 
+/** Without workspaces no table lists them: workspace 1 is the only one. */
+const resolveOnlyTenant: DatabaseTenantResolver = async (_database, id) =>
+	id === DEFAULT_TENANT.id ? DEFAULT_TENANT : null;
+
 /** `directory` holds the application's `src`. */
 export function resolveDefinition(app: ApplicationInput, directory: string): ResolvedDefinition {
 	const tenancy = app.tenancy ?? 'none';
@@ -116,12 +121,11 @@ export function resolveDefinition(app: ApplicationInput, directory: string): Res
 		tenants: app.tenants,
 		integrations,
 		runtimeGrants,
-		resolveTenant: app.tenants?.resolve ?? resolveTenant,
+		resolveTenant: app.tenants?.resolve ?? (tenancy === 'rls' ? resolveTenant : resolveOnlyTenant),
 		files: applicationFiles(root, snapshotRegistered(app.register ?? {}), accounts.models),
 		migrations: composeMigrationCommands({
 			directory: join(root, 'src/db/migrations'),
 			tenancy,
-			scim: accounts.scimSchema === true,
 			runtimeGrants,
 		}),
 	});

@@ -8,7 +8,7 @@ import { RedisClient, SQL } from 'bun';
 
 import type { AppModule, ModuleServices } from '#bootstrap/contracts';
 import { HEALTH_PROBES_TOKEN } from '#bootstrap/health';
-import { defineDurableListener, defineModelListener } from '#bootstrap/listeners';
+import { defineDurableListener, defineModelListener, defineObserver } from '#bootstrap/listeners';
 import { defineRoutes, get, view } from '#bootstrap/routes';
 import { queueRetryCommand } from '#cli/queueFailed';
 import { Policy, type PolicyClass } from '#core/auth/policy';
@@ -58,7 +58,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { createAccountSchema, createAccountTables } from '../helpers/definedApplication';
-import { User } from '../helpers/definedUser';
+import { User, WorkspaceUser } from '../helpers/definedUser';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { redisTest } from '../helpers/infrastructure';
@@ -280,9 +280,9 @@ async function issueToken(
 	const { workspace } = account;
 
 	const [user] = await owner.unsafe<{ id: number }[]>(
-		`INSERT INTO users (name, email, email_lookup, password, is_admin, mfa_enabled, email_verified_at, tenant_id)
-		VALUES ('Account', $1, $1, 'unused', $2, TRUE, NOW(), $3) RETURNING id`,
-		[`${token}@example.test`, account.admin === true, workspace?.id ?? 1],
+		`INSERT INTO users (name, email, email_lookup, password, is_admin, mfa_enabled, email_verified_at${workspace ? ', tenant_id' : ''})
+		VALUES ('Account', $1, $1, 'unused', $2, TRUE, NOW()${workspace ? ', $3' : ''}) RETURNING id`,
+		[`${token}@example.test`, account.admin === true, ...(workspace ? [workspace.id] : [])],
 	);
 
 	const id = defined(user).id;
@@ -1494,30 +1494,53 @@ test('outbox worker acquires and releases its polling resource', async () => {
 });
 
 /** Accounts a directory may provision, which nothing else reaches. */
-const DIRECTORY_AUTH = { model: User, guards: ['api'], mfa: false, scim: true } as const;
+const DIRECTORY_AUTH = { guards: ['api'], mfa: false, scim: true } as const;
 
-test('SCIM in an app without RLS resolves the authenticated directory', async () => {
-	const { app, database } = await fixture({ auth: defineAuth(DIRECTORY_AUTH) });
-
-	await createAccountTables(connect(database));
-	await connect(database).unsafe("INSERT INTO tenant (id, slug) VALUES (7, 'directory')");
-
-	const boot = await app.boot({
-		mode: 'http',
+/** What a boot with `DIRECTORY_AUTH` and one workspace takes; `tokens` are its directories'. */
+const directoryBoot = (tokens = '1:fixture-directory-token') =>
+	({
 		environment: {
 			DATABASE_URL: process.env.DATABASE_URL,
 			APP_ENV: 'development',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
-			SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
+			SCIM_TENANT_TOKENS: tokens,
 			SIGNED_URL_SECRET: process.env.SIGNED_URL_SECRET,
 		},
 		migrate: false,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
+	}) satisfies BootstrapOptions;
+
+const SERVING = { mode: 'http', server: { port: 0, native: { hostname: '127.0.0.1' } } } as const;
+
+/** The directory of workspace 1 creates an account. */
+const provisionAccount = (url: URL) =>
+	fetch(url, {
+		method: 'POST',
+		headers: {
+			authorization: 'Bearer fixture-directory-token',
+			'content-type': 'application/scim+json',
+		},
+		body: JSON.stringify({
+			schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+			userName: 'provisioned@example.test',
+		}),
 	});
+
+test('SCIM in an app without workspaces serves the directory of workspace 1 alone', async () => {
+	const { app, database } = await fixture({ auth: defineAuth({ ...DIRECTORY_AUTH, model: User }) });
+
+	const sql = connect(database);
+
+	await createAccountTables(sql);
+
+	await expect(
+		app.boot({ ...directoryBoot('1:fixture-directory-token,8:other-directory-token'), ...SERVING }),
+	).rejects.toThrow('SCIM_TENANT_TOKENS names workspace 8');
+
+	const boot = await app.boot({ ...directoryBoot(), ...SERVING });
 
 	const url = new URL('/scim/v2/Users', defined(boot.server).url);
 
@@ -1527,9 +1550,17 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 
 	expect(response.status).toBe(200);
 	expect(await response.json()).toMatchObject({ totalResults: 0, Resources: [] });
+	expect((await provisionAccount(url)).status).toBe(201);
 	expect(
-		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
-	).toBe(401);
+		await sql.unsafe(
+			'SELECT u.email_lookup, p.tenant_id FROM users u JOIN auth_scim_profiles p ON p.user_id = u.id',
+		),
+	).toEqual([{ email_lookup: 'provisioned@example.test', tenant_id: 1 }]);
+
+	// The profile goes with its account.
+	await sql.unsafe('DELETE FROM users');
+	expect(await sql.unsafe('SELECT id FROM auth_scim_profiles')).toEqual([]);
+
 	const oversized = await fetch(url, {
 		method: 'POST',
 		headers: {
@@ -1548,6 +1579,61 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 	});
 });
 
+test('without workspaces the events of a directory and of a workspace command are delivered', async () => {
+	const delivered: unknown[] = [];
+
+	const { app, database } = await fixture({
+		auth: defineAuth({ ...DIRECTORY_AUTH, model: User }),
+		register: {
+			listeners: [
+				defineObserver(User, {
+					created: (_user, { outbox }) =>
+						DB.transaction((tx) => outbox.publish(tx, 'account.created', 'a directory')),
+				}),
+				defineDurableListener({
+					name: 'account.welcome',
+					event: 'account.created',
+					handle: ({ payload }) => {
+						delivered.push([payload, currentTenant()]);
+					},
+				}),
+			],
+		},
+	});
+
+	await createOutboxTables(database);
+	await createAccountTables(connect(database));
+
+	const boot = await app.boot({ ...directoryBoot(), ...SERVING });
+
+	const created = await provisionAccount(new URL('/scim/v2/Users', defined(boot.server).url));
+
+	expect(created.status).toBe(201);
+
+	const command = await app.boot(directoryBoot());
+
+	await command.commandScope.withWorkspace('1', (db) =>
+		command.outbox.publish(db, 'account.created', 'a command'),
+	);
+
+	const { outboxWorker } = await app.boot({ ...directoryBoot(), mode: 'outbox-worker' });
+
+	const polling = outboxWorker.start();
+
+	const deadline = Date.now() + 5000;
+
+	while (delivered.length < 2 && Date.now() < deadline) {
+		await Bun.sleep(10);
+	}
+
+	await outboxWorker.stop();
+	await polling;
+	expect(delivered).toEqual([
+		['a directory', { id: 1, slug: 'default' }],
+		['a command', { id: 1, slug: 'default' }],
+	]);
+});
+
 test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
 	const delivered: (TenantContext | null)[] = [];
 
@@ -1557,7 +1643,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		auth: defineAuth(DIRECTORY_AUTH),
+		auth: defineAuth({ ...DIRECTORY_AUTH, model: WorkspaceUser }),
 		register: {
 			listeners: [
 				{
@@ -1845,7 +1931,7 @@ async function startPublicTenantServer(
 	const { app, database } = await fixture({
 		tenancy: 'rls',
 		tenants: { publicHost },
-		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+		auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
 		routes: TENANT_ROUTE,
 	});
 
@@ -1899,7 +1985,7 @@ test('starter guest metadata resolves the tenant directory through operations', 
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+		auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
 		tenants: { publicHost: async (host) => domains.get(host) ?? null },
 		routes: TENANT_ROUTE,
 	});
@@ -1936,7 +2022,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 
 	const { app } = await fixture({
 		tenancy: 'rls',
-		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+		auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
 		routes: TENANT_ROUTE,
 		tenants: {
 			async publicHost(hostname, { environment, invoke }) {
@@ -2657,7 +2743,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 		tenants: { publicHost: async () => 7 },
 		register: { modules: [tickets] },
 		auth: defineAuth({
-			model: User,
+			model: WorkspaceUser,
 			guards: ['api'],
 			mfa: false,
 			workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
@@ -2740,7 +2826,12 @@ test.each([
 			...(tenancy
 				? {
 						tenancy,
-						auth: defineAuth({ model: User, guards: ['api'], mfa: false, workspaceGrants }),
+						auth: defineAuth({
+							model: WorkspaceUser,
+							guards: ['api'],
+							mfa: false,
+							workspaceGrants,
+						}),
 					}
 				: {}),
 			register: { modules: [{ name: 'tickets', abilities: abilities as never }] },
@@ -2786,7 +2877,7 @@ test.each(
 
 		const { app } = await fixture({
 			tenancy: 'rls',
-			auth: defineAuth({ model: User, guards: ['api'], mfa: false, workspaceGrants }),
+			auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false, workspaceGrants }),
 			register: {
 				modules: [
 					{ name: 'notes', abilities: { member: ['notes:list'] } },

@@ -16,7 +16,7 @@ import type { ApplicationInput } from '../../src/bootstrap/application/definitio
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
-import { User } from '../helpers/definedUser';
+import { WorkspaceUser } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -119,7 +119,7 @@ function withWorld(
 }
 
 const auth = (encryptEmail: boolean) =>
-	defineAuth({ model: User, guards: ['api'], mfa: false, encryptEmail });
+	defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false, encryptEmail });
 
 const accountSchema = (rls: boolean) => `
 import { createAccountSchemaMigration } from ${JSON.stringify(join(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts'))};

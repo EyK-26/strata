@@ -380,7 +380,6 @@ try {
 		id: number;
 		user_id: number;
 		purpose: string;
-		consumed_at: Date | string | null;
 	};
 
 	const tenant = { id: 1, slug: 'default' };
@@ -813,9 +812,7 @@ try {
 	assert.ok((await readUser()).get('email_verified_at'));
 	assert.equal(
 		await withModels((_users, AuthOneTimeToken) =>
-			AuthOneTimeToken.where({ user_id: registered.get('id'), purpose: 'email_verify' })
-				.whereNull('consumed_at')
-				.count(),
+			AuthOneTimeToken.where({ user_id: registered.get('id'), purpose: 'email_verify' }).count(),
 		),
 		0,
 	);
@@ -1301,9 +1298,7 @@ try {
 				AuthOneTimeToken.where({
 					user_id: registered.get('id'),
 					purpose: 'password_reset',
-				})
-					.whereNull('consumed_at')
-					.count(),
+				}).count(),
 			);
 
 		assert.equal(await pendingResetProofs(), 1);
@@ -1425,9 +1420,7 @@ try {
 				AuthOneTimeToken.where({
 					user_id: registered.get('id'),
 					purpose: 'password_reset',
-				})
-					.whereNull('consumed_at')
-					.count(),
+				}).count(),
 			),
 			0,
 		);

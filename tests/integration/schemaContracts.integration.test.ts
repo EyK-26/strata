@@ -162,3 +162,35 @@ test('PostgreSQL enforces generated composite bindings, uniqueness, checks and i
 			await db.close();
 		}
 	}, 'b2_schema_contract'));
+
+test('a column created or added later fills in its default and enforces its check', () =>
+	withIsolatedPostgres(async (database) => {
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+
+		try {
+			await Schema.run(db, (schema) => {
+				schema.create('items', (table) => {
+					table.string('name', 20).default("it's new");
+					table.integer('stock').default(3).check('stock >= 0');
+				});
+			});
+			await db.unsafe('INSERT INTO items DEFAULT VALUES');
+			await Schema.run(db, (schema) => {
+				schema.table('items', (table) => {
+					table.integer('reserved').default(0).check('reserved <= stock');
+				});
+			});
+
+			expect(Array.from(await db.unsafe('SELECT * FROM items'))).toEqual([
+				{ name: "it's new", stock: 3, reserved: 0 },
+			]);
+
+			for (const refused of ['stock = -1', 'reserved = 4']) {
+				await expect(db.unsafe(`UPDATE items SET ${refused}`)).rejects.toMatchObject({
+					errno: '23514',
+				});
+			}
+		} finally {
+			await db.close();
+		}
+	}, 'column_check'));

@@ -10,7 +10,7 @@ import type { ApplicationInput } from '../application/definition';
 import { bootRefusal } from '../bootRefusal';
 
 import { type AccountModels, defineAccountDirectory } from './accountDirectory';
-import { ApiToken, AuthOneTimeToken, WorkspaceApiToken } from './accountModels';
+import { ApiToken, AuthOneTimeToken } from './accountModels';
 import { buildAccountRoutes } from './accountRoutes';
 import { accountProvider, type defineAuth } from './accounts';
 
@@ -62,28 +62,18 @@ function composeDefinedAccounts(
 
 	const serverViews = isViewsMode(application.frontend);
 
-	// SCIM needs the workspace table, which a schema written without tenancy can lack.
-	const scimSelected = selection.scim !== undefined && selection.scim !== false;
-
-	const tokenModel = rls ? WorkspaceApiToken : ApiToken;
-
-	// Provisioning writes each account's workspace: without the field every call would fail.
-	if (scimSelected && modelFieldKind(model, 'tenant_id') !== 'number') {
+	// Every new account is written with its workspace: without the field none could be created.
+	if (rls && modelFieldKind(model, 'tenant_id') !== 'number') {
 		throw bootRefusal(
-			'defineAuth: "scim" needs "tenant_id: field.number()" among the fields of the users model.',
+			'defineAuth: an application with workspaces needs "tenant_id: field.number()" among the fields of the users model.',
 		);
 	}
 
 	const directory = defineAccountDirectory({
 		model,
-		...(token ? { tokenModel } : {}),
-		oneTimeTokenModel: AuthOneTimeToken,
 		rls,
-		emailLookup: true,
 		encryptEmail: selection.encryptEmail === true,
 		mfa,
-		// The users column exists where the schema was written for workspaces or for SCIM.
-		tenantColumn: rls || scimSelected,
 		passkeys,
 	});
 
@@ -103,17 +93,14 @@ function composeDefinedAccounts(
 		...(cookie && serverViews && mfa ? { passwordConfirmFallbackPath: '/account/mfa' } : {}),
 	});
 
-	const frameworkModels = token ? [AuthOneTimeToken, tokenModel] : [AuthOneTimeToken];
-
 	return Object.freeze({
 		...provider,
 		apiTokenScheme,
-		scimSchema: scimSelected && !rls,
 		// Provisioning an administrator needs both forms of assurance to complete it.
 		initialAdmin: mfa && emailVerification,
 		models: (declared) => [
 			...declared,
-			...[model, ...frameworkModels].filter((entry) => !declared.includes(entry)),
+			...[model, AuthOneTimeToken, ApiToken].filter((entry) => !declared.includes(entry)),
 		],
 		routes(dependencies, { kernel, frontend, root }) {
 			const services = dependencies.container.resolve(provider.token);

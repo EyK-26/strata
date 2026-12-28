@@ -55,8 +55,6 @@ export interface ApplicationAccounts {
 	 * verification and MFA.
 	 */
 	readonly initialAdmin?: boolean;
-	/** SCIM is selected without tenancy, so the migrations must write its tables. */
-	readonly scimSchema?: boolean;
 	/** What the services turn on: preflight requires each capability's settings. */
 	readonly capabilities?:
 		| AccountCapabilityFlags

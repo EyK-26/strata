@@ -27,13 +27,9 @@ import { hashRecoveryCode } from '#core/security/recoveryCodes';
 import { AuthEvents } from '#core/security/securityEvents';
 import { generateTotp } from '#core/security/totp';
 
+import { ApiToken, AuthOneTimeToken } from '../../src/bootstrap/auth/accountModels';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import {
-	ApiToken,
-	AuthOneTimeToken,
-	createAccountFlowSchema,
-	User,
-} from '../helpers/accountFlowFixture';
+import { createAccountFlowSchema, User } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -54,12 +50,8 @@ const request = new Request(app);
 const directory = {
 	encryptEmail: true,
 	model: User,
-	tokenModel: ApiToken,
-	oneTimeTokenModel: AuthOneTimeToken,
 	rls: true,
-	emailLookup: true,
 	mfa: true,
-	tenantColumn: true,
 } as const;
 
 const accounts = defineAccountDirectory(directory);
@@ -1087,8 +1079,8 @@ test('a verification link whose stored address cannot be read is invalid', async
 		}
 
 		expect((await account(target.id)).email_verified_at).toBeNull();
-		expect(await admin.unsafe('SELECT consumed_at FROM auth_one_time_tokens')).toEqual([
-			{ consumed_at: null },
+		expect(await admin.unsafe('SELECT purpose FROM auth_one_time_tokens')).toEqual([
+			{ purpose: 'email_verify' },
 		]);
 	});
 });

@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import type { MigrationDatabase } from '#core/database/migrations/types';
 
-import { createScimSchemaMigration } from '../../../src/bootstrap/auth/accountSchema';
 import {
 	billingRoutes,
 	readStripeEvent,
@@ -141,7 +140,7 @@ describe('integration migrations roll back what they created', () => {
 		return statements.join('\n');
 	}
 
-	test('billing, webhooks and SCIM', async () => {
+	test('billing and webhooks', async () => {
 		const billing = await rolledBack(createBillingSchemaMigration('billing', { rls: true }));
 
 		for (const table of ['stripe_webhook_event', 'subscription', 'stripe_customer']) {
@@ -152,9 +151,5 @@ describe('integration migrations roll back what they created', () => {
 		const webhooks = await rolledBack(createWebhooksSchemaMigration('webhooks'));
 
 		expect(webhooks.indexOf('webhook_deliveries')).toBeGreaterThanOrEqual(0);
-
-		expect(await rolledBack(createScimSchemaMigration('scim'))).toContain(
-			'DROP TABLE auth_scim_profiles',
-		);
 	});
 });

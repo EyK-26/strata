@@ -256,37 +256,23 @@ describe('strata install', () => {
 		expect(app.read('.env.example')).toBe(before);
 	});
 
-	test('writes the SCIM tables only for a schema written without them', async () => {
-		const schema = (options: string) =>
-			`export default createAccountSchemaMigration("0001_account_schema", {\n  ${options},\n});\n`;
+	test('switches SCIM on without touching the migrations or the users model', async () => {
+		for (const rls of [false, true]) {
+			const schema = `export default createAccountSchemaMigration("0001_account_schema", {\n  rls: ${rls},\n});\n`;
 
-		const app = application({
-			'src/db/migrations/0001_account_schema.ts': schema('rls: false'),
-			'src/db/migrations/0007_notes.ts': '',
-			'src/models/User.ts': '  tenant_id: field.number(),\n',
-		});
+			const model = `class User extends defineAccountModel(${rls ? '{ fields: { tenant_id: field.number() } }' : ''}) {}\n`;
 
-		await app.run('scim');
-
-		expect(app.read('src/db/migrations/0008_scim_schema.ts')).toContain(
-			'createScimSchemaMigration("0008_scim_schema")',
-		);
-		expect(app.lines).toContain(
-			'Run bun strata migrate to apply src/db/migrations/0008_scim_schema.ts.',
-		);
-		app.lines.length = 0;
-		await app.run('scim');
-		expect(app.lines).toEqual(['scim: nothing to change.']);
-
-		for (const options of ['rls: true', 'rls: false, scim: true']) {
-			const covered = application({
-				...(options === 'rls: true' ? { 'src/app.ts': definition('  tenancy: "rls",\n') } : {}),
-				'src/db/migrations/0001_account_schema.ts': schema(options),
-				'src/models/User.ts': '  tenant_id: field.number(),\n',
+			const app = application({
+				...(rls ? { 'src/app.ts': definition('  tenancy: "rls",\n') } : {}),
+				'src/db/migrations/0001_account_schema.ts': schema,
+				'src/models/User.ts': model,
 			});
 
-			await covered.run('scim');
-			expect(covered.lines).toEqual(['Installed scim.']);
+			await app.run('scim');
+
+			expect(app.lines).toEqual(['Installed scim.']);
+			expect(readdirSync(join(app.root, 'src/db/migrations'))).toEqual(['0001_account_schema.ts']);
+			expect(app.read('src/models/User.ts')).toBe(model);
 		}
 	});
 
@@ -356,62 +342,6 @@ describe('configuration property edits', () => {
 		);
 		expect(switchOn(call(' guards: ["api"] '), 'defineAuth', 'guards', 'api')).toBeUndefined();
 		expect(switchOn(call(' guards: [first] '), 'defineAuth', 'guards', 'api')).toBeUndefined();
-	});
-});
-
-describe('strata install scim and the users model', () => {
-	const model =
-		'export class User extends defineModel({\n  fields: {\n    id: field.number(),\n  },\n}) {}\n';
-
-	test('declares tenant_id on the users model, once', async () => {
-		const app = application({ 'src/models/User.ts': model });
-
-		await app.run('scim');
-		await app.run('scim');
-
-		expect(app.read('src/models/User.ts')).toBe(
-			model.replace(
-				'    id: field.number(),\n',
-				'    tenant_id: field.number(),\n    id: field.number(),\n',
-			),
-		);
-	});
-
-	test('declares it on an account model without columns of its own', async () => {
-		const generated =
-			'import { defineAccountModel, type ModelAttributes } from "@getstrata/framework/model";\n\nclass User extends defineAccountModel({ fields: {} }) {}\n';
-
-		const app = application({ 'src/models/User.ts': generated });
-
-		await app.run('scim');
-
-		expect(app.read('src/models/User.ts')).toBe(
-			'import {\n  defineAccountModel,\n  field,\n  type ModelAttributes,\n} from "@getstrata/framework/model";\n\nclass User extends defineAccountModel({\n  fields: { tenant_id: field.number() },\n}) {}\n',
-		);
-	});
-
-	test('leaves an import that already has field', async () => {
-		const owning =
-			'import { defineAccountModel, field } from "@getstrata/framework/model";\n\nclass User extends defineAccountModel({\n  fields: {\n    name: field.string(),\n  },\n}) {}\n';
-
-		const app = application({ 'src/models/User.ts': owning });
-
-		await app.run('scim');
-
-		expect(app.read('src/models/User.ts')).toBe(
-			owning.replace('  fields: {\n', '  fields: {\n    tenant_id: field.number(),\n'),
-		);
-	});
-
-	test('names the step for a users model it does not recognise', async () => {
-		const restructured = model.replace(/fields: \{[^}]*\},/, 'fields: declared,');
-
-		const app = application({ 'src/models/User.ts': restructured });
-
-		await app.run('scim');
-
-		expect(app.read('src/models/User.ts')).toBe(restructured);
-		expect(app.lines).toContain('Add tenant_id: field.number() to the fields of your users model.');
 	});
 });
 
@@ -537,8 +467,7 @@ describe('strata install reads the loaded definition', () => {
 	const migrations = {
 		'src/db/migrations/0001_framework.ts': '',
 		'src/db/migrations/0002_account_schema.ts':
-			'createAccountSchemaMigration("0002_account_schema", { rls: true, scim: true });\n',
-		'src/models/User.ts': '  tenant_id: field.number(),\n',
+			'createAccountSchemaMigration("0002_account_schema", { rls: true });\n',
 	};
 
 	test.each(names)('%s follows a tenancy and frontend written as shorthand', async (name) => {
@@ -555,8 +484,7 @@ describe('strata install reads the loaded definition', () => {
 
 		const { migration } = capability(name);
 
-		// The account schema of a tenancy application already holds the SCIM table.
-		expect(written).toHaveLength(migration && name !== 'scim' ? 1 : 0);
+		expect(written).toHaveLength(migration ? 1 : 0);
 		for (const file of written) {
 			expect(app.read(`src/db/migrations/${file}`)).toContain('rls: true');
 		}

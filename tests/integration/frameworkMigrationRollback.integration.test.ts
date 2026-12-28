@@ -14,10 +14,7 @@ import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
 import { createApplication } from '#core/runtime/application';
 
-import {
-	createAccountSchemaMigration,
-	createScimSchemaMigration,
-} from '../../src/bootstrap/auth/accountSchema';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import { whileTablesEmptySql } from '../../src/core/database/migrations/rollbackGuard';
 import type { Migration } from '../../src/core/database/migrations/types';
@@ -71,7 +68,6 @@ async function down(sql: SQL, migrations: readonly Migration[]): Promise<void> {
 
 for (const [tenancy, options] of [
 	['no tenancy', {}],
-	['SCIM without tenancy', { scim: true }],
 	['row-level security', { rls: true }],
 ] as const) {
 	const rls = 'rls' in options;
@@ -132,27 +128,34 @@ test('users hidden by row security still stop the rollback', () =>
 		}
 	}));
 
-test('SCIM added to an account schema rolls back until it holds a profile', () =>
+test('only an application with workspaces gets a workspace table and a workspace on each account', () =>
 	withConnection(async (sql) => {
-		const accounts = createAccountSchemaMigration('0002');
+		const workspaceTables = [
+			'tenant',
+			'workspace_invitations',
+			'workspace_memberships',
+			'workspace_removals',
+		];
 
-		const scim = createScimSchemaMigration('0008');
+		const homes = async () =>
+			(
+				await sql.unsafe(
+					"SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('tenant_id', 'owner_tenant_id') AND is_nullable = 'NO' ORDER BY table_name",
+				)
+			).map((row: { table_name: string }) => row.table_name);
 
-		await up(sql, [accounts, scim]);
-		await sql.unsafe(USER);
-		await scim.down(sql);
-		await scim.up(sql);
-		await sql.unsafe(
-			`INSERT INTO auth_scim_profiles (id, tenant_id, user_id, user_name, user_name_key, name)
-				VALUES (gen_random_uuid(), 1, 1, 'a', 'a', '{}')`,
-		);
+		const plain = createAccountSchemaMigration('0002');
 
-		await expect(scim.down(sql)).rejects.toThrow(
-			'Cannot roll back the SCIM schema while it holds provisioned profiles.',
-		);
-		await sql.unsafe('DELETE FROM auth_scim_profiles');
-		await scim.down(sql);
-		expect(await tables(sql)).not.toContain('tenant');
+		await plain.up(sql);
+		const shared = await tables(sql);
+
+		// A directory's profiles name workspace 1.
+		expect(await homes()).toEqual(['auth_scim_profiles']);
+		await plain.down(sql);
+		await createAccountSchemaMigration('0002', { rls: true }).up(sql);
+
+		expect((await tables(sql)).filter((table) => !shared.includes(table))).toEqual(workspaceTables);
+		expect(await homes()).toContain('users');
 	}));
 
 const source = resolve(import.meta.dir, '../../src');

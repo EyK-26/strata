@@ -133,7 +133,7 @@ test('doctor and /ready agree on every readiness condition', async () => {
 	await mkdir(migrations, { recursive: true });
 	await writeFile(
 		join(migrations, '0001_tenants.ts'),
-		'export default { name: "0001_tenants", accountSchema: { rls: true, scim: true }, async up() {}, async down() {} };',
+		'export default { name: "0001_tenants", accountSchema: { rls: true }, async up() {}, async down() {} };',
 	);
 	const refused = captureConsole();
 

@@ -54,8 +54,8 @@ export function createAccountCredentials(
 	) {
 		const expiryDays = config.tokenExpiryDays;
 
-		if (!ApiToken || expiryDays === null) {
-			throw new TypeError('API tokens require the token guard and its token model.');
+		if (expiryDays === null) {
+			throw new TypeError('API tokens require the token guard.');
 		}
 
 		const plain = `strp_${randomBytes(24).toString('hex')}`;
@@ -214,7 +214,7 @@ export function createAccountCredentials(
 						}));
 					}
 
-					if (!ApiToken) {
+					if (config.tokenExpiryDays === null) {
 						return { status: 'managed', devices } as const;
 					}
 
@@ -248,7 +248,7 @@ export function createAccountCredentials(
 
 			/** Revokes the request's bearer token, if it used one. */
 			async revokeBearerToken(ports: AccountRequestPorts, user: AccountPrincipal | null) {
-				if (!ApiToken || user?.tokenId === undefined) {
+				if (user?.tokenId === undefined) {
 					return;
 				}
 

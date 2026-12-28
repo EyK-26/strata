@@ -1,169 +1,166 @@
-import { expect, test } from 'bun:test';
+/** What ends an account's credentials, on the tables the framework ships. */
+import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createAccountStateMigration } from '#core/auth/accountStateMigration';
-import { revokeUserSessions } from '#core/auth/oneTimeToken';
-import type { MigrationDatabase } from '#core/database/migrations/types';
-import { Schema } from '#core/database/schema/schema';
+import {
+	consumeOneTimeToken,
+	generateOneTimeToken,
+	revokeUserSessions,
+} from '#core/auth/oneTimeToken';
+import type { TransactionSession } from '#core/database/session';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createAccountTables } from '../helpers/definedApplication';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-async function qualify(
-	db: MigrationDatabase,
-	owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>,
-) {
-	await Schema.run(db, (schema) => {
-		schema.create('users', (table) => {
-			table.integer('id').primary();
-			table.text('name');
-			table.text('session_valid_after').nullable();
-		});
-		for (const name of ['sessions', 'api_tokens']) {
-			schema.create(name, (table) => {
-				table.integer('id').primary();
-				table.integer('user_id');
-			});
-		}
-	});
-	await db.unsafe("INSERT INTO users (id,name) VALUES (1,'existing')");
-	const migration = createAccountStateMigration('account_state', { sessions: true });
+const PEPPER = 'account-state-token-pepper-of-sufficient-length';
 
-	expect(migration.name).toBe('account_state');
-	await migration.up(db);
-	await db.unsafe("INSERT INTO users (id,name) VALUES (2,'old writer')");
-	const read = () =>
-		db.unsafe<{ id: number; is_active: boolean; auth_version: number }>(
-			'SELECT id,is_active,auth_version FROM users ORDER BY id',
-		);
+const CREDENTIALS = ['sessions', 'auth_one_time_tokens', 'api_tokens'] as const;
 
-	expect((await read()).map((row) => [row.id, Boolean(row.is_active), row.auth_version])).toEqual([
-		[1, true, 0],
-		[2, true, 0],
-	]);
-	await expect(
-		(async () => {
-			await db.unsafe('UPDATE users SET auth_version=-1 WHERE id=1');
-		})(),
-	).rejects.toThrow();
-	await expect(
-		(async () => {
-			await db.unsafe('UPDATE users SET auth_version=NULL WHERE id=1');
-		})(),
-	).rejects.toThrow();
-	await expect(
-		(async () => {
-			await db.unsafe('UPDATE users SET is_active=NULL WHERE id=1');
-		})(),
-	).rejects.toThrow();
-	// Ordinary rollback must not silently reactivate suspended accounts or revive proofs.
-	await expect(migration.down(db)).rejects.toThrow('while there are users');
-	await db.unsafe('UPDATE users SET is_active=FALSE WHERE id=1');
-	for (const table of ['sessions', 'api_tokens']) {
-		await db.unsafe(`INSERT INTO ${table} (id,user_id) VALUES (1,1),(2,2)`);
-	}
+let isolated: IsolatedPostgres;
 
-	await owner.run(async (database) => {
-		await revokeUserSessions(database, 1);
-		await revokeUserSessions(database, 1);
-	});
-	expect((await read()).map((row) => [row.id, Boolean(row.is_active), row.auth_version])).toEqual([
-		[1, false, 2],
-		[2, true, 0],
-	]);
-	for (const table of ['sessions', 'api_tokens']) {
-		expect(await db.unsafe(`SELECT user_id FROM ${table}`)).toEqual([{ user_id: 2 }]);
-	}
+let sql: SQL;
 
-	// Failure after epoch/session mutation must roll back together with account status.
-	await db.unsafe('INSERT INTO sessions (id,user_id) VALUES (3,1)');
-	try {
-		await owner.run((database) =>
-			database.transaction(async (child) => {
-				await child.execute({ text: 'UPDATE users SET is_active=TRUE WHERE id=1', params: [] });
-				await revokeUserSessions(child, 1);
-				await child.execute({ text: 'INSERT INTO sessions (id,user_id) VALUES (2,1)', params: [] });
-				throw new Error('Expected duplicate primary key failure');
-			}),
-		);
-	} catch (error) {
-		const native = error && typeof error === 'object' && 'cause' in error ? error.cause : error;
+let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
-		expect(String(native)).not.toContain('Expected duplicate');
-		expect(String(native)).toMatch(/duplicate|unique/i);
-	}
-	expect((await read())[0]?.auth_version).toBe(2);
-	expect(Boolean((await read())[0]?.is_active)).toBe(false);
-	expect(await db.unsafe('SELECT user_id FROM sessions WHERE id=3')).toEqual([{ user_id: 1 }]);
-	// A cookie-only installation has no API-token table. Missing optional storage
-	// must not silently abort the surrounding Postgres account transaction.
-	await db.unsafe('DROP TABLE api_tokens');
-	await owner.run((database) => database.transaction((child) => revokeUserSessions(child, 1)));
-	expect((await read())[0]?.auth_version).toBe(3);
-	expect(await db.unsafe('SELECT user_id FROM sessions WHERE id=3')).toEqual([]);
-	await db.unsafe('DROP TABLE sessions');
-	await owner.run((database) => database.transaction((child) => revokeUserSessions(child, 1)));
-	expect((await read())[0]?.auth_version).toBe(4);
-	await Schema.run(db, (schema) => {
-		schema.create('sessions', (table) => {
-			table.integer('id').primary();
-			table.integer('auth_version').default(0);
-		});
-	});
-	await expect(migration.down(db)).rejects.toThrow('while there are users');
-}
+beforeAll(async () => {
+	isolated = await createIsolatedPostgres('account_state');
+	sql = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
+	await createAccountTables(sql);
+	owner = await createNativePersistenceApplication({ main: { url: isolated.url, max: 2 } });
+});
 
-test('account-state additive migration and transactional revocation on Postgres', async () => {
-	const url = process.env.MIGRATION_DATABASE_URL;
+afterAll(async () => {
+	await owner?.close();
+	await sql?.close();
+	await isolated?.drop();
+});
 
-	if (!url) {
-		throw new Error('MIGRATION_DATABASE_URL required; run with scripts/with-host-env.sh');
-	}
+/** Accounts 1 and 2, each with one credential of every kind. */
+beforeEach(async () => {
+	await sql.unsafe('TRUNCATE users CASCADE');
+	await sql.unsafe(`INSERT INTO users (id, name, email, email_lookup, password)
+		SELECT id, 'Account', id || '@example.test', id || '@example.test', 'unused' FROM generate_series(1, 2) id`);
+	await sql.unsafe(`INSERT INTO sessions (id, user_id, expires_at)
+		SELECT 'session-' || id, id, NOW() + INTERVAL '1 hour' FROM users`);
+	await sql.unsafe(`INSERT INTO api_tokens (user_id, name, token_hash)
+		SELECT id, 'token', 'token-' || id FROM users`);
+	await sql.unsafe(`INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash)
+		SELECT 'password_reset', id, 'link-' || id FROM users`);
+});
 
-	const control = new SQL(postgresUrlOptions(url));
+const owners = async (table: string) =>
+	(await sql.unsafe(`SELECT user_id FROM ${table} ORDER BY user_id`)).map(
+		(row: { user_id: number }) => row.user_id,
+	);
 
-	const name = `account_state_${crypto.randomUUID().replaceAll('-', '')}`;
+const account = async (id: number) =>
+	(
+		await sql.unsafe(
+			'SELECT is_active, auth_version, session_valid_after IS NOT NULL AS ended FROM users WHERE id = $1',
+			[id],
+		)
+	)[0];
 
-	let connection: SQL | undefined;
+const inTransaction = <T>(work: (database: TransactionSession) => Promise<T>) =>
+	owner.run((database) => database.transaction(work));
 
-	let close = async () => {};
+test("every revocation advances the account's epoch and removes only its own credentials", async () => {
+	await inTransaction((database) => revokeUserSessions(database, 1));
+	await inTransaction((database) => revokeUserSessions(database, 1));
 
-	try {
-		await control.unsafe(`CREATE DATABASE ${name}`);
-		const target = new URL(url);
+	expect(await account(1)).toEqual({ is_active: true, auth_version: 2, ended: true });
+	expect(await account(2)).toEqual({ is_active: true, auth_version: 0, ended: false });
 
-		target.pathname = `/${name}`;
-		connection = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
-		const owner = await createNativePersistenceApplication({
-			main: { url: target.href, max: 1 },
-		});
-
-		close = owner.close;
-		await qualify(connection, owner);
-	} finally {
-		await close();
-		await connection?.close();
-		await control.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-		await control.close();
+	for (const table of CREDENTIALS) {
+		expect(await owners(table)).toEqual([2]);
 	}
 });
 
-test('account-state migration defaults do not require cookie storage', () =>
-	withIsolatedPostgres(async (database) => {
-		const connection = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+test('a failure after the revocation brings back the account and its credentials', async () => {
+	await expect(
+		inTransaction(async (database) => {
+			await database.execute({
+				text: 'UPDATE users SET is_active = FALSE WHERE id = 1',
+				params: [],
+			});
+			await revokeUserSessions(database, 1);
+			await database.execute({
+				text: "INSERT INTO sessions (id, user_id) VALUES ('session-2', 1)",
+				params: [],
+			});
+		}),
+	).rejects.toMatchObject({ cause: { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' } });
 
-		try {
-			await connection.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-			const migration = createAccountStateMigration('users_only');
+	expect(await account(1)).toEqual({ is_active: true, auth_version: 0, ended: false });
 
-			await migration.up(connection);
-			await connection.unsafe('INSERT INTO users (id) VALUES (1)');
-			expect(await connection.unsafe('SELECT is_active,auth_version FROM users')).toEqual([
-				{ is_active: true, auth_version: 0 },
-			]);
-		} finally {
-			await connection.close();
-		}
-	}, 'b2_account_state'));
+	for (const table of CREDENTIALS) {
+		expect(await owners(table)).toEqual([1, 2]);
+	}
+});
+
+test('a credential table that cannot be cleared fails the whole revocation', async () => {
+	await sql.unsafe('ALTER TABLE api_tokens RENAME TO api_tokens_moved');
+
+	try {
+		await expect(
+			inTransaction((database) => revokeUserSessions(database, 1)),
+		).rejects.toMatchObject({ code: 'DATABASE_OPERATION_FAILED' });
+	} finally {
+		await sql.unsafe('ALTER TABLE api_tokens_moved RENAME TO api_tokens');
+	}
+
+	expect(await account(1)).toMatchObject({ auth_version: 0 });
+	expect(await owners('sessions')).toEqual([1, 2]);
+});
+
+async function mailedLink(purpose: string, expires = "INTERVAL '1 hour'") {
+	const { plain, hash } = generateOneTimeToken(PEPPER);
+
+	await sql.unsafe(
+		`INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash, expires_at) VALUES ($1, 1, $2, NOW() + ${expires})`,
+		[purpose, hash],
+	);
+
+	return (asked = purpose) =>
+		inTransaction((database) => consumeOneTimeToken(database, asked, plain, PEPPER));
+}
+
+test('a mailed token works once, for its purpose, until it expires', async () => {
+	const verify = await mailedLink('email_verify');
+
+	const expired = await mailedLink('email_verify', "INTERVAL '-1 second'");
+
+	expect(await verify('password_reset')).toBeNull();
+	expect(await expired()).toBeNull();
+	expect(await verify()).toBe(1);
+	expect(await verify()).toBeNull();
+});
+
+test('of two uses of a mailed token at the same time one gets the account', async () => {
+	const verify = await mailedLink('email_verify');
+
+	expect((await Promise.all([verify(), verify()])).sort()).toEqual([1, null]);
+});
+
+test('a mailed token can be used again when what it allowed was rolled back', async () => {
+	const { plain, hash } = generateOneTimeToken(PEPPER);
+
+	await sql.unsafe(
+		"INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash, expires_at) VALUES ('email_verify', 1, $1, NOW() + INTERVAL '1 hour')",
+		[hash],
+	);
+
+	const use = (database: TransactionSession) =>
+		consumeOneTimeToken(database, 'email_verify', plain, PEPPER);
+
+	await expect(
+		inTransaction(async (database) => {
+			expect(await use(database)).toBe(1);
+			throw new Error('the change failed');
+		}),
+	).rejects.toThrow('the change failed');
+	expect(await inTransaction(use)).toBe(1);
+});

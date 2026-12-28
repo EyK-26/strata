@@ -71,11 +71,7 @@ test('an application whose accounts have MFA is refused without a keyring, also 
 	const compose = (mfa: boolean) => {
 		const accounts = defineAccountDirectory({
 			model: class User {} as never,
-			tokenModel: class ApiToken {} as never,
-			oneTimeTokenModel: class AuthOneTimeToken {} as never,
 			rls: false,
-			emailLookup: false,
-			encryptEmail: false,
 			mfa,
 		});
 
@@ -188,19 +184,16 @@ test('account service selection wires SCIM discovery with the configured applica
 	});
 });
 
-function fixture(rls = true, emailLookup = false, encryptEmail = false) {
+function fixture(rls = true, encryptEmail = false) {
 	const model = class User {};
-
-	const tokenModel = class ApiToken {};
 
 	const accounts = defineAccountDirectory({
 		model: model as never,
-		tokenModel: tokenModel as never,
-		oneTimeTokenModel: class AuthOneTimeToken {} as never,
 		rls,
-		emailLookup,
 		encryptEmail,
 	});
+
+	const { apiToken: tokenModel } = accounts.models;
 
 	const scopes: unknown[] = [];
 
@@ -210,6 +203,7 @@ function fixture(rls = true, emailLookup = false, encryptEmail = false) {
 		id: 7,
 		name: 'Pat',
 		email: 'p@example.test',
+		email_lookup: 'p@example.test',
 		auth_version: 2,
 		is_active: true,
 		is_admin: true,
@@ -343,12 +337,11 @@ test('encrypted account emails are written as plaintext to the model and sealed 
 
 	const cipher = emailCipher(environment);
 
-	expect(() => fixture(true, false, true)).toThrow('encryptEmail needs the users.email_lookup');
-	expect(() => fixture(true, true, true).accounts.bindEmails({})).toThrow(
+	expect(() => fixture(true, true).accounts.bindEmails({})).toThrow(
 		'users.email is encrypted: set KMS_ENCRYPTION_KEYRING.',
 	);
 
-	const { ports, accounts, account, scopes } = fixture(true, true, true);
+	const { ports, accounts, account, scopes } = fixture(true, true);
 
 	const emails = accounts.bindAccounts(environment, secret);
 
@@ -372,20 +365,15 @@ test('encrypted account emails are written as plaintext to the model and sealed 
 	expect(scopes).toContainEqual({ kind: 'identifier', identifier: lookup });
 });
 
-test('plaintext account emails are stored normalized, with or without a lookup column', () => {
-	const withoutLookup = fixture(false, false).accounts.bindEmails({});
+test('plaintext account emails are stored and looked up normalized', () => {
+	const emails = fixture(false).accounts.bindEmails({});
 
-	expect(withoutLookup.emailColumns(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
-	expect(withoutLookup.emailWhere(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
-	expect(withoutLookup.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
-
-	const withLookup = fixture(false, true).accounts.bindEmails({});
-
-	expect(withLookup.emailColumns(' A@Example.TEST ')).toEqual({
+	expect(emails.emailColumns(' A@Example.TEST ')).toEqual({
 		email: 'a@example.test',
 		email_lookup: 'a@example.test',
 	});
-	expect(withLookup.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
+	expect(emails.emailWhere(' A@Example.TEST ')).toEqual({ email_lookup: 'a@example.test' });
+	expect(emails.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
 });
 
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
@@ -404,7 +392,7 @@ test('opaque tokens select the hash and account separately and compare the prior
 	);
 	expect(writes).toEqual([
 		{
-			values: { last_used_at: expect.any(String) },
+			values: { last_used_at: expect.any(Date) },
 			filter: { where: { id: 3, user_id: 7, token_hash: token.token_hash, last_used_at: null } },
 		},
 	]);
@@ -418,22 +406,27 @@ test('opaque tokens select the hash and account separately and compare the prior
 	expect(writes).toHaveLength(1);
 });
 
-test('an empty token, or any token of an application without API tokens, reads nothing', async () => {
-	const { ports, accounts, scopes } = fixture();
+test('an empty token, or a live token of an application without the token guard, reads nothing', async () => {
+	const { ports, accounts, scopes } = fixture(false);
 
-	const sessionOnly = defineAccountDirectory({
-		model: class User {} as never,
-		oneTimeTokenModel: class AuthOneTimeToken {} as never,
-		rls: true,
-		emailLookup: false,
-	});
+	const store = accounts.bindAccounts({}, secret);
 
-	const resolve = (selected: typeof accounts | typeof sessionOnly, value: string) =>
-		selected.bindAccounts({}, secret).directory(ports).resolveUserFromToken(value);
+	expect(await store.directory(ports).resolveUserFromToken('')).toBeNull();
 
-	expect(await resolve(accounts, '')).toBeNull();
-	expect(await resolve(sessionOnly, 'opaque')).toBeNull();
+	const presented = (token: boolean) =>
+		createAccountServices(
+			options,
+			{ ...config, token, cookie: true, guards: token ? ['session', 'api'] : ['session'] },
+			accounts,
+		)
+			.metadata(ports)
+			.authenticate(
+				new Request('http://localhost', { headers: { authorization: 'Bearer opaque' } }),
+			);
+
+	expect((await presented(false)).user).toBeNull();
 	expect(scopes).toEqual([]);
+	expect((await presented(true)).user?.id).toBe(7);
 });
 
 test('guard composition scopes one-time recovery writes and fails closed on missing admission', async () => {
@@ -477,9 +470,6 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 			accounts,
 		),
 	).toThrow('SESSION_SECRET');
-	expect(() => createAccountServices(options, { ...config, token: false }, accounts)).toThrow(
-		'models',
-	);
 });
 
 test('cookie assurance reads current account state and uses application-owned SAML configuration', async () => {
@@ -659,20 +649,6 @@ test('account mail goes through the application sender, never a driver built fro
 		expect(() =>
 			createAccountServices({ ...options, mail: missing as never }, config, accounts),
 		).toThrow('application mail sender');
-	}
-});
-
-test('an account directory requires its one-time token model at definition', () => {
-	// A directory from before the account workflows (no one-time token model) fails at boot.
-	for (const oneTimeTokenModel of [undefined, null, {}]) {
-		expect(() =>
-			defineAccountDirectory({
-				model: class User {} as never,
-				tokenModel: class ApiToken {} as never,
-				oneTimeTokenModel: oneTimeTokenModel as never,
-				rls: false,
-			}),
-		).toThrow('defineAccountDirectory requires oneTimeTokenModel.');
 	}
 });
 
@@ -1042,7 +1018,6 @@ test('an account model with a cast on password is refused at definition', () => 
 	const define = (casts: Record<string, string>) =>
 		defineAccountDirectory({
 			model: Object.assign(class User {}, { $casts: casts }) as never,
-			oneTimeTokenModel: class AuthOneTimeToken {} as never,
 			rls: false,
 		});
 

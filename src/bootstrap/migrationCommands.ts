@@ -41,8 +41,6 @@ interface MigrationCommandOptions {
 	/** Absolute path of the directory whose files are the application's migrations. */
 	readonly directory: string;
 	readonly tenancy: 'none' | 'rls';
-	/** The auth configuration selects SCIM, whose tables the migrations have to write. */
-	readonly scim?: boolean;
 	/** RLS: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
 }
@@ -148,10 +146,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	async function load(): Promise<readonly Migration[]> {
 		const migrations = await loadMigrationsFromDirectory(directory);
 
-		assertAccountSchemaMatches(migrations, {
-			tenancy,
-			scim: options.scim === true,
-		});
+		assertAccountSchemaMatches(migrations, tenancy);
 
 		return Object.freeze(migrations);
 	}

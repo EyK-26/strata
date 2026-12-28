@@ -110,6 +110,7 @@ test('strata install switches every capability on in an edited application', asy
 		await writeFile(join(app, 'src/models/Note.ts'), 'export const note = "a model of my own";\n');
 
 		const edited = [
+			'src/models/User.ts',
 			'src/routes/api.ts',
 			'src/routes/web.ts',
 			'README.md',
@@ -118,8 +119,6 @@ test('strata install switches every capability on in an edited application', asy
 		];
 
 		const before = await Promise.all(edited.map(read));
-
-		const userModel = await read('src/models/User.ts');
 
 		const tsconfig = await sourceTsconfig(parent);
 
@@ -246,9 +245,8 @@ export function names(url: UrlFor) {
 			'.env',
 			'.env.example',
 			'src/app.ts',
-			'src/db/migrations/0003_scim_schema.ts',
-			'src/db/migrations/0004_billing_schema.ts',
-			'src/db/migrations/0005_webhooks_schema.ts',
+			'src/db/migrations/0003_billing_schema.ts',
+			'src/db/migrations/0004_webhooks_schema.ts',
 		];
 
 		const first = await Promise.all(installed.map(read));
@@ -261,12 +259,6 @@ export function names(url: UrlFor) {
 		expect(await Promise.all(edited.map(read))).toEqual(before);
 		// The definition is edited where the capability goes and nowhere else.
 		expect(await read('src/app.ts')).toEndWith('// Edited.\n');
-		// SCIM's one addition to the users model.
-		expect(await read('src/models/User.ts')).toBe(
-			userModel
-				.replace('  type ModelAttributes,', '  field,\n  type ModelAttributes,')
-				.replace('({ fields: {} })', '({\n  fields: { tenant_id: field.number() },\n})'),
-		);
 		expect(added).toEqual(['@simplewebauthn/server@^14.2.1', '@node-saml/node-saml@^5.2.0']);
 
 		const listed = await run(

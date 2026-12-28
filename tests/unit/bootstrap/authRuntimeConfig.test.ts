@@ -182,6 +182,7 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 			oidc: true,
 			github: true,
 			scim: true,
+			tenantTable: true,
 		},
 	);
 
@@ -200,6 +201,26 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 	expect(config.scimTenantForToken('tenant-secret')).toBe(7);
 	expect(config.scimTenantForToken('replacement')).toBeNull();
 	expect(config.oidc.networkPolicy).toEqual({ production: true, allowPrivate: true });
+});
+
+test('without workspaces a directory token is for workspace 1', () => {
+	const tenantFor = (SCIM_TENANT_TOKENS: string) =>
+		createAuthRuntimeConfig(
+			{
+				environment: {
+					SCIM_TENANT_TOKENS,
+					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+					SIGNED_URL_SECRET: 'fixture-owned-signing-key',
+				},
+				production: false,
+			},
+			{ ...features, scim: true },
+		).scimTenantForToken('directory');
+
+	expect(tenantFor('1:directory')).toBe(1);
+	expect(() => tenantFor('1:directory,7:other')).toThrow(
+		'SCIM_TENANT_TOKENS names workspace 7, but without workspaces only workspace 1 exists.',
+	);
 });
 
 test('explicit runtime security options are captured without sharing mutable confirmation settings', () => {

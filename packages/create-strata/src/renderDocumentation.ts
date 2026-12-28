@@ -52,7 +52,7 @@ function renderIntegrationsReadme(decisions: Decisions): string {
 			? '- SAML sign-in (`/auth/saml`, metadata at `/auth/saml/metadata`): set `OAUTH_STATE_SECRET` and the `SAML_*` settings. Use HTTPS outside loopback.'
 			: null,
 		extras.scim
-			? '- SCIM provisioning at `/scim/v2`: set `SCIM_TENANT_TOKENS` or `SCIM_BEARER_TOKEN`.'
+			? `- SCIM provisioning at \`/scim/v2\`: set \`SCIM_BEARER_TOKEN\`${decisions.rls ? ', and `SCIM_TENANT_TOKENS` for other workspaces' : ''}.`
 			: null,
 		extras.billing
 			? '- Stripe billing: set `STRIPE_WEBHOOK_SECRET` and send subscription events to `POST /billing/webhooks/stripe`. Link each customer with `services.billing.linkCustomer`, name the plan of each price with `billing: { plans }` in `src/app.ts`, and gate features with `services.billing.subscription()`.'

@@ -15,7 +15,7 @@ import {
 } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 
-import { User } from './definedUser';
+import { WorkspaceUser } from './definedUser';
 
 /** The context of every run of `RecordRunJob` in this process. */
 const recordedRuns: JobContext[] = [];
@@ -68,7 +68,7 @@ function queueApplication(
 /** The same application with workspaces under row-level security, which needs accounts. */
 const rlsQueueApplication = queueApplication({
 	tenancy: 'rls',
-	auth: defineAuth({ model: User, mfa: false }),
+	auth: defineAuth({ model: WorkspaceUser, mfa: false }),
 });
 
 /** A directory whose src/app.ts exports the application, for the `strata` commands. */

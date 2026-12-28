@@ -41,8 +41,8 @@ const ENTERPRISE_SSO = [
 	'# ENTERPRISE_SSO_REQUIRED=false',
 	'# ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS=3600',
 	'# ENTERPRISE_SSO_SESSION_REVISION=1',
-	'# The settings above are workspace 1. ENTERPRISE_SSO_WORKSPACES, JSON keyed by workspace id,',
-	'# configures any other workspace.',
+	'# The settings above are workspace 1. With workspaces, ENTERPRISE_SSO_WORKSPACES, JSON keyed by',
+	'# workspace id, configures the others.',
 ];
 
 export const CAPABILITIES: readonly Capability[] = [
@@ -144,16 +144,11 @@ export const CAPABILITIES: readonly Capability[] = [
 		name: 'scim',
 		summary: 'account provisioning from Entra or Okta',
 		env: [
+			'# The token of workspace 1. With workspaces, SCIM_TENANT_TOKENS holds the others: 2:secret,7:secret.',
 			'SCIM_BEARER_TOKEN=dev-scim-token-change-me',
-			'# Tenant-only credentials: remove SCIM_BEARER_TOKEN and set SCIM_TENANT_TOKENS.',
 		],
 		required: [],
 		flag: { property: 'scim' },
-		migration: {
-			suffix: 'scim_schema',
-			factory: 'createScimSchemaMigration',
-			from: '@getstrata/framework/migrations',
-		},
 	},
 	{
 		name: 'billing',
@@ -194,14 +189,14 @@ export const CAPABILITIES: readonly Capability[] = [
 export function renderCapabilityMigration(
 	{ factory, from }: CapabilityMigration,
 	name: string,
-	options?: { readonly rls: boolean },
+	options: { readonly rls: boolean },
 ): string {
 	// Expanded, as the application's format check wants a call that does not fit on one line.
-	const argument = options ? `, {\n  rls: ${options.rls},\n}` : '';
-
 	return `import { ${factory} } from "${from}";
 
-export default ${factory}("${name}"${argument});
+export default ${factory}("${name}", {
+  rls: ${options.rls},
+});
 `;
 }
 

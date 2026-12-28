@@ -70,19 +70,16 @@ export async function defineTestApplication(
 export async function createAccountSchema(
 	app: ComposedApplication,
 	environment: Readonly<Record<string, string | undefined>>,
-	options: { readonly rls?: boolean; readonly scim?: boolean } = {},
+	options: { readonly rls?: boolean } = {},
 ): Promise<void> {
 	await app.migrations.withDatabase(environment, (db) =>
 		createAccountSchemaMigration('0001_account_schema', options).up(db),
 	);
 }
 
-/**
- * The account tables of an application without workspaces, in the database `owner` is connected
- * to. They have the workspace column SCIM needs, because the shared users model has it.
- */
+/** The account tables of an application without workspaces, in the database `owner` is connected to. */
 export async function createAccountTables(owner: SQL): Promise<void> {
-	await createAccountSchemaMigration('0001_account_schema', { scim: true }).up({
+	await createAccountSchemaMigration('0001_account_schema').up({
 		unsafe: async <Row>(text: string, params: readonly unknown[] = []) =>
 			owner.unsafe<Row[]>(text, [...params]),
 	});

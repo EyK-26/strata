@@ -2,15 +2,14 @@ import type { Migration } from '#core/database/migrations/types';
 
 import { bootRefusal } from '../bootRefusal';
 
-interface Written {
-	readonly rls?: unknown;
-	readonly scim?: unknown;
-}
+/** Whether the account schema a migration writes has workspaces; undefined for any other migration. */
+function writtenRls(migration: Migration): boolean | undefined {
+	const schema: unknown = Reflect.get(migration, 'accountSchema');
 
-function written(migration: Migration): Written | undefined {
-	const value: unknown = Reflect.get(migration, 'accountSchema');
+	const rls: unknown =
+		typeof schema === 'object' && schema !== null ? Reflect.get(schema, 'rls') : undefined;
 
-	return typeof value === 'object' && value !== null ? value : undefined;
+	return typeof rls === 'boolean' ? rls : undefined;
 }
 
 /**
@@ -20,34 +19,19 @@ function written(migration: Migration): Written | undefined {
  */
 export function assertAccountSchemaMatches(
 	migrations: readonly Migration[],
-	application: {
-		readonly tenancy: 'none' | 'rls';
-		readonly scim: boolean;
-	},
+	tenancy: 'none' | 'rls',
 ): void {
-	const schemas = migrations.flatMap((migration) => {
-		const schema = written(migration);
-
-		return schema ? [{ name: migration.name, schema }] : [];
-	});
-
-	const base = schemas.find(({ schema }) => typeof schema.rls === 'boolean');
+	const base = migrations.find((migration) => writtenRls(migration) !== undefined);
 
 	if (!base) {
 		return;
 	}
 
-	const schemaTenancy = base.schema.rls ? 'rls' : 'none';
+	const schemaTenancy = writtenRls(base) ? 'rls' : 'none';
 
-	if (schemaTenancy !== application.tenancy) {
+	if (schemaTenancy !== tenancy) {
 		throw bootRefusal(
-			`The application's tenancy is "${application.tenancy}", but migration ${base.name} writes the account schema for tenancy "${schemaTenancy}": set the tenancy to match, or recreate the database from a schema written for "${application.tenancy}".`,
-		);
-	}
-
-	if (application.scim && !schemas.some(({ schema }) => schema.scim === true)) {
-		throw bootRefusal(
-			`The auth configuration selects SCIM, but no migration writes its tables: add one with createScimSchemaMigration from "@getstrata/framework/migrations" and declare tenant_id on the users model.`,
+			`The application's tenancy is "${tenancy}", but migration ${base.name} writes the account schema for tenancy "${schemaTenancy}": set the tenancy to match, or recreate the database from a schema written for "${tenancy}".`,
 		);
 	}
 }

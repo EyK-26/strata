@@ -79,7 +79,7 @@ async function insertAccount(
 		...accounts.bindEmails(environment).emailColumns(account.email),
 		password: account.passwordHash ?? (await hashPassword(account.password)),
 		email_verified_at: account.verified ? new Date().toISOString() : null,
-		...(accounts.schema.tenantColumn ? { tenant_id: tenantId } : {}),
+		...(accounts.rls ? { tenant_id: tenantId } : {}),
 		...account.attributes,
 	};
 
@@ -159,8 +159,6 @@ async function linkIdentity(
 		});
 
 		member = membership !== undefined;
-	} else if (member && accounts.schema.tenantColumn) {
-		member = Number(user?.get('tenant_id')) === workspaceId;
 	}
 
 	if (!member) {

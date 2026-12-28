@@ -53,7 +53,7 @@ interface Row {
 }
 
 const SCIM_JOIN = `FROM auth_scim_profiles p
-	JOIN users u ON u.id = p.user_id AND u.tenant_id = p.tenant_id
+	JOIN users u ON u.id = p.user_id
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`;
 
 const SCIM_SELECT = `SELECT p.id, p.user_id, p.user_name, p.external_id, p.email_type, p.name, p.display_name,

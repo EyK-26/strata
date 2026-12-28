@@ -30,6 +30,8 @@ function enableTenantRlsSql(tableName: string): string {
 
 	const relation = /^[a-z][a-z0-9_]*$/.test(table) ? table : `"${table}"`;
 
+	// A call, not `(SELECT app_current_tenant_id())`: the subquery makes a read by id slower, and
+	// through the key on (tenant_id, id) a whole workspace takes one call either way.
 	return tenantIsolationPolicy(relation, 'tenant_id = app_current_tenant_id()', 'tenant_id');
 }
 

@@ -4,7 +4,6 @@ SCIM lets a directory such as Entra or Okta create, update and suspend your user
 
 ```sh
 bun strata install scim
-bun strata migrate
 ```
 
 A new app takes `bunx create-strata shop --scim`. This sets `scim: true` in `src/config/auth.ts`
@@ -17,8 +16,9 @@ and serves SCIM 2.0 at `/scim/v2`. Give the provider that URL and a bearer token
 | `SCIM_BEARER_TOKEN`  | The token of workspace 1.                 |
 | `SCIM_TENANT_TOKENS` | `2:secret,7:secret` for other workspaces. |
 
-Use at least 32 random characters per production token. Restart after changing one. Keep each
-token in your secrets; anyone with it manages that workspace's users.
+Without workspaces, only workspace 1 exists. Use at least 32 random characters per production
+token. Restart after changing one. Keep each token in your secrets; anyone with it manages that
+workspace's users.
 
 ## What is supported
 
@@ -64,4 +64,4 @@ single sign-on identity.
 | `409 uniqueness`            | The email, `userName` or `externalId` is already in use. |
 | `412`                       | Fetch the user again for a new tag.                      |
 | `500`, `503`                | Read the logged cause; `503` means the database is down. |
-| Start fails naming `SCIM_*` | Set a token.                                             |
+| Start fails naming `SCIM_*` | Set a token. Without workspaces, name only workspace 1.  |

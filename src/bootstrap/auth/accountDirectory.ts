@@ -12,6 +12,8 @@ import type { Model } from '#core/database/model';
 import type { AnyModelClass, AuthoredModelClass } from '#core/database/modelAuthoring';
 import { modelEncryptedColumns } from '#core/database/modelAuthoring';
 
+import { ApiToken, AuthOneTimeToken } from './accountModels';
+
 // Only the model identity and the columns consumed by this adapter are required.
 // Application models retain their own additional fields and methods.
 type AccountModel<R extends { id: number }> = AnyModelClass &
@@ -51,45 +53,14 @@ export function readStored(
 	}
 }
 
-export interface TokenColumns {
-	id: number;
-	user_id: number;
-	tenant_id?: number | null;
-	name?: string;
-	token_hash: string;
-	last_used_at: Stamp;
-	expires_at: Stamp;
-	abilities: string;
-}
-
-export interface OneTimeTokenColumns {
-	id: number;
-	purpose: string;
-	user_id: number;
-	token_hash: string;
-	expires_at: Stamp;
-	consumed_at: Stamp;
-	/** The address a verification link was mailed to, stored like `users.email`. */
-	email: string | null;
-}
-
 export interface AccountModels {
 	readonly model: AccountModel<AccountColumns>;
-	readonly tokenModel?: AccountModel<TokenColumns>;
-	/** Signed-link proofs for email verification and password reset (`auth_one_time_tokens`). */
-	readonly oneTimeTokenModel: AccountModel<OneTimeTokenColumns>;
+	/** Workspaces and row-level security: the users table has a `tenant_id` column. */
 	readonly rls: boolean;
-	/**
-	 * The users table has an `email_lookup` column: account lookups, uniqueness and the RLS
-	 * identifier use it.
-	 */
-	readonly emailLookup?: boolean;
 	/** `users.email` is an encrypted column, found through `email_lookup`. */
 	readonly encryptEmail?: boolean;
 	/** The users table has the MFA columns (`mfa_secret`, `mfa_enabled`, ...). */
 	readonly mfa?: boolean;
-	/** The users table has a `tenant_id` column that new accounts take from the request. */
-	readonly tenantColumn?: boolean;
 	/** The passkey tables exist; a password reset or account claim removes the passkeys. */
 	readonly passkeys?: boolean;
 }
@@ -189,29 +160,11 @@ export interface AccountPersistence {
 
 export function defineAccountDirectory({
 	model: User,
-	tokenModel: ApiToken,
-	oneTimeTokenModel: OneTimeToken,
 	rls,
-	emailLookup = false,
 	encryptEmail = false,
 	mfa = false,
-	tenantColumn = false,
 	passkeys = false,
 }: AccountModels) {
-	if (encryptEmail && !emailLookup) {
-		throw new TypeError(
-			'encryptEmail needs the users.email_lookup column: pass emailLookup: true to defineAccountDirectory.',
-		);
-	}
-
-	// Account workflows store reset, verification and other one-time proofs through this model;
-	// a directory without it would fail on the first account action instead of at boot.
-	const oneTimeTokenModel: unknown = OneTimeToken;
-
-	if (typeof oneTimeTokenModel !== 'function') {
-		throw new TypeError('defineAccountDirectory requires oneTimeTokenModel.');
-	}
-
 	// Account services write finished hashes through this model; a cast would act on them again.
 	if (Reflect.get(Reflect.get(User, '$casts') ?? {}, 'password')) {
 		throw new TypeError('The framework hashes account passwords; remove the cast on password.');
@@ -239,9 +192,9 @@ export function defineAccountDirectory({
 	function emailColumns(email: string, cipher: TableCipher | undefined): AccountEmailColumns {
 		const address = normalizeAccountEmail(email);
 
-		return emailLookup && !cipher?.columns.has('email')
-			? { email: address, email_lookup: address }
-			: { email: address };
+		return cipher?.columns.has('email')
+			? { email: address }
+			: { email: address, email_lookup: address };
 	}
 
 	/** The stored form, for a statement the model layer does not build. */
@@ -251,12 +204,7 @@ export function defineAccountDirectory({
 		return cipher ? cipher.seal(columns) : columns;
 	}
 
-	/** The predicate that finds an account by email. */
-	function emailWhere(identifier: string) {
-		return emailLookup ? { email_lookup: identifier } : { email: identifier };
-	}
-
-	/** The RLS bypass identifier that pins an account by email. */
+	/** The `email_lookup` of an address, which is also the identifier that pins its account under RLS. */
 	function emailIdentifier(email: string, cipher: TableCipher | undefined): string {
 		const address = normalizeAccountEmail(email);
 
@@ -284,7 +232,7 @@ export function defineAccountDirectory({
 			const identifier = emailIdentifier(email, cipher);
 
 			return await withAuthIdentifier(ports, identifier, async (database) => {
-				const user = await database.model(User).where(emailWhere(identifier)).first();
+				const user = await database.model(User).where({ email_lookup: identifier }).first();
 
 				return user ? mapUserRow(user) : null;
 			});
@@ -292,7 +240,7 @@ export function defineAccountDirectory({
 
 		return {
 			async resolveUserFromToken(token: string) {
-				if (!ApiToken || !token) {
+				if (!token) {
 					return null;
 				}
 
@@ -334,7 +282,7 @@ export function defineAccountDirectory({
 								last_used_at: tokenRow.get('last_used_at'),
 							})
 							.update({
-								last_used_at: new Date().toISOString(),
+								last_used_at: new Date(),
 							});
 					}
 
@@ -390,7 +338,7 @@ export function defineAccountDirectory({
 			/** The same columns as stored, for raw SQL. */
 			storedEmailColumns: (email: string) => storedEmailColumns(email, cipher),
 			/** A `where` predicate that finds an account by email. */
-			emailWhere: (email: string) => emailWhere(emailIdentifier(email, cipher)),
+			emailWhere: (email: string) => ({ email_lookup: emailIdentifier(email, cipher) }),
 			/** The `withAuthIdentifier` identifier that pins an account by email under RLS. */
 			emailIdentifier: (email: string) => emailIdentifier(email, cipher),
 			/** A `users` row for a raw SQL write, with what is encrypted sealed. */
@@ -422,7 +370,7 @@ export function defineAccountDirectory({
 				name,
 				...emailColumns(email, cipher),
 				is_admin: false,
-				...(tenantColumn ? { tenant_id: tenantId } : {}),
+				...(rls ? { tenant_id: tenantId } : {}),
 			}),
 			/** The account directory of these ports: lookups and token resolution. */
 			directory: (ports: AccountPersistence) => createAccountDirectory(ports, tokenPepper, cipher),
@@ -436,11 +384,9 @@ export function defineAccountDirectory({
 		bindEmails,
 		bindAccounts,
 		rls,
-		emailLookup,
 		encryptEmail,
-		hasTokens: !!ApiToken,
-		schema: Object.freeze({ mfa, tenantColumn, passkeys }),
-		models: Object.freeze({ user: User, apiToken: ApiToken, oneTimeToken: OneTimeToken }),
+		schema: Object.freeze({ mfa, passkeys }),
+		models: Object.freeze({ user: User, apiToken: ApiToken, oneTimeToken: AuthOneTimeToken }),
 	});
 }
 

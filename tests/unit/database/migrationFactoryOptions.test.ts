@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createAccountStateMigration } from '#core/auth/accountStateMigration';
 import type { MigrationDatabase } from '#core/database/migrations/types';
 import { Schema, type SchemaBuilder } from '#core/database/schema/schema';
 
@@ -47,12 +46,6 @@ const PLAN_SQL = [
 	'DROP TABLE "pins"',
 ];
 
-const ACCOUNT_STATE_SQL = [
-	'ALTER TABLE "users"\nADD COLUMN "is_active" BOOLEAN NOT NULL DEFAULT TRUE',
-	'ALTER TABLE "users"\nADD COLUMN "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
-	'ALTER TABLE "sessions"\nADD COLUMN "auth_version" INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0)',
-];
-
 describe('PostgreSQL without a driver argument', () => {
 	test('Schema.run, Schema.builder and createSchemaBuilder compile the same SQL', async () => {
 		const { db, statements } = recordingDatabase();
@@ -74,18 +67,6 @@ describe('PostgreSQL without a driver argument', () => {
 		expect(committed.statements).toEqual(PLAN_SQL);
 	});
 
-	test('the migration factories take their options second and produce the same SQL', async () => {
-		const account = recordingDatabase();
-
-		await createAccountStateMigration('0006_account_state', { sessions: true }).up(account.db);
-		expect(account.statements).toEqual(ACCOUNT_STATE_SQL);
-
-		const usersOnly = recordingDatabase();
-
-		await createAccountStateMigration('0006_account_state').up(usersOnly.db);
-		expect(usersOnly.statements).toEqual(ACCOUNT_STATE_SQL.slice(0, 2));
-	});
-
 	test('the outbox factory enables row-level security only when asked', async () => {
 		const plain = recordingDatabase();
 
@@ -104,8 +85,7 @@ describe('PostgreSQL without a driver argument', () => {
 	});
 
 	test('options that are not an object of known booleans are refused when declared', () => {
-		// A string where the options go must not turn into "no options" and silently drop
-		// `rls` or `sessions`.
+		// A string where the options go must not turn into "no options" and silently drop `rls`.
 		const invalid: readonly unknown[] = [
 			'pgsql',
 			'sqlite',
@@ -114,14 +94,10 @@ describe('PostgreSQL without a driver argument', () => {
 			true,
 			[],
 			{ rls: 'true' },
-			{ sessions: 1 },
 			{ unknown: true },
 		];
 
 		for (const options of invalid) {
-			expect(() => createAccountStateMigration('0006_account_state', options as never)).toThrow(
-				'createAccountStateMigration(name, options) takes an options object with boolean "sessions".',
-			);
 			expect(() => createOutboxMigration('0005_outbox', options as never)).toThrow(
 				'createOutboxMigration(name, options) takes an options object with boolean "rls".',
 			);
@@ -129,10 +105,14 @@ describe('PostgreSQL without a driver argument', () => {
 	});
 
 	test('an explicit undefined setting means the default', async () => {
-		const account = recordingDatabase();
+		const plain = recordingDatabase();
 
-		await createAccountStateMigration('0006_account_state', { sessions: undefined }).up(account.db);
-		expect(account.statements).toEqual(ACCOUNT_STATE_SQL.slice(0, 2));
+		await createOutboxMigration('0005_outbox').up(plain.db);
+
+		const unset = recordingDatabase();
+
+		await createOutboxMigration('0005_outbox', { rls: undefined }).up(unset.db);
+		expect(unset.statements).toEqual(plain.statements);
 	});
 
 	test('Schema.run without a callback is refused before SQL runs', async () => {

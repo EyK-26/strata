@@ -30,7 +30,7 @@ test('Basic sign-in is limited per account and address, then per account, on eve
 	try {
 		await createAccountTables(owner);
 		await owner.unsafe(
-			"INSERT INTO users (name, email, email_lookup, password, tenant_id) VALUES ('Member', $1, $1, $2, 1)",
+			"INSERT INTO users (name, email, email_lookup, password) VALUES ('Member', $1, $1, $2)",
 			['member@example.test', await hashPassword('Correct!Password1')],
 		);
 

@@ -29,6 +29,7 @@ function executeRows<R>(
 	return sql.execute<R>({ text, params });
 }
 
+/** The account a live token names, or null. A token works once: using it deletes it. */
 async function consumeOneTimeToken(
 	sql: SqlClient,
 	purpose: string,
@@ -42,61 +43,31 @@ async function consumeOneTimeToken(
 		return null;
 	}
 
-	const consumedAt = now.toISOString();
-
-	const hash = hashOneTimeToken(token, pepper);
-
-	const updated = await executeRows<Record<string, unknown>>(
+	const [used] = await executeRows<Record<string, unknown>>(
 		sql,
-		`UPDATE auth_one_time_tokens
-     SET consumed_at = $1
-     WHERE purpose = $2
-       AND token_hash = $3
-       AND consumed_at IS NULL
-       AND expires_at > $4 RETURNING user_id`,
-		[consumedAt, purpose, hash, consumedAt],
+		`DELETE FROM auth_one_time_tokens
+     WHERE purpose = $1 AND token_hash = $2 AND expires_at > $3 RETURNING user_id`,
+		[purpose, hashOneTimeToken(token, pepper), now.toISOString()],
 	);
 
-	const userId = updated[0]?.user_id;
+	const userId = used?.user_id;
 
 	return userId == null ? null : Number(userId);
 }
 
 /** Ends an account's sessions, mailed links and API tokens. */
 async function revokeUserSessions(sql: SqlClient, userId: number): Promise<void> {
-	// The epoch is what every reader compares, so each revocation advances it. Requires the
-	// account-state migration; call within the account mutation transaction.
+	// The epoch is what every reader compares, so each revocation advances it. Call it within the
+	// transaction that changes the account.
 	await executeRows(
 		sql,
 		`UPDATE users SET session_valid_after = $1, auth_version = auth_version + 1 WHERE id = $2`,
 		[new Date().toISOString(), userId],
 	);
 
-	await deleteOptionalCredentials(sql, 'sessions', userId);
-	await deleteOptionalCredentials(sql, 'auth_one_time_tokens', userId);
-	await deleteOptionalCredentials(sql, 'api_tokens', userId);
-}
-
-async function deleteOptionalCredentials(
-	sql: SqlClient,
-	table: 'sessions' | 'api_tokens' | 'auth_one_time_tokens',
-	userId: number,
-): Promise<void> {
-	// Catching undefined_table does not restore an aborted Postgres transaction.
-	// Resolve optional storage without issuing a failing statement in that transaction.
-	const [row] = await executeRows<{ relation: string | null }>(
-		sql,
-		`SELECT to_regclass($1) AS relation`,
-		[table],
-	);
-
-	if (row?.relation == null) {
-		return;
+	for (const table of ['sessions', 'auth_one_time_tokens', 'api_tokens']) {
+		await executeRows(sql, `DELETE FROM ${table} WHERE user_id = $1`, [userId]);
 	}
-
-	// Concurrent DDL or credential deletion failure must fail the caller.
-	// Canonical sessions preserve the native error as the opaque PersistenceError cause.
-	await executeRows(sql, `DELETE FROM ${table} WHERE user_id = $1`, [userId]);
 }
 
 export {

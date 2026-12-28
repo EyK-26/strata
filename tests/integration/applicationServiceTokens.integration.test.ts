@@ -675,7 +675,7 @@ test('a test replaces a service by its token, and an unknown token is refused', 
 
 	await boot.invoke({ kind: 'command' }, ({ database }) =>
 		database.execute({
-			text: "INSERT INTO users (name, email, email_lookup, password, email_verified_at, tenant_id) VALUES ('Account', $1, $1, 'unused', NOW(), 1)",
+			text: "INSERT INTO users (name, email, email_lookup, password, email_verified_at) VALUES ('Account', $1, $1, 'unused', NOW())",
 			params: [email],
 		}),
 	);

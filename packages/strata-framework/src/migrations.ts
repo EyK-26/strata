@@ -1,7 +1,4 @@
-export {
-	createAccountSchemaMigration,
-	createScimSchemaMigration,
-} from '#bootstrap/auth/accountSchema';
+export { createAccountSchemaMigration } from '#bootstrap/auth/accountSchema';
 export {
 	createBillingSchemaMigration,
 	createWebhooksSchemaMigration,

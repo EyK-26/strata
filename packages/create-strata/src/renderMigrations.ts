@@ -30,7 +30,7 @@ function renderAccountSchemaMigration(decisions: Decisions): string {
 	return `import { createAccountSchemaMigration } from "@getstrata/framework/migrations";
 
 // Every account table, whatever src/config/auth.ts turns on today.
-export default createAccountSchemaMigration("0002_account_schema", { rls: ${decisions.rls}${!decisions.rls && decisions.extras.scim ? ', scim: true' : ''} });
+export default createAccountSchemaMigration("0002_account_schema", { rls: ${decisions.rls} });
 `;
 }
 

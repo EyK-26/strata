@@ -15,7 +15,7 @@ import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowser
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { PASSKEY_SCRIPT_PATH } from '../../../src/bootstrap/auth/passkeyRoutes';
 import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
-import { User } from '../../helpers/definedUser';
+import { User, WorkspaceUser } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const environment = {
@@ -46,7 +46,10 @@ function pages(
 		{
 			name: 'test',
 			frontend: 'react',
-			auth: defineAuth({ model: User, ...selection } as never),
+			auth: defineAuth({
+				model: overrides.tenancy ? WorkspaceUser : User,
+				...selection,
+			} as never),
 			...overrides,
 		},
 		{ root },
@@ -185,21 +188,24 @@ test('command boots leave a provider without settings unconnected', async () => 
 	await app.inspectRoutes({ ...bare, ENTERPRISE_SSO_REQUIRED: 'true' });
 });
 
-test('SCIM is refused on a users model without the workspace field', () => {
+test('workspaces are refused on a users model without the workspace field', () => {
 	class Member extends defineModel({
 		table: 'users',
 		fields: { id: field.number(), email: field.string() },
 	}) {}
 
-	expect(() =>
+	const compose = (tenancy?: 'rls') => () =>
 		composeApplication(
 			{
 				name: 'test',
-				auth: defineAuth({ model: Member, guards: ['api'], scim: true } as never),
+				tenancy,
+				auth: defineAuth({ model: Member, guards: ['api'] } as never),
 			},
 			{ root: tmpdir() },
-		),
-	).toThrow('"scim" needs "tenant_id: field.number()"');
+		);
+
+	expect(compose('rls')).toThrow('needs "tenant_id: field.number()" among the fields');
+	expect(compose()).not.toThrow();
 });
 
 test('a route asking for an ability no role holds refuses the boot, naming where to grant it', async () => {

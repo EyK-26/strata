@@ -2,6 +2,7 @@ import { afterAll, beforeAll } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { ApiToken, AuthOneTimeToken } from '#bootstrap/auth/accountModels';
 import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountRequests';
 import {
 	type AccountServicesOptions,
@@ -22,7 +23,7 @@ import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '../../src/core/contracts/service
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createMockDependencies } from '../unit/testHelpers';
 
-import { ApiToken, AuthOneTimeToken, createAccountFlowSchema, User } from './accountFlowFixture';
+import { createAccountFlowSchema, User } from './accountFlowFixture';
 import { encryptionKeyring } from './encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from './isolatedPostgres';
 import { ensurePostgresAppRole } from './postgresAppRole';
@@ -84,12 +85,8 @@ function accountServices(settings: Settings) {
 		},
 		defineAccountDirectory({
 			model: User,
-			...((settings.guards?.includes('api') ?? true) ? { tokenModel: ApiToken } : {}),
-			oneTimeTokenModel: AuthOneTimeToken,
 			rls: true,
-			emailLookup: true,
 			mfa: true,
-			tenantColumn: true,
 		}),
 	);
 }

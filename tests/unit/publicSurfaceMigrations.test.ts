@@ -18,9 +18,8 @@ const FEATURES: ReadonlyArray<readonly [feature: string, factory: Factory, table
 	[
 		'accounts',
 		migrations.createAccountSchemaMigration,
-		'api_tokens auth_external_identities auth_one_time_tokens auth_passkey_challenges auth_passkeys auth_saml_assertions auth_saml_requests initial_admin_provisioning sessions tenant users workspace_invitations workspace_memberships workspace_removals',
+		'api_tokens auth_external_identities auth_one_time_tokens auth_passkey_challenges auth_passkeys auth_saml_assertions auth_saml_requests auth_scim_profiles initial_admin_provisioning sessions tenant users workspace_invitations workspace_memberships workspace_removals',
 	],
-	['SCIM', migrations.createScimSchemaMigration, 'auth_scim_profiles tenant'],
 	[
 		'billing',
 		migrations.createBillingSchemaMigration,

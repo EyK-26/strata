@@ -16,7 +16,7 @@ import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
-import { User } from '../helpers/definedUser';
+import { WorkspaceUser } from '../helpers/definedUser';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -73,7 +73,7 @@ test(
 						{
 							name: 'test',
 							tenancy: 'rls',
-							auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
+							auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
 							tenants: { publicHost: async (host) => hosts.get(host) ?? null },
 							routes: {
 								api: defineRoutes({

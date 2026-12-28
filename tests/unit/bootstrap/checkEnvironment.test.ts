@@ -17,7 +17,7 @@ import { loadApplicationConfig } from '../../../src/bootstrap/application/config
 import type { ApplicationInput } from '../../../src/bootstrap/application/definition';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { redacted } from '../../../src/bootstrap/bootRefusal';
-import { User } from '../../helpers/definedUser';
+import { User, WorkspaceUser } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const runtimeUrl =
@@ -30,7 +30,7 @@ function compose(overrides: Partial<ApplicationInput> = {}): ComposedApplication
 	return composeApplication(
 		{
 			name: 'test',
-			auth: defineAuth(accounts),
+			auth: defineAuth({ ...accounts, model: overrides.tenancy ? WorkspaceUser : User }),
 			mail: () => {
 				throw new Error('checkEnvironment must not create a driver.');
 			},

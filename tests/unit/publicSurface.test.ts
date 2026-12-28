@@ -54,7 +54,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	migrations: {
 		values:
-			'createAccountSchemaMigration createBillingSchemaMigration createFrameworkSchemaMigration createScimSchemaMigration createWebhooksSchemaMigration',
+			'createAccountSchemaMigration createBillingSchemaMigration createFrameworkSchemaMigration createWebhooksSchemaMigration',
 		types: 'PostgresRuntimeGrants',
 	},
 	model: {

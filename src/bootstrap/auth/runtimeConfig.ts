@@ -7,7 +7,7 @@ import { sessionTtlSeconds } from '#core/auth/sessionCookie';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
-import { createScimTokenResolver } from '#core/security/scimTenantTokens';
+import { createScimTokenResolver, parseScimTenantTokens } from '#core/security/scimTenantTokens';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { createEnterpriseConfig } from './enterpriseConfig';
@@ -82,6 +82,17 @@ export function createAuthRuntimeConfig(
 	const saml = features.cookie && features.saml === true;
 
 	const scim = features.scim === true;
+
+	const otherDirectory =
+		scim && !features.tenantTable
+			? [...parseScimTenantTokens(env.SCIM_TENANT_TOKENS).keys()].find((id) => id !== 1)
+			: undefined;
+
+	if (otherDirectory !== undefined) {
+		throw new TypeError(
+			`SCIM_TENANT_TOKENS names workspace ${otherDirectory}, but without workspaces only workspace 1 exists.`,
+		);
+	}
 
 	const oauth = Object.freeze({
 		secret: options.oauthStateSecret ?? oauthSecret,

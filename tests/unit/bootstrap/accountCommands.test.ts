@@ -37,28 +37,13 @@ class User extends defineModel({
 	},
 }) {}
 
-class AuthOneTimeToken extends defineModel({
-	table: 'auth_one_time_tokens',
-	fields: {
-		id: field.number(),
-		purpose: field.string(),
-		user_id: field.number(),
-		token_hash: field.string(),
-		expires_at: field.timestamp(),
-		consumed_at: field.nullable(field.timestamp()),
-		email: field.nullable(field.string()),
-	},
-}) {}
-
 function directory(options: {
 	rls: boolean;
-	emailLookup?: boolean;
 	encryptEmail?: boolean;
 	mfa?: boolean;
 	passkeys?: boolean;
-	tenantColumn?: boolean;
 }) {
-	return defineAccountDirectory({ model: User, oneTimeTokenModel: AuthOneTimeToken, ...options });
+	return defineAccountDirectory({ model: User, ...options });
 }
 
 interface Statement {
@@ -146,7 +131,7 @@ test('MFA recovery uses the operations role and discards the old credential epoc
 
 	await resetAccountMfa(
 		{
-			accounts: directory({ rls: true, emailLookup: true, mfa: true }),
+			accounts: directory({ rls: true, mfa: true }),
 			environment: { APP_ENV: 'local' },
 			boot: fixture.boot,
 		},
@@ -185,7 +170,8 @@ describe('initial admin provisioning', () => {
 
 		await provisionInitialAdmin(
 			{ accounts: directory({ rls: false }), environment: plaintext, boot: fake.boot },
-			admin,
+			// Without workspaces the named one is not stored.
+			{ ...admin, tenantId: 9 },
 		);
 
 		expect(fake.booted).toEqual([true]);
@@ -198,35 +184,18 @@ describe('initial admin provisioning', () => {
 		expect(fake.statements.map(({ text }) => text)).toEqual([
 			'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1) ON CONFLICT (id) DO NOTHING RETURNING id',
 			'SELECT id FROM users WHERE is_admin = TRUE LIMIT 1',
-			'SELECT id FROM users WHERE email = $1',
-			'INSERT INTO users (name, email, password, is_admin) VALUES ($1, $2, $3, $4) RETURNING id',
+			'SELECT id FROM users WHERE email_lookup = $1',
+			'INSERT INTO users (name, email, email_lookup, password, is_admin) VALUES ($1, $2, $3, $4, $5) RETURNING id',
 		]);
 		const insert = fake.statements.at(-1)?.params ?? [];
 
 		expect(insert[0]).toBe('Admin');
 		expect(insert[1]).toBe('admin@example.test');
-		expect(insert[3]).toBe(true);
-		expect(await verifyPassword(admin.password, String(insert[2]))).toBe(true);
+		expect(insert[2]).toBe('admin@example.test');
+		expect(insert[4]).toBe(true);
+		expect(await verifyPassword(admin.password, String(insert[3]))).toBe(true);
 		expect(fake.statements[2]?.params).toEqual(['admin@example.test']);
 		expect(fake.disposed()).toBe(1);
-	});
-
-	test('a tenant column without tenancy places the admin in the home tenant', async () => {
-		const fake = fakeBoot({});
-
-		await provisionInitialAdmin(
-			{
-				accounts: directory({ rls: false, tenantColumn: true }),
-				environment: plaintext,
-				boot: fake.boot,
-			},
-			{ ...admin, tenantId: 9 },
-		);
-
-		expect(fake.statements.at(-1)?.text).toBe(
-			'INSERT INTO users (name, email, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-		);
-		expect(fake.statements.at(-1)?.params.at(-1)).toBe(1);
 	});
 
 	test('with tenancy it writes through operations into the named tenant and makes the admin its owner', async () => {
@@ -240,7 +209,7 @@ describe('initial admin provisioning', () => {
 
 		await provisionInitialAdmin(
 			{
-				accounts: directory({ rls: true, emailLookup: true, encryptEmail: true }),
+				accounts: directory({ rls: true, encryptEmail: true }),
 				environment,
 				boot: fake.boot,
 			},
@@ -275,7 +244,7 @@ describe('initial admin provisioning', () => {
 		['An admin already exists.', { 'is_admin = TRUE': [{ id: 1 }] }, false],
 		[
 			'The account already exists; provisioning never promotes accounts.',
-			{ 'WHERE email = $1': [{ id: 2 }] },
+			{ 'WHERE email_lookup = $1': [{ id: 2 }] },
 			false,
 		],
 		['The workspace does not exist.', {}, true],

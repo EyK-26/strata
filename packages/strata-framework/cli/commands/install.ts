@@ -169,13 +169,10 @@ function assertTenancyOfSchema(schemas: string, rls: boolean): void {
 	}
 }
 
-/**
- * The migration file for the capability's tables, unless one is there. SCIM needs one only in
- * an application without tenancy, whose account schema was written without its table.
- */
+/** The migration file for the capability's tables, unless one is there. */
 function migrationFor(
 	root: string,
-	{ name, migration }: Capability,
+	{ migration }: Capability,
 	rls: boolean,
 ): { file: string; content: string } | undefined {
 	if (!migration || !existsSync(join(root, MIGRATIONS))) {
@@ -190,15 +187,7 @@ function migrationFor(
 
 	assertTenancyOfSchema(schemas, rls);
 
-	// Without tenancy the account schema holds the SCIM table only when it says so.
-	const written =
-		schemas.includes(`${migration.factory}(`) ||
-		(name === 'scim' &&
-			(rls ||
-				!schemas.includes('createAccountSchemaMigration(') ||
-				/createAccountSchemaMigration\([^)]*\bscim\s*:\s*true/.test(schemas)));
-
-	if (written) {
+	if (schemas.includes(`${migration.factory}(`)) {
 		return;
 	}
 
@@ -208,61 +197,8 @@ function migrationFor(
 
 	return {
 		file: `${MIGRATIONS}/${file}.ts`,
-		content: renderCapabilityMigration(migration, file, name === 'scim' ? undefined : { rls }),
+		content: renderCapabilityMigration(migration, file, { rls }),
 	};
-}
-
-const USER_MODEL = 'src/models/User.ts';
-
-/** The import with `field` among its names, laid out as the application's format check wants it. */
-function importingField(model: string): string {
-	return model.replace(
-		/import\s*\{([^}]*)\}\s*from\s*["']@getstrata\/framework\/model["'];/,
-		(statement, list: string) => {
-			const names = list.split(',').flatMap((name) => name.trim() || []);
-
-			if (names.includes('field')) {
-				return statement;
-			}
-
-			names.splice(names.indexOf('defineAccountModel') + 1, 0, 'field');
-
-			const from = '} from "@getstrata/framework/model";';
-
-			const line = `import { ${names.join(', ')} ${from}`;
-
-			return line.length <= 80 ? line : `import {\n  ${names.join(',\n  ')},\n${from}`;
-		},
-	);
-}
-
-/** `tenant_id` added to the `fields` of the users model, or undefined when it cannot be. */
-function withTenantField(model: string): string | undefined {
-	const generated = /defineAccountModel\(\{\s*fields:\s*\{\s*\}\s*\}\)/;
-
-	const open = /^([ \t]*)fields:\s*\{(\r?\n)/m;
-
-	const edited = generated.test(model)
-		? model.replace(generated, 'defineAccountModel({\n  fields: { tenant_id: field.number() },\n})')
-		: open.test(model)
-			? model.replace(open, '$&$1  tenant_id: field.number(),$2')
-			: undefined;
-
-	return edited === undefined ? undefined : importingField(edited);
-}
-
-/**
- * SCIM writes each account's workspace, so the users model declares `tenant_id`. `content` is
- * set when it can be added; otherwise the developer adds it.
- */
-function userModelFor(root: string, { name }: Capability): { content?: string } | undefined {
-	const model = source(root, USER_MODEL);
-
-	if (name !== 'scim' || (model !== undefined && /\btenant_id\s*:/.test(withoutComments(model)))) {
-		return;
-	}
-
-	return { content: model === undefined ? undefined : withTenantField(model) };
 }
 
 /** Add the settings the capability lacks to `.env.example`, then to an existing `.env`. */
@@ -357,14 +293,8 @@ async function installCapability(
 
 	const addedSettings = addSettings(root, entry);
 
-	const userModel = userModelFor(root, entry);
-
 	if (migration) {
 		writeFileSync(join(root, migration.file), migration.content, { flag: 'wx' });
-	}
-
-	if (userModel?.content !== undefined) {
-		writeFileSync(join(root, USER_MODEL), userModel.content);
 	}
 
 	if (edited !== undefined) {
@@ -372,11 +302,7 @@ async function installCapability(
 	}
 
 	const changed =
-		addsDependency ||
-		addedSettings ||
-		migration !== undefined ||
-		userModel?.content !== undefined ||
-		edited !== undefined;
+		addsDependency || addedSettings || migration !== undefined || edited !== undefined;
 
 	// A switch written as code is the developer's to change.
 	const byHand = !on && !unnamed && (state === 'absent' || state === 'code');
@@ -387,10 +313,6 @@ async function installCapability(
 
 	if (on && state === 'code') {
 		print(`${file} sets ${flag.property} in code: it is on in this environment.`);
-	}
-
-	if (userModel && userModel.content === undefined) {
-		print('Add tenant_id: field.number() to the fields of your users model.');
 	}
 
 	const values = settingValues(source(root, '.env') ?? source(root, '.env.example') ?? '');

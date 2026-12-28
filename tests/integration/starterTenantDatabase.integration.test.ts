@@ -428,6 +428,25 @@ for (const tenancy of ['rls', 'none'] as const) {
 					await expect(admin.unsafe('DELETE FROM tenant WHERE id=1')).rejects.toMatchObject({
 						errno: '23503',
 					});
+					// No workspace 3, and no membership in one that exists.
+					await admin.unsafe("INSERT INTO tenant(id,slug) VALUES(4,'four')");
+					for (const workspace of [3, 4]) {
+						await expect(
+							admin.unsafe(
+								`INSERT INTO api_tokens(name,user_id,token_hash,tenant_id) VALUES('none',1,'none',${workspace})`,
+							),
+						).rejects.toMatchObject({ errno: '23503', constraint: 'token_membership' });
+					}
+
+					// A workspace nobody registered in goes, with its memberships and tokens.
+					await admin.unsafe(`
+				INSERT INTO api_tokens(name,user_id,token_hash,tenant_id) VALUES('other',1,'other',2);
+				DELETE FROM tenant WHERE id=2;
+			`);
+					expect(await admin.unsafe('SELECT tenant_id FROM workspace_memberships')).toEqual([
+						{ tenant_id: 1 },
+					]);
+					expect(await admin.unsafe('SELECT id FROM api_tokens')).toEqual([]);
 				} else {
 					await admin.unsafe(
 						"INSERT INTO users(id,name,email,email_lookup,password) VALUES(1,'Home','home@example.test','home@example.test','fixture')",

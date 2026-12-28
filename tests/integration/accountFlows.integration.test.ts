@@ -24,13 +24,9 @@ import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recovery
 import { AuthEvents } from '#core/security/securityEvents';
 import { encodeBase32, generateTotp, generateTotpSecret } from '#core/security/totp';
 
+import { ApiToken, AuthOneTimeToken } from '../../src/bootstrap/auth/accountModels';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import {
-	ApiToken,
-	AuthOneTimeToken,
-	createAccountFlowSchema,
-	User,
-} from '../helpers/accountFlowFixture';
+import { createAccountFlowSchema, User } from '../helpers/accountFlowFixture';
 import { defined } from '../helpers/defined';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -134,17 +130,13 @@ const options: AccountServicesOptions = {
 function composeAccounts(encryptEmail: boolean) {
 	const shared = {
 		model: User,
-		oneTimeTokenModel: AuthOneTimeToken,
-		emailLookup: true,
 		encryptEmail,
 	} as const;
 
 	const directory = defineAccountDirectory({
 		...shared,
-		tokenModel: ApiToken,
 		rls: true,
 		mfa: true,
-		tenantColumn: true,
 		passkeys: true,
 	});
 
@@ -167,7 +159,7 @@ function composeAccounts(encryptEmail: boolean) {
 			},
 			directory,
 		),
-		// Session-only composition over a directory without tokens, MFA, tenants or passkeys.
+		// Session-only composition over a directory without MFA, tenants or passkeys.
 		sessionServices: createAccountServices(
 			options,
 			{
